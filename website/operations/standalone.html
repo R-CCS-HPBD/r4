@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Stand-alone R4 + UMRS — the whole platform on one host · R4 + UMRS documentation manual"><title>Stand-alone R4 + UMRS — the whole platform on one host · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" aria-current="page" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">Stand-alone R4 + UMRS — the whole platform on one host</span></nav><div class="source-note"><a href="https://github.com/R-CCS-HPBD/r4/blob/main/deploy/standalone/README.md"><span data-i18n="source.original">Original source</span>: deploy/standalone/README.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>Stand-alone R4 + UMRS — the whole platform on one host</h1><p><strong>Status (2026-10-15).</strong> The stack boots, and <code>r4 chat</code>, knowledge upload and
+<code>r4 knowledge query</code> work end to end. That was measured on macOS (Apple M3,
+podman machine, native ollama, dev profile):
+<code>r4</code> → nginx → auth sidecar (JWT) → umrs <code>/umrs/llm</code> → endpoint registry →
+ollama.
+The knowledge graph, artifacts, teamup and the research loop were verified
+by hand on 2026-10-09, and T2 passes on the dev profile (Known-missing,
+below). Registration was verified then with the older <code>token</code> +
+<code>r4 source use</code> + <code>r4 auth login</code> flow. <strong>Ran live on Linux 2026-10-16</strong> (a Linux workstation, Docker Engine): the one-command
+path (<code>./r4-local up</code> — image build, bootstrap, stack up, the smoke test's
+chat/ingest/retrieval), the <code>register</code> verb, the Docker overlay, an
+idempotent re-run, <code>down</code> and a resume on the same volumes.</p>
+<p><strong>Not yet run live:</strong></p>
+<ul>
+<li><code>register</code> creating the stack's project on the server (added 2026-10-16,
+after the live run; tested against stubs and a local HTTP probe only);</li>
+<li>the GPU overlays (the live host was CPU-only);</li>
+<li>the macOS and WSL2 one-command paths;</li>
+<li>T2 on the hardened profile.</li>
+</ul>
+<p>Fine for development and evaluation; do not put sensitive research data in
+it yet.</p>
+<p>Design: <a href="../../docs/adr/090-standalone-single-host-deployment.md">ADR-090</a>.
+The plan and parity matrix are kept in the maintainers' development records.</p>
+<h2 id="what-this-is">What this is</h2>
+<p>Everything that normally lives on an institution's front-end — <code>umrs-server</code>,
+Postgres + pgvector, SeaweedFS, the NGINX + auth-sidecar edge, the MCP surfaces
+and the model — runs in containers on one machine, for one scientist.</p>
+<p>It is <strong>not</strong> a different product. The mode switch is one line of configuration:</p>
+<pre><code class="language-yaml"># site.yaml
+scheduler:
+  kind: compose          # ADR-004 — already one of the three legal authorities
+</code></pre>
+<p><code>get_orchestrator()</code> hands back <code>DockerComposeBackend</code> instead of
+<code>SlurmPodmanBackend</code> (<code>umrs/src/umrs/orchestrator/factory.py:45-49</code>). Everything
+above that line — the durable job store, the attempt state machine, the sidecar
+routers, the <code>X-Verified-*</code> HMAC handshake, the ZAP session binding, the access
+guard, the knowledge spine — is the same process reading a different YAML file.</p>
+<p>To the client the stack is one more <strong>platform source</strong>, <code>standalone</code>.
+<code>./standalone.sh register</code>, which the one-command path runs, adds it with:</p>
+<ul>
+<li>its own 30-day token;</li>
+<li>its ZeroMQ address;</li>
+<li>the chat model the stack serves;</li>
+<li>the stack's project, which <code>register</code> also creates on the server
+(2026-10-16, below).</li>
+</ul>
+<p>The model must be named: r4's built-in default is a cluster model that does
+not exist here. Loopback is deliberately exempt from the <code>https://</code> upgrade
+(<code>r4/src/r4/config.py</code>).</p>
+<h2 id="one-command">One command</h2>
+<p><em>(Added 2026-10-15; onboarding decisions D-5, D-6, D-7.)</em>
+From the repository root:</p>
+<pre><code class="language-bash">./r4-local up            # = deploy/standalone/standalone.sh quickstart
+</code></pre>
+<p>It runs these steps, in this order (<code>lib/quickstart.sh</code>):</p>
+<ol>
+<li>
+<p><strong>Preflight, with fixes</strong> (<code>lib/preflight.sh</code>). It checks:</p>
+<ul>
+<li>the host tools <code>python3</code>, <code>curl</code>, <code>nc</code> and <code>openssl</code>, and prints the
+exact <code>apt</code>/<code>dnf</code>/<code>pacman</code> line for a missing one;</li>
+<li>memory in MiB with a 10 % tolerance, so a 16 GB host that reports
+15.3 GiB passes. Under WSL2 the limit is the WSL VM's, and the
+<code>.wslconfig</code> fix is printed;</li>
+<li>under WSL2, systemd: required for rootless podman, only a warning under
+Docker Desktop;</li>
+<li>on macOS with podman, a podman machine that exists, is <em>running</em>
+(<code>podman info</code>) and is big enough: 8 GB with the model on the host, 16 GB
+with it inside. It is created, started or resized only with <code>--yes</code> or
+your yes; otherwise the exact command is printed. On macOS podman counts
+as the engine as soon as it is installed, so a first run reaches this
+offer even with the machine stopped or missing — unless Docker Desktop
+is installed too (its app bundle — a bare docker CLI such as brew's
+docker or colima is not Desktop) but not running: then podman counts
+only if its machine already exists (with a warning naming Docker
+Desktop), and with no machine the run stops, asking you to start
+Docker Desktop or to set
+<code>STANDALONE_ENGINE=podman</code>. Then <code>podman compose</code> must work: it needs a
+compose provider (<code>brew install docker-compose</code>);</li>
+<li>under Docker Desktop (macOS, Linux, WSL2), the memory of Desktop's VM,
+which must be running;</li>
+<li>disk space;</li>
+<li>ports 8080 and 5555–5563, which must be free or held by this stack.
+A dev debugging port held by another program is moved in
+<code>env/local.env</code>, to a port nothing listens on and the stack does not
+publish.</li>
+</ul>
+</li>
+<li>
+<p><strong>Model by memory</strong> (<code>lib/model.sh</code>, D-7). <code>--model NAME</code> overrides the
+table, and so does a value you set:</p>
+<table>
+<thead>
+<tr>
+<th>Memory</th>
+<th>Model</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&lt; 12 GB</td>
+<td><code>llama3.2:3b</code></td>
+</tr>
+<tr>
+<td>12–24 GB</td>
+<td><code>qwen2.5:7b</code></td>
+</tr>
+<tr>
+<td>≥ 24 GB unified (Apple silicon, model on the host), or ≥ 12 GB VRAM</td>
+<td><code>qwen2.5:14b</code></td>
+</tr>
+<tr>
+<td>≥ 48 GB</td>
+<td><code>qwen3:30b</code></td>
+</tr>
+</tbody>
+</table>
+<p>Memory is the host's for your own ollama. For the model in a container
+it is the engine's: Docker Desktop's VM, or the macOS podman machine.
+The steps allow 5 % (a &quot;48 GB&quot; host reads ~47 GiB), GPU memory 2 % (an
+11 GB card is not a 12 GB one). The choice, the container's memory limit
+and its parallel slots go to <code>env/local.env</code>, never to the tracked
+<code>env/base.env</code>. A model or memory limit you set, in <code>env/local.env</code> or
+in <code>env/base.env</code>, is kept.</p>
+</li>
+<li>
+<p><strong>ollama.</strong> On macOS the stack uses your own ollama when one is
+installed, and checks that it serves the 32k window. With your yes it fixes
+the window (<code>launchctl setenv</code>); otherwise it stops with the exact fix.
+On Linux an ollama that listens on <code>127.0.0.1</code> only (the systemd default)
+cannot be reached from containers. The stack then runs its own ollama and
+prints the <code>OLLAMA_HOST=0.0.0.0</code> fix for using yours. Yours is used only
+when it listens beyond loopback <em>and</em> the <code>ollama</code> CLI is installed: one
+that listens widely with no CLI is usually itself a container, so the
+stack runs its own. A window that is short, or that your ollama does not
+report, is never registered. The model is pulled.</p>
+</li>
+<li>
+<p><strong><code>bootstrap</code></strong>, then <strong><code>up</code></strong> with the <strong>dev</strong> profile for a new stack
+(D-6: dev until hardened passes T2 and the WS-08 socket lands). The run
+says this in one line. A stack that already exists (its secrets or its
+volumes) with no recorded profile stays on hardened. <code>up</code> records the
+profile and engine in <code>env/.state</code> (gitignored). Bootstrap reads the
+secrets in a subshell: no later process (uv, make, r4) inherits them.</p>
+</li>
+<li>
+<p><strong>The r4 client</strong> from this checkout. If <code>.venv</code> is missing it is created
+with <code>uv sync --all-packages --extra client --inexact</code>. If uv is missing,
+its one-line install is printed.</p>
+</li>
+<li>
+<p><strong><code>register</code></strong> (D-5): a 30-day token for the stack's user, minted inside
+umrs, is piped into <code>r4 source add standalone … --api-key-stdin --default-model &lt;model&gt; --project default --replace</code>. The token is never
+an argument, a temporary file or output; r4 stores it in your r4 and
+umrs config (0600), as it does any source's key. <strong>It never runs
+<code>r4 source use</code> or <code>r4 auth login</code></strong>: your active source (for example
+rccs) stays as it was. Use the stack with
+<code>R4_SOURCE=standalone .venv/bin/r4 chat &quot;hello&quot;</code>, or
+<code>source .venv/bin/activate &amp;&amp; export R4_SOURCE=standalone</code> and then
+<code>r4 console</code>. <code>R4_MODEL</code> or <code>R4_PROJECT_ID</code> exported in your shell still
+override the source's model and project; the run names them.
+<em>(2026-10-16)</em> <code>register</code> then creates the stack's project as a server
+row: <code>POST /gw/projects</code> through the gateway, with a one-day token for
+the same user and project on curl's stdin (<code>-H @-</code>, <code>--noproxy '*'</code>).
+The server's create is idempotent (an existing row is returned as it is,
+never rewritten). Before this, no stand-alone path created the row, so
+<code>UMRS_PROJECT_DEFAULT_DATA_CLASS=non_sensitive</code> (compose.yaml, ADR-062
+amendment D-4) applied to nothing and <code>r4 project data-class … default</code>
+answered 404. <code>register</code> prints the class the server returned, the
+narrowing command for a <code>non_sensitive</code> project, and the owner when it
+is not the registering user; a failed create stops <code>register</code> by name.</p>
+</li>
+<li>
+<p><strong>Smoke test</strong>: one chat through the gateway with the source's own model
+and project, as <code>R4_SOURCE=standalone r4 chat</code> runs it; the bundled
+<code>sample/r4-local-sample.md</code> ingested, with a knowledge row and its
+vectors read from Postgres; one <code>r4 knowledge query</code> that must cite it.
+It prints a PASS/FAIL table and never reports PASS without that evidence.</p>
+</li>
+</ol>
+<p>Run it again at any time. On a working stack (umrs answers in its
+container) it only checks, applies pending schema migrations, re-mints the
+token, and re-runs the smoke test. The sample is not uploaded twice, unless
+an earlier upload never got its vectors: then it is uploaded again. It
+never deletes data. <code>./r4-local down | status | doctor | logs | register</code>
+forward to the verbs below.</p>
+<h2 id="requirements">Requirements</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OS</td>
+<td>Linux (Docker Engine or rootless podman), macOS (podman machine or Docker Desktop), Windows <strong>via WSL2 only</strong></td>
+</tr>
+<tr>
+<td>Engine</td>
+<td>Docker Compose v2, or <code>podman compose</code> (podman ≥ 4.7) with Docker Compose v2 as its provider. The Python <code>podman-compose</code> is refused by name. With both installed: <code>STANDALONE_ENGINE</code>, else the engine recorded in <code>env/.state</code>, else docker when its daemon answers, else podman. A <code>docker</code> that is podman underneath (the podman-docker shim) counts as podman. On macOS with Docker Desktop installed (its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) but not running, podman counts only if its machine exists; otherwise the run stops and names both choices. (<code>STANDALONE_DESKTOP_APP</code> moves where the bundle is looked for.) An exported or recorded engine must answer, or the run stops naming it. Under Docker, <code>compose.docker.yaml</code> maps <code>host.containers.internal</code> to the host (podman does that itself).</td>
+</tr>
+<tr>
+<td>RAM</td>
+<td>Linux and WSL2: 16 GB (compared in MiB, 10 % tolerance; WSL2: the VM's <code>.wslconfig</code> limit). macOS: the podman VM needs 16 GB if it also runs the model, <strong>~8 GB with <code>STANDALONE_MODEL_HOST=native</code></strong> — on a 16 GB Mac use native, or the VM starves macOS and ollama. <code>preflight</code> checks the right number and prints the resize line with it.</td>
+</tr>
+<tr>
+<td>Disk</td>
+<td><strong>15 GB to run</strong>: the UMRS image is pulled, published for linux/amd64 and linux/arm64 (about 1 GB compressed; since 2026-11-06). <strong>30 GB to build</strong> it yourself with <code>STANDALONE_BUILD=1</code> (~16 GB transient, never returned by a macOS podman VM). Measured, not guessed.</td>
+</tr>
+<tr>
+<td>GPU</td>
+<td>optional. CPU-only works. On Linux the container ollama gets the GPU when <code>nvidia-smi</code> works: <code>compose.gpu-nvidia.yaml</code> under Docker with the NVIDIA runtime registered or <code>nvidia-container-runtime-hook</code> on PATH; <code>compose.gpu-cdi.yaml</code> with a CDI spec under podman, or under Docker whose daemon has CDI enabled (<code>docker info --format '{{json .CDISpecDirs}}'</code> is not <code>[]</code>). A broken NVML is a CPU host. <code>STANDALONE_GPU=auto|off|nvidia|cdi</code>, exported or in <code>env/local.env</code>, overrides. Not yet run live.</td>
+</tr>
+<tr>
+<td>Network</td>
+<td><strong>Internet required for now</strong> (image pulls, <code>model pull</code>). The runtime model network has no egress. Fully offline/air-gapped is a later milestone — ADR-090 D-9.</td>
+</tr>
+</tbody>
+</table>
+<p>Native Windows is unsupported: <code>_BINARY_SUFFIXES</code> (<code>r4/src/r4/_cli/tui.py:43-48</code>)
+has no win32 key, so the console binary cannot be fetched.</p>
+<h2 id="by-hand-developing-on-a-mac">By hand — developing on a Mac</h2>
+<p>The one-command path does all of this. By hand:</p>
+<pre><code class="language-bash"># once
+echo 'STANDALONE_MODEL_HOST=native' &gt; env/local.env   # model on native ollama (Metal), see below
+ollama pull llama3.2:3b
+./standalone.sh bootstrap        # secrets, IAM, migrations, bucket (the text embedder is in the image)
+
+# every day
+./standalone.sh up --dev         # waits for health, adopts the model; records dev in env/.state
+./standalone.sh register         # the r4 source `standalone`; your active source is unchanged
+</code></pre>
+<p>After that <code>R4_SOURCE=standalone r4 chat &quot;hello&quot;</code> talks to your local stack.
+<code>./standalone.sh token</code> still prints the manual login commands (<code>source use</code> +
+<code>auth login</code>, which switch your active source).</p>
+<h3 id="the-umrs-image">The UMRS image</h3>
+<p><code>./r4-local up</code> and <code>./standalone.sh up</code> pull the published UMRS server image
+<code>ghcr.io/r-ccs-hpbd/r4-standalone-umrs</code> (CPU, linux/amd64 for Windows/WSL2,
+Intel Macs and Linux; linux/arm64 for Apple-silicon Macs), pinned by digest in
+<code>compose.yaml</code> and <code>standalone.sh</code> (2026-11-06). The large server image is
+not built on your machine; only the two small gateway images (<code>gateway-sidecar</code>,
+<code>gateway-nginx</code>) are.</p>
+<ul>
+<li><strong>While the image is private</strong>, log in once with a GitHub token that has
+<code>read:packages</code>: <code>podman login ghcr.io -u &lt;github-user&gt;</code> (or
+<code>docker login ghcr.io -u &lt;github-user&gt;</code>). Without it the pull stops with
+that same hint.</li>
+<li><strong>Another image:</strong> set <code>UMRS_IMAGE</code> in <code>env/local.env</code>.</li>
+<li><strong>Build from your checkout</strong> (UMRS developers): <code>STANDALONE_BUILD=1</code>
+(exported or in <code>env/local.env</code>) selects <code>compose.build.yaml</code>, which builds
+<code>ai4s-standalone-umrs:latest</code> the way every install did before. It needs
+30 GB free.</li>
+</ul>
+<p>The edit-run loop:</p>
+<table>
+<thead>
+<tr>
+<th>You changed</th>
+<th>Do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>umrs/src/**</code>, <code>umrs/protocol/**</code> or <code>r4-contracts/**</code></td>
+<td><code>./standalone.sh restart umrs</code> — the dev profile mounts your checkout over the image's code, so no rebuild</td>
+</tr>
+<tr>
+<td><code>r4/**</code></td>
+<td>nothing — <code>r4</code> runs natively from your checkout</td>
+</tr>
+<tr>
+<td>dependencies (<code>pyproject.toml</code>)</td>
+<td><code>STANDALONE_BUILD=1 ./standalone.sh up</code> builds the image from your checkout (compose.build.yaml; ≈16 GB of transient disk on macOS, never returned by the VM), or use the next published image (<code>UMRS_IMAGE</code>)</td>
+</tr>
+<tr>
+<td>anything, and you want a clean slate</td>
+<td><code>./standalone.sh reset --yes</code> (destroys all volumes, including the embedder choice)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="commands">Commands</h2>
+<pre><code class="language-bash">./standalone.sh quickstart [--yes] [--model NAME]  # everything, in order (= ./r4-local up)
+./standalone.sh preflight              # check the host; refuses early and loudly
+./standalone.sh bootstrap              # first run: secrets, IAM, s3cfg, migrations, bucket
+./standalone.sh up [--dev|--hardened]  # hardened unless recorded or asked; records the profile
+./standalone.sh register [user] [project]  # the r4 source `standalone`, 30-day token on stdin
+./standalone.sh token [user]           # manual client login commands with a 30-day JWT
+./standalone.sh doctor                 # health probes
+./standalone.sh restart [svc]          # restart one service (default umrs); refreshes the gateway
+./standalone.sh logs [svc]             # follow logs
+./standalone.sh model pull|list|register
+./standalone.sh embedder pull R D      # stage ANOTHER text embedder into /models/D (e5-base-v2 is bundled)
+./standalone.sh reranker pull [R] [D]  # stage the cross-encoder (default MiniLM -&gt; /models/ms-marco-MiniLM-L6-v2)
+./standalone.sh migrate [--status]     # apply (or list) schema migrations against the running postgres
+./standalone.sh orphan-repair [--apply] [--project P]...  # knowledge orphan repair; dry run unless --apply
+./standalone.sh down                   # stop, keep data
+./standalone.sh reset --yes            # DESTROY all volumes
+</code></pre>
+<p><code>env/local.env</code> (gitignored) holds this machine's own settings — it is layered
+after the profile, and anything exported in your shell still wins. Never edit the
+tracked <code>env/*.env</code> files for a host-specific choice. Quickstart writes its own
+choices there (model host, model, memory, slots, moved dev ports) and records
+each in <code>env/.state</code>, so a later run may update a value it chose itself, never
+one you set (a model or memory limit an older install edited into
+<code>env/base.env</code> counts as yours). <code>STANDALONE_GPU</code> and
+<code>STANDALONE_HOST_GATEWAY</code> are read from there too. <code>env/.state</code> (gitignored,
+0600) also holds the profile and engine <code>up</code> last used; later verbs read it,
+and an exported <code>STANDALONE_PROFILE</code> or <code>STANDALONE_ENGINE</code> still wins.</p>
+<h2 id="profiles">Profiles</h2>
+<p>Two profiles, differing by <strong>configuration only</strong> — there is no <code>if dev:</code> branch
+in product code (ADR-090 D-2).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>hardened (default)</th>
+<th>dev (opt-in)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_AUTH_MODE</code></td>
+<td><code>strict</code></td>
+<td><code>strict</code> — dev relaxes the <em>credential</em>, never the gate</td>
+</tr>
+<tr>
+<td><code>UMRS_ZMQ_AUTH_TYPE</code></td>
+<td><code>session</code> (CURVE + ZAP)</td>
+<td><code>none</code>, loopback-only</td>
+</tr>
+<tr>
+<td><code>UMRS_STEP_EXECUTOR</code></td>
+<td><code>podman</code> (sibling containers)</td>
+<td><code>inproc</code></td>
+</tr>
+<tr>
+<td>Uploaded step code</td>
+<td>refused by name</td>
+<td>runs in the UMRS process (<code>UMRS_STEP_UPLOADED_CODE=legacy_in_process</code>, ADR-074's transition switch)</td>
+</tr>
+<tr>
+<td>Mocks</td>
+<td>absent</td>
+<td>absent: <code>slurm-mock</code> and <code>compute-mock</code> are the <code>ci</code> compose profile (<code>STANDALONE_PROFILES=core,ci</code>)</td>
+</tr>
+<tr>
+<td>Chosen by</td>
+<td>the default, and an existing stack with no recorded profile</td>
+<td><code>STANDALONE_PROFILE=dev</code>, <code>up --dev</code>, or quickstart on a new stack; <code>up</code> records it in <code>env/.state</code> and later verbs follow it</td>
+</tr>
+<tr>
+<td>Banner</td>
+<td>none</td>
+<td>red <code>DEV PROFILE</code> banner on each verb; quickstart says it in one line instead</td>
+</tr>
+</tbody>
+</table>
+<p>Dev is for development and demos. It is not a &quot;lighter install&quot; of the same
+thing, and <code>standalone.sh</code> says so every time it starts.</p>
+<h2 id="model-backends">Model backends</h2>
+<p>One seam, three adoptions (ADR-090 D-3). Each is an <code>EndpointRegistry</code> row
+created by <code>POST /umrs/endpoints</code> then <code>PUT .../status ready</code> — stand-alone
+<strong>adopts</strong> an endpoint, it never provisions one, so no GPU floor is relaxed.</p>
+<ul>
+<li>
+<p><strong><code>local</code></strong> (default) — <strong>ollama</strong> on the <code>standalone-models</code> network, which is
+<code>internal: true</code>. Offline is enforced at the network tier, not by environment
+variables. Small models are the default: <code>llama3.2:3b</code> (~2.0 GB) on a laptop,
+<code>qwen2.5:7b</code> or <code>:14b</code> where there is VRAM to spare. The model <strong>must support
+tool calling</strong> or the companion cannot call tools — verified working on
+<code>llama3.2:3b</code> 2026-10-08 (<code>finish_reason: tool_calls</code>).</p>
+<p>Because the runtime network has no egress, weights are staged explicitly:</p>
+<pre><code class="language-bash">./standalone.sh model pull llama3.2:3b   # needs network; writes to the volume
+./standalone.sh model list               # what is staged
+</code></pre>
+<p>Then set <code>STANDALONE_CHAT_MODEL</code> in <code>env/local.env</code> (quickstart writes the
+model it chose there). <code>up</code> refuses by name if the configured model is not
+staged, rather than failing at first chat.</p>
+<p><code>OLLAMA_CONTEXT_LENGTH</code> (default 32768) must stay large: ollama otherwise
+serves 4096 tokens, and the companion's tool set alone is ~10.5k, so tools get
+silently truncated. <strong>On macOS the model runs on CPU inside the podman VM</strong> —
+fine for staging and smoke tests, far too slow for an interactive agent. Use a
+GPU Linux host for real work.
+<strong>On a Mac, run the model natively instead</strong> (<code>STANDALONE_MODEL_HOST=native</code> in
+<code>env/local.env</code>). The containers then reach your own ollama at
+<code>host.containers.internal:11434</code>, which uses Metal — far faster than CPU inside
+the podman VM — and the VM needs only ~8 GB because it no longer hosts the
+model. The trade-off: offline is then only as strong as your host's own
+setup, not enforced by the container network.
+<code>up</code> refuses to register a native model whose served window is below
+<code>OLLAMA_CONTEXT_LENGTH</code>, or that does not report its window, and prints
+the fix (<code>STANDALONE_ALLOW_SHORT_CONTEXT=1</code> registers it anyway).
+<strong>On Linux</strong>, a native ollama must listen beyond <code>127.0.0.1</code> to be reached
+from containers (<code>OLLAMA_HOST=0.0.0.0:11434</code> in its systemd unit). That
+serves the unauthenticated ollama API to your network unless a firewall
+blocks 11434. So by default quickstart runs the container ollama there.</p>
+<p><strong>Parallel slots (ADR-093 MD-11, decided 2026-10-11).</strong> On a capable host —
+≥ 16 GB RAM, or a GPU — the recommended setting is <code>OLLAMA_NUM_PARALLEL=2</code>:
+side calls (the router, extraction, the sufficiency check) then get their own
+slot instead of evicting the agent's. The default stays <code>1</code>, because two
+slots at a 32k window need ~9.6 GiB of KV cache for <code>llama3.2:3b</code>, over the
+default <code>STANDALONE_CHAT_MEM=8g</code>.</p>
+<ul>
+<li>Container ollama: <code>OLLAMA_NUM_PARALLEL=2</code> and <code>STANDALONE_CHAT_MEM=12g</code> in
+<code>env/local.env</code>, then <code>./standalone.sh up</code>.</li>
+<li>Native ollama (<code>host.containers.internal:11434</code>): compose does not manage it,
+so set it on the host — macOS app: <code>launchctl setenv OLLAMA_NUM_PARALLEL 2</code>,
+then quit and reopen Ollama; Linux service: <code>systemctl edit ollama</code>
+(<code>Environment=OLLAMA_NUM_PARALLEL=2</code>); by hand: <code>OLLAMA_NUM_PARALLEL=2 ollama serve</code>.</li>
+</ul>
+<p><code>./standalone.sh doctor</code> prints the slot count it can read (the container's
+env, or the launchd/systemd env of a native ollama) as a hint; it never fails
+on it.</p>
+</li>
+<li>
+<p><strong><code>hosted</code></strong> — an external API through the existing <code>infer_proxy</code> with a squid
+egress sidecar. Requires the project's <code>data_class</code> to be <code>non_sensitive</code>
+unless the API is an institutional provider (ADR-062 amendment 2026-10-15).
+On a stand-alone stack the packaged list applies (RIKEN's Rikyu) and
+cannot be changed yet. Compose passes no <code>UMRS_INSTITUTIONAL_PROVIDER_HOSTS</code>
+to umrs, and <code>register</code> never runs <code>r4 login</code>, which is how r4 learns a
+site's list (2026-10-16). <code>non_sensitive</code> is the
+stand-alone default for new projects, and <code>register</code> creates the stack's
+project with it (2026-10-16); check/change with
+<code>r4 project data-class get|set</code>. Research data leaves the machine; the TUI
+marks the session.</p>
+</li>
+<li>
+<p><strong><code>remote</code></strong> — models stay on the institution's GPU cluster, everything else
+local, over the existing <code>ssh_tunnel.sh</code>.</p>
+</li>
+</ul>
+<p>The <strong>embedder is a separate knob</strong> and defaults to local-CPU under all three, so
+switching chat backend never invalidates a catalog (ADR-090 D-4).</p>
+<h2 id="ports">Ports</h2>
+<p>The hardened profile publishes only the gateway (<code>127.0.0.1:8080</code>) and the ZMQ
+planes (<code>5555</code>, <code>5556-5563</code>). The umrs sidecar (<code>8082</code>) is <strong>not</strong> published: its
+routers trust the <code>X-Verified-*</code> headers the edge sets, without an HMAC check, so
+a published port would let any local process act as any project. The dev overlay
+(<code>compose.dev.yaml</code>) publishes the sidecar and the stores on loopback for
+debugging, each on a port you can move: <code>STANDALONE_UMRS_HTTP_PORT</code> (8082),
+<code>STANDALONE_POSTGRES_PORT</code> (5432), <code>STANDALONE_S3_PORT</code> (9000),
+<code>STANDALONE_S3_IAM_PORT</code> (8111) and <code>STANDALONE_SIDECAR_PORT</code> (8081) in
+<code>env/local.env</code>. Quickstart moves one that another program holds. Everything
+else is reached through <code>compose exec -T</code>.</p>
+<h2 id="mcp">MCP</h2>
+<p>Hatch/Hatchling, exactly as the remote deployment uses it (ADR-090 D-5). The Hatch
+runtime runs on your machine and UMRS runs in a container, so tell the runtime where
+to listen and what address UMRS should dial:</p>
+<pre><code class="language-bash">export HATCH_REGISTRY_URL=&quot;$PWD/../../mcp-servers/hatch-registry&quot;   # the in-repo registry
+export R4_HATCH_BIND_HOST=0.0.0.0                       # a loopback-only port is unreachable from podman on macOS
+export R4_HATCH_ADVERTISE_HOST=host.containers.internal
+r4 mcp hatch install platform-tools
+r4 mcp hatch connect platform-tools
+</code></pre>
+<p>Listening beyond loopback is safe: the runtime then gets a random per-runtime token,
+requires it on every request (a LAN peer gets 401), and registers it with UMRS, which
+presents it on each tool call. Listings show the token as <code>***</code>. Verified 2026-10-09:
+a call through UMRS reaches the tool, and the tool's own gateway calls go to this
+stack. The full write-up is kept in the maintainers' development records.</p>
+<h2 id="knowledge-and-rag">Knowledge and RAG</h2>
+<p><em>(Updated 2026-10-09.)</em></p>
+<ul>
+<li><strong><code>r4 knowledge upload &lt;file&gt;</code></strong> builds a graph and vectors: the local chat model
+extracts entities and relations through the endpoint registry, and the e5-base-v2
+bundled in the image writes the vectors. Follow it with <code>r4 job list</code>.
+<code>graph-ingest --file</code> does the same into a named graph.</li>
+<li><strong>By modality:</strong> text, code and structured files embed; PDF and PPTX embed through
+their extracted text. An image, video, audio or binary file <strong>fails</strong> its understand
+and embed steps by name (&quot;no embedding model for image content&quot;): this site has a
+text embedder only.</li>
+<li><strong><code>r4 knowledge search</code></strong> ranks by meaning (the RAG service encodes the query with
+the same model) and names the lane it ran.</li>
+<li><strong><code>r4 knowledge query &quot;&lt;question&gt;&quot;</code></strong> answers from your uploaded documents and cites
+them by name. The legacy per-experience RAG store is not consulted
+(<code>UMRS_RAG_QUERY_FACADE=spine</code>, the default).</li>
+<li><strong>Orphan repair (ADR-093 MD-17, 2026-10-11).</strong> Embed writes from before wave F's
+one-transaction writer could leave chunk or file nodes whose artifact row is
+gone. <code>./standalone.sh orphan-repair</code> counts them per project and writes
+nothing; read the JSON line, then <code>./standalone.sh orphan-repair --apply</code>
+deletes them (one transaction per project; a second run finds nothing).
+Projects are named with <code>--project P</code> (repeatable); without one it checks
+<code>default</code>, the project <code>token</code> uses. Run <code>./standalone.sh migrate</code> first
+(0122 indexes the column the repair reads).</li>
+</ul>
+<h2 id="the-retrieval-eval-loop-adr-093">The retrieval eval loop (ADR-093)</h2>
+<p><em>(Added 2026-10-10.)</em> ADR-093 changes retrieval one measured factor at a time,
+on the SciFact harness in <code>benchmarks/retrieval/</code> (its README has the data and
+the arms). Every factor is a knob, and the stack never needs an image rebuild
+for one. One turn of the loop:</p>
+<ol>
+<li><strong>Code.</strong> Edit <code>umrs/src/**</code>. The dev profile mounts it into <code>umrs</code> and
+<code>rag</code>, so <code>./standalone.sh restart umrs rag</code> runs the new code.</li>
+<li><strong>Schema.</strong> A new migration (the lexical lane's 0120, the graph lane's
+label index 0121) applies against the running database: <code>./standalone.sh migrate --status</code> lists what is pending,
+<code>./standalone.sh migrate</code> applies it. Dev applies the checkout's
+migrations; hardened applies the ones in its image.</li>
+<li><strong>Models.</strong> The cross-encoder is staged once, with network:
+<code>./standalone.sh reranker pull</code> (MiniLM, ~91 MB, into the <code>umrs_models</code>
+volume). Then <code>UMRS_RAG_RERANKER_MODEL=/models/ms-marco-MiniLM-L6-v2</code> in
+<code>env/local.env</code>. A hub id is refused by name: nothing downloads at runtime.
+The image never bakes MiniLM in (ADR-093 MD-3, decided 2026-10-11): this
+pull is the one path, and the reranker stays off by default
+(<code>UMRS_RAG_RERANK_DEFAULT=off</code>; S4 failed narrowly).</li>
+<li><strong>Knobs.</strong> Every ADR-093 knob is mapped in <code>compose.yaml</code> with its
+default (listed in <code>env/base.env</code>). Set one in <code>env/local.env</code>, then
+<code>STANDALONE_PROFILE=dev ./standalone.sh up</code>. <code>restart</code> does not re-read env:
+an env file only interpolates when a container is created.</li>
+<li><strong>Check.</strong> <code>./standalone.sh doctor</code> says whether the reranker is off,
+staged, or configured but not what the rag container runs (a forgotten
+<code>up</code>). The rag service's <code>/rag/stats</code> names the reranker model and revision,
+or says <code>unavailable (not staged)</code>, and every <code>GET /gw/rag/retrieve?trace=1</code>
+reports each lane, <code>unavailable</code> with its reason included.</li>
+<li><strong>Measure.</strong> Run the arm, paired against its predecessor and the baseline,
+with <code>benchmarks/retrieval/run.py</code>. Keep the commits, the model revisions
+and the <code>UMRS_RAG_*</code> values with the result. A default changes only when
+its gate in ADR-093 passes on the tune split.</li>
+</ol>
+<h2 id="known-missing">Known-missing</h2>
+<ul>
+<li>WS-06: the <code>hosted</code> and <code>remote</code> backends. <code>local</code> (ollama) is adopted as an
+<code>EndpointRegistry</code> row by <code>up</code>; the other two are not wired.</li>
+<li>WS-08 step lane: <code>UMRS_STEP_WORKDIR</code> under an identical-path mount — the fix was
+measured to work inside <code>podman machine</code> on 2026-10-08, but is not implemented.</li>
+<li>WS-09 parity suite. <strong>Verified by hand on 2026-10-09:</strong> the knowledge graph,
+artifacts, teamup and research loop each run end to end
+(validation report §9–§12, maintainers' development records). <strong>T0</strong> (deployment truth over these files) is
+<code>tests/test_standalone_deployment_truth.py</code>. <strong>T2</strong> (the four planes, live) is
+<code>R4_RUN_E2E=1 STANDALONE_PROFILE=dev pytest tests/test_standalone_live_e2e.py</code>:
+8 passed in about 2 minutes on the dev profile. Still missing: a T2 run on
+hardened, a CI lane for it (WS-10), and a <code>doctor</code> that runs it.</li>
+<li>Hardened embeds in the UMRS process, not in the ADR-061 sandbox, and its
+workflow steps cannot launch: both need the podman socket in the umrs container
+(WS-08).</li>
+<li>Search scores are uncalibrated (ADR-083 D-5), and the knowledge lane has no image
+embedder: see the validation report §7–§8.</li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../operations/index.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Operations &amp; deployment</strong></a>
+      <a class="next" href="../operations/standalone-manual.html"><span data-i18n="source.next">Next →</span><strong lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#what-this-is">What this is</a><a class="toc-h2" href="#one-command">One command</a><a class="toc-h2" href="#requirements">Requirements</a><a class="toc-h2" href="#by-hand-developing-on-a-mac">By hand — developing on a Mac</a><a class="toc-h3" href="#the-umrs-image">The UMRS image</a><a class="toc-h2" href="#commands">Commands</a><a class="toc-h2" href="#profiles">Profiles</a><a class="toc-h2" href="#model-backends">Model backends</a><a class="toc-h2" href="#ports">Ports</a><a class="toc-h2" href="#mcp">MCP</a><a class="toc-h2" href="#knowledge-and-rag">Knowledge and RAG</a><a class="toc-h2" href="#the-retrieval-eval-loop-adr-093">The retrieval eval loop (ADR-093)</a><a class="toc-h2" href="#known-missing">Known-missing</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>

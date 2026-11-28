@@ -258,3 +258,371 @@ class TestLadder:
 
 def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+class TestHuntForms:
+    """Harness bug hunt item 7 (2026-11-23): forms the guard used to miss."""
+
+    @pytest.mark.parametrize(
+        ("command", "paths"),
+        [
+            ("git -C repo rm -r data", ("repo/data",)),
+            ("git -C a -C b rm notes.md", ("a/b/notes.md",)),
+            ("git -c core.x=y rm notes.md", ("notes.md",)),
+            ("git --git-dir=.git rm notes.md", ("notes.md",)),
+            ("sudo -u me rm -rf data", ("data",)),
+            ("sudo -E rm data", ("data",)),
+            ("env -i rm -rf data", ("data",)),
+            ("env -i FOO=1 rm data", ("data",)),
+            ("env -u HOME rm data", ("data",)),
+            ("timeout 60 rm -rf data", ("data",)),
+            ("timeout -s KILL 60 rm data", ("data",)),
+            ("nice -n 10 rm data", ("data",)),
+            ("ionice -c 3 rm data", ("data",)),
+            ("stdbuf -o0 rm data", ("data",)),
+            ("""python3 -c "import shutil; shutil.rmtree('data')" """, ("data",)),
+            ("""python -I -c 'import os; os.remove("a.txt")'""", ("a.txt",)),
+        ],
+    )
+    def test_known_targets(self, command, paths):
+        assert scan("shell_exec", {"command": command}).paths == paths
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "git -C repo clean -fdx",
+            "git -c core.x=y clean -fd",
+            "xargs -0 rm < list",
+            "xargs -n 1 rm -f < list",
+            "xargs -I{} sudo rm {} < list",
+            """python3 -c "import shutil, sys; shutil.rmtree(sys.argv[1])" data""",
+        ],
+    )
+    def test_unknown_targets(self, command):
+        assert scan("shell_exec", {"command": command}).unresolved
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "command -v rm",
+            "sudo -l rm",
+            "git -C repo status",
+            "git -C repo clean -n",
+            "timeout 60 ls data",
+            "xargs -0 echo < list",
+            "python3 -c 'print(1)'",
+        ],
+    )
+    def test_not_deleters(self, command):
+        assert not scan("shell_exec", {"command": command}).deletes
+
+    @pytest.mark.parametrize(
+        ("code", "paths"),
+        [
+            ('from shutil import rmtree; rmtree("data")', ("data",)),
+            ('from shutil import rmtree as rt\nrt("data")', ("data",)),
+            ('import shutil as sh; sh.rmtree("data")', ("data",)),
+            ('from os import remove, unlink as u\nremove("a")\nu("b")', ("a", "b")),
+        ],
+    )
+    def test_python_aliases_known(self, code, paths):
+        assert scan("python_exec", {"code": code}).paths == paths
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "from shutil import rmtree\nrmtree(target)",
+            "import shutil as sh\nsh.rmtree(name)",
+        ],
+    )
+    def test_python_aliases_computed(self, code):
+        assert scan("python_exec", {"code": code}).unresolved
+
+    def test_list_remove_is_not_a_delete(self):
+        assert not scan("python_exec", {"code": "items = [1]\nitems.remove(1)"}).deletes
+
+    @pytest.mark.parametrize(
+        ("tool", "arguments"),
+        [
+            ("shell_exec", {"command": "git -C repo clean -fdx"}),
+            ("shell_exec", {"command": "sudo -u me rm -rf data"}),
+            ("shell_exec", {"command": "timeout 60 rm -rf data"}),
+            ("shell_exec", {"command": "xargs -0 rm < list"}),
+            ("python_exec", {"code": 'from shutil import rmtree; rmtree("data")'}),
+        ],
+    )
+    def test_autopilot_asks(self, workspace, tool, arguments):
+        asked: list[str] = []
+
+        def approve(name, description, args):
+            asked.append(name)
+            return False
+
+        manager = PermissionManager(PermissionMode.TRUST, approval_callback=approve)
+        assert manager.check(tool, arguments) is False
+        assert asked == [tool]
+
+
+class TestReviewForms:
+    """Review of the item-7 fix (2026-11-23): prefix options whose value is a
+    command, and Python run from a shell in other spellings."""
+
+    @pytest.mark.parametrize(
+        ("command", "paths"),
+        [
+            ("env -S 'rm -rf data'", ("data",)),
+            ("env --split-string='rm -rf data'", ("data",)),
+            ("env --split-string 'rm -rf data'", ("data",)),
+            ("env -iS 'rm -rf data'", ("data",)),
+            ("env -S'rm -rf data'", ("data",)),
+            ("env -u FOO -S 'rm data' more", ("data", "more")),
+            ("flock /tmp/l -c 'rm -rf data'", ("data",)),
+            ("flock -n /tmp/l -c 'rm -rf data'", ("data",)),
+            ("flock /tmp/l -nc 'rm -rf data'", ("data",)),
+            ("flock -w 5 /tmp/l rm -rf data", ("data",)),
+            ("setsid rm -rf data", ("data",)),
+            ("doas -u me rm data", ("data",)),
+            ("""python3 -Ic 'import shutil; shutil.rmtree("data")'""", ("data",)),
+            ("""python3 -c'import os; os.remove("a")'""", ("a",)),
+            ("""pypy3 -c 'import os; os.remove("a")'""", ("a",)),
+            ("python3 - <<'EOF'\nimport shutil\nshutil.rmtree('data')\nEOF\necho done", ("data",)),
+            ("python3 - <<EOF\nfrom shutil import rmtree\nrmtree('data')\nEOF", ("data",)),
+            ("python3 - <<-EOF\n\timport os\n\tos.remove('a')\n\tEOF", ("a",)),
+            ("""python3 <<< 'import os; os.remove("a")'""", ("a",)),
+            ("taskset 0x1 rm -rf data", ("data",)),
+            ("taskset -c 0-3 rm -rf data", ("data",)),
+            ("chrt -f 10 rm data", ("data",)),
+            ("chrt 10 rm data", ("data",)),
+            ("nohup setsid taskset 1 rm data", ("data",)),
+        ],
+    )
+    def test_known_targets(self, command, paths):
+        assert scan("shell_exec", {"command": command}).paths == paths
+
+    def test_heredoc_computed_path_is_unknown(self):
+        command = "python3 - <<'EOF'\nimport shutil, sys\nshutil.rmtree(sys.argv[1])\nEOF"
+        assert scan("shell_exec", {"command": command}).unresolved
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "env -S 'echo hi'",
+            "env python3 -S x.py",
+            "flock /tmp/l echo -c rm",
+            "python3 -m compileall .",
+            "python3 script.py -c foo",
+            "python3 - <<'EOF'\nprint(1)\nEOF\n",
+            "taskset -p 1234",
+            "chrt -r -p 5 1234",
+            "python3 -m shutil",
+        ],
+    )
+    def test_not_deleters(self, command):
+        assert not scan("shell_exec", {"command": command}).deletes
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "env -S 'rm -rf data'",
+            "flock /tmp/l -c 'rm -rf data'",
+            """python3 -Ic 'import shutil; shutil.rmtree("data")'""",
+            "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('data')\nEOF",
+            "taskset -c 0 rm -rf data",
+            "chrt -f 10 rm -rf data",
+            "doas rm -rf data",
+        ],
+    )
+    def test_autopilot_asks(self, workspace, command):
+        asked: list[str] = []
+
+        def approve(name, description, args):
+            asked.append(name)
+            return False
+
+        manager = PermissionManager(PermissionMode.TRUST, approval_callback=approve)
+        assert manager.check("shell_exec", {"command": command}) is False
+        assert asked == ["shell_exec"]
+
+
+class TestCombinedOptionForms:
+    """Second review of the item-7 fix (2026-11-23): a prefix's value option
+    inside a flag cluster (``sudo -Eu root``) and ``-c`` in a shell's flag
+    cluster or after its options (``bash -lc``)."""
+
+    @pytest.mark.parametrize(
+        ("command", "paths"),
+        [
+            ("sudo -Eu root rm -rf data", ("data",)),
+            ("sudo -iu root rm -rf data", ("data",)),
+            ("doas -nu root rm data", ("data",)),
+            ("env -iC sub rm -rf data", ("data",)),
+            ("sudo -uroot rm -rf data", ("data",)),
+            ("bash -lc 'rm -rf data'", ("data",)),
+            ("bash -ec 'rm -rf data'", ("data",)),
+            ("sh -c -- 'rm -rf data'", ("data",)),
+            ("bash -o errexit -c 'rm -rf data'", ("data",)),
+            ("bash --norc -c 'rm data'", ("data",)),
+        ],
+    )
+    def test_known_targets(self, command, paths):
+        assert scan("shell_exec", {"command": command}).paths == paths
+
+    @pytest.mark.parametrize(
+        "command",
+        ["bash script.sh -c 'rm data'", "bash -x run.sh", "bash -o c -x run.sh"],
+    )
+    def test_not_deleters(self, command):
+        assert not scan("shell_exec", {"command": command}).deletes
+
+    @pytest.mark.parametrize("command", ["sudo -Eu root rm -rf data", "bash -lc 'rm -rf data'"])
+    def test_autopilot_asks(self, workspace, command):
+        asked: list[str] = []
+
+        def approve(name, description, args):
+            asked.append(name)
+            return False
+
+        manager = PermissionManager(PermissionMode.TRUST, approval_callback=approve)
+        assert manager.check("shell_exec", {"command": command}) is False
+        assert asked == ["shell_exec"]
+
+
+class TestMoreLaunchers:
+    """Follow-up of the review (2026-11-24): launchers and deleters the
+    prefix list missed (``unshare``, ``su -c``, ``watch``, ``busybox``,
+    ``rsync --delete``, ``chroot``…), each also kept from over-detecting."""
+
+    @pytest.mark.parametrize(
+        ("command", "paths"),
+        [
+            ("unshare -r rm -rf data", ("data",)),
+            ("unshare --mount --wd sub rm data", ("data",)),
+            ("runuser -u bob -- rm -rf data", ("data",)),
+            ("runuser -l bob -c 'rm -rf data'", ("data",)),
+            ("su -c 'rm -rf data'", ("data",)),
+            ("su bob -c 'rm -rf data'", ("data",)),
+            ("su - bob -c 'rm -rf data'", ("data",)),
+            ("su -lc 'rm -rf data' bob", ("data",)),
+            ("su -s /bin/sh bob --command='rm data'", ("data",)),
+            ("pkexec rm -rf data", ("data",)),
+            ("pkexec --user root rm -rf data", ("data",)),
+            ("watch rm -rf data", ("data",)),
+            ("watch -n 5 'rm -rf data'", ("data",)),
+            ("watch -x rm data", ("data",)),
+            ("script -c 'rm -rf data' /dev/null", ("data",)),
+            ("script -qc 'rm -rf data'", ("data",)),
+            ("script out.log -c 'rm data'", ("data",)),
+            ("busybox rm -rf data", ("data",)),
+            ("toybox rm data", ("data",)),
+            ("busybox sh -c 'rm data'", ("data",)),
+            ("eatmydata rm -rf data", ("data",)),
+            ("fakeroot -- rm -rf data", ("data",)),
+            ("nohup unshare -r su -c 'rm data'", ("data",)),
+        ],
+    )
+    def test_known_targets(self, command, paths):
+        assert scan("shell_exec", {"command": command}).paths == paths
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "rsync -a --delete src/ dst/",
+            "rsync -a --del src/ dst/",
+            "rsync -av --delete-after src/ dst/",
+            "rsync -a --delete-excluded src/ dst/",
+            "rsync -a --remove-source-files src/ dst/",
+            "sudo rsync --delete a/ b/",
+            "chroot /srv/root rm -rf data",
+            "chroot --userspec=a:b /srv/root rm data",
+            "chroot /srv/root sh -c 'rm data'",
+            "nsenter -t 1 -m rm -rf data",
+        ],
+    )
+    def test_unknown_targets(self, command):
+        found = scan("shell_exec", {"command": command})
+        assert found.unresolved and not found.paths
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "su -",
+            "su bob",
+            "su -c 'ls -la' bob",
+            "runuser -l bob",
+            "runuser -u bob -- ls",
+            "pkexec --version",
+            "unshare -r id",
+            "watch ls",
+            "watch -n 1 df -h",
+            "watch -d 'git status'",
+            "script out.log",
+            "script -a out.log",
+            "script -c 'make test' out.log",
+            "busybox ls",
+            "busybox --list",
+            "toybox --help",
+            "eatmydata apt-get install x",
+            "fakeroot make",
+            "rsync -a src/ dst/",
+            "rsync -a --max-delete=5 src/ dst/",
+            "rsync -a --exclude=--delete src/ dst/",
+            "chroot /srv/root ls",
+            "chroot /srv/root",
+            "nsenter -t 1 -n ip a",
+            "echo watch rm data",
+            "grep -r 'su -c rm' .",
+        ],
+    )
+    def test_not_deleters(self, command):
+        assert not scan("shell_exec", {"command": command}).deletes
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "su -c 'rm -rf data'",
+            "watch 'rm -rf data'",
+            "busybox rm -rf data",
+            "rsync -a --delete src/ data/",
+            "chroot /srv/root rm -rf data",
+        ],
+    )
+    def test_autopilot_asks(self, workspace, command):
+        asked: list[str] = []
+
+        def approve(name, description, args):
+            asked.append(name)
+            return False
+
+        manager = PermissionManager(PermissionMode.TRUST, approval_callback=approve)
+        assert manager.check("shell_exec", {"command": command}) is False
+        assert asked == ["shell_exec"]
+
+
+class TestMoreLaunchersReview:
+    """Review of the follow-up (2026-11-24): unshare value options it read
+    as the command, ``watch -x`` (argv, not joined), rsync's deprecated
+    ``--remove-sent-files`` (rsync 3.5.1 still removes the sources), and
+    ``su root rm x`` (the words go to the user's shell, not ``rm``)."""
+
+    @pytest.mark.parametrize(
+        ("command", "paths"),
+        [
+            ("unshare --propagation private rm -rf data", ("data",)),
+            ("unshare --setgroups deny rm data", ("data",)),
+            ("unshare -l interp --monotonic 5 rm data", ("data",)),
+            ("watch -x rm 'my file'", ("my file",)),
+            ("watch -dx rm 'my file'", ("my file",)),
+            ("watch -n 1 --exec rm 'my file'", ("my file",)),
+            ("watch -n 1 rm 'my file'", ("my", "file")),
+        ],
+    )
+    def test_known_targets(self, command, paths):
+        assert scan("shell_exec", {"command": command}).paths == paths
+
+    def test_remove_sent_files_asks(self):
+        found = scan("shell_exec", {"command": "rsync -a --remove-sent-files src/ dst/"})
+        assert found.unresolved and not found.paths
+
+    @pytest.mark.parametrize("command", ["su root rm data", "su - bob rm -rf data"])
+    def test_su_words_are_shell_arguments(self, command):
+        assert not scan("shell_exec", {"command": command}).deletes

@@ -477,12 +477,6 @@
       "fingerprint": "bd71c735689de409a744bd6b9d2561c07b52b0d125194dd92dd9e9af0405f936"
     },
     {
-      "file": "r4/src/r4/chat_core/session_store.py",
-      "function": "SessionStore.save",
-      "complexity": 16,
-      "fingerprint": "aa03dcee181a1c2af13691c8747275a58e7d4f681900d98cd8b083fb34bd7092"
-    },
-    {
       "file": "r4/src/r4/companion/apply_patch.py",
       "function": "_apply_file",
       "complexity": 18,

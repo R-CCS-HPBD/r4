@@ -162,9 +162,10 @@ def _forget_profile_sessions(profile: str) -> list[CurveSession]:
 def _clear_s3cfg(profile: str) -> bool:
     """Delete ``<umrs cfg>/s3cfg_<umrs_username>``; True when there was one.
 
-    The legacy ``R4_WRITE_S3CFG=1`` login path writes the profile's storage
+    The legacy ``R4_WRITE_S3CFG=1`` login path wrote the profile's storage
     access key and secret there. Before 2026-10-21 logout left the file, so
-    the S3 secret outlived the login.
+    the S3 secret outlived the login. DEC-016 (2026-11-24) removed that write
+    leg; this cleanup stays for files an older r4 left behind.
     """
     try:
         from ..config import ProfileConfigStore

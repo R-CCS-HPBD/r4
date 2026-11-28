@@ -11,6 +11,7 @@ Covers the MCP-based knowledge verifier adapter path (TASK-045):
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -27,17 +28,19 @@ from r4_mcp.security import (
     ToolCapability,
 )
 
-# Import MCP adapter — umrs is installed editable in the venv (ADR-053);
-# no PYTHONPATH splice needed.
+# Import the MCP adapter from the umrs-r4 extension (U3 S2, ADR-117 §6);
+# CI installs umrs and umrs-r4 editable in the repo-root job.
 try:
     from umrs.knowledge.verifiers.base import Finding  # noqa: E402
-    from umrs.knowledge.verifiers.mcp_adapter import (  # noqa: E402
+    from umrs_r4.verifiers.mcp_adapter import (  # noqa: E402
         MCPVerifier,
         MCPVerifierConfig,
     )
 except ModuleNotFoundError:
+    if os.environ.get("R4_REQUIRE_UMRS_R4"):  # set by CI's umrs-r4 step: no silent skip
+        raise
     pytest.skip(
-        "umrs package not importable (submodule not checked out)",
+        "umrs or umrs-r4 not importable (submodule not checked out or not installed)",
         allow_module_level=True,
     )
 

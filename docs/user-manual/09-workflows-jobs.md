@@ -319,8 +319,7 @@ shows what that version declares; an adopted old name shows its triggers as
 disabled. A version error prints the next step (for example, a version that
 is not registered points to `r4 workflow versions NAME`).
 
-Cron scheduling uses `r4 schedule add` (see [Schedule Management](#schedule-management)
-below) — the two mechanisms are separate by design.
+The separate `r4 schedule add` command saves a cron-shaped definition in a local file; it neither schedules nor runs this workflow. See [Schedule Records](#schedule-records-local-metadata-only) for that non-executing record store.
 
 ### Monitoring Execution
 
@@ -364,11 +363,14 @@ Jobs are the individual units of work tracked by UMRS's durable job system. Work
 
 | Type | Description |
 |------|-------------|
-| `endpoint_provision` | Provision a Mini-RiVault instance |
+| `endpoint_provision` | Provision a mini-RiVault instance |
 | `index_build` | Build RAG embeddings |
-| `embedding_batch` | Batch embedding generation |
-| `pipeline_run` | Pipeline execution step |
+| `embedding_batch` | **Registered name only:** API submission is rejected because no durable dispatch backend exists |
+| `pipeline_run` | **Registered name only:** API submission is rejected because no durable dispatch backend exists |
+| `fine_tune` | **Registered name only:** API submission is rejected while its admission gate remains closed |
 | `cleanup` | Resource teardown |
+
+For implemented embedding work, use `KNOWLEDGE_EMBED` or RAG indexing; for implemented multi-step execution, use a UMRS workflow. The undispatchable names in this table are not available standalone job options.
 
 ### Job Commands
 
@@ -459,40 +461,32 @@ r4 recipe run ./my-recipe.yaml
 r4 recipe run ./my-recipe.yaml --param data_path=/projects/data.csv --param epochs=10
 ```
 
-## Schedule Management
+## Schedule Records (local metadata only)
 
-Schedule cron-based recurring job execution.
+`r4 schedule` edits cron-shaped definitions in a local JSON file. Add, pause,
+resume and remove change that metadata only: **no worker executes these
+records, and they are not synchronized to UMRS**. The names `connector_sync`,
+`recipe_run` and `maintenance` do not make those work types dispatchable.
+Execution ownership for any future scheduled lane remains an explicit design
+decision; R4 is not a second scheduler.
 
-### Listing Schedules
+### Listing Local Schedule Records
 
 ```bash
 r4 schedule list
 ```
 
-### Adding a Schedule
+### Saving a Definition
 
 ```bash
-# Schedule a daily recipe run
+# Save a cron-shaped definition; this does not launch recurring work
 r4 schedule add --name "nightly-sync" \
   --cron "0 2 * * *" \
   --job-type recipe_run \
   --param recipe=protein-analysis
-
-# Schedule a connector sync every 6 hours
-r4 schedule add --name "data-sync" \
-  --cron "0 */6 * * *" \
-  --job-type connector_sync \
-  --param source=my-source
-
-# Schedule weekly maintenance
-r4 schedule add --name "weekly-cleanup" \
-  --cron "0 0 * * 0" \
-  --job-type maintenance
 ```
 
-Job types: `connector_sync`, `recipe_run`, `maintenance`.
-
-### Pause / Resume / Remove
+### Edit Local Metadata
 
 ```bash
 r4 schedule pause <schedule-id>

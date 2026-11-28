@@ -34,11 +34,17 @@ services:
       # and refused uploaded steps, so a research loop could not run a single
       # experiment (2026-10-09). UMRS_STEP_EXECUTOR is mapped in compose.yaml
       # for both profiles.
-      # This switch is dev-only. It is ADR-074's transition switch: uploaded
-      # step code runs inside the UMRS process, for one user running their own
-      # code on throwaway state. Hardened refuses it by name until ADR-091's
-      # local podman lane.
-      UMRS_STEP_UPLOADED_CODE: ${UMRS_STEP_UPLOADED_CODE:-legacy_in_process}
+      # Uploaded step code runs in the staged podman lane on both profiles
+      # (site.yaml, ADR-091; S-D64-3, 2026-11-27), which UMRS prefers to this
+      # switch. The default is therefore `refuse`: until 2026-11-27 it was
+      # `legacy_in_process` (ADR-074's transition switch, the step inside the
+      # UMRS process). Only where the lane is off (the Docker engine,
+      # lib/steplane.sh) does an operator's explicit
+      # UMRS_STEP_UPLOADED_CODE=legacy_in_process in env/local.env still run
+      # uploaded code in-process, on this dev profile only: the hardened
+      # profile refuses it by name (tools/standalone_profile_validator.py
+      # SP-UPLOADED).
+      UMRS_STEP_UPLOADED_CODE: ${UMRS_STEP_UPLOADED_CODE:-refuse}
     ports:
       # Dev only. The sidecar trusts X-Verified-* headers without an HMAC check
       # (they are normally set by the edge), so this port lets any local process

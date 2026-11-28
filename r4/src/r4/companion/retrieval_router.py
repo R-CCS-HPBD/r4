@@ -134,8 +134,14 @@ ROUTER_MODES: tuple[str, ...] = ("off", "auto", "on")
 EXPAND_MODES: tuple[str, ...] = ("hyde", "llm_rewrite", "multi")
 EXPAND_OFF = "off"
 SESSION_ROUTER_ATTR = "_rag_router"
+#: session.metadata key of the ``/rag router`` override (read before the env).
+SESSION_ROUTER_MODE_KEY = "rag_router_mode"
 
-EMPTY_PROJECT_TTL_SEC = 600.0  # a project with nothing to search is not asked again
+#: How long a project with nothing to search is not asked again. 600 s kept
+#: skipping for ten minutes after the person uploaded documents (hunt #33,
+#: 2026-11-23); an upload from another process (``r4 rag upload``) cannot
+#: reach this router, so the window stays short.
+EMPTY_PROJECT_TTL_SEC = 60.0
 NOTE_MAX_CHARS = 300
 PARTIAL_MAX_PASSAGES = RETRIEVAL_PROFILES["small"].partial_k  # 2: the small reader's
 RETRY_MAX_WORDS = 12  # content words
@@ -187,11 +193,60 @@ _SOURCE_PATH_RE = re.compile(
 _VARIANT_LEAD_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)]|query\s*\d*\s*:)\s*", re.I)
 
 
-def router_mode() -> str:
-    """``R4_RAG_ROUTER``: off (default), auto (the classes
-    :func:`router_auto_classes` lists) or on (every class)."""
+def session_router_mode(session: Any) -> str:
+    """The session's ``/rag router`` override, or '' when it has none."""
+    metadata = getattr(session, "metadata", None)
+    raw = metadata.get(SESSION_ROUTER_MODE_KEY) if isinstance(metadata, dict) else None
+    mode = str(raw or "").strip().lower()
+    return mode if mode in ROUTER_MODES else ""
+
+
+def set_session_router_mode(session: Any, mode: str | None) -> None:
+    """Set the session's router override (``/rag router off|auto|on``);
+    ``None`` or '' drops it, so ``R4_RAG_ROUTER`` decides again."""
+    metadata = getattr(session, "metadata", None)
+    if not isinstance(metadata, dict):
+        raise ValueError("this session keeps no settings")
+    forget_empty_projects(session)
+    chosen = str(mode or "").strip().lower()
+    if not chosen:
+        metadata.pop(SESSION_ROUTER_MODE_KEY, None)
+        return
+    if chosen not in ROUTER_MODES:
+        raise ValueError(f"router mode must be one of {', '.join(ROUTER_MODES)}")
+    metadata[SESSION_ROUTER_MODE_KEY] = chosen
+
+
+def forget_empty_projects(session: Any) -> None:
+    """Ask every project again on the next turn: the session's router drops
+    its "nothing to search" marks. Only a ``/rag router`` switch calls it
+    (:func:`set_session_router_mode`); documents uploaded in this session
+    are picked up once the mark expires (:data:`EMPTY_PROJECT_TTL_SEC`)."""
+    router = getattr(session, SESSION_ROUTER_ATTR, None)
+    if isinstance(router, RetrievalRouter):
+        router.forget_empty()
+
+
+def router_mode(session: Any = None) -> str:
+    """off (default), auto (the classes :func:`router_auto_classes` lists)
+    or on (every class): the session's ``/rag router`` override first, then
+    ``R4_RAG_ROUTER``, read at call time so a switch needs no restart."""
+    override = session_router_mode(session) if session is not None else ""
+    if override:
+        return override
     raw = os.environ.get(ROUTER_ENV, "").strip().lower()
     return raw if raw in ROUTER_MODES else "off"
+
+
+def router_mode_label(session: Any = None) -> str:
+    """The mode and where it came from: ``auto (session)``,
+    ``on (R4_RAG_ROUTER)`` or ``off (default)``."""
+    if session is not None and session_router_mode(session):
+        return f"{session_router_mode(session)} (session)"
+    raw = os.environ.get(ROUTER_ENV, "").strip().lower()
+    if raw in ROUTER_MODES:
+        return f"{raw} ({ROUTER_ENV})"
+    return "off (default)"
 
 
 def router_auto_classes() -> frozenset[str]:
@@ -381,6 +436,8 @@ class RouteDecision:
         """The line the TUI shows: ``Retrieved n passages (status)``."""
         if self.action == "error":
             return f"Retrieval unavailable ({self.reason})"
+        if self.action == "skip":
+            return f"Retrieval skipped ({self.reason or 'no reason given'})"
         extras = [self.status or "unknown"]
         if self.withheld:
             extras.append(f"{self.withheld} withheld by the content scanner")
@@ -529,6 +586,13 @@ class RetrievalRouter:
         if since is not None and self._clock() - since < EMPTY_PROJECT_TTL_SEC:
             return "project had nothing to search"
         return None
+
+    def forget_empty(self, project_id: str | None = None) -> None:
+        """Drop the "nothing to search" mark of ``project_id`` (all when None)."""
+        if project_id is None:
+            self._empty_at.clear()
+        else:
+            self._empty_at.pop(project_id, None)
 
     def _call(self, queries: list[str], ask: dict[str, Any]) -> RetrieveResult:
         """One retrieve call; ``ask`` holds the project, k_max, the profile
@@ -922,10 +986,14 @@ def _session_router(session: Any) -> RetrievalRouter | None:
 
 
 def _announce(session: Any, decision: RouteDecision) -> None:
-    """``Retrieved n passages (status)`` on the event stream (TUI, transcript)."""
+    """``Retrieved n passages (status)`` on the event stream (TUI, transcript).
+
+    Only called with the router on or auto, so a skip is announced too:
+    ``Retrieval skipped (<reason>)``. Auto skipped silently before the
+    re-verification of 2026-11-23, and the person could not tell "the model
+    is too large for auto" from "retrieval is broken"."""
     if decision.action == "skip":
         logger.debug("pre-retrieval skipped: %s", decision.reason)
-        return
     emit = getattr(getattr(session, "agent", None), "_emit", None)
     if not callable(emit):
         return
@@ -939,7 +1007,7 @@ def route_turn_decision(
 ) -> RouteDecision:
     """The router's decision for this session's current turn (no event)."""
     shown = user_message if question is None else question
-    mode = router_mode()
+    mode = router_mode(session)
     router = _session_router(session) if mode != "off" and not knowledge_off() else None
     if router is None:
         return RouteDecision(message=shown, action="skip", reason="router off or no retrieve verb")
@@ -981,7 +1049,7 @@ def route_session_turn(
     shown = user_message if question is None else question
     if knowledge_off():
         return shown
-    if router_mode() == "off":
+    if router_mode(session) == "off":
         announce_session_scale(session)
         return shown
     try:
@@ -1006,6 +1074,7 @@ __all__ = [
     "bound_queries",
     "content_tokens",
     "expand_mode",
+    "forget_empty_projects",
     "expansion_mode_for",
     "expansion_variants",
     "focus_query",
@@ -1020,6 +1089,9 @@ __all__ = [
     "route_turn_decision",
     "router_auto_classes",
     "router_mode",
+    "router_mode_label",
+    "session_router_mode",
+    "set_session_router_mode",
     "session_chat",
     "skip_reason",
 ]

@@ -84,6 +84,11 @@ class _Client(SimpleNamespace):
 @pytest.fixture
 def world(monkeypatch, tmp_path):
     """Scripted turns, the loop's real gate lane, runs under tmp_path."""
+    return make_world(monkeypatch, tmp_path)
+
+
+def make_world(monkeypatch, tmp_path) -> dict[str, Any]:
+    """The ``world`` fixture's body (``test_loop_publication`` reuses it)."""
     monkeypatch.setattr(team_service, "TEAM_RUNS_DIR", tmp_path / "runs")
     from r4.companion import knowledge_write_gate
 

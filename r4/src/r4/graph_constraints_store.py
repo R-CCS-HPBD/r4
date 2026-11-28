@@ -6,7 +6,9 @@ Companion ``knowledge_query`` fallback chain. Studio/ACP session constraints
 (in-memory on the client) still win over this file; explicit per-call
 arguments win over everything.
 
-File: ``~/.config/r4/knowledge_graph_constraints.json``
+File: ``<config home>/knowledge_graph_constraints.json`` (``$R4_CONFIG_HOME``,
+else ``$XDG_CONFIG_HOME/r4``, else ``~/.config/r4``; it ignored the XDG home
+until 2026-11-23).
 
 Shape::
 
@@ -27,8 +29,10 @@ logger = logging.getLogger(__name__)
 
 def default_constraints_path() -> Path:
     """Constraints file location ($R4_STATE_DIR override for tests)."""
+    from .config import _resolve_config_dir
+
     state_dir = os.environ.get("R4_STATE_DIR")
-    root = Path(state_dir) if state_dir else Path.home() / ".config" / "r4"
+    root = Path(state_dir) if state_dir else _resolve_config_dir()
     return root / "knowledge_graph_constraints.json"
 
 

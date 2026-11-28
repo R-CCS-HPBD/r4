@@ -1,0 +1,9 @@
+ NEEDS YOU (1)
+   ? job job-5             overwrite the checkpoint?    step-4                5s
+ RUNNING (1)
+   ▶ teamup teamup-0       ⠋ ?                          this session         10m
+     ⤷ role-1              ⠋ ?                                             9m00s
+       ⤷ agent-2           ⠋ ?                                             8m00s
+         ▶ wf workflow-3   ⠋ ?                                             7m00s
+           ⠋ step-4        ?                                               6m00s
+       ▣ job extra         ⠋                                                 30s

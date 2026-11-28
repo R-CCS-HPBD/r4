@@ -1,0 +1,28 @@
+ example · fit residuals                                                                                            idle
+ › fit the residuals [picks.csv]
+   · context: 3 passages · skills code, residual-report · 31/125 tools
+   ∴ thought 0.9s
+   ✓ 5 tools · 1 list · 2 reads · 1 command · 1 edit (+12 −3)
+   ✗ read_file data/missing.csv — file not found
+   ⤷ reviewer ✓ 2.1s · 3 tools — "no outliers above 3 sigma"
+   Fit result
+   The linear fit gives rms = 0.213 s over 40 picks [S1]. See fit_out/report.md and the ak135 model.
+
+   ┌───────────┬───────┐
+   │ param     │ value │
+   ├───────────┼───────┤
+   │ slope     │ 0.37  │
+   │ intercept │ 12.0  │
+   └───────────┴───────┘
+
+   python
+   │ import numpy as np
+   │ slope, icpt = np.polyfit(x, t, 1)
+   │ residuals = t - (slope * x + icpt)  # one residual per pick, in seconds, kept for the histogram and the per-statio
+   │ ↪ n report
+   • residuals look gaussian
+   • no station is more than 3 sigma away from the fit, so no pick was removed before the second pass
+   ▤ fit_out/residuals.png · figure
+   └ ✓ 6.7s · 6 tools, 1 failed · 23.0k tok · $0.012 · cited 1
+ › Message R4…
+ glm-5.3 · chat · ctx 18%                                                                              ^T tasks · ? help

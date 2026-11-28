@@ -15,7 +15,7 @@
 #                     maintainer (a warning says why).
 #   OUT_DIR           where the umrs patch goes (uploaded as an artifact)
 #
-# Never pushes to main or to UMRS-org ai4s-platform: the parent change goes to
+# Never pushes to main or to UMRS-org main: the parent change goes to
 # BRANCH and a PR, the umrs commit (with a token) to the umrs branch BRANCH.
 # Tokens travel in an env-scoped git header (GIT_CONFIG_*), never in a URL,
 # argv or .git/config (the checkout does not persist credentials).
@@ -93,7 +93,7 @@ maintainer_legs() {
   echo "### Maintainer legs"
   echo "- CI has not run on this PR (a PR opened by GITHUB_TOKEN starts no workflows): push to the branch, or close and reopen it."
   case "$1" in
-    pushed) echo "- The umrs half is on UMRS-org branch \`${BRANCH}\`. Before merging, put it on ai4s-platform (lineage check): \`git -C umrs fetch upstream ${BRANCH} && git -C umrs push upstream FETCH_HEAD:ai4s-platform && git -C umrs push origin FETCH_HEAD:ai4s-platform\`." ;;
+    pushed) echo "- The umrs half is on UMRS-org branch \`${BRANCH}\`. Before merging, put it on main (lineage check): \`git -C umrs fetch upstream ${BRANCH} && git -C umrs push upstream FETCH_HEAD:ai4s-platform && git -C umrs push origin FETCH_HEAD:ai4s-platform\`." ;;
     patch) echo "- The umrs half (umrs/src/uv.lock, umrs/docker/server-image/) is NOT in this PR: no UMRS_LOCK_PUSH_TOKEN, or its push failed (run log). Until it is, the lock check fails (server-image lock vs uv.lock). Download the \`umrs-refresh-patch\` artifact of the run, then: \`git -C umrs checkout ai4s-platform && git -C umrs am <patch> && git -C umrs push upstream HEAD:ai4s-platform && git -C umrs push origin HEAD:ai4s-platform\`; \`git checkout ${BRANCH} && git add umrs && git commit -m 'chore(deps): bump umrs to the refreshed locks' && git push\`." ;;
     patch-only) echo "- Only the umrs half moved, so there is no parent branch or PR. Download the \`umrs-refresh-patch\` artifact of the run, then: \`git -C umrs checkout ai4s-platform && git -C umrs am <patch> && git -C umrs push upstream HEAD:ai4s-platform && git -C umrs push origin HEAD:ai4s-platform\`; on a new branch from main: \`git add umrs && git commit -m 'chore(deps): bump umrs to the refreshed locks'\`, push it and open a PR." ;;
     *) echo "- No umrs change." ;;

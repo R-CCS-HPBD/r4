@@ -1,6 +1,6 @@
 # ADR-090: Stand-alone deployment — the whole platform on one host, as a site and not a second product line
 
-**Status:** Proposed (2026-10-08; maintainer request 2026-10-07, decisions D-2, D-3, D-6, D-7, D-8 answered by the maintainer 2026-10-07/08 and recorded verbatim below — acceptance is the maintainer's)
+**Status:** Accepted (2026-11-24, maintainer delegation "I accept all"; dual-mode frame; see decisions-2026-11-24.md). Was: Proposed (2026-10-08; maintainer request 2026-10-07, decisions D-2, D-3, D-6, D-7, D-8 answered by the maintainer 2026-10-07/08 and recorded verbatim below)
 **Date:** 2026-10-08
 **Relates to:** new gap row D-62 (stand-alone deployment mode), D-63 (model-backend selection seam), D-64 (local execution venue parity). Advances D-07, D-09, D-12, D-16, D-25, D-37, D-47, D-50, D-51. Binds against ADR-004 (execution authority), ADR-008 (site-config env overlay), ADR-055 (SeaweedFS), ADR-059 (dual transport + UMRS edge), ADR-062 (model locality), ADR-068 (one internal inference API), ADR-070 (Hatch/Hatchling names), ADR-074 (uploaded step code), ADR-075 (venue is the user's choice), ADR-083 (embedding spaces). Plan: standalone-deployment-plan-2026-10-08.md.
 
@@ -121,6 +121,14 @@ The stack boots and `r4 chat` works end to end on macOS (plan §3g): all five co
 
   It is a test, not a registered validator. The validator stays WS-05's, under CONSTITUTION §5.2
   review.
+  *(2026-11-24, S-D62-2: the validator exists. `tools/standalone_profile_validator.py` is
+  registered hard-fail in `tools/enforcement_maturity_scorer.py` (CONSTITUTION §7 N=25), covers
+  the three deploy profiles of DEC-090 (P1, P2 `site.hpc.yaml`, P3 front site + env), refuses by
+  rule name (`SP-AUTH`, `SP-DEV-AUTH`, `SP-ZMQ`, `SP-GATEWAY`, `SP-UPLOADED`, `SP-EXECUTOR`,
+  `SP-SECRET`, `SP-PROFILE`, `SP-SITE`, `SP-MISSING`), and `standalone.sh preflight` (hence `up`,
+  `bootstrap`, `quickstart`) runs it over the overlays as the host composes them, `env/local.env`
+  and the shell included. Not yet wired as a separate step in `scripts/ci-lint-local.sh` or
+  `ci.yaml`; CI runs it through `tests/test_standalone_profile_validator.py`.)*
 - **Every value a profile sets must reach a container or the script.** `--env-file` only
   interpolates `${...}`, so a value not mapped in compose is decorative. T0 found:
   - the dev step settings (now delivered);
@@ -133,6 +141,10 @@ The stack boots and `r4 chat` works end to end on macOS (plan §3g): all five co
   The two hardened lines are now comments that state what happens. Mapping the sandbox knob
   needs the podman socket in the umrs container (WS-08); without it every embed fails, by design.
   STATE `DEPLOY-20261009-001`.
+  *(2026-11-27, S-D64-3:)* the rootless podman socket and an identical-path step root are now
+  mounted into the umrs container (`deploy/standalone/lib/steplane.sh`, ADR-091 note). Uploaded
+  step code runs in the staged podman lane on both profiles, and `UMRS_STEP_UPLOADED_CODE` is no
+  longer set by any shipped profile. The embedding-sandbox knob is still unmapped.
 
 ## Rollout-status (2026-10-12) — what ADR-093 changed on the stand-alone stack
 
@@ -152,3 +164,7 @@ The stack boots and `r4 chat` works end to end on macOS (plan §3g): all five co
   - a bundle carries every artifact.
 - **Bundle signing:** `bootstrap` now generates `UMRS_SECRET_KEY` and adds it to an existing secrets file. Before 2026-10-12 no stand-alone export could be signed.
 - **The profile defaults** that ADR-093 Phase 9 settled: γ 0.015, lexical inclusion at the site default, `fixed-v0` chunks (`sent-v1` opt-in, eval Phase 14).
+
+## Acceptance note (2026-11-24)
+
+Accepted with a dual-mode note (DEC-090). Stand-alone is the smallest of three supported deploy profiles built from one code base: **P1** stand-alone; **P2** stand-alone plus the user's own Slurm cluster as a `site.yaml` overlay (`scheduler.kind: slurm-remote`, the existing SSH step lane; slice S-D62-4); **P3** an institutional front with HPC venues — the hosted fleet is a P3 instance whose site files live in r4-ops. D-1..D-9 stand unchanged. Plan answers: §7.1 a production-class `standalone` envelope in the runtime support matrix (stage (i) only); §7.3 client storage-credential switches removed (DEC-016); §7.5/§7.9 default model stays `llama3.2:3b` with the floors `preflight.sh` enforces. CI: a dedicated GitHub-hosted workflow (docker and podman) exported with the public distribution. Uploaded step code runs in the new ADR-091 staged podman lane on opt-in sites. On a single host, `local` and `frontend` session venues collapse onto the existing `frontend_podman` venue (this replaces the separate ADR-075 addendum the plan asked for). D-3's "one seam is not yet true" closes through one gated registry resolver; `UMRS_AGENT_LITELLM_URL` becomes the single declared, gated, deprecated exception (DEC-063).

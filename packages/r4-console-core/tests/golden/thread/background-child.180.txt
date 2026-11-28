@@ -1,0 +1,8 @@
+ example › fit residuals › teamup paper-review › experiment                                                                                                  4 running · 1 needs you
+ › run the fit on the full array
+   ✓ write_file fit_array.sh · +18 −0 · 1.0s
+   ⠋ shell_exec sbatch fit_array.sh                                                               2m12s
+ ⠋ shell_exec sbatch fit_array.sh · 2m58s · esc esc stop
+ ? from reviewer › write_file results/fit.md — ^G to answer
+   read-only child · esc back
+ glm-5.3 · autopilot · ctx 22%                                                                                                                                                ? help

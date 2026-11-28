@@ -12,9 +12,16 @@
  *   bun scripts/run-tests.ts tests/a.test.ts # named files: one process, as `bun test`
  *   R4_TEST_BATCH_SIZE=30 bun scripts/run-tests.ts
  *   R4_TEST_CONCURRENCY=2 R4_TEST_BATCH_SIZE=20 bun scripts/run-tests.ts  # CI (2026-11-03)
+ *
+ * Temp files (2026-11-23): every batch runs with TMPDIR set to one per-run
+ * root (<tmpdir>/r4-tui-test-run-XXXXXX), removed when the run ends, fails or
+ * is interrupted (SIGINT/SIGTERM/SIGHUP also stop the batches). Whatever a
+ * test or the bridge it spawns leaves in tmpdir() goes with it: /tmp ran
+ * out of inodes on 2026-11-23 with 68,830 leaked r4-tui-test-home-* bases.
  */
 
-import { readdirSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -58,6 +65,35 @@ function concurrency(): number {
 
 type BatchResult = { code: number; text: string; out: string };
 
+/** The per-run TMPDIR handed to every batch, and the batches still running. */
+const RUN_ROOT = mkdtempSync(join(tmpdir(), "r4-tui-test-run-"));
+const running = new Set<ReturnType<typeof Bun.spawn>>();
+
+function removeRunRoot(): void {
+  try {
+    rmSync(RUN_ROOT, { recursive: true, force: true });
+  } catch {
+    /* best effort */
+  }
+}
+
+const SIGNAL_CODES = [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+  ["SIGHUP", 129],
+] as const;
+
+/** Interrupted: stop the batches, remove the run root, exit 128+n. */
+function installInterruptCleanup(): void {
+  for (const [signal, code] of SIGNAL_CODES) {
+    process.on(signal, () => {
+      for (const proc of running) proc.kill("SIGKILL");
+      removeRunRoot();
+      process.exit(code);
+    });
+  }
+}
+
 async function drain(stream: ReadableStream<Uint8Array>, echo: boolean): Promise<string> {
   const chunks: string[] = [];
   const decoder = new TextDecoder();
@@ -73,9 +109,12 @@ async function drain(stream: ReadableStream<Uint8Array>, echo: boolean): Promise
 async function runBatch(files: string[], live = true): Promise<BatchResult> {
   const proc = Bun.spawn(["bun", ...BUN_ARGS, ...files], {
     cwd: ROOT,
+    env: { ...process.env, TMPDIR: RUN_ROOT },
     stdout: live ? "inherit" : "pipe",
     stderr: "pipe",
   });
+  running.add(proc);
+  void proc.exited.then(() => running.delete(proc));
   // bun prints results and the summary on stderr: keep a copy for the counts.
   const stdout = live ? Promise.resolve("") : drain(proc.stdout as ReadableStream<Uint8Array>, false);
   const [text, out] = await Promise.all([drain(proc.stderr, live), stdout]);
@@ -126,4 +165,11 @@ async function main(): Promise<number> {
   return failedBatches > 0 ? 1 : 0;
 }
 
-process.exit(await main());
+installInterruptCleanup();
+let exitCode = 1;
+try {
+  exitCode = await main();
+} finally {
+  removeRunRoot();
+}
+process.exit(exitCode);

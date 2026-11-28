@@ -35,6 +35,7 @@ r4/tests/test_team_bench.py
 # --- Non-packaged script targets (added 2026-10-09).
 mcp-servers/tests/test_default_packages_source_resolution.py  # hatch-registry/packages/<hyphenated>/server.py — standalone package scripts, no dotted-import route
 mcp-servers/tests/test_knowledge_tools_search_query.py  # same class as the source-resolution test above (C-3a, 2026-10-19)
+mcp-servers/tests/test_platform_tools_list_models.py  # same class: hatch-registry/packages/platform-tools/server.py, no dotted-import route (tutorial dry run 2026-11-23)
 
 # --- ADR-093 retrieval eval harness (added 2026-10-10): benchmarks/retrieval/
 # is a script tree (run.py imports arms, backends, scifact... as bare siblings),

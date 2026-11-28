@@ -75,3 +75,7 @@ Design suggestion 6 is adopted as the profile contract. Five named profiles:
   named-construction-failure instead of ImportError smudge); the dead
   render path in `slurm_script.py` is deleted in the cleanup wave after
   one release of refusal.
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.1 SH-D4, SH-D6):* Sandbox isolation on session hosts is a reported tier, not an assumption ([ADR-098](098-session-and-mcp-hosts.md) D-7): each host reports `runtime: crun|runsc` and `egress: nft|squid-only`; the privileged nft/runsc helper is optional; a sensitive project lands only on an `egress=nft` host or a front tier the site declares, else it is refused by name. The `mcp-trusted` profile gets its executor through ADR-098 D-10: the `MCP_SERVER` manifest is validated fail-closed and egress and mounts are exactly as declared. Status unchanged.

@@ -1,5 +1,5 @@
 /**
- * A3 — shared prompt history (~/.config/r4/prompt-history.jsonl, cap 50,
+ * A3 — shared prompt history (<config home>/prompt-history.jsonl, cap 50,
  * dedup, tmp+rename atomic write). One file across all r4 surfaces: console
  * (v3), companion TUI (tui-js), VS Code webview (this module). Semantics
  * mirrored verbatim from packages/r4-tui-v3/src/lib/prompt-history.ts, so a
@@ -7,8 +7,9 @@
  * imports so the unit test can load it directly.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join as joinPath } from "node:path";
+
+import { configHome } from "./config-home";
 
 export const PROMPT_HISTORY_LIMIT = 50;
 
@@ -18,7 +19,7 @@ let cached: State | null = null;
 let cachedPath: string | null = null;
 
 export function promptHistoryPath(): string {
-  const home = process.env.R4_CONFIG_HOME || joinPath(homedir(), ".config", "r4");
+  const home = configHome();
   mkdirSync(home, { recursive: true });
   return joinPath(home, "prompt-history.jsonl");
 }

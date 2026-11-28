@@ -1,0 +1,27 @@
+{
+  "//": "One project for src, tests and the build config. src imports @r4/console-ui through src/ui.ts only (relative path, no workspace link); `paths` makes that package's `react` imports resolve to this package's copy, as vite.config.ts `resolve.dedupe` does at build and test time.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedIndexedAccess": false,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "react": ["./node_modules/@types/react/index.d.ts"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "react-dom": ["./node_modules/@types/react-dom/index.d.ts"],
+      "react-dom/*": ["./node_modules/@types/react-dom/*"]
+    }
+  },
+  "include": ["src/**/*", "tests/**/*", "vite.config.ts", "csp.ts"],
+  "exclude": ["node_modules", "dist"]
+}

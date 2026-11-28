@@ -276,6 +276,7 @@ python tools/dto_equivalence_check.py
 After deployment config changes:
 ```bash
 python tools/config_drift_validator.py
+python tools/standalone_profile_validator.py   # deploy profiles P1/P2/P3 (S-D62-2)
 ```
 
 Full enforcement regression:
@@ -290,7 +291,8 @@ python tools/enforcement_maturity_scorer.py
 Expected scorecard: `A:<N> B:0 C:0 D:0` — read N from
 `tools/enforcement_maturity_scorer.py` output; the registry count changes when
 validators are added, and this line must be updated in the same commit.
-(N=24, 390 tests, on 2026-09-22.) Exemptions are governed by
+(N=25, 455 tests, on 2026-11-24: S-D62-2 registered
+`tools/standalone_profile_validator.py`; N=24, 390 tests, on 2026-09-22.) Exemptions are governed by
 `tools/exemption_governance_validator.py`.
 
 umrs changes are gated on the files that changed BETWEEN the two submodule

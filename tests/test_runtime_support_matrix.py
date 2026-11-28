@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from tools.runtime_support_matrix import (
     ACCEPTED_SUPPORT_LEVELS,
+    MatrixEntry,
     evaluate_composition,
     load_matrix,
     validate_default_matrix,
@@ -14,7 +15,7 @@ from tools.runtime_support_matrix import (
 def test_default_matrix_has_blessed_envelopes() -> None:
     matrix_data = load_matrix()
 
-    assert matrix_data["blessed_envelopes"] == ["hpc", "k8s", "dev-server"]
+    assert matrix_data["blessed_envelopes"] == ["hpc", "k8s", "dev-server", "standalone"]
 
 
 def test_default_matrix_validates_without_findings() -> None:
@@ -104,3 +105,48 @@ def test_experimental_hybrid_composition_rejected() -> None:
     assert decision.accepted is False
     assert decision.support_level == "experimental"
     assert decision.entry_ids == ["hybrid-slurm-wrapper"]
+
+
+def _standalone_entries() -> list[MatrixEntry]:
+    report = validate_default_matrix()
+    return [entry for entry in report.entries if entry.envelope == "standalone"]
+
+
+def test_standalone_envelope_is_blessed() -> None:
+    """DEC-090-ENV (decisions-2026-11-24): the hardened stand-alone profile is
+    a production-class envelope; the dev profile stays under dev-server."""
+    report = validate_default_matrix()
+
+    assert "standalone" in report.blessed_envelopes
+    assert [entry.id for entry in _standalone_entries()] == ["standalone-hardened"]
+
+
+def test_standalone_hardened_entry_is_supported_production_shape() -> None:
+    entry = _standalone_entries()[0]
+
+    assert (entry.support_level, entry.execution_authority, entry.gateway) == (
+        "supported",
+        "compose",
+        "nginx-sidecar",
+    )
+    assert entry.readiness_gate and "stage (i)" in entry.validation
+
+
+def test_standalone_hardened_composition_accepted() -> None:
+    report = validate_default_matrix()
+    decision = evaluate_composition(
+        {"envelope": "standalone", "profile": "standalone-hardened"}, report.entries
+    )
+
+    assert decision.accepted is True
+    assert decision.support_level == "supported"
+    assert decision.entry_ids == ["standalone-hardened"]
+
+
+def test_unknown_envelope_still_rejected() -> None:
+    matrix_data = load_matrix()
+    matrix_data["blessed_envelopes"] = [*matrix_data["blessed_envelopes"], "laptop"]
+
+    report = validate_matrix_data(matrix_data)
+
+    assert any("invalid blessed envelope" in finding.message for finding in report.findings)

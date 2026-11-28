@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Glossary — Canonical Terminology · R4 + UMRS documentation manual"><title>Glossary — Canonical Terminology · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" aria-current="page" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../concepts/index.html" data-i18n-section="concepts">Concepts &amp; architecture</a><span>›</span><span lang="en">Glossary — Canonical Terminology</span></nav><div class="source-note"><a href="../../docs/architecture/design/glossary.md"><span data-i18n="source.original">Original source</span>: docs/architecture/design/glossary.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>Glossary — Canonical Terminology</h1><blockquote>
+<p><strong>Purpose:</strong> One meaning per term across all documentation.
+<strong>Last updated:</strong> 2026-09-22 (rewritten from <a href="platform.html">the design</a>; implementation-side terms kept where code still uses them).
+Naming decisions still pending (expansions of R4 and UMRS) are gap row D-53.</p>
+</blockquote>
+<h2 id="design-terms">Design terms</h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning in this project</th>
+<th>Today in the tree</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>R4</strong></td>
+<td>The researcher-facing layer: console (TUI), agent harness, skills, context control, multi-agent teams, local/remote session control, project and workflow management, the autonomous research loop.</td>
+<td><code>r4/</code>, <code>packages/r4-tui-v3/</code>. The earlier tagline &quot;___ are for ___&quot; is legacy.</td>
+</tr>
+<tr>
+<td><strong>UMRS</strong></td>
+<td>The infrastructure backbone: accounts, secure transfer, workflow-job and agent-session scheduling, self-deployed models, sandboxing, storage, MCP registry.</td>
+<td><code>umrs/</code> submodule; expanded as &quot;Unified Multimodal Retrieval System&quot; in its README.</td>
+</tr>
+<tr>
+<td><strong>Scientific Catalog</strong></td>
+<td>Portable, versioned bundle of a domain's or project's knowledge: materials, RAG/vector index, knowledge graph, skills, MCP definitions, metadata (domain, contributors, version, provenance, licence).</td>
+<td>The object exists since 2026-09-22 (<code>/umrs/scientific-catalogs</code>, <code>r4 catalog</code>); loop wiring and bundle v2 are open (gap D-39, Partial; corrected 2026-10-18 from &quot;not one object yet&quot;). Its contents live in the knowledge spine, the <code>.kb</code> bundle, the skills and MCP registries. Do not confuse with the <strong>data catalog</strong> below.</td>
+</tr>
+<tr>
+<td><strong>Knowledge graph (KG)</strong></td>
+<td>Structured store of entities, relationships, procedures, results and provenance inside a catalog; grows semi-automatically from the loop and from conversations, by proposal.</td>
+<td>Postgres tables <code>knowledge_nodes</code> / <code>knowledge_edges</code> with <code>graph_id</code>, registry <code>knowledge_graphs</code> (migration 0069), ontology registry (0091), proposals (0069).</td>
+</tr>
+<tr>
+<td><strong>RAG / vector DB</strong></td>
+<td>Retrieval-augmented generation over embedded materials; supplies passages to the model's context.</td>
+<td>Postgres + pgvector (<code>knowledge_node_embeddings</code>, <code>memory_vectors</code>), retrieval facade in <code>umrs/src/umrs/api/rag_service.py</code>.</td>
+</tr>
+<tr>
+<td><strong>Skill</strong></td>
+<td>Reusable, versioned procedure an agent loads to perform a standard task correctly; part of the catalog.</td>
+<td>Agent Skills <code>SKILL.md</code> directories (builtin, user, project) + UMRS skill registry.</td>
+</tr>
+<tr>
+<td><strong>MCP / custom MCP server</strong></td>
+<td>Model Context Protocol; a custom server wraps a group's dedicated tool so agents can call it.</td>
+<td><code>umrs/src/umrs/mcp/</code> registry, <code>mcp-servers/</code>, <code>r4/src/r4/mcp.py</code>.</td>
+</tr>
+<tr>
+<td><strong>Hatch / Hatchling</strong></td>
+<td>Hatch: framework for building and publishing MCP servers (package format <code>hatch.json</code> + <code>server.py</code>). Hatchling: runtime that discovers, pulls and runs them.</td>
+<td><code>r4 mcp hatch …</code>, <code>r4/src/r4/integrations/hatchling.py</code>, <code>mcp-servers/hatch-registry/</code>.</td>
+</tr>
+<tr>
+<td><strong>mini-RiVault</strong></td>
+<td>The one sandbox type: a firewalled Podman container in which UMRS runs every job, agent session and model server. Identifier form: <code>mini-rivault</code> (paths, env <code>RIVAULT_*</code>).</td>
+<td>Compute: podman-compose stack under Slurm (<code>umrs/src/umrs/mini-rivault-llm/</code>); remote sessions: rootless Podman on the front-end (<code>umrs/src/umrs/venues/</code>). Gap D-12 lists workloads still outside a sandbox.</td>
+</tr>
+<tr>
+<td><strong>Sandbox profile</strong></td>
+<td>Named mini-RiVault configuration (gpu-job, cpu-agent, model-server, embedding-job, mcp-trusted) with declared egress allowlist and mounts.</td>
+<td>Not yet a contract (gap D-13); today compose profiles + tenant tiers + EgressGuard.</td>
+</tr>
+<tr>
+<td><strong>Autonomous research / engineering loop</strong></td>
+<td>R4's plan → execute → observe → update-catalog cycle that pauses for the scientist and ends in a paper or product.</td>
+<td>Server-hosted engine <code>umrs/src/umrs/knowledge/loop.py</code> as job kind <code>research_loop_job</code> (ADR-036); client-side trackers still present (gap D-32).</td>
+</tr>
+<tr>
+<td><strong>Multi-agent team-up</strong></td>
+<td>Several role-specialised agents (planner, experimenter, analyst, reviewer) composed by R4 for one task.</td>
+<td>Team Engine SPI (ADR-020) is the seam; several older mechanisms coexist (gap D-29).</td>
+</tr>
+<tr>
+<td><strong>Context control</strong></td>
+<td>R4's management of what enters the model context: retrieval, history, project state, token budget.</td>
+<td><code>r4/src/r4/companion/context.py</code>, <code>context_budget.py</code>.</td>
+</tr>
+<tr>
+<td><strong>Remote agent session</strong></td>
+<td>An R4 agent session scheduled by UMRS on the front-end (or a CPU-only server), attachable from the console.</td>
+<td>&quot;frontend venue&quot;, job kind <code>frontend_session</code> (ADR-046).</td>
+</tr>
+<tr>
+<td><strong>Venue</strong></td>
+<td>Where an agent session or loop runs: <code>frontend</code> or <code>cluster:&lt;name&gt;</code> today; <code>cpu:&lt;host&gt;</code> and trusted host are design targets.</td>
+<td><code>umrs/src/umrs/venues/</code>, <code>research_loop_job.venue</code>.</td>
+</tr>
+<tr>
+<td><strong>Workflow</strong></td>
+<td>A multi-step, schedulable unit of work defined in R4 and executed by UMRS on a cluster.</td>
+<td>Workflow schema 2.0.0 (<code>umrs/src/umrs/workflow/models.py</code>); <code>r4 workflow</code>.</td>
+</tr>
+<tr>
+<td><strong>Job / Attempt / Commit pointer</strong></td>
+<td>Job = immutable intent; Attempt = one execution try; commit pointer = which attempt's outputs are current.</td>
+<td><code>umrs/src/umrs/jobs/</code> (ADR-002).</td>
+</tr>
+<tr>
+<td><strong>Execution authority</strong></td>
+<td>The one scheduler a job is bound to for life: <code>slurm</code>, <code>k8s</code> or <code>compose</code> (single-host Podman/Docker).</td>
+<td>ADR-004.</td>
+</tr>
+<tr>
+<td><strong>ZeroMQ / CurveZMQ / ZAP</strong></td>
+<td>Messaging library, its Curve25519 encryption, and its authentication protocol; the design's only client–server transport.</td>
+<td><code>umrs/src/umrs/core/</code> (<code>MessageQueue</code>, <code>zmq_security</code>, <code>session_curve_provider</code>); today one of two transports (gap D-01).</td>
+</tr>
+<tr>
+<td><strong>Gateway (edge)</strong></td>
+<td>Today's authentication and routing edge in front of UMRS: NGINX + auth sidecar, routes <code>/gw/*</code>, JWT validation, rate limits, X-Accel downloads. Not a design component; its future is gap D-02.</td>
+<td><code>gateway/</code>.</td>
+</tr>
+<tr>
+<td><strong>S3 buckets</strong></td>
+<td>Object storage for raw and processed data, addressed by project, written only through UMRS.</td>
+<td>SeaweedFS on umrs-front (ADR-055), MinIO elsewhere; per-user <code>s3cfg</code> delivery is gap D-16.</td>
+</tr>
+<tr>
+<td><strong>Postgres + pgvector</strong></td>
+<td>Relational store and vector index: jobs, projects, knowledge graph, vectors, sessions, trust, grants, audit.</td>
+<td><code>umrs/src/umrs/migrations/</code> (0001–0100).</td>
+</tr>
+<tr>
+<td><strong>Front-end server</strong></td>
+<td>The cluster's login/gateway host where the UMRS server runs and remote sessions are placed.</td>
+<td><code>data0</code> (profile <code>umrs-front</code>), RCCS login node (<code>rccs-cloud</code>).</td>
+</tr>
+<tr>
+<td><strong>Trusted dedicated server</strong></td>
+<td>A host authorised to run MCP servers bound to robots, instruments or restricted systems.</td>
+<td>Design target (gap D-49).</td>
+</tr>
+<tr>
+<td><strong>Catalog export / bundle</strong></td>
+<td>Self-contained, signed archive of a catalog for import into another installation.</td>
+<td><code>r4-kb</code> v1.2 (<code>umrs/src/umrs/knowledge/bundle_export.py</code>); the full catalog bundle is gap D-40.</td>
+</tr>
+<tr>
+<td><strong>Proposal (knowledge)</strong></td>
+<td>A staged graph-extension the agent asks the scientist to approve; only the decision authorises mutation.</td>
+<td><code>knowledge_graph_propose</code> / <code>knowledge_graph_decide</code>, migration 0069.</td>
+</tr>
+<tr>
+<td><strong>Maturity stage</strong></td>
+<td>Bootstrapped → Learning → Competent → Autonomous: how much the loop asks versus proceeds.</td>
+<td>Not modelled yet (gap D-33).</td>
+</tr>
+</tbody>
+</table>
+<h2 id="implementation-side-terms-still-in-use">Implementation-side terms still in use</h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Data catalog</strong></td>
+<td>Per-project index of uploaded objects with summaries, tags and modality (<code>catalog_objects</code>); the console <code>/catalog</code> asset index reads it. Not the Scientific Catalog.</td>
+<td><code>umrs/src/umrs/data_catalog/</code>, <code>/umrs/catalog</code>, ADR-011</td>
+</tr>
+<tr>
+<td><strong>Knowledge spine (RC1)</strong></td>
+<td>UMRS-owned knowledge modules: scientific memory, knowledge model, graph API, experiment registry, evidence, search, embeddings.</td>
+<td><code>umrs/src/umrs/{scientific_memory,knowledge_model,knowledge_graph_api,experiment_registry,evidence,search_api,embeddings_api}</code></td>
+</tr>
+<tr>
+<td><strong>Companion</strong></td>
+<td>The R4 agent process (harness + session) behind the console and the REPL.</td>
+<td><code>r4/src/r4/companion/</code></td>
+</tr>
+<tr>
+<td><strong>Bridge (protocol v1)</strong></td>
+<td>JSONL JSON-RPC between the console and the companion.</td>
+<td><code>packages/r4-tui-v3/src/bridge/</code>, <code>r4/src/r4/companion/ui/</code></td>
+</tr>
+<tr>
+<td><strong>ACP</strong></td>
+<td>Agent Client Protocol adapter so editors attach <code>r4 acp</code>.</td>
+<td><code>r4/src/r4/acp.py</code> (ADR-042)</td>
+</tr>
+<tr>
+<td><strong>EgressGuard</strong></td>
+<td>Deny-by-default outbound proxy with allowlists, scanning and audit for sandboxes that may talk out.</td>
+<td><code>umrs/src/umrs/security/</code>, <code>mcp-servers/src/r4_mcp/egress_guard.py</code> (ADR-015, ADR-040)</td>
+</tr>
+<tr>
+<td><strong>Tier (system / project / user)</strong></td>
+<td>Ownership and egress class of a provisioned endpoint.</td>
+<td><code>umrs/src/umrs/tenants/</code> (experimental), endpoint provisioning</td>
+</tr>
+<tr>
+<td><strong>A2L</strong></td>
+<td>Conservation domain for artifact identities, lineage edges, annotations and decisions keyed by job/attempt.</td>
+<td><code>umrs/src/umrs/a2l/</code> (ADR-034)</td>
+</tr>
+<tr>
+<td><strong>companion_trust</strong></td>
+<td>Server-side per-scope trust allowlist for autopilot.</td>
+<td><code>umrs/src/umrs/companion_trust/</code> (ADR-035)</td>
+</tr>
+<tr>
+<td><strong>Asset grant</strong></td>
+<td>Version-pinned cross-project read sharing of catalog assets.</td>
+<td><code>umrs/src/umrs/grants/</code> (ADR-041)</td>
+</tr>
+<tr>
+<td><strong>Inference proxy</strong></td>
+<td>Credential-injecting proxy in the UMRS trust zone for remote sessions.</td>
+<td><code>umrs/src/umrs/infer_proxy/</code> (ADR-046)</td>
+</tr>
+<tr>
+<td><strong>LiteLLM / vLLM / BentoML</strong></td>
+<td>OpenAI-compatible routing layer, text inference engine, vision serving framework inside a compute mini-RiVault.</td>
+<td><code>umrs/src/umrs/mini-rivault-llm/</code>, <code>umrs/src/umrs/vision_service/</code></td>
+</tr>
+<tr>
+<td><strong>site.yaml + .env</strong></td>
+<td>Per-deployment site configuration and secrets; nothing is hardcoded.</td>
+<td><code>umrs/deploy/*/site.yaml</code>, ADR-008</td>
+</tr>
+<tr>
+<td><strong>genai / rivault-*</strong></td>
+<td>Legacy deployment and unit names still present in configs.</td>
+<td>identifiers only</td>
+</tr>
+<tr>
+<td><strong>Wave</strong></td>
+<td>One maintainer-directed agent work unit with a ledger entry.</td>
+<td><code>docs/development/wave-ledger.md</code>, CONSTITUTION §9</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../concepts/security.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Design: Security</strong></a>
+      <a class="next" href="../guide/index.html"><span data-i18n="source.next">Next →</span><strong lang="en">Researcher guide</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#design-terms">Design terms</a><a class="toc-h2" href="#implementation-side-terms-still-in-use">Implementation-side terms still in use</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Concepts &amp; architecture</footer></body></html>

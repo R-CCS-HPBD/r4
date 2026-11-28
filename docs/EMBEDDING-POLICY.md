@@ -158,11 +158,19 @@ model**, a follow-up migration adds the per-model typed shadow column +
 HNSW index. Until then, no index is added — a silently-wrong ANN index
 would be worse than an exact scan.
 
+*2026-11-24 (decisions-2026-11-24.md §2.2 KN-3, KN-7; not implemented yet):* the gate opens per **embedding space**, not on one canonical model. A `knowledge_embedding_spaces` registry ([ADR-083](adr/083-embedding-spaces.md), Accepted) is seeded with the bundled e5-base-v2 row (its legacy names included), from the site file's `knowledge.embedding_spaces` and from an admin CLI. There is one partial HNSW index per space, and a vector query without a space filter is a test failure (slices KN-S5, KN-S6). **e5-base-v2 stays the default text space**; me5b and svc-embed are candidates that must win the retrieval set. Query encoders sit behind a `/v1/embeddings` seam with locality `site` (stand-alone: the bundled in-process encoder); an encoder that is down makes its lane `unavailable`, never a lexical stand-in. Modality plan, replacing the Video row's "named gap" once built: **video** through keyframes (scene change, at most one per 2 s and 300 per asset) into one image↔text space (SigLIP-base the first candidate, picked by benchmark); **audio** through svc-asr transcripts once svc-asr exists; **volumes** through tiles in the HMAE space. Reindex is a resumable per-space `KNOWLEDGE_REINDEX`, and the calibrated null is recomputed after every reindex. D-14/D-15 close only with a per-space modality benchmark.
+
+*2026-11-27 (slice KN-S5):* the registry half of the note above is built. `knowledge_embedding_spaces` (migration 0145) seeds the bundled e5-base-v2 row, the site file's `knowledge.embedding_spaces` and `umrs-server admin embedding-space` add more, and the knowledge embed writer refuses a model no active space owns (`knowledge.embedding_space_unregistered`). A self-hosted site whose `UMRS_KNOWLEDGE_EMBED_MODEL` is not an e5-base-v2 path must declare or register its model, or every embed fails by that name. The per-space HNSW index and the mandatory space filter remain slice KN-S6 ([ADR-083](adr/083-embedding-spaces.md) rollout-status 2026-11-27).
+
+*2026-11-27 (slice KN-S6):* the index half is built. Each registered space gets one partial HNSW index `hnsw_<space_id>`, built, rebuilt or dropped by `umrs-server admin embedding-space index` (an operator step after a converge or after registering a space, never a migration). Vector reads carry the space's predicate (a fence test fails one that has no model filter), set `hnsw.iterative_scan = relaxed_order` (pgvector 0.8.0 or later), over-fetch `max(k, 100)` and re-sort by exact distance. The "Fixed-dimension column + HNSW" named gap below is closed by these expression indexes on the untyped column ([ADR-083](adr/083-embedding-spaces.md) D-2 rollout-status).
+
 ## Named gaps (kept honest)
 
 - Video embedding models + per-modality chunking (D-14 video leg: Absent).
-- Fixed-dimension column + HNSW on `knowledge_node_embeddings` — gated on
-  the P2 canonical-model decision.
+- ~~Fixed-dimension column + HNSW on `knowledge_node_embeddings` — gated on
+  the P2 canonical-model decision.~~ *2026-11-27: closed by KN-S6 (one
+  partial expression HNSW per embedding space on the untyped column; the
+  column itself stays untyped by design, ADR-083 D-2).*
 - Extending `vector_version_store`-style per-vector version rows to
   `knowledge_node_embeddings` (today it carries model/dimension/hash per
   row — full version rows follow with the P2 decision).

@@ -121,7 +121,10 @@ def test_real_baseline_is_present_and_self_consistent():
     repo_root = Path(__file__).resolve().parent.parent
     data = json.loads((repo_root / cb.BASELINE_FILE).read_text())
     assert data["threshold"] == 9
-    assert len(data["entries"]) >= 400
+    # A guard against an accidentally emptied file, not a target: the ratchet
+    # only shrinks the baseline (2026-11-24: 398 after two retired umrs
+    # functions left it), so the floor sits well below the current size.
+    assert len(data["entries"]) >= 350
     assert (
         cb.cmd_check([repo_root / "umrs/src", repo_root / "umrs/tests"], repo_root=repo_root) == 0
     )

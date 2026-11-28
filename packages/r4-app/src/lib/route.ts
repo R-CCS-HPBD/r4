@@ -1,0 +1,129 @@
+/**
+ * Deep links (plan section 5): `<base>`, `<base>s/<sid>`,
+ * `<base>s/<sid>/t/<taskId>`. Pure: no `window`, no history. Task ux-w2-01.
+ *
+ * `base` is where the app is served: `/app/next/` on the gateway until the
+ * flip, `/app/` under `r4 web` (vite.config.ts; `import.meta.env.BASE_URL`
+ * at run time). Ids are path segments: `encodeURIComponent` on the way out,
+ * `decodeURIComponent` on the way in.
+ */
+
+import type { Route } from "../types";
+
+/**
+ * `raw` as a base path: a leading and a trailing `/`, nothing else changed.
+ *
+ *   appBase("/app/next/") → "/app/next/"
+ *   appBase("/app/next")  → "/app/next/"
+ *   appBase("app/")       → "/app/"
+ *   appBase("")           → "/"
+ *   appBase("./")         → "/"      (a relative base means the root)
+ *   appBase("/")          → "/"
+ */
+export function appBase(raw: string): string {
+  if (raw === "" || raw.startsWith(".")) return "/";
+  const leading = raw.startsWith("/") ? raw : `/${raw}`;
+  return leading.endsWith("/") ? leading : `${leading}/`;
+}
+
+function missing(path: string): Route {
+  return { page: "missing", path };
+}
+
+function decodedParts(path: string, base: string): string[] | undefined {
+  if (path === base || path === base.slice(0, -1)) return [];
+  if (!path.startsWith(base)) return undefined;
+  try {
+    return path
+      .slice(base.length)
+      .split("/")
+      .filter((part) => part !== "")
+      .map((part) => decodeURIComponent(part));
+  } catch {
+    return undefined;
+  }
+}
+
+function validId(id: string): boolean {
+  return id.trim() !== "" && !/[\u0000-\u001f]/.test(id);
+}
+
+function sessionRoute(parts: string[]): Route | undefined {
+  if (parts.length !== 2 || parts[0] !== "s" || !validId(parts[1])) return undefined;
+  return { page: "session", sid: parts[1] };
+}
+
+function taskRoute(parts: string[]): Route | undefined {
+  if (parts.length !== 4 || parts[0] !== "s" || parts[2] !== "t" || !validId(parts[1]) || !validId(parts[3])) {
+    return undefined;
+  }
+  return { page: "task", sid: parts[1], taskId: parts[3] };
+}
+
+function routeFromParts(parts: string[]): Route | undefined {
+  if (parts.length === 0) return { page: "home" };
+  return sessionRoute(parts) ?? taskRoute(parts);
+}
+
+/**
+ * The page `pathname` names under `base` (`base` as `appBase` returns it).
+ *
+ * - `pathname` is `base`, or `base` without its trailing `/`: `home`.
+ * - Not under `base`: `missing` with `path: pathname`.
+ * - The rest after `base` is split on `/`, empty parts dropped (so a
+ *   trailing `/` or a doubled `//` changes nothing), each part decoded with
+ *   `decodeURIComponent`:
+ *     []                     → home
+ *     ["s", sid]             → session
+ *     ["s", sid, "t", tid]   → task
+ *     anything else          → missing (`path: pathname`)
+ * - A part that does not decode (a lone `%`, `%E0%A4%A`) → missing.
+ * - A decoded id that is empty after trim or holds a character below
+ *   U+0020 (a control character) → missing.
+ * - `pathname` may carry a query or a hash: everything from the first `?`
+ *   or `#` is ignored.
+ */
+export function parseRoute(pathname: string, base: string): Route {
+  const path = pathname.split(/[?#]/, 1)[0];
+  const parts = decodedParts(path, base);
+  return (parts && routeFromParts(parts)) || missing(pathname);
+}
+
+/**
+ * The path of `route` under `base` (`base` as `appBase` returns it):
+ *
+ *   home      → base
+ *   session   → `${base}s/${enc(sid)}`
+ *   task      → `${base}s/${enc(sid)}/t/${enc(taskId)}`
+ *   missing   → base
+ *
+ * `enc` is `encodeURIComponent`. `parseRoute(routePath(r, base), base)`
+ * gives `r` back for every home, session and task route.
+ */
+export function routePath(route: Route, base: string): string {
+  if (route.page === "session") return `${base}s/${encodeURIComponent(route.sid)}`;
+  if (route.page === "task") {
+    return `${base}s/${encodeURIComponent(route.sid)}/t/${encodeURIComponent(route.taskId)}`;
+  }
+  return base;
+}
+
+/** True when `a` and `b` name the same page (same `page` and the same ids;
+ * two `missing` routes are the same when their `path` is). */
+export function sameRoute(a: Route, b: Route): boolean {
+  if (a.page !== b.page) return false;
+  if (a.page === "home") return true;
+  if (a.page === "missing" && b.page === "missing") return a.path === b.path;
+  if (a.page === "session" && b.page === "session") return a.sid === b.sid;
+  return sameTask(a, b);
+}
+
+function sameTask(a: Route, b: Route): boolean {
+  return a.page === "task" && b.page === "task" && a.sid === b.sid && a.taskId === b.taskId;
+}
+
+/** The session a route shows, or undefined for home and missing. */
+export function routeSid(route: Route): string | undefined {
+  if (route.page === "session" || route.page === "task") return route.sid;
+  return undefined;
+}

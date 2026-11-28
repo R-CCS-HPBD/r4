@@ -19,7 +19,8 @@ This enables:
 3. **Reproducibility** — the lockfile can be committed to a project to
    pin exact skill versions.
 
-Lockfile location: ``~/.config/r4/skills/skills-lock.json``
+Lockfile location: ``skills/skills-lock.json`` under r4's config home
+(``$XDG_CONFIG_HOME/r4``, else ``~/.config/r4``).
 """
 
 from __future__ import annotations
@@ -36,11 +37,16 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 LOCKFILE_VERSION = 2
-_DEFAULT_SKILLS_DIR = Path.home() / ".config" / "r4" / "skills"
 
 
 def _lockfile_path() -> Path:
-    return Path(os.environ.get("R4_SKILLS_LOCKFILE") or (_DEFAULT_SKILLS_DIR / "skills-lock.json"))
+    """``R4_SKILLS_LOCKFILE``, else ``skills/skills-lock.json`` under r4's
+    config home, read now: beside the skills ``r4 skill install`` writes (it
+    was fixed at import to ``~/.config/r4/skills``, re-verification
+    2026-11-23)."""
+    from r4.companion.config_paths import config_path
+
+    return config_path("R4_SKILLS_LOCKFILE", "skills", "skills-lock.json")
 
 
 def _load_lockfile() -> dict[str, Any]:

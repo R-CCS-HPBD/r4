@@ -44,7 +44,7 @@ it("a pane opening mid-draft keeps the draft: Ctrl+C clears it, never arms exit"
   await setup.renderOnce();
   expect(workspace.chatDraft).toBe("half typed");
 
-  // e.g. a tracked UMRS workflow going running auto-opens the research pane.
+  // Open the research pane by hand to check the draft survives a pane change.
   actions.openPane("research");
   await setup.renderOnce();
   expect(workspace.chatDraft).toBe("half typed");

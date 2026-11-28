@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="R4 Platform Contract · R4 + UMRS documentation manual"><title>R4 Platform Contract · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" aria-current="page" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">R4 Platform Contract</span></nav><div class="source-note source-note--dated"><a href="https://github.com/R-CCS-HPBD/r4/blob/main/PLATFORM_CONTRACT.md"><span data-i18n="source.original">Original source</span>: PLATFORM_CONTRACT.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>R4 Platform Contract</h1><blockquote>
+<p>Audience: <strong>operators</strong> deploying R4 and <strong>users</strong> consuming it.
+For contributor-level architecture see <a href="../concepts/architecture.html">ARCHITECTURE.md</a>.
+For egress infrastructure details see <a href="../../docs/admin/security/EGRESS_INFRASTRUCTURE.md">docs/admin/security/EGRESS_INFRASTRUCTURE.md</a>.</p>
+</blockquote>
+<blockquote>
+<p><strong>2026-09-22 (design reset):</strong> this contract states the guarantees of the
+<em>current implementation</em>. The target design is
+<a href="../concepts/platform.html">docs/R4-UMRS-DESIGN.md</a>; where the two differ
+(single ZeroMQ transport, UMRS as the only gateway, storage never reachable
+by clients, one UMRS hub per institution, universal Podman sandboxes) the
+gap row is in <a href="../status/gap-analysis.html">docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md</a>.
+Rows below that name &quot;Gateway&quot;, &quot;MinIO&quot; or &quot;Singularity/Apptainer&quot; describe
+today's edge, the pre-ADR-055 object store on non-front profiles, and the
+legacy compute path respectively.</p>
+</blockquote>
+<h2 id="purpose">Purpose</h2>
+<p>This document lists what the R4 platform guarantees, what requires site
+configuration to hold, and what is explicitly unsupported. Operators
+who have never read the source code should be able to determine which
+invariants are active on their deployment and which require additional
+infrastructure work.</p>
+<hr />
+<h2 id="guarantee-levels">Guarantee Levels</h2>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Unconditional</strong></td>
+<td>Enforced by application code. Holds on every deployment that runs the released software unchanged.</td>
+</tr>
+<tr>
+<td><strong>Site-dependent</strong></td>
+<td>Requires infrastructure configuration by the site operator. The application provides the hooks but cannot enforce the guarantee alone.</td>
+</tr>
+<tr>
+<td><strong>Unsupported</strong></td>
+<td>The platform does not provide or claim to provide this capability. Building on it will break.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="invariants">Invariants</h2>
+<h3 id="1-execution-authority">1. Execution Authority</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.1</td>
+<td>Every job has exactly one <code>execution_authority</code> (<code>slurm</code> | <code>k8s</code> | <code>compose</code>), chosen at creation, never changed.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>1.2</td>
+<td>Only UMRS may submit jobs to Slurm or Kubernetes. No other component issues <code>sbatch</code> or creates K8s Job resources.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>1.3</td>
+<td>Job outputs are attempt-scoped (<code>s3://…/jobs/&lt;job_id&gt;/attempt_&lt;n&gt;/…</code>). Only the committed attempt's outputs are visible to readers.</td>
+<td>Unconditional</td>
+</tr>
+</tbody>
+</table>
+<h3 id="2-model-handling">2. Model Handling</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.1</td>
+<td>Models are pre-staged on the filesystem or downloaded via explicit UMRS durable jobs. Models are never downloaded at inference time inside mini-RiVault containers.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>2.2</td>
+<td>Model download jobs and <code>KNOWLEDGE_INGEST</code> jobs are the only jobs with controlled egress. Both flow through EgressGuard with domain allowlists. See ADR-015.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>2.3</td>
+<td>Inference containers set <code>TRANSFORMERS_OFFLINE=1</code> and must fail fast if network access is attempted.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>2.4</td>
+<td>Model names are static (<code>rivault-gpt-oss-static</code>); dynamic model naming is not supported.</td>
+<td>Unconditional</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3-network-egress">3. Network Egress</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.1</td>
+<td>All mini-RiVault service launch paths inject EgressGuard proxy environment variables (<code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code>, <code>NO_PROXY</code>).</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>3.2</td>
+<td>K8s deployments enforce a fail-closed <code>NetworkPolicy</code> that allows only DNS and EgressGuard egress.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>3.3</td>
+<td>The NGINX forward proxy (<code>out-nginx.conf</code>) rejects hosts not on the S3 bucket allowlist.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>3.4</td>
+<td><strong>Direct TCP egress from compute nodes is blocked.</strong></td>
+<td><strong>Site-dependent</strong></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Operator action for 3.4:</strong> On Slurm sites, the application injects proxy
+env vars but <strong>cannot block direct TCP connections</strong>. Blocking direct egress
+requires iptables/nftables rules, cgroup network containment, or network
+namespace isolation on compute nodes. See
+<a href="../../docs/admin/security/EGRESS_INFRASTRUCTURE.md">docs/admin/security/EGRESS_INFRASTRUCTURE.md</a> for
+configuration guidance. Without this, a process inside the container could
+bypass the proxy by connecting directly to an external IP.</p>
+</blockquote>
+<h3 id="4-authentication-and-routing">4. Authentication and Routing</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4.1</td>
+<td>All user traffic enters through the Platform Gateway. Users never connect directly to vLLM, LiteLLM, or UMRS.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>4.2</td>
+<td>The Gateway validates JWT tokens on every request. Invalid or expired tokens are rejected with 401.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>4.3</td>
+<td>The auth sidecar refuses to start with the built-in dev JWT secret when <code>GATEWAY_ENVIRONMENT</code> is not <code>development</code>/<code>test</code> and <code>GATEWAY_HOST</code> is not loopback.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>4.4</td>
+<td>Gateway is stateless. All retries happen in the <code>r4</code> SDK. Gateway never retries requests internally.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>4.5</td>
+<td>UMRS never calls LiteLLM for user inference — it only provisions, probes readiness, and registers endpoints.</td>
+<td>Unconditional</td>
+</tr>
+</tbody>
+</table>
+<h3 id="5-endpoint-lifecycle">5. Endpoint Lifecycle</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5.1</td>
+<td>Endpoint readiness is determined by authoritative polling at <code>/v1/models</code> on the LiteLLM port.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>5.2</td>
+<td>The Janitor runs periodic liveness checks. Endpoints whose backing job has terminated are pruned from the active registry.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>5.3</td>
+<td>The endpoint list API (<code>/umrs/endpoints/active</code>) filters out ghost endpoints at request time.</td>
+<td>Unconditional</td>
+</tr>
+</tbody>
+</table>
+<h3 id="6-data-isolation">6. Data Isolation</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>6.1</td>
+<td>Files are accessed only via presigned S3 URLs. vLLM/LiteLLM never receive direct file uploads.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>6.2</td>
+<td>Presigned URLs are never issued to external clients. They exist solely so compute nodes can reach S3 without holding MinIO credentials.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>6.3</td>
+<td>Gateway performs presigned URL fetches to centralize auditing, size enforcement, and PII control.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>6.4</td>
+<td>RAG indexing and retrieval run <strong>inside sandboxed containers</strong> (mini-RiVault pattern). The sandbox may be co-located with inference on compute nodes OR a standalone sandboxed service on the frontend/login node. See ADR-013.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>6.5</td>
+<td>MCP servers run <strong>inside sandboxed containers</strong> (mini-RiVault pattern). Same deployment flexibility as RAG. See ADR-013.</td>
+<td>Unconditional</td>
+</tr>
+</tbody>
+</table>
+<h3 id="7-container-runtime">7. Container Runtime</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7.1</td>
+<td>The platform abstracts container runtime (<code>docker</code> | <code>podman</code> | <code>singularity</code>). Runtime selection is environment-driven.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>7.2</td>
+<td>Default runtime on HPC is Singularity/Apptainer. Docker is for development only.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>7.3</td>
+<td><strong>Singularity/Apptainer is installed and available on compute nodes.</strong></td>
+<td><strong>Site-dependent</strong></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Operator action for 7.3:</strong> UMRS submits <code>singularity exec</code> commands
+inside Slurm job scripts. If Singularity is not available, endpoint
+provisioning will fail. Operators must ensure the container runtime
+is installed and the SIF image is pre-staged.</p>
+</blockquote>
+<h3 id="8-zmq-connectivity-and-transport-security">8. ZMQ Connectivity and Transport Security</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8.1</td>
+<td>When <code>UMRS_TUNNEL_MODE=true</code>, UMRS binds control/data ZMQ sockets to <code>127.0.0.1</code> only. Binding <code>0.0.0.0</code> in tunnel mode is forbidden.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>8.2</td>
+<td><code>UMRS_TUNNEL_MODE</code> is a <strong>connectivity</strong> mechanism. It is required on HPC clusters where ZMQ ports are firewall-blocked and SSH port-forwarding is the only available TCP path to the server. It is not required for direct-connect deployments (k8s, cloud VPC) where ZMQ ports are routable.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>8.3</td>
+<td><strong>SSH tunnel is established and maintained between the client and the UMRS host.</strong></td>
+<td><strong>Site-dependent</strong></td>
+</tr>
+<tr>
+<td>8.4</td>
+<td>When <code>UMRS_TUNNEL_MODE=true</code>, the HTTP sidecar MUST bind to <code>127.0.0.1</code>. The <code>UMRS_HTTP_HOST</code> env var is clamped to loopback in tunnel mode.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>8.5</td>
+<td>When <code>UMRS_ZMQ_AUTH_TYPE=curve</code>, UMRS ZMQ sockets MUST use ZMTP CURVE keys before <code>bind()</code>/<code>connect()</code>. Server sockets require trusted client key material through ZAP (<code>UMRS_ZMQ_CURVE_CLIENT_KEYS_DIR</code>) unless the explicit development-only allow-any flag is set.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>8.6</td>
+<td>CURVE authentication hardens direct ZMQ transport but does not replace Gateway policy, audit, rate limiting, or UMRS command authorization.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>8.7</td>
+<td>Tunnel mode and CURVE serve complementary roles. Tunnel mode solves connectivity (bind address); CURVE solves cryptographic authentication. Direct-connect deployments SHOULD enable CURVE (<code>UMRS_ZMQ_AUTH_TYPE=curve</code>). HPC SSH-tunnel deployments MAY also enable CURVE for defense-in-depth.</td>
+<td>Advisory</td>
+</tr>
+</tbody>
+</table>
+<h3 id="9-knowledge-ingest-egress">9. Knowledge Ingest Egress</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>9.1</td>
+<td>Knowledge source acquisition from remote locations (<code>http_url</code>, <code>git_repo</code>) executes ONLY inside <code>KNOWLEDGE_INGEST</code> jobs of the egress-enabled class (same execution authority as model downloads).</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>9.2</td>
+<td>All knowledge egress flows through EgressGuard. The domain allowlist (<code>knowledge_ingest.allowed_domains</code> in site.yaml) controls permitted destinations. Default empty = all knowledge egress disabled.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>9.3</td>
+<td>Client-side acquisition of remote knowledge sources is forbidden. The <code>--local-fetch</code> developer flag is the only exception and requires explicit acknowledgement.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>9.4</td>
+<td>Knowledge ingest egress is audit-logged with: user_id, source_url, egress_action, content_scan_result, bytes_downloaded. Audit retention is 90 days.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Knowledge ingest jobs perform content scanning against configurable block_patterns (PII, SQL, credentials). Matching content is blocked before staging.</td>
+<td>Site-dependent</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="explicitly-unsupported">Explicitly Unsupported</h2>
+<p>The following are <strong>not</strong> provided by the platform and must not be
+assumed:</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SSL/TLS between internal components</td>
+<td>Internal traffic is HTTP only. TLS termination happens at the ingress boundary (if any). The per-profile plaintext boundary is documented in §&quot;Channel boundary per profile&quot; below — plaintext is confined to single-host loopback/compose networks; anything crossing a host boundary is encrypted (HTTPS or SSH) or refused.</td>
+</tr>
+<tr>
+<td>Internet access from inference containers</td>
+<td>Violates invariant 2.3 and 3.1. KNOWLEDGE_INGEST and MODEL_DOWNLOAD jobs have egress via EgressGuard only (ADR-015).</td>
+</tr>
+<tr>
+<td>Dynamic model naming</td>
+<td>Violates invariant 2.4.</td>
+</tr>
+<tr>
+<td>Direct file uploads to vLLM</td>
+<td>Violates invariant 6.1.</td>
+</tr>
+<tr>
+<td>Langfuse integration</td>
+<td>Not integrated; observability uses OpenTelemetry.</td>
+</tr>
+<tr>
+<td>Multi-tenant GPU sharing within a single mini-RiVault</td>
+<td>Each mini-RiVault owns its allocated GPU exclusively.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="channel-boundary-per-profile-d-05-2026-09-23">Channel boundary per profile (D-05, 2026-09-23)</h3>
+<p>The &quot;no plaintext channel&quot; design rule is honored <strong>per deployment
+profile</strong> by confining plaintext HTTP to single-host fabrics and
+encrypting or refusing everything that crosses a host boundary. This is
+the documented boundary of record; it was verified live on umrs-front
+after the 2026-09-23 clean converge.</p>
+<p><strong>umrs-front (single hub host)</strong> — all server-side components share one
+host; plaintext HTTP appears only on fabrics that never leave it:</p>
+<table>
+<thead>
+<tr>
+<th>Channel</th>
+<th>Fabric</th>
+<th>Boundary class</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Client/browser → Apache</td>
+<td><code>https://…:443</code></td>
+<td><strong>Encrypted (TLS)</strong> — the only external entry</td>
+</tr>
+<tr>
+<td>Apache → gateway nginx (50080-5008x)</td>
+<td>host loopback (<code>127.0.0.1</code>)</td>
+<td>Single-host loopback</td>
+</tr>
+<tr>
+<td>Gateway nginx → auth sidecar → umrs-server</td>
+<td>container compose network (one host)</td>
+<td>Single-host fabric</td>
+</tr>
+<tr>
+<td>umrs-server → postgres / seaweedfs</td>
+<td><code>127.0.0.1</code> published ports (one host)</td>
+<td>Single-host loopback</td>
+</tr>
+<tr>
+<td>r4 client ↔ umrs-server data plane</td>
+<td>ZeroMQ, CURVE-encrypted in session mode (<code>umrs_front_zmq_auth_type: session</code>)</td>
+<td><strong>Encrypted (CURVE)</strong></td>
+</tr>
+<tr>
+<td>umrs-front → cluster login nodes</td>
+<td>SSH (ControlMaster, key auth)</td>
+<td><strong>Encrypted (SSH)</strong></td>
+</tr>
+<tr>
+<td>Venue worker sandbox → gateway</td>
+<td>session-token HTTPS to the host gateway (ADR-046 rail)</td>
+<td><strong>Encrypted (TLS)</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Exposure rule (2026-11-07):</strong> Apache TLS on 443 is the only external entry. Every other listener
+on the front host binds to loopback or is filtered by the host firewall; the one intended exception is
+the CURVE-encrypted ZeroMQ range clients connect to directly. The gateway nginx listeners bind
+<code>127.0.0.1</code> (<code>umrs_front_gateway_loopback_only: true</code>), and the browser session cookie is <code>Secure</code>.</p>
+<p><strong>Cluster login nodes (native server)</strong> — the native <code>umrs-server</code>
+binds ZMQ on <code>localhost</code> (client tools on the same login node; the
+workstation reach is via the gateway's HTTPS edge, not raw ZMQ across
+the WAN). Cross-host database/object-store traffic does not exist on
+this profile — postgres/seaweedfs are front-host services reached
+through the gateway.</p>
+<p><strong>Venue worker sandboxes</strong> — egress is allowlist-guarded (EgressGuard)
+and the rail rides the encrypted gateway path; plaintext HTTP inside
+the sandbox's own pod network never crosses the host boundary.</p>
+<p>Unsupported remains unsupported: any deployment that moves an internal
+component <strong>off</strong> the single-host fabric without TLS is a contract
+violation, not a configuration choice.</p>
+<h3 id="7-a2l-conservation-domain-adr-034">7. A2L conservation domain (ADR-034)</h3>
+<p>The standalone A2L service, its Ansible role and feature flag were removed
+2026-09-11; A2L is the bounded module <code>umrs.a2l</code> inside UMRS
+(<code>umrs/src/umrs/a2l/</code>, routes <code>umrs/src/umrs/api/a2l.py</code> under <code>/umrs/a2l</code>).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Statement</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7.1</td>
+<td>The authority for A2L records (artifact identities, lineage edges, annotations, operator decisions) is UMRS Postgres, owned by <code>umrs.a2l</code>. No second store.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>7.2</td>
+<td>Clients reach A2L only through UMRS routes behind the gateway (<code>/gw/…</code> → <code>/umrs/a2l/*</code>); there is no separate A2L host, port, or URL to configure.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>7.3</td>
+<td><code>.kb</code> v1.x exports keep the <code>a2l_refs</code> section mapping UMRS artifact_ids → A2L identifiers. Backward-compatible.</td>
+<td>Unconditional</td>
+</tr>
+<tr>
+<td>7.4</td>
+<td>A2L records are conserved <em>additions</em> keyed by <code>job_id</code> / <code>attempt_id</code>; they never duplicate Job/Attempt state. Read models join at query time (join-not-copy).</td>
+<td>Unconditional</td>
+</tr>
+</tbody>
+</table>
+<h3 id="violations">Violations</h3>
+<table>
+<thead>
+<tr>
+<th>Violation</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Copying job/attempt status, timestamps or payloads into A2L tables</td>
+<td>Violates invariant 7.4 (join-not-copy).</td>
+</tr>
+<tr>
+<td>Configuring or hardcoding a standalone A2L service URL</td>
+<td>Violates invariant 7.2 — that service no longer exists.</td>
+</tr>
+</tbody>
+</table>
+<p>Before declaring a deployment production-ready, verify the checklist in
+<a href="readiness.html">docs/admin/operations/PRODUCTION_READINESS_GATE.md</a>.
+The abbreviated list below covers the minimum:</p>
+<ul>
+<li>[ ] <code>JWT_SECRET</code> is set to a strong, unique value (not the dev default).</li>
+<li>[ ] <code>GATEWAY_ENVIRONMENT</code> is set to <code>production</code>.</li>
+<li>[ ] Model weights are pre-staged at the configured <code>VLLM_MODEL_PATH</code>.</li>
+<li>[ ] Container runtime (Singularity/Podman/Docker) is installed on compute nodes.</li>
+<li>[ ] S3/MinIO is reachable from compute nodes.</li>
+<li>[ ] PostgreSQL is reachable and migrations are applied.</li>
+<li>[ ] (Slurm sites) Direct TCP egress from compute nodes is blocked or audited.</li>
+<li>[ ] (K8s sites) CNI supports NetworkPolicy enforcement (Calico/Cilium).</li>
+<li>[ ] EgressGuard proxy port (default 8888) is reachable from containers.</li>
+</ul>
+<hr />
+<h2 id="related-documentation">Related Documentation</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../concepts/architecture.html">ARCHITECTURE.md</a></td>
+<td>Technical architecture and control-plane invariants.</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/security/SYSTEM_AUTHORITY_TRUST_MODEL.md">docs/admin/security/SYSTEM_AUTHORITY_TRUST_MODEL.md</a></td>
+<td>Authority model, trust boundaries, security invariants.</td>
+</tr>
+<tr>
+<td><a href="readiness.html">docs/admin/operations/PRODUCTION_READINESS_GATE.md</a></td>
+<td>Full sign-off checklist with evidence requirements.</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/SECRET_LIFECYCLE.md">docs/admin/operations/SECRET_LIFECYCLE.md</a></td>
+<td>Credential management, rotation, and revocation.</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/DISASTER_RECOVERY.md">docs/admin/operations/DISASTER_RECOVERY.md</a></td>
+<td>Backup procedures, RTO/RPO targets, restore runbooks.</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/OPERATOR_RUNBOOK.md">docs/admin/operations/OPERATOR_RUNBOOK.md</a></td>
+<td>Failure detection, diagnosis, and remediation.</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/AUDIT_AND_INCIDENT_RECONSTRUCTION.md">docs/admin/operations/AUDIT_AND_INCIDENT_RECONSTRUCTION.md</a></td>
+<td>Audit taxonomy and incident timeline reconstruction.</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/security/EGRESS_INFRASTRUCTURE.md">docs/admin/security/EGRESS_INFRASTRUCTURE.md</a></td>
+<td>Site-level egress containment requirements.</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/boundaries/GATEWAY_SIDECAR_BOUNDARY.md">docs/architecture/boundaries/GATEWAY_SIDECAR_BOUNDARY.md</a></td>
+<td>Auth/policy enforcement boundary.</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/boundaries/WORKFLOW_TOOL_REGISTRY.md">docs/architecture/boundaries/WORKFLOW_TOOL_REGISTRY.md</a></td>
+<td>Workflow step templates and routing.</td>
+</tr>
+<tr>
+<td><a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/TESTING.md">TESTING.md</a></td>
+<td>Test infrastructure and validation commands.</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../operations/readiness.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Production Readiness Gate</strong></a>
+      <a class="next" href="../developers/index.html"><span data-i18n="source.next">Next →</span><strong lang="en">Architecture &amp; contributors</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#purpose">Purpose</a><a class="toc-h2" href="#guarantee-levels">Guarantee Levels</a><a class="toc-h2" href="#invariants">Invariants</a><a class="toc-h3" href="#1-execution-authority">1. Execution Authority</a><a class="toc-h3" href="#2-model-handling">2. Model Handling</a><a class="toc-h3" href="#3-network-egress">3. Network Egress</a><a class="toc-h3" href="#4-authentication-and-routing">4. Authentication and Routing</a><a class="toc-h3" href="#5-endpoint-lifecycle">5. Endpoint Lifecycle</a><a class="toc-h3" href="#6-data-isolation">6. Data Isolation</a><a class="toc-h3" href="#7-container-runtime">7. Container Runtime</a><a class="toc-h3" href="#8-zmq-connectivity-and-transport-security">8. ZMQ Connectivity and Transport Security</a><a class="toc-h3" href="#9-knowledge-ingest-egress">9. Knowledge Ingest Egress</a><a class="toc-h2" href="#explicitly-unsupported">Explicitly Unsupported</a><a class="toc-h3" href="#channel-boundary-per-profile-d-05-2026-09-23">Channel boundary per profile (D-05, 2026-09-23)</a><a class="toc-h3" href="#7-a2l-conservation-domain-adr-034">7. A2L conservation domain (ADR-034)</a><a class="toc-h3" href="#violations">Violations</a><a class="toc-h2" href="#related-documentation">Related Documentation</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>

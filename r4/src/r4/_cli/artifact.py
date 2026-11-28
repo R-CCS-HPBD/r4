@@ -270,6 +270,9 @@ def _cmd_artifact_list(args, http, base: str, project_id: str | None):
 
 
 def _cmd_artifact_show(args, http, base: str, _project_id: str | None):
+    """The A2L ledger's artifact, as JSON only. Its rows never carry the
+    knowledge provenance/scope_path stamps (ADR-108 D-6); those show in
+    ``r4 knowledge ls --long``."""
     _json_print(http.get(f"{base}/{args.artifact_id}"))
 
 

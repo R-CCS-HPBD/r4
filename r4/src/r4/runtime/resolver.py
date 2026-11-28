@@ -89,14 +89,21 @@ def get_runtime(
 ) -> ResearchRuntime:
     """Build the ResearchRuntime for the resolved mode.
 
-    ``local`` never constructs a Client (offline-safe). ``umrs`` requires a
+    ``local`` constructs a Client only when a platform is configured, for
+    its level scopes (offline-safe otherwise). ``umrs`` requires a
     client or client_factory. ``hybrid`` always builds the LocalRuntime and
     wraps an UMRS substrate when a client is available; venue is then
     decided per-loop by ``spec.requires``.
+
+    ADR-108 W4: the LocalRuntime gets the client's level scopes when the
+    client talks to a platform (a loop then opens its scope at start); one
+    without a platform gives none. Local mode builds the client from
+    ``client_factory`` only then: a CLI ``loop stop`` must revoke the loop's
+    scope as a chat tool's stop does (S-W4a review).
     """
     resolved = resolve_mode(mode, _project_metadata(project_id))
     if resolved == "local":
-        return LocalRuntime(db_path=local_db_path)
+        return _local_runtime(local_db_path, client, client_factory)
     hybrid = resolved == "hybrid"
     if client is None and client_factory is not None:
         try:
@@ -112,16 +119,44 @@ def get_runtime(
     from .umrs import UmrsRuntime
 
     umrs = UmrsRuntime(client)
-    return _hybrid_runtime(local_db_path, umrs) if hybrid else umrs
+    return _hybrid_runtime(local_db_path, umrs, client) if hybrid else umrs
+
+
+def _local_runtime(
+    local_db_path: Optional[Path],
+    client: object,
+    client_factory: Optional[Callable[[], object]] = None,
+) -> LocalRuntime:
+    """The LocalRuntime, issuing loop scopes when ``client`` (else one from
+    ``client_factory``, built only when a platform is configured) has a
+    platform."""
+    from ..scopes import level_scopes_for
+
+    if client is None:
+        client = _platform_client(client_factory)
+    return LocalRuntime(db_path=local_db_path, scopes=level_scopes_for(client))
+
+
+def _platform_client(client_factory: Optional[Callable[[], object]]) -> object:
+    """A client for level scopes when a platform is configured, else None
+    (never raises: a local loop without one starts unscoped, as offline)."""
+    from ..scopes import platform_configured
+
+    if client_factory is None or not platform_configured():
+        return None
+    try:
+        return client_factory()
+    except Exception:  # noqa: BLE001 — no client, no scopes
+        return None
 
 
 def _hybrid_runtime(
-    local_db_path: Optional[Path], umrs: Optional[ResearchRuntime]
+    local_db_path: Optional[Path], umrs: Optional[ResearchRuntime], client: object = None
 ) -> ResearchRuntime:
     """Local runtime always exists; remote is best-effort."""
     from .hybrid import HybridRuntime
 
-    return HybridRuntime(LocalRuntime(db_path=local_db_path), umrs)
+    return HybridRuntime(_local_runtime(local_db_path, client), umrs)
 
 
 __all__ = [

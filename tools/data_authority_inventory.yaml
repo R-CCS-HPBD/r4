@@ -35,30 +35,17 @@
       "optimization_note": "Keep 0600 atomic writes; add permission repair for upgraded token files."
     },
     {
-      "id": "r4-chat-session-cache",
-      "data": "Local chat sessions, turns, usage counters, and optional system prompt",
-      "owner": "r4 client",
+      "id": "r4-companion-session-cache",
+      "data": "Local chat sessions: messages, active skills, metadata, selected model, sync and revision state (the only r4 session database since 2026-11-24, SH-D2)",
+      "owner": "r4 companion",
       "authority": "cache",
       "location": "local-filesystem",
       "method": "sqlite",
       "sensitivity": ["personal_data", "research_data"],
       "retention": "user-managed until local session deletion",
       "trust_boundary": "client",
-      "source_refs": ["r4/src/r4/chat_core/session_store.py"],
-      "optimization_note": "Normalize message tables before syncing with UMRS context storage."
-    },
-    {
-      "id": "r4-companion-session-cache",
-      "data": "Legacy companion messages, active skills, local memory, metadata, and selected model",
-      "owner": "r4 companion",
-      "authority": "cache",
-      "location": "local-filesystem",
-      "method": "sqlite",
-      "sensitivity": ["personal_data", "research_data"],
-      "retention": "user-managed; migrated once into unified r4 session store",
-      "trust_boundary": "client",
       "source_refs": ["r4/src/r4/companion/session_store.py"],
-      "optimization_note": "Preserve as migration source only; avoid adding new authoritative fields here."
+      "optimization_note": "Authoritative only when r4 has no reachable UMRS journal (ADR-057); otherwise a cache of the Postgres journal row. The second chat_core store was retired (SH-D2); r4/tests/test_single_session_store_fence.py keeps it to one module."
     },
     {
       "id": "umrs-site-config",

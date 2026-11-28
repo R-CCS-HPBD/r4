@@ -223,6 +223,17 @@ describe("the manifest's verb sets decide local vs forwarded", () => {
   for (const row of MANIFEST_ROWS.filter((r) => r.localVerbs)) localVerbTests(row);
 });
 
+describe("tutorial dry run 2026-11-23: /rag router is reachable", () => {
+  // The Python registry fixture lists rag's subcommands without "router",
+  // so the probes above never typed it: /rag router on ran as a RAG query.
+  for (const args of ["router on", "router auto", "router off", "router"]) {
+    test(`/rag ${args} reaches the companion's /rag router intact`, async () => {
+      const outcome = await dispatchRecorded(`/rag ${args}`);
+      expect(outcome.sent).toEqual([`/rag ${args}`]);
+    });
+  }
+});
+
 describe("the verdict catches the failure classes", () => {
   const probe = (line: string): Probe => {
     const parsed = parseSlashLine(line)!;

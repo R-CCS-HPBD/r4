@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="4. Chat &amp; Companion · R4 + UMRS documentation manual"><title>4. Chat &amp; Companion · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html" aria-current="page">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" aria-current="page" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../guide/index.html" data-i18n-section="guide">Researcher guide</a><span>›</span><span lang="en">4. Chat &amp; Companion</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/04-chat.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/04-chat.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Mixed-date chapter. References to the retired JS/Ink companion UI are historical; use the separate Console v3 reference for the current interactive surface.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>4. Chat &amp; Companion</h1><p>R4 provides multiple interfaces for conversational AI — from simple one-shot commands to rich interactive TUIs.</p>
+<h2 id="one-shot-chat">One-Shot Chat</h2>
+<pre><code class="language-bash"># Simple question
+r4 chat &quot;What is quantum computing?&quot;
+
+# With streaming output
+r4 chat &quot;Count from 1 to 10.&quot; --stream
+
+# Specify model
+r4 chat &quot;Explain vLLM&quot; --model Qwen/Qwen2.5-7B-Instruct
+
+# With system prompt
+r4 chat &quot;Summarize this code&quot; --system &quot;You are a code reviewer&quot;
+
+# Control generation
+r4 chat &quot;Write a haiku&quot; --temperature 0.9 --max-tokens 100
+</code></pre>
+<h2 id="interactive-console-v3">Interactive Console v3</h2>
+<p>The companion's primary interactive surface is Console v3, with tool use and session management. The former JavaScript (Ink) TUI was removed.</p>
+<h3 id="launch">Launch</h3>
+<pre><code class="language-bash">r4 tui install   # once per machine or client update
+r4 console
+
+# Equivalent companion entry point
+r4 companion
+</code></pre>
+<p>The installed Console v3 binary does not require Node.js. If Console v3 is unavailable, R4 can fall back to its simpler Rich REPL (<code>--legacy-tui</code> forces this fallback).</p>
+<p>Inside Console v3, type <code>/help</code> to inspect commands. Use <code>/models</code> to select a model, <code>/mode</code> to change interaction mode, <code>/trust</code> to adjust tool approval, and <code>/quit</code> (or Ctrl+Q twice) to exit. Plain <code>exit</code> is a prompt, not an exit command.</p>
+<h3 id="one-shot-mode">One-Shot Mode</h3>
+<pre><code class="language-bash"># Run a single prompt and exit without opening the console
+r4 -p &quot;Summarize this project&quot;
+</code></pre>
+<p>The Console v3 launch path does not consume root <code>--mode</code>, <code>--allow-all-tools</code>/<code>--yolo</code>, <code>--fs-root</code>, <code>--secure</code>, or interactive <code>--model</code> flags. Configure these concerns inside the session. The headless launcher does not consume the tool/filesystem/security flags either.</p>
+<h3 id="interaction-modes">Interaction Modes</h3>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Description</th>
+<th>Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>chat</code></td>
+<td>Conversational Q&amp;A</td>
+<td>General questions, exploration</td>
+</tr>
+<tr>
+<td><code>plan</code></td>
+<td>Planning and reasoning</td>
+<td>Complex multi-step tasks</td>
+</tr>
+<tr>
+<td><code>autopilot</code></td>
+<td>Auto-execute tool calls</td>
+<td>Automated workflows</td>
+</tr>
+</tbody>
+</table>
+<p>Switch modes during a session with <code>/mode chat</code>, <code>/mode plan</code>, <code>/mode autopilot</code>, or Shift+Tab while the draft is empty.</p>
+<h3 id="slash-commands">Slash Commands</h3>
+<p>Inside the companion TUI, type <code>/</code> to see available commands:</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Aliases</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/help</code></td>
+<td><code>/h</code>, <code>/?</code></td>
+<td>Show all slash commands</td>
+</tr>
+<tr>
+<td><code>/dashboard</code></td>
+<td><code>/status</code>, <code>/refresh</code></td>
+<td>Backend overview: endpoints, jobs, MCP, models</td>
+</tr>
+<tr>
+<td><code>/endpoint list</code></td>
+<td></td>
+<td>List active endpoints</td>
+</tr>
+<tr>
+<td><code>/endpoint up</code></td>
+<td><code>/up</code></td>
+<td>Provision or reuse an endpoint</td>
+</tr>
+<tr>
+<td><code>/endpoint down</code></td>
+<td><code>/down</code></td>
+<td>Stop an endpoint</td>
+</tr>
+<tr>
+<td><code>/mcp list</code></td>
+<td></td>
+<td>List registered MCP servers</td>
+</tr>
+<tr>
+<td><code>/mcp tools</code></td>
+<td></td>
+<td>List all available MCP tools</td>
+</tr>
+<tr>
+<td><code>/rag query</code></td>
+<td></td>
+<td>Query indexed documents</td>
+</tr>
+<tr>
+<td><code>/rag upload</code></td>
+<td></td>
+<td>Upload a document for RAG</td>
+</tr>
+<tr>
+<td><code>/job list</code></td>
+<td></td>
+<td>List durable jobs</td>
+</tr>
+<tr>
+<td><code>/workflow list</code></td>
+<td></td>
+<td>List registered workflows</td>
+</tr>
+<tr>
+<td><code>/mode &lt;mode&gt;</code></td>
+<td></td>
+<td>Switch interaction mode</td>
+</tr>
+<tr>
+<td><code>/models</code></td>
+<td><code>/model</code></td>
+<td>Show or switch the active model</td>
+</tr>
+<tr>
+<td><code>/skills</code></td>
+<td><code>/skill</code></td>
+<td>Manage skill bundles</td>
+</tr>
+<tr>
+<td><code>/usage</code></td>
+<td></td>
+<td>Token usage and cost for this session</td>
+</tr>
+<tr>
+<td><code>/sessions</code></td>
+<td><code>/resume</code></td>
+<td>Session management</td>
+</tr>
+<tr>
+<td><code>/memory</code></td>
+<td><code>/mem</code></td>
+<td>Saved memory: list, add, forget, promote, off/on</td>
+</tr>
+<tr>
+<td><code>/health</code></td>
+<td></td>
+<td>Check connectivity</td>
+</tr>
+<tr>
+<td><code>/quit</code></td>
+<td><code>/exit</code>, <code>/q</code></td>
+<td>Save session and exit</td>
+</tr>
+</tbody>
+</table>
+<p>Dozens more live in the shared registry — research (<code>/research</code>, <code>/project</code>,
+<code>/knowledge</code>), governance (<code>/governance</code>, <code>/audit</code>, <code>/traces</code>), agents
+(<code>/agent</code>, <code>/team</code>, <code>/search</code>), and utility commands.
+See <a href="../../docs/user-manual/15-tui-reference.md">15. TUI Reference</a> for the full table.</p>
+<h3 id="console-controls">Console Controls</h3>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-p / --prompt TEXT</code> (root CLI)</td>
+<td>One-shot prompt and exit; does not open Console v3</td>
+</tr>
+<tr>
+<td><code>/models</code></td>
+<td>Show or switch the active model</td>
+</tr>
+<tr>
+<td><code>/mode &lt;mode&gt;</code></td>
+<td>Select <code>chat</code>, <code>plan</code>, or <code>autopilot</code></td>
+</tr>
+<tr>
+<td><code>/trust</code></td>
+<td>Select autopilot and its audited approval behavior</td>
+</tr>
+<tr>
+<td><code>/tools</code></td>
+<td>Inspect tools available to this session</td>
+</tr>
+<tr>
+<td><code>/sandbox</code></td>
+<td>Inspect or change the local tool sandbox</td>
+</tr>
+</tbody>
+</table>
+<p>Console v3 tool availability and approvals still obey project policy, sandbox restrictions and server-side gates. Do not infer access from an unused root flag.</p>
+<h2 id="session-management">Session Management</h2>
+<p>Sessions persist conversation history locally.</p>
+<pre><code class="language-bash"># List sessions
+r4 session list
+
+# Resume a session
+r4 chat --resume &lt;session-id&gt;
+
+# Show session details
+r4 session show &lt;session-id&gt;
+
+# Delete session
+r4 session delete &lt;session-id&gt;
+</code></pre>
+<h3 id="companion-sessions">Companion Sessions</h3>
+<pre><code class="language-bash">r4 companion sessions            # List companion sessions
+r4 companion --resume &lt;session-id&gt;   # Resume a companion session
+r4 companion export &lt;session-id&gt;     # Export a session transcript
+r4 session show &lt;session-id&gt;         # Show companion session details
+</code></pre>
+<h2 id="saved-memory">Saved Memory</h2>
+<p><em>Added 2026-11-07.</em> The agent keeps short private notes between sessions:
+who you are, how you like to work, corrections you gave it, and working notes
+for the current project. Each note is one small file on your machine, never
+on the server:</p>
+<ul>
+<li><strong>user</strong> notes apply to every project (<code>~/.config/r4/memory/user/</code>);</li>
+<li><strong>project</strong> notes apply to the current project
+(<code>~/.config/r4/memory/projects/&lt;gateway&gt;--&lt;project&gt;/</code>; outside a project,
+one folder per repository, shared by its worktrees).</li>
+</ul>
+<p>Each turn the agent sees a one-line index of your notes (about 6,000
+characters at most) and reads a note's full text only when it needs it. It
+treats notes as possibly out of date.</p>
+<pre><code class="language-text">/memory                       list your notes and the lesson count
+/memory add &lt;text&gt;            save a project note (--user for all projects,
+                              --expires YYYY-MM-DD to let it lapse)
+/memory show &lt;name&gt;           one note in full
+/memory forget &lt;name&gt;         delete it
+/memory lessons               rules the agent took from your corrections;
+                              /memory lessons forget &lt;n&gt;, /memory lessons clear
+/memory off                   this session neither reads nor saves memory;
+                              /memory on turns it back on
+/memory path                  where the files are
+</code></pre>
+<p>The agent can save notes too (<code>memory_write</code>). In chat and plan mode it asks
+first. In autopilot it asks as soon as the session has read untrusted content
+(web pages, documents, search results, MCP output), so text planted in a page
+cannot save itself for later sessions. It never saves anything that looks
+like a password or token.</p>
+<p><strong>Memory is not for team rules or science.</strong> Rules everyone on the repository
+should follow belong in <code>R4.md</code> (reviewed with git); domain facts, data and
+results belong in the project's knowledge. <code>/memory promote &lt;name&gt; briefing</code>
+appends a note to <code>R4.md</code> for you to review and commit; <code>/memory promote &lt;name&gt; knowledge &lt;graph&gt;</code> files a knowledge proposal that changes nothing until a
+reviewer runs <code>r4 knowledge review approve &lt;proposal&gt;</code>.</p>
+<p>The same commands work in a shell: <code>r4 memory list</code>, <code>r4 memory add …</code> (see
+<a href="../reference/cli.html#memory-r4-memory">13. CLI Reference</a>). Notes saved with
+older versions in <code>~/.config/r4/companion/memory.json</code> are copied into the
+user notes once.</p>
+<h2 id="skills">Skills</h2>
+<p>Skills are bundled capabilities that customize companion behavior:</p>
+<pre><code class="language-bash">r4 skill list                 # List available skills
+r4 skill search &quot;chemistry&quot;   # Search the registry
+r4 skill install md-analyzer  # Install a skill
+r4 skill info md-analyzer     # Show skill details
+r4 skill update               # Update installed skills from sources
+r4 skill scan ./my-skill      # Security-scan a skill directory
+r4 skill github org/repo      # Install from any GitHub repository
+</code></pre>
+<p>Use skills in chat:</p>
+<pre><code class="language-bash">r4 chat &quot;Analyze this molecule&quot; --skill chemistry
+</code></pre>
+<h2 id="python-sdk">Python SDK</h2>
+<pre><code class="language-python">from r4 import Client
+
+client = Client()
+
+# Simple chat
+response = client.chat(&quot;Hello!&quot;)
+print(response.content)
+
+# Streaming
+for chunk in client.chat(&quot;Tell a story&quot;, stream=True):
+    print(chunk, end=&quot;&quot;, flush=True)
+
+# With options
+response = client.chat(
+    &quot;Explain vLLM&quot;,
+    model=&quot;Qwen/Qwen2.5-7B-Instruct&quot;,
+    temperature=0.7,
+    max_tokens=500,
+    system=&quot;You are a systems expert&quot;,
+)
+
+# Multi-turn with chat_completion
+from r4 import Client
+
+client = Client()
+response = client.chat_completion([
+    {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;You are helpful.&quot;},
+    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;What is R4?&quot;},
+])
+</code></pre>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="projects-models.html">Chapter 5 — Projects &amp; Models</a></li>
+<li><a href="../research/rag.html">Chapter 7 — RAG</a></li>
+<li><a href="../../docs/user-manual/15-tui-reference.md">Chapter 15 — TUI Reference</a> for detailed TUI documentation</li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../guide/index.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Researcher guide</strong></a>
+      <a class="next" href="../guide/console.html"><span data-i18n="source.next">Next →</span><strong lang="en">R4 Console v3 Reference</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#one-shot-chat">One-Shot Chat</a><a class="toc-h2" href="#interactive-console-v3">Interactive Console v3</a><a class="toc-h3" href="#launch">Launch</a><a class="toc-h3" href="#one-shot-mode">One-Shot Mode</a><a class="toc-h3" href="#interaction-modes">Interaction Modes</a><a class="toc-h3" href="#slash-commands">Slash Commands</a><a class="toc-h3" href="#console-controls">Console Controls</a><a class="toc-h2" href="#session-management">Session Management</a><a class="toc-h3" href="#companion-sessions">Companion Sessions</a><a class="toc-h2" href="#saved-memory">Saved Memory</a><a class="toc-h2" href="#skills">Skills</a><a class="toc-h2" href="#python-sdk">Python SDK</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Researcher guide</footer></body></html>

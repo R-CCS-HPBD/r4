@@ -85,3 +85,14 @@ the *transitional* topology, not the model.
   per-cluster rollback is lossy, because `front_*` is frozen at the flip.
   Open item: the hub table's primary key is `job_id` alone, while Slurm
   numbers jobs per cluster.
+  *2026-11-24 (S-D47a, committed, not deployed):* closed in code. Migration
+  `0141_s_d47a_endpoint_registry_venue_key.sql` re-keys the table
+  `PRIMARY KEY (venue, job_id)` after a duplicate precheck; `save()` names
+  `endpoint_registry_pkey` as its arbiter and updates only a row of its own
+  venue, refusing a cross-venue collision by name while the old key is
+  still in place; the one-shot copy uses an arbiter-free
+  `ON CONFLICT DO NOTHING`.
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.5 DEC-D47):* Hub convergence proceeds in this order: (1) the `endpoint_registry` key becomes (venue, job_id) with a venue-guarded upsert, because migration `0117` keys it on `job_id` alone and one venue's janitor can take over or reap another's row (the open item above; slice S-D47a); (2) U-2 accounts PG-first behind a default-off `UMRS_USER_STORE_AUTHORITY` flag (S-D47b), and per-venue `UMRS_<VENUE>_PUBLIC_GATEWAY_URL` when minting tokens (S-D47c); (3) U-3 one hub process driven by a versioned `venues:` map, venue → site file, no venue names in code, a one-venue map equal to stand-alone (S-D47d); (4) U-4 one nginx + sidecar pair (S-D47e). Rollback is a flag, never a reverse migration. Every step's converge is owner-dispatched. Status unchanged.

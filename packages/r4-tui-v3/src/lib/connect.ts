@@ -22,6 +22,8 @@ interface RunOptions {
   timeoutMs?: number;
   /** Written to the child's stdin, then EOF (a credential). Absent → stdin is /dev/null. */
   stdin?: string;
+  /** Working directory (relative paths in args resolve here); default: the console's cwd. */
+  cwd?: string;
 }
 
 interface RunOutcome {
@@ -36,8 +38,9 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 
 export const R4_MISSING = "r4 CLI not found — install the r4 client or set R4_TUI_PYTHON";
 
-function spawnR4(args: string[], stdin: string | undefined, signal: AbortSignal) {
+function spawnR4(args: string[], stdin: string | undefined, signal: AbortSignal, cwd?: string) {
   return Bun.spawn([...resolveR4Command(), ...args], {
+    cwd,
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
     stdout: "pipe",
     stderr: "pipe",
@@ -47,12 +50,12 @@ function spawnR4(args: string[], stdin: string | undefined, signal: AbortSignal)
 
 async function runR4(
   args: string[],
-  { timeoutMs = DEFAULT_TIMEOUT_MS, stdin }: RunOptions = {},
+  { timeoutMs = DEFAULT_TIMEOUT_MS, stdin, cwd }: RunOptions = {},
 ): Promise<RunOutcome> {
   const signal = AbortSignal.timeout(timeoutMs);
   let proc: ReturnType<typeof spawnR4>;
   try {
-    proc = spawnR4(args, stdin, signal);
+    proc = spawnR4(args, stdin, signal, cwd);
   } catch {
     // ENOENT & co.: say what is wrong in the console's own words.
     return { stdout: "", stderr: "", exitCode: null, failure: R4_MISSING };
@@ -97,6 +100,33 @@ function toResult(out: RunOutcome, secrets: ReadonlyArray<string | undefined> = 
 /** Arbitrary r4 CLI invocation (overlay helpers). */
 export async function runCli(args: string[], { timeoutMs }: { timeoutMs?: number } = {}): Promise<CliResult> {
   return toResult(await runR4(args, { timeoutMs }));
+}
+
+/** Longest CLI output a console verb shows (a version or bucket table, a log tail). */
+export const CLI_TEXT_MAX_CHARS = 4000;
+
+/** Which end of a long output a verb keeps: a listing's head, a log's tail
+ *  (the Traceback a participant needs is at the end of a step log). */
+export type CliTextKeep = "head" | "tail";
+
+/** Cap `text` at `max` chars, keeping `keep`, with a visible cut marker. */
+export function capCliText(text: string, keep: CliTextKeep = "head", max = CLI_TEXT_MAX_CHARS): string {
+  if (text.length <= max) return text;
+  const marker = `… (${text.length - max} chars cut)`;
+  return keep === "tail" ? `${marker}\n${text.slice(-max)}` : `${text.slice(0, max)}\n${marker}`;
+}
+
+/** An r4 CLI verb whose whole output is the answer (`/bucket list`,
+ *  `/workflow logs`): stdout on success, the failure text otherwise, capped
+ *  by {@link capCliText} instead of the 300-char receipt cut. */
+export async function runCliText(
+  args: string[],
+  { timeoutMs, cwd, keep }: { timeoutMs?: number; cwd?: string; keep?: CliTextKeep } = {},
+): Promise<CliResult> {
+  const out = await runR4(args, { timeoutMs, cwd });
+  const ok = succeeded(out);
+  const text = ok ? out.stdout || out.stderr : shownText(out);
+  return { ok, output: capCliText(redactSecretFlags(text.trim()), keep) };
 }
 
 export const STDIN_FLAG_MISSING =

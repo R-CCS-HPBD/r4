@@ -1,6 +1,6 @@
 # 13. CLI Reference
 
-Complete command tree for the `r4` CLI. For exact flags on any command, use `r4 <command> --help`. (Project-loop, knowledge-transport and skill-review entries refreshed 2026-09-24; `r4 project storage` added 2026-10-01; `r4 bucket`, `r4 files list/--bucket/--recursive`, `r4 workflow results` added 2026-10-02; access verbs — `endpoint/graph/catalog/workflow/bucket access`, `rag corpus-access` — and the `r4 circle` / `r4 grant` sections added 2026-10-03; groups renamed to project-scoped circles 2026-10-05; `r4 model scale` added 2026-10-10; `r4 project data-class` added 2026-10-16; `r4 rag ingest` retired 2026-10-18; `r4 --sandbox` and `r4 config sandbox` added 2026-10-30; `r4 workflow export` added 2026-11-07; workflow versions — `NAME@VERSION` / `--version`, `r4 workflow versions`, `adopt`, `list --all-versions`, `triggers --pin/--unpin` — added 2026-11-08.)
+Complete command tree for the `r4` CLI. For exact flags on any command, use `r4 <command> --help`. (Project-loop, knowledge-transport and skill-review entries refreshed 2026-09-24; `r4 project storage` added 2026-10-01; `r4 bucket`, `r4 files list/--bucket/--recursive`, `r4 workflow results` added 2026-10-02; access verbs — `endpoint/graph/catalog/workflow/bucket access`, `rag corpus-access` — and the `r4 circle` / `r4 grant` sections added 2026-10-03; groups renamed to project-scoped circles 2026-10-05; `r4 model scale` added 2026-10-10; `r4 project data-class` added 2026-10-16; `r4 rag ingest` retired 2026-10-18; `r4 --sandbox` and `r4 config sandbox` added 2026-10-30; `r4 workflow export` added 2026-11-07; workflow versions — `NAME@VERSION` / `--version`, `r4 workflow versions`, `adopt`, `list --all-versions`, `triggers --pin/--unpin` — added 2026-11-08; `r4 files tree` and `r4 files stat` added 2026-11-27.)
 
 ## Command Ownership
 
@@ -462,6 +462,8 @@ r4 bucket access BUCKET [--set SCOPE ...] [--private]
 r4 files upload PATH [--key KEY] [--bucket B]          # One file (streams; no size cap)
 r4 files upload DIR --bucket B --recursive [--key PFX] # A whole folder, layout kept
 r4 files list --bucket B [--prefix P] [--json]         # Objects in your bucket
+r4 files tree --bucket B [--prefix P] [--provenance]   # One folder level (folders, then objects)
+r4 files stat KEY --bucket B [--json]                  # Raw-key size, type, ETag, server SHA-256
 r4 files download KEY [-o PATH] [--bucket B]           # One object (streams to disk)
 r4 files download PFX --bucket B --recursive -o DIR    # Everything under PFX
 ```
@@ -470,6 +472,12 @@ r4 files download PFX --bucket B --recursive -o DIR    # Everything under PFX
   one, upload inputs there, and pass it as the workflow's `bucket` param;
   results land in `<bucket>-output` under `runs/<execution>/<step>/`.
 - UMRS performs every S3 call — no credentials or presigned URLs reach r4.
+- `tree` and `stat` (added 2026-11-27) work on a bucket you own or
+  one shared with you (`r4 bucket access`); anyone else gets 403. `tree
+  --provenance` shows each object's server-side SHA-256 state: `verified`
+  (the server hashed the bytes it stored), `pending`, or `legacy` (written
+  before provenance existed). `stat` takes the key exactly as the bucket
+  holds it, e.g. `runs/<execution>/<step>/clip.mp4` in a `-output` bucket.
 - Without `--bucket`, `upload` keeps the project namespace of the shared
   catalog (cross-object dedup by SHA256, hard-linked originals).
 
@@ -851,12 +859,21 @@ r4 run ledger JOB_ID [--json]
 ### Sessions (`r4 session`)
 
 ```
-r4 session [list|show|archive|remove|delete|conclude|pull|reconcile|live|send] [SESSION_ID]
+r4 session [list|show|archive|remove|delete|prune|conclude|pull|reconcile|live|send] [SESSION_ID]
            [--kind {all|agent|companion|teamup}] [--endpoint ID]
            [--project ID] [--venue CSV] [--state CSV] [--no-remote]
-           [--include-archived] [--limit N]
+           [--include-archived] [--include-empty] [--limit N]
            [--older-than-days N] [--yes] [--json]
 ```
+
+> **Empty drafts (2026-11-23):** a console start saves its new session before
+> you type anything. Until it holds a message, a rename, a pin, a state or a
+> session setting (system prompt, queued prompt, sandbox), that session is an
+> *empty draft*: `r4 session list`, `/sessions` and the console picker hide it
+> (`--include-empty` shows it), and resuming it by id still works.
+> `r4 session prune [--older-than-days N]` lists the drafts older than N days
+> (default 7, at least 1) and skips any whose console is still running on
+> this machine; add `--yes` to remove them.
 
 > **Venue + state (2026-09-09):** companion sessions carry a venue
 > (`local` | `frontend` | `cluster:<name>`) and a recorded state
@@ -1007,6 +1024,33 @@ resumes the sessions (auto-resume, 2026-10-05); `--fresh` starts clean.
 Closing the console always finalizes bridge processes; durable jobs,
 workflows and venue leases keep running and refresh on resume.
 
+### Web console (`r4 web`)
+
+*Added 2026-11-27.*
+
+```
+r4 web [--port N] [--static DIR] [--fs-root DIR]
+```
+
+Serves the console in your browser from this machine. `r4 web` starts a
+small HTTP server on `127.0.0.1` only (nothing listens on other
+addresses) and one local bridge process per session, the same bridge the
+TUI runs. It prints one URL that carries a one-time launch token: open it
+in your browser. The first visit exchanges the token for a cookie and
+drops it from the address bar; keep the URL private until then. Requests
+whose `Host` or `Origin` is not this server are refused.
+
+| Option | Description |
+|--------|-------------|
+| `--port N` | Port to listen on (default: a free one) |
+| `--static DIR` | Directory of the built web app (default: `R4_WEB_STATIC`; without either, a placeholder page) |
+| `--fs-root DIR` | Workspace of the sessions (default: the current directory) |
+
+The sessions routes are the hosted ones (`/gw/companion/sessions/...`), so
+the web app talks to `r4 web` and to a hosted gateway the same way. The
+session list shows the sessions this `r4 web` run opened. Ctrl+C stops the
+server and its bridge processes.
+
 ### Guide (`r4 guide`)
 
 ```
@@ -1056,6 +1100,97 @@ R4_WORKTREE=auto r4             # This shell only
 - **After the move.** Relative paths resolve in the worktree. A write to an absolute path in your checkout is refused (reads still work), so the agent cannot write your checkout even by naming it.
 - **The agent's tools.** The agent also has `worktree_enter` / `worktree_exit`, for when you ask it to work in a worktree.
 - **When the session ends.** A worktree with no changes is removed; one with changes is kept, so you can review and merge it.
+
+### Workers (`r4 worker`)
+
+*Added 2026-11-26.*
+
+A worker runs **one bounded task** as one headless agent turn on the model you choose, in its own git worktree, and leaves a measured report. You (or another agent) plan the task, read the diff and decide what to take. The worker is not meant to commit, merge or push: deny rules refuse the git verbs that write history (after options such as `-C`, through `env`, `bash -c` and absolute paths), and git measures any commit or moved ref afterwards. With `--sandbox off` (or a git directory the turn can write) a push to a remote cannot be ruled out: the rules are a filter over command text, and a push leaves no local ref to measure.
+
+```bash
+r4 worker run --task-file task.md --model MODEL --validate "pytest -q tests/test_x.py"
+r4 worker run --task-file task.md --id fix-readme --base origin/main --json
+r4 worker report fix-readme --json   # The report again (running / interrupted while it has none)
+r4 worker validate fix-readme        # Run the checks again on the worktree as it is now
+r4 worker list                       # Every task of this repository
+r4 worktree remove w-fix-readme --discard   # Drop the worker's worktree when you are done
+```
+
+**What `run` does.**
+
+1. Makes the worktree `.r4/worktrees/w-<id>` on branch `r4/w-<id>` (the same worktrees as [`r4 worktree`](#worktrees-r4-worktree)).
+2. Runs the task file as one `r4 -p` turn there, in autopilot: deny rules hold, a deletion of your files is refused.
+3. Measures the result with git and runs the checks.
+4. Writes the record to `.r4/workers/<id>/` and prints the report.
+
+**Options of `run`.**
+
+| Option | Meaning |
+|---|---|
+| `--task-file F` | The task as text. Say what to change, where, and how you will check it. |
+| `--id ID` | The task id (letters, digits, `.`, `_`, `-`). Generated when omitted. An id is never reused: a re-run takes a new one. |
+| `--model M`, `--source S` | The model and the source to run on. Defaults: the session's usual choice. |
+| `--base REF` | Where the worktree starts: `head` (default: your current state, uncommitted work included), `default` (the default branch) or any commit, branch or tag. |
+| `--validate CMD` | A command that checks the result. It runs with `bash -c` in the worktree, 600 s limit. |
+| `--no-validate` | Do not run the checks now (`r4 worker validate` runs them later). |
+| `--timeout SEC` | Stop the turn after this long (default 900). |
+| `--worktree PATH` | Work in this existing linked work tree of this repository instead of making one. It must be clean (exit 2 otherwise, so your own edits are never counted as the worker's); its HEAD is the base, so `--base` is refused with it. The checkout that holds `.r4/workers/` is refused: the turn could write its own record. |
+| `--sandbox on\|off` | The [local tool sandbox](appendix-d-security.md#local-tool-sandbox-on-your-workstation). Default **on**. Without a working backend `run` refuses; it never falls back to off. |
+| `--json` | Print the report as JSON. |
+
+**The record** (`.r4/workers/<id>/`, never shown by `git status`):
+
+| File | Content |
+|---|---|
+| `task.json`, `task.md` | What was asked. Written once. |
+| `report.json` | The report (below). |
+| `patch.diff` | The worker's change against the base commit, untracked files included. |
+| `answer.txt`, `activity.log` | The agent's final answer; one line per tool call and result. |
+| `validate-task.log`, `validate-gate.log` | Output of the checks. |
+
+**The report.** Every field is measured by the command, not taken from the model:
+
+- `status` (`completed`, `error`, `timeout`), `exit_code`, `seconds`, `model`, `source`, `session_id`
+- `worktree` (`path`, `branch`, `base_commit`, `removed`), `sandbox`
+- `modified_files`, `diff_stat`, `patch_sha256`, `commits_ahead`, `refs_changed` (from git)
+- `measure_error`: why git could not measure the worktree (empty when it could). Then `modified_files` is only what `git status` names (empty when the worktree is gone) and the patch is empty; never read an empty list as "nothing changed" without it
+- `tool_calls`, `tool_errors`, `tool_blocked`, `usage` (from the session)
+- `validation`: one entry per check with `ran`, `passed`, `exit_code`, `log`
+- `issues`: `turn_error`, `timeout`, `measure_failed`, `no_files_modified`, `worker_committed`, `refs_changed`, `validation_failed`, `sandbox_off`, `patch_changed`
+- `claimed.summary`: the end of the agent's own answer. This is a claim, not evidence.
+- `requires_review`: always `true`
+
+The JSON schemas are in `contracts/worker/v1/`. `schema_version` is `1`.
+
+**Exit codes.**
+
+| Code | `run` | `validate` |
+|---|---|---|
+| 0 | The turn completed and every check passed (or there was none) | Every check passed |
+| 1 | The turn failed, or its change could not be measured (`measure_failed`) | The worktree could not be measured |
+| 2 | Not started: a bad id, task file, base or worktree; the id exists; no sandbox backend | Unknown id, worktree gone, nothing to run |
+| 3 | The turn completed, a check failed | A check failed or ran out of time |
+| 124 | Timeout | |
+
+Exit 0 says the turn ended and the checks passed. It does not say the change is right: read `patch.diff`.
+
+**The repository gate.** A repository can name one command that every worker result must pass, in `.r4/worker.json`:
+
+```json
+{"schema_version": 1, "gate": {"command": "ruff check {files}", "timeout_sec": 600}}
+```
+
+- `{files}` is replaced by the modified files, shell-quoted.
+- The file is read from the task's **base commit**, never from the worktree, so a worker cannot loosen its own gate.
+- `.r4/` is excluded locally, so add the file with `git add -f .r4/worker.json`.
+- The gate runs after the task's `--validate` command, in the same sandbox as the turn.
+
+**Good to know.**
+
+- A worker's session is an ordinary session named `worker:<id>`: `r4 session` lists it and the console can open it. Set `R4_COMPANION_DB` to keep worker sessions in a file of their own.
+- A worker that changed nothing has its worktree removed at once. A changed worktree stays until you remove it.
+- Several workers at the same time are several `r4 worker run` processes. R4 does not coordinate them; coordinated agents are a [team plan](#team-r4-team).
+- The command needs no server feature: it works with the hosted service, a self-hosted one, or a plain OpenAI-compatible endpoint.
 
 ### Traces (`r4 traces`)
 

@@ -179,7 +179,9 @@ suite("pty journeys (offline fixture bridge)", () => {
       const rejected = await expectScreen(tui, "the tool call was rejected");
       // The TUI's own record of the decision it sent, then the notice.
       expect(rejected).toContain("gate rejected · shell_exec");
-      expect(rejected).toContain('"decision":"reject"');
+      // UX-Q1 (2026-11-24): the card is that one line; its payload is no
+      // longer printed under it as raw JSON (this line pinned the JSON).
+      expect(rejected).not.toContain('"decision"');
       expect(rejected).toContain("rejected — your feedback is queued as your next message");
       expect(rejected).toContain("APPROVAL-TURN-END");
       await expectGone(tui, "Tool approval required");

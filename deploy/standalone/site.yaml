@@ -88,6 +88,18 @@ step_executor:
   time_limit: "01:00:00"
   account: ""
   gpu: false
+  # ADR-091 D-4 (slice S-D64-3): uploaded workflow step code runs in the
+  # staged podman lane (umrs PodmanStagedStepExecutor), both profiles. The
+  # server stages files in; the step container has no network, no capability,
+  # no credential and a read-only root; its reply is JSON. Never the
+  # in-process switch (`uploaded_code` stays unset: refused by the profile
+  # validator, SP-UPLOADED). The rootless socket, the step user and image
+  # and the workdir root come from compose (UMRS_STEP_WORKDIR wins over
+  # workdir_root, which stays empty: the root is a host path that differs per
+  # machine; standalone.sh lib/steplane.sh). Where the lane cannot work
+  # (Docker, rootful podman) compose.steplane-off.yaml switches this off and
+  # uploaded code is refused by name.
+  uploaded_code_lane: podman
 
 database:
   host: postgres

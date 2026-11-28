@@ -49,6 +49,9 @@ const VERB_INTERCEPTS = new VerbInterceptTable([
   ["health authz", () => handleHealthAuthz()],
   // K1.6 (2026-10-24): `/save [n]` keeps a chat turn in project knowledge.
   ["save *", async (args) => (await import("./save-command")).handleSaveCommand(args)],
+  // SH-V1 (decisions 2026-11-24 SH-D7): venue pause is job-level (ADR-065).
+  ["venue pause", async (args) => (await import("./venue-controls")).handleVenueControl("pause", args)],
+  ["venue resume", async (args) => (await import("./venue-controls")).handleVenueControl("resume", args)],
 ]);
 
 // The /team row's names (catalog.manifest.json, plan H-5): team, teams, teamup.
@@ -551,7 +554,8 @@ function jumpTabIntercept(arg: string): WaveInterceptResult {
 }
 
 /** `/venue [status|start|stop [<id>]|sources|approvals|questions]` (ADR-046 A2;
- * questions: ADR-099 D-8). */
+ * questions: ADR-099 D-8). pause / resume [<id>] are VERB_INTERCEPTS rows
+ * (venue-controls.ts, SH-V1). */
 async function handleVenueIntercept(
   verb: string | undefined,
   tokens: string[],
@@ -578,7 +582,7 @@ async function handleVenueIntercept(
   }
   if (verb === "approvals") return remoteApprovalsResult(await venue.surfaceRemoteApprovalsChecked());
   if (verb === "questions") return remoteQuestionsResult(await venue.reviewRemoteQuestions());
-  return { kind: "error", message: "usage: /venue [status|start|stop [<id>]|sources|approvals|questions]" };
+  return { kind: "error", message: "usage: /venue [status|start|stop [<id>]|pause [<id>]|resume [<id>]|sources|approvals|questions]" };
 }
 
 /** `/venue questions`: the remote worker's pending ask_user questions, the

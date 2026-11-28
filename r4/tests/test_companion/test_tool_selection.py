@@ -107,7 +107,12 @@ class TestPerCallEmission:
         assert rec["candidate_tools"] == rec["available_tools"] == 3
         assert rec["filtered_out"] == {}
         assert rec["schema_tokens_estimate"]["before"] == rec["schema_tokens_estimate"]["after"]
-        assert "all 3 tools offered (no selection)" in _selection_events(agent)[0].message
+        # 2026-11-23: the line names the schemas sent (meta tools included)
+        # and the tools callable this turn, not the skill-limited set alone.
+        assert rec["wire_tools"] == rec["callable_tools"] >= 3
+        message = _selection_events(agent)[0].message
+        assert message.startswith(f"{rec['wire_tools']} tool schemas in request (~")
+        assert message.endswith(f"tokens), {rec['callable_tools']} callable")
 
     def test_denied_tool_recorded_as_disabled(self, mock_client):
         """A policy-denied tool leaves the offered set (opencode deny→hide);

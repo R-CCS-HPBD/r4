@@ -699,6 +699,8 @@ def _isolated_env(tmp_path: Path, extra: dict | None = None) -> dict[str, str]:
         STANDALONE_GPU="off",
         HOME=str(tmp_path / "home"),
         XDG_CONFIG_HOME=str(tmp_path / "xdg"),
+        # load_env creates the step lane's root under it (lib/steplane.sh).
+        XDG_DATA_HOME=str(tmp_path / "xdg-data"),
         PATH=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
     )
     env.update(extra or {})
@@ -1521,6 +1523,32 @@ def test_the_required_ports_are_free_or_this_stacks(tmp_path, holder, ok_, says)
     proc = _with_listener(tmp_path, code)
     assert (proc.returncode == 0) is ok_
     assert says in proc.stdout + proc.stderr
+
+
+_NGINX_PS = "ai4s-standalone-gateway-nginx-1\t127.0.0.1:@PORT@->8080/tcp"
+
+
+def _docker_cli(server: str) -> str:
+    """A docker stub whose `version` names SERVER and whose `ps` lists the
+    stack's nginx on @PORT@."""
+    return (
+        f'case "$1" in version) echo "Server: {server} Engine" ;; '
+        f"ps) printf '%b\\n' '{_NGINX_PS}' ;; esac\n"
+    )
+
+
+@pytest.mark.parametrize("server, ok_", [("Podman", True), ("Docker", False)])
+def test_a_docker_cli_on_podman_holds_this_stacks_ports_as_podman(tmp_path, server, ok_):
+    """Hunt item 36: with podman-docker, `docker ps` listed the running
+    stack and preflight called it 'this stack under docker'."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        port = str(sock.getsockname()[1])
+        _stub(tmp_path, "docker", _docker_cli(server).replace("@PORT@", port))
+        proc = _bash(tmp_path, f'REQUIRED_PORTS="{port}"; ENGINE=podman; preflight_ports')
+    assert (proc.returncode == 0) is ok_, proc.stderr
+    assert ("this stack under docker" in proc.stdout + proc.stderr) is not ok_
 
 
 def test_quickstart_moves_a_busy_dev_port_in_local_env(tmp_path):
@@ -2464,7 +2492,7 @@ def test_r4_local_forwards_to_the_standalone_verbs(tmp_path):
     assert os.access(R4_LOCAL, os.X_OK)
     text = R4_LOCAL.read_text()
     assert re.search(r'^\s+up\) shift; need_umrs; exec "\$STANDALONE" quickstart "\$@"', text, re.M)
-    assert "down|status|doctor|logs|register)" in text
+    assert "down|status|doctor|check|logs|register)" in text
     log = tmp_path / "engine.log"
     _stub(tmp_path, "docker", 'printf "%s\\n" "$*" >> "$STUB_LOG"\n')
     env = _isolated_env(tmp_path, {"STANDALONE_ENGINE": "docker", "STUB_LOG": str(log)})
@@ -2674,8 +2702,8 @@ def test_the_client_never_calls_an_institutional_provider_public():
 # appendix must read allowlist entries as the server does; and the stand-alone
 # stack can only use the packaged list.
 
-STANDALONE_LIST_LIMIT = (
-    "On a stand-alone stack the packaged list applies (RIKEN's Rikyu) and cannot be changed yet."
+STANDALONE_LIST_LIMIT = (  # U3 S6e: the compose file declares the list
+    "On a stand-alone stack the compose file sets RIKEN's Rikyu; set the variable before `./r4-local up` to replace it."
 )
 
 
@@ -2712,8 +2740,12 @@ def test_the_appendix_reads_allowlist_entries_as_the_server_does(monkeypatch):
 
 def test_the_stand_alone_institutional_list_is_the_packaged_one_and_said_so():
     umrs = _compose()["services"]["umrs"]
-    # When compose passes a list through, these pages must change with it.
-    assert "UMRS_INSTITUTIONAL_PROVIDER_HOSTS" not in umrs["environment"]
+    # U3 S6e: UMRS packages no list, so compose passes RIKEN's Rikyu through
+    # (overridable; "" = none) and these pages say so.
+    assert (
+        umrs["environment"]["UMRS_INSTITUTIONAL_PROVIDER_HOSTS"]
+        == "${UMRS_INSTITUTIONAL_PROVIDER_HOSTS-api.rikyu.r-ccs.riken.jp}"
+    )
     assert "env_file" not in umrs
     for page in (STANDALONE / "README.md", MANUAL, ENV_APPENDIX):
         assert STANDALONE_LIST_LIMIT in " ".join(page.read_text().split()), page.name
@@ -2823,3 +2855,136 @@ def test_the_build_disk_floor_applies_only_when_building(tmp_path, build, warned
     proc = _bash(tmp_path, code, STANDALONE_BUILD=build)
     assert proc.returncode == 0, proc.stderr
     assert ("BUILD needs" in proc.stdout + proc.stderr) is warned
+
+
+_RECORDING_COMPOSE = 'compose() { echo "compose $*" >> "$CALLS"; }; '
+
+
+@pytest.mark.parametrize("build, expected", [("", []), ("1", ["compose build umrs"])])
+def test_standalone_build_rebuilds_the_image_on_up(tmp_path, build, expected):
+    """2026-11-23: STANDALONE_BUILD=1 only added the build overlay, and
+    compose reused the existing five-week-old local image, so the dev
+    profile's newer mounted sources crashed on a missing module."""
+    calls = tmp_path / "compose-calls"
+    code = _defined("build_umrs_image") + _RECORDING_COMPOSE + "build_umrs_image"
+    _out(tmp_path, code, STANDALONE_BUILD=build, CALLS=str(calls))
+    assert (calls.read_text().splitlines() if calls.exists() else []) == expected
+    up = _function((STANDALONE / "standalone.sh").read_text(), "cmd_up")
+    assert up.index("build_umrs_image") < up.index("compose up")
+
+
+# ── model staging runs the stack's own image and volume (hunt 35, 38) ──────
+
+_ACCEPTING_ENGINE = 'echo "$*" >> "$(dirname "$0")/calls"\nexit 0\n'
+
+
+def _staging_runs(tmp_path: Path, verb: str, **env: str) -> list[str]:
+    """The engine `run` calls of a staging VERB under a recording podman."""
+    _stub(tmp_path, "podman", _ACCEPTING_ENGINE)
+    code = "detect_engine() { ENGINE_BIN=podman; }; " + verb
+    _out(tmp_path, code, **env)
+    calls = (tmp_path / "bin" / "calls").read_text().splitlines()
+    return [c for c in calls if c.startswith("run ")]
+
+
+@pytest.mark.parametrize(
+    "verb", ["cmd_reranker pull", "cmd_embedder pull org/m m", "cmd_docling pull"]
+)
+def test_staging_runs_the_image_the_stack_runs(tmp_path, verb):
+    """Hunt item 35: staging ran a local `ai4s-standalone-umrs` tag that only
+    a build ever made, so the published-image default failed to pull it."""
+    runs = [r for r in _staging_runs(tmp_path, verb) if "--entrypoint python" in r]
+    assert runs and all(f" {_script_image_default()} " in r for r in runs), runs
+
+
+def test_staging_under_a_build_runs_the_built_image(tmp_path):
+    runs = _staging_runs(tmp_path, "cmd_reranker pull", STANDALONE_BUILD="1")
+    python_runs = [r for r in runs if "--entrypoint python" in r]
+    assert python_runs and all(" ai4s-standalone-umrs:latest " in r for r in python_runs)
+
+
+def test_staging_pulls_a_missing_published_image_first(tmp_path):
+    _stub(tmp_path, "podman", _RECORDING_ENGINE)
+    proc = _bash(tmp_path, "detect_engine() { ENGINE_BIN=podman; }; cmd_reranker pull")
+    calls = (tmp_path / "bin" / "calls").read_text().splitlines()
+    assert f"pull {_script_image_default()}" in calls, (calls, proc.stderr)
+
+
+def test_staging_uses_the_project_local_env_names(tmp_path):
+    """Hunt item 38: COMPOSE_PROJECT_NAME from env/local.env reached compose
+    but not the models volume staging writes into."""
+    (tmp_path / "local.env").write_text("COMPOSE_PROJECT_NAME=second\n")
+    runs = _staging_runs(tmp_path, "cmd_reranker pull")
+    assert runs and all("second_umrs_models:/models" in r for r in runs), runs
+    assert _out(tmp_path, "_ollama_vol").strip() == "second_umrs_models"
+
+
+def test_migrations_run_on_the_rebuilt_image_and_up_reuses_it(tmp_path):
+    """Hunt item 37: under STANDALONE_BUILD=1 the migrations ran on the old
+    local build, and `up` rebuilt only after them, so a new migration a
+    `git pull` brought never applied before the new code started."""
+    calls = tmp_path / "compose-calls"
+    code = _RECORDING_COMPOSE + "run_migrations; build_umrs_image"
+    _out(tmp_path, code, STANDALONE_BUILD="1", CALLS=str(calls))
+    verbs = [line.split()[1] for line in calls.read_text().splitlines()]
+    assert verbs == ["build", "run"], verbs
+
+
+@pytest.mark.parametrize(
+    "args, env, restarted",
+    [
+        ("", {}, "restart umrs rag umrs-docmodels"),
+        ("", {"STANDALONE_DOCMODELS": "0"}, "restart umrs rag"),
+        ("gateway-sidecar", {}, "restart gateway-sidecar"),
+    ],
+)
+def test_restart_defaults_to_every_service_running_umrs_code(tmp_path, args, env, restarted):
+    """Hunt item 40: the documented edit-run loop (`restart umrs`) left rag
+    and umrs-docmodels, which mount the same umrs/src, on the old code."""
+    calls = tmp_path / "compose-calls"
+    code = "detect_engine() { :; }; load_env() { :; }; " + _RECORDING_COMPOSE
+    _out(tmp_path, code + f"cmd_restart {args}", CALLS=str(calls), **env)
+    assert calls.read_text().splitlines()[0] == f"compose {restarted}"
+    dev = _compose("compose.dev.yaml")["services"]
+    mounting = {n for n, s in dev.items() if any("umrs/src" in v for v in s.get("volumes", []))}
+    assert mounting == {"umrs", "rag", "umrs-docmodels"}
+
+
+def _owner_engine(owner: str) -> str:
+    """A podman stub: one container of the project, run from OWNER."""
+    return f'case "$1" in ps) echo c0ffee ;; inspect) echo "{owner}" ;; esac\n'
+
+
+@pytest.mark.parametrize(
+    "owner, warned",
+    [("/elsewhere/r4/deploy/standalone", True), ("@HERE@", False), ("", False)],
+)
+def test_preflight_warns_when_another_checkout_runs_the_stack(tmp_path, owner, warned):
+    """Hunt item 39: every checkout drives one compose project, and another
+    clone's bootstrap recreated the running stores with new secrets."""
+    _stub(tmp_path, "podman", _owner_engine(owner.replace("@HERE@", str(STANDALONE))))
+    proc = _bash(
+        tmp_path, _defined("warn_other_checkout") + "ENGINE_BIN=podman; warn_other_checkout"
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert ("running from another checkout" in proc.stderr) is warned
+    if warned:
+        assert owner in proc.stderr
+
+
+def test_preflight_and_reset_check_the_owning_checkout():
+    assert "warn_other_checkout" in _lib_function("preflight", "cmd_preflight")
+    reset = _function((STANDALONE / "standalone.sh").read_text(), "cmd_reset")
+    assert reset.index("warn_other_checkout") < reset.index("compose down -v")
+
+
+def test_migrate_status_never_rebuilds_the_image(tmp_path):
+    """Review of ledger 371: under STANDALONE_BUILD=1 the read-only
+    `migrate --status` ran a full `compose build umrs` first."""
+    calls = tmp_path / "compose-calls"
+    stubs = _RECORDING_COMPOSE + "ensure_umrs_image() { :; }; "
+    code = _defined("run_migrations") + stubs + "run_migrations --status"
+    _bash(tmp_path, code, STANDALONE_BUILD="1", CALLS=str(calls))
+    lines = calls.read_text().splitlines() if calls.exists() else []
+    assert "compose build umrs" not in lines
+    assert any("--status" in line for line in lines)

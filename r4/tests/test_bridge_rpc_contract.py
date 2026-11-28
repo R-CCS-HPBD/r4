@@ -71,6 +71,8 @@ def _venue_answers(h: Harness) -> None:
     h.client.answers["/venue"] = dict(VENUE_ROW)
     h.client.answers["/venue/start"] = dict(VENUE_ROW)
     h.client.answers["/venue/stop"] = dict(VENUE_ROW, state="stopped")
+    h.client.answers["/venue/pause"] = dict(VENUE_ROW, state="paused")
+    h.client.answers["/venue/resume"] = dict(VENUE_ROW, state="running")
     h.client.answers[f"/sessions/{h.sid}"] = {"session_id": h.sid, "payload": {}}
     h.client.answers["/approvals"] = {"approvals": [{"approval_id": "a1", "status": "pending"}]}
     h.client.answers["/decision"] = {"approval": {"approval_id": "a1", "status": "approved"}}
@@ -318,6 +320,8 @@ CASES: list[Case] = [
     ("session.venue_start", "start", _venue_start),
     ("session.venue_status", "status", _venue),
     ("session.venue_stop", "stop", _venue),
+    ("session.venue_pause", "pause", _venue),
+    ("session.venue_resume", "resume", _venue),
     ("session.venue_sync", "sync", _venue),
     ("session.venue_approvals", "pending", _venue),
     ("session.venue_decide", "once", _venue_decide),

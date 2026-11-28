@@ -1,0 +1,8 @@
+ example · fit residuals                                                    idle
+ › fit the residuals
+   ✓ read_file data/picks.csv · 40 lines · 0.9s
+   The file has 40 P picks. Now I run the fit.
+   ✗ shell_exec python fit.py --input data/picks.csv (rejected: "use venv")
+   └ ■ stopped · 15s · 2 tools, 1 failed
+ › Message R4…
+ glm-5.3 · chat · ctx 11%                                      ^T tasks · ? help

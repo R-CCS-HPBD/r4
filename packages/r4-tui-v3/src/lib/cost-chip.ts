@@ -34,6 +34,22 @@ export function formatToolSchemaSuffix(schemaTokensAfter: number | undefined): s
   return ` · tools ~${fmtTokens(schemaTokensAfter)}`;
 }
 
+interface ChipSelectionRecord {
+  wire_tool_tokens?: number;
+  schema_tokens_estimate?: { after?: number };
+}
+
+/** The chip's tool-schema tokens for a selection record: the WIRE measure
+ *  (what the request carried) when the companion reports it, else the
+ *  after-estimate (tutorial dry run 2026-11-23: the after-estimate covers the
+ *  permitted subset only and read ~4.1k while ~18.6k went on the wire). */
+export function chipToolSchemaTokens(record: ChipSelectionRecord | null | undefined): number | undefined {
+  if (!record) return undefined;
+  const wire = record.wire_tool_tokens;
+  if (typeof wire === "number" && wire > 0) return wire;
+  return record.schema_tokens_estimate?.after;
+}
+
 /** Client-measured time-to-first-token suffix for the turn chip ("" when absent). */
 export function formatTtftSuffix(ttftMs: number | null | undefined): string {
   if (ttftMs == null || !Number.isFinite(ttftMs) || ttftMs < 0) return "";

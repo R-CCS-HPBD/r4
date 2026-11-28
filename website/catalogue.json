@@ -1,0 +1,2537 @@
+{
+  "schemaVersion": "1.0",
+  "title": "R4 + UMRS Function Catalogue",
+  "counts": {
+    "core": 80,
+    "additional": 32,
+    "functions": 112,
+    "slides": 130
+  },
+  "builtOn": "2026-11-20",
+  "verifiedOn": "2026-11-20",
+  "sourceTree": {
+    "parent": "5b012121",
+    "umrs": "c01c86c3"
+  },
+  "statusNotice": "Statuses describe repository evidence, not a universal live-deployment claim. Check STATE.md and the newest ADR rollout before an operational demo.",
+  "sections": [
+    {
+      "key": "foundations",
+      "title": "Platform foundations",
+      "subtitle": "Identity, transport and the public R4–UMRS contract",
+      "range": "D-01 — D-06",
+      "functions": [
+        {
+          "id": "D-01",
+          "title": "Dual encrypted transport",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "R4 reaches UMRS over two deliberately separated lanes: an encrypted data plane and an authenticated control plane.",
+          "now": [
+            "ZeroMQ + CurveZMQ + ZAP carries eligible files, jobs, models and workflows.",
+            "HTTPS through the UMRS edge carries chat, knowledge, sessions, catalogs, projects and MCP."
+          ],
+          "next": [
+            "Keep new control functions on HTTP families and new data movement on the protected data lane."
+          ],
+          "flow": [
+            "R4",
+            "ZMQ / HTTPS",
+            "UMRS"
+          ],
+          "surface": "ADR-059 · r4 auth login",
+          "qualifier": ""
+        },
+        {
+          "id": "D-02",
+          "title": "One trusted UMRS edge",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "NGINX and the auth sidecar are UMRS's stateless edge process—not a second platform or policy plane.",
+          "now": [
+            "The edge validates JWTs, applies route-class rate limits and proxies /gw/* families.",
+            "Validated downloads and ZeroMQ session bootstrap remain behind the same external entry."
+          ],
+          "next": [
+            "Preserve the rule that authorization and durable state stay in UMRS, not in the edge."
+          ],
+          "flow": [
+            "Client",
+            "Edge + auth",
+            "UMRS authority"
+          ],
+          "surface": "gateway/ · ADR-003 / ADR-059",
+          "qualifier": ""
+        },
+        {
+          "id": "D-03",
+          "title": "Account-bound ZeroMQ keys",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "UMRS accounts govern both long-lived account keys and ephemeral session keys used to authenticate the data plane.",
+          "now": [
+            "JWT login mints ephemeral CURVE session credentials through /umrs/zmq/session.",
+            "ZAP synchronizes registrations, revocations and disabled accounts without a server reboot."
+          ],
+          "next": [
+            "Session keys stay JWT-bound and ephemeral; they are intentionally not derived from a long-lived workstation secret."
+          ],
+          "flow": [
+            "UMRS account",
+            "Key authority + ZAP",
+            "CURVE session"
+          ],
+          "surface": "r4 auth login · umrs zmq keygen / revoke",
+          "qualifier": ""
+        },
+        {
+          "id": "D-04",
+          "title": "Versioned public protocol",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "A shared protocol contract lets the client, console bridge and server evolve without silently changing wire behavior.",
+          "now": [
+            "Protocol v1.0 covers HTTP lane classification, the ZeroMQ handshake and the JSONL bridge.",
+            "The served bridge catalog is typed and drift-gated across core, team, console and research verbs."
+          ],
+          "next": [
+            "Extend compatibility through additive contracts and regression pins rather than ad-hoc payload changes."
+          ],
+          "flow": [
+            "r4-contracts",
+            "Protocol v1.0",
+            "R4 ↔ UMRS"
+          ],
+          "surface": "r4-contracts/ · contracts/bridge/v1/",
+          "qualifier": ""
+        },
+        {
+          "id": "D-05",
+          "title": "No off-host plaintext",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Every platform connection that crosses a host boundary must be encrypted; plaintext is confined to declared single-host fabrics.",
+          "now": [
+            "TLS protects the external HTTP boundary; CURVE protects ZeroMQ; SSH protects cluster login hops.",
+            "The client detects login-page fallbacks and profile checks refuse unsafe off-host transport configurations."
+          ],
+          "next": [
+            "Close remaining deployment-specific residuals through receipts, including any legacy internal URL exposure."
+          ],
+          "flow": [
+            "Workstation",
+            "TLS / CURVE / SSH",
+            "Cluster + UMRS"
+          ],
+          "surface": "PLATFORM_CONTRACT.md · D-05",
+          "qualifier": ""
+        },
+        {
+          "id": "D-06",
+          "title": "Accounts, roles and quotas",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Enrollment connects a person to roles, project membership, resource limits and cluster accounting identity.",
+          "now": [
+            "Admin verbs manage users, tokens, project membership, Slurm accounts and account keys.",
+            "Postgres-first user records coexist with JSON bootstrap/recovery; agent CPU, disk and budget gates exist."
+          ],
+          "next": [
+            "Finish operating and reconciling the durable account lane so split authority cannot drift across venues."
+          ],
+          "flow": [
+            "Enrol user",
+            "Role + project + quota",
+            "Cluster identity"
+          ],
+          "surface": "umrs-server admin user · r4 project",
+          "qualifier": ""
+        }
+      ]
+    },
+    {
+      "key": "compute",
+      "title": "Compute, models and data",
+      "subtitle": "From declarative work to sandboxed execution and durable storage",
+      "range": "D-07 — D-18",
+      "functions": [
+        {
+          "id": "D-07",
+          "title": "Scheduler-backed workflow jobs",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "UMRS submits sandboxed work to Slurm, Kubernetes or a single-host container runtime while R4 remains scheduler-free.",
+          "now": [
+            "One immutable execution authority is selected per job: slurm, k8s or compose.",
+            "Remote Slurm steps stage declared inputs and outputs; compose supports local development and stand-alone profiles."
+          ],
+          "next": [
+            "Broaden venue receipts and conformance rather than adding another scheduler or client-side submission path."
+          ],
+          "flow": [
+            "Workflow",
+            "UMRS durable job",
+            "Slurm / K8s / Podman"
+          ],
+          "surface": "r4 workflow trigger · r4 workflow status",
+          "qualifier": ""
+        },
+        {
+          "id": "D-08",
+          "title": "Declarative DAG workflows",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "R4 authors a scheduler-neutral workflow; UMRS validates, stores and executes its dependency graph.",
+          "now": [
+            "Schema 2.0 supports typed steps, dependencies, retries and manual gates with lint and graph rendering.",
+            "Snakemake, CWL and deterministic Nextflow subsets import through explicit converters; unsupported constructs refuse by name."
+          ],
+          "next": [
+            "Add richer constructs only with faithful semantics and tests; workflow versions are detailed in the appendix."
+          ],
+          "flow": [
+            "Author + lint",
+            "DAG + dependencies",
+            "Execute + collect"
+          ],
+          "surface": "r4 workflow lint / upload / definition",
+          "qualifier": "",
+          "related": [
+            "F-09",
+            "F-18",
+            "F-31"
+          ]
+        },
+        {
+          "id": "D-09",
+          "title": "Remote agent sessions",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "The same console can attach to an agent worker placed by UMRS on a remote CPU venue.",
+          "now": [
+            "Front-end sessions run in rootless Podman with queued turns, heartbeats, durable approvals and per-turn snapshots.",
+            "Start, status, stop and venue pause/resume verbs exist; the worker never receives a user JWT or provider key."
+          ],
+          "next": [
+            "Provision the cpu:<host> execution rail and finish cross-venue lifecycle parity and acceptance."
+          ],
+          "flow": [
+            "Console attach",
+            "Lease-token worker",
+            "Remote agent turn"
+          ],
+          "surface": "r4 session start --venue frontend",
+          "qualifier": ""
+        },
+        {
+          "id": "D-10",
+          "title": "Self-deployed AI models",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "On-demand LLM, vision and VLM services run beside institutional GPUs instead of sending research data to a shared external daemon.",
+          "now": [
+            "vLLM + LiteLLM serve text and vision-capable LLMs; BentoML serves task-shaped vision adapters.",
+            "System, project and user tiers control ownership, lifecycle, mounts and egress; readiness is an explicit probe."
+          ],
+          "next": [
+            "Grow routed service roles and vision receipts without weakening offline startup or explicit model staging."
+          ],
+          "flow": [
+            "Model registry",
+            "mini-RiVault endpoint",
+            "LLM / Vision / VLM"
+          ],
+          "surface": "r4 model stage · r4 endpoint up / down",
+          "qualifier": "",
+          "related": [
+            "D-11",
+            "D-63",
+            "D-67",
+            "F-22",
+            "F-23"
+          ]
+        },
+        {
+          "id": "D-11",
+          "title": "Unified inference contracts",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Agents address models by catalog names and capabilities, not by backend node URLs or implementation-specific clients.",
+          "now": [
+            "OpenAI-compatible text/VLM and embeddings lanes sit beside a task-shaped vision API.",
+            "Model metadata exposes context/output limits and reasoning flags; embedding lineage is pinned into catalog provenance."
+          ],
+          "next": [
+            "Complete remaining schema documentation and live VLM certification while keeping the three named API surfaces coherent."
+          ],
+          "flow": [
+            "Catalog model name",
+            "UMRS inference API",
+            "Serving backend"
+          ],
+          "surface": "/gw/llm/v1/* · /umrs/vision/*",
+          "qualifier": "",
+          "related": [
+            "D-10",
+            "D-63",
+            "D-67"
+          ]
+        },
+        {
+          "id": "D-12",
+          "title": "Universal mini-RiVault isolation",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "mini-RiVault is the firewalled container boundary intended around every server-side job, agent session and model server.",
+          "now": [
+            "Preferred Slurm serving launches Podman-compose stacks with offline inference and controlled mounts.",
+            "Embedding and uploaded-step lanes have sandbox implementations; legacy Singularity paths refuse or remain only in named migrations."
+          ],
+          "next": [
+            "Move every remaining occupant to its declared profile, enforce front-end egress and retire residual unsandboxed paths."
+          ],
+          "flow": [
+            "Job / session / model",
+            "mini-RiVault",
+            "Allowed data + endpoints"
+          ],
+          "surface": "ADR-061 / ADR-074 · SANDBOX-PROFILES-MAP.md",
+          "qualifier": ""
+        },
+        {
+          "id": "D-13",
+          "title": "Named sandbox profiles",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Five profiles make isolation reviewable: each declares the workload, mounts and outbound network allowance.",
+          "now": [
+            "The contract names gpu-job, cpu-agent, model-server, embedding-job and mcp-trusted.",
+            "A profile map ties existing execution surfaces to those classes instead of inventing a sandbox per feature."
+          ],
+          "next": [
+            "Complete mcp-trusted and CPU-host occupants, publish trust-class policy and close the map's remaining activation legs."
+          ],
+          "flow": [
+            "Workload class",
+            "Mounts + egress policy",
+            "Sandbox profile"
+          ],
+          "surface": "gpu-job · cpu-agent · model-server · embedding-job · mcp-trusted",
+          "qualifier": ""
+        },
+        {
+          "id": "D-14",
+          "title": "Raw data to vectors",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "UMRS turns research materials into searchable embedding rows in Postgres + pgvector, with modality-specific coverage.",
+          "now": [
+            "Text ingest writes node embeddings and memory vectors; similarity retrieval is reachable through RAG.",
+            "Image encoders exist in vision workflows, but their features are not yet a general knowledge-vector plane."
+          ],
+          "next": [
+            "Add governed image and video embedding spaces; video chunking and retrieval remain planned."
+          ],
+          "flow": [
+            "Source material",
+            "Chunk + embed",
+            "pgvector retrieval"
+          ],
+          "surface": "r4 knowledge upload · /umrs/rag/retrieve",
+          "qualifier": "Text implemented · image/video/audio/binary unavailable in knowledge retrieval"
+        },
+        {
+          "id": "D-15",
+          "title": "Embedding and reindex policy",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Every vector should be reproducible from a named encoder, chunking scheme and re-embedding policy.",
+          "now": [
+            "Model lineage, staleness tracking and KNOWLEDGE_REINDEX exist; query and storage encoders are named.",
+            "A modern retrieval core exists; sentence-aware sent-v1 remains opt-in and activation gates stay conservative."
+          ],
+          "next": [
+            "Decide per-space HNSW/version rows and add image/video rules before mixing modalities in one search space."
+          ],
+          "flow": [
+            "Model + scheme version",
+            "Stale artifact selection",
+            "Measured reindex"
+          ],
+          "surface": "KNOWLEDGE_REINDEX · EMBEDDING-POLICY.md",
+          "qualifier": ""
+        },
+        {
+          "id": "D-16",
+          "title": "Credential-free storage clients",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "Researchers use UMRS-mediated file APIs rather than receiving S3 or Postgres credentials on their workstations.",
+          "now": [
+            "Personal buckets and recursive upload/list/download work through UMRS with attempt-scoped compute credentials.",
+            "New logins no longer emit per-user s3cfg by default; a bounded compatibility opt-in remains for legacy clients."
+          ],
+          "next": [
+            "Remove legacy workstation files and end the transition window after the remaining operational migration."
+          ],
+          "flow": [
+            "r4 files / bucket",
+            "UMRS mediation",
+            "Project S3"
+          ],
+          "surface": "r4 bucket create · r4 files upload --bucket",
+          "qualifier": ""
+        },
+        {
+          "id": "D-17",
+          "title": "Project-addressed object storage",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Buckets and processed outputs are resolved by project, with an option to bind an external S3 store and Postgres locator.",
+          "now": [
+            "SeaweedFS/MinIO adapters sit behind one object-store contract; personal and shared buckets carry access rules.",
+            "Files, workflow runs and artifacts follow a sealed, fail-closed project storage binding resolver."
+          ],
+          "next": [
+            "Complete fleet cutover and extend bindings to the full knowledge plane and staged-lane checks."
+          ],
+          "flow": [
+            "Project + bucket",
+            "Store resolver",
+            "S3 + bound Postgres"
+          ],
+          "surface": "r4 project storage · r4 bucket",
+          "qualifier": ""
+        },
+        {
+          "id": "D-18",
+          "title": "Durable metadata and provenance",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Postgres is the metadata system of record while S3 holds bytes; object rows should identify URI, origin and checksum.",
+          "now": [
+            "Jobs, attempts, projects, knowledge, catalogs, sessions, grants, audit and lineage are durable Postgres planes.",
+            "Attempt-scoped object paths and execution manifests connect outputs to a particular job attempt."
+          ],
+          "next": [
+            "Finish account/chat authority convergence and add universal server-computed SHA-256 object provenance in D-72."
+          ],
+          "flow": [
+            "Execution attempt",
+            "Postgres metadata",
+            "S3 object + lineage"
+          ],
+          "surface": "umrs/src/umrs/migrations/ · ADR-002 / ADR-063",
+          "qualifier": ""
+        }
+      ]
+    },
+    {
+      "key": "mcp",
+      "title": "Tools, MCP and Hatch",
+      "subtitle": "Packaging lab tools and making their trust boundaries explicit",
+      "range": "D-19 — D-24",
+      "functions": [
+        {
+          "id": "D-19",
+          "title": "Institutional MCP registry",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "UMRS records which Model Context Protocol tools exist, who owns them and where they are allowed to run.",
+          "now": [
+            "Registration stores version, owner, placement and trust class with grammar and site-declaration checks.",
+            "Tool discovery, lookup, health and proxied invocation share registration- and call-time trust enforcement."
+          ],
+          "next": [
+            "Keep registry policy centralized as new trusted-host execution routes arrive."
+          ],
+          "flow": [
+            "Publish MCP",
+            "Registry + policy",
+            "Agent tool call"
+          ],
+          "surface": "r4 mcp register / list / tools",
+          "qualifier": ""
+        },
+        {
+          "id": "D-20",
+          "title": "Hatch packages and runtime",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "Hatch turns a lab tool into a shareable MCP package; Hatchling discovers, pulls and runs it from R4.",
+          "now": [
+            "The CLI supports create, search, install, connect and share over hatch.json packages.",
+            "R4's bridge supplies discovery, spawn, respawn, timeout and audit; upstream Hatchling is only an optional external source."
+          ],
+          "next": [
+            "Retain ADR-070's naming rule: Hatch/Hatchling name the R4 runtime, not a second platform runtime."
+          ],
+          "flow": [
+            "Wrap tool",
+            "Publish Hatch package",
+            "Discover + run"
+          ],
+          "surface": "r4 mcp hatch create / install / connect",
+          "qualifier": ""
+        },
+        {
+          "id": "D-21",
+          "title": "MCP placement choices",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "A tool can be local, front-end hosted or bound to a trusted instrument host without changing how the agent calls it.",
+          "now": [
+            "Local connect and statically installed front-end runtimes work through the existing bridge and proxy.",
+            "Hardware-bound classes refuse unsupported routes instead of silently executing in the wrong trust domain."
+          ],
+          "next": [
+            "Add the trusted-host worker rail and a durable on-demand front-end start executor."
+          ],
+          "flow": [
+            "local / frontend / trusted",
+            "UMRS route",
+            "MCP server"
+          ],
+          "surface": "r4 mcp hatch connect · placement metadata",
+          "qualifier": ""
+        },
+        {
+          "id": "D-22",
+          "title": "MCP lifecycle and health",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "Running MCP instances should be health-checked, restarted and accounted for like other durable work.",
+          "now": [
+            "The local bridge respawns and audits packages; UMRS has an MCP_SERVER durable kind and health-probe truth.",
+            "Each durable instance maps to one job attempt rather than an untracked daemon."
+          ],
+          "next": [
+            "Implement the mcp-trusted start executor and durable front-end stop/restart lifecycle."
+          ],
+          "flow": [
+            "Start instance",
+            "Health + durable record",
+            "Restart / stop"
+          ],
+          "surface": "MCP_SERVER durable job · hatch bridge",
+          "qualifier": ""
+        },
+        {
+          "id": "D-23",
+          "title": "Catalog-linked tool dependencies",
+          "owner": "Scientific Catalog",
+          "status": "Implemented",
+          "summary": "A catalog names the skills and MCP servers its domain needs so import can reconstruct the working environment.",
+          "now": [
+            "Bundle manifests carry skill and MCP references; import registers disabled skill stubs and resolves server names.",
+            "Missing servers are reported explicitly as items Hatchling still needs to fetch."
+          ],
+          "next": [
+            "Add one-click fetch actions and carry richer definitions in a future bundle version."
+          ],
+          "flow": [
+            "Catalog manifest",
+            "MCP references",
+            "Import + resolve"
+          ],
+          "surface": "r4 knowledge import · mcp_refs_missing",
+          "qualifier": ""
+        },
+        {
+          "id": "D-24",
+          "title": "MCP trust classes",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Trust classes make publication and invocation rules explicit for local-safe, front-end and trusted-host-only tools.",
+          "now": [
+            "Admins alone publish trusted-host-only servers; catalogs declare the class required by each member.",
+            "Call-time guards refuse hardware-bound tools on every currently unsupported lane; local tools may add an opt-in OS sandbox."
+          ],
+          "next": [
+            "When trusted-host execution lands, admit it only through the declared venue marker and the same policy guard."
+          ],
+          "flow": [
+            "Trust class",
+            "Publish + catalog declaration",
+            "Invocation gate"
+          ],
+          "surface": "local-safe · front-end · trusted-host-only",
+          "qualifier": ""
+        }
+      ]
+    },
+    {
+      "key": "r4",
+      "title": "R4 researcher experience",
+      "subtitle": "The console, agent, projects and the supervised research loop",
+      "range": "D-25 — D-38",
+      "functions": [
+        {
+          "id": "D-25",
+          "title": "Console-first user surfaces",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "The terminal console is the primary entry point, with the CLI and SDK for automation and editor surfaces sharing the same bridge.",
+          "now": [
+            "Console v3 provides work, tasks, knowledge, catalog, sessions, loop, research, code, infrastructure and settings routes.",
+            "CLI scripting, live team/workflow visibility and SSH-friendly operation use the same companion contract; VS Code parity is progressing."
+          ],
+          "next": [
+            "Reduce the VS Code parity matrix's missing count without creating a second agent or session implementation."
+          ],
+          "flow": [
+            "Console / CLI / editor",
+            "JSONL bridge",
+            "Companion + UMRS"
+          ],
+          "surface": "r4 console · r4 --help · ADR-103",
+          "qualifier": ""
+        },
+        {
+          "id": "D-26",
+          "title": "Agent harness and recovery",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "The companion turns a model into a tool-using research agent with planning, execution, permissions and recovery.",
+          "now": [
+            "Streamed rounds, explicit output budgets, continuation ladders and bounded tool output keep long runs alive.",
+            "Guides, probes, sensors, steering, sub-agents and one ordered permission ladder govern action; decisions remain auditable."
+          ],
+          "next": [
+            "Continue harness benchmarking and activate retrieval refinements only behind measured gates."
+          ],
+          "flow": [
+            "Plan + permission",
+            "Tool execution",
+            "Observe + recover"
+          ],
+          "surface": "r4 chat · companion/agent.py · ADR-104",
+          "qualifier": ""
+        },
+        {
+          "id": "D-27",
+          "title": "Versioned, testable skills",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Skills package repeatable procedures that agents load on demand, with tests protecting changes proposed from work.",
+          "now": [
+            "Built-in, user and project skills carry versions; r4 skill test runs a declared tests/run.sh suite.",
+            "Knowledge-originated edits land disabled for human review and enable only after a green test receipt and approval."
+          ],
+          "next": [
+            "Extend domain suites and quality measurements without letting agent-authored procedures bypass review."
+          ],
+          "flow": [
+            "Write procedure",
+            "Test + propose",
+            "Human merge / load"
+          ],
+          "surface": "r4 skill list / test · /umrs/skills/pending",
+          "qualifier": ""
+        },
+        {
+          "id": "D-28",
+          "title": "Context and token control",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "R4 decides which history, project state and retrieved knowledge fit the active model's limited context.",
+          "now": [
+            "Model-derived budgets drive compaction, protected last tool rounds and large-result spill files.",
+            "Project-state blocks and graph selection are bounded; the shared retrieval core supplies model-sized packs, while automatic pre-retrieval stays opt-in."
+          ],
+          "next": [
+            "Unify measured retrieval activation and richer typed knowledge packs without losing token provenance."
+          ],
+          "flow": [
+            "History + project + RAG",
+            "Token budget",
+            "Model context"
+          ],
+          "surface": "companion/context.py · context_budget.py",
+          "qualifier": ""
+        },
+        {
+          "id": "D-29",
+          "title": "Multi-agent research teams",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "Planner, experimenter, analyst and reviewer roles can work one task through a single Team Engine seam.",
+          "now": [
+            "Research role specs compile into native team runs with per-role prompts and model choices.",
+            "The console exposes roster, prompts, status and messages; independent reviewer models fit the same contract."
+          ],
+          "next": [
+            "Accepted declarative team plans add fan-out, reducers and governed limits; rollout remains partial across branches and venues."
+          ],
+          "flow": [
+            "Lead + roles",
+            "Team Engine SPI",
+            "Shared result"
+          ],
+          "surface": "r4 team launch --team research · ADR-092",
+          "qualifier": "",
+          "related": [
+            "F-11"
+          ]
+        },
+        {
+          "id": "D-30",
+          "title": "Local and remote session control",
+          "owner": "R4",
+          "status": "Partial",
+          "summary": "One session surface lists, opens, forks, archives and reconciles work whether it runs locally or at a UMRS venue.",
+          "now": [
+            "Local sessions use a workstation read-model plus durable mirror; remote attach uses the venue rail.",
+            "Chat sessions intentionally fork from retained turns rather than pretending a model turn can be paused mid-token."
+          ],
+          "next": [
+            "Finish ADR-057 chat-turn authority, per-tab bridge isolation and remaining venue lifecycle parity."
+          ],
+          "flow": [
+            "Local / remote session",
+            "Journal + fork + attach",
+            "Console / CLI"
+          ],
+          "surface": "r4 session list / show / fork / pull / reconcile",
+          "qualifier": ""
+        },
+        {
+          "id": "D-31",
+          "title": "Projects and workflow management",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Projects organize materials, knowledge, workflows, runs, approvals, findings and outputs under one owner-scoped workspace.",
+          "now": [
+            "Researchers create and switch projects, inspect readiness/status and upload, trigger, approve and inspect workflows.",
+            "Self-service projects, personal buckets and shared access rules support both interactive and scripted journeys."
+          ],
+          "next": [
+            "Keep authoring in R4 and execution, registration and durable state in UMRS as versions and media views expand."
+          ],
+          "flow": [
+            "Project workspace",
+            "Workflow + run",
+            "Findings + outputs"
+          ],
+          "surface": "r4 project create / status · r4 workflow",
+          "qualifier": ""
+        },
+        {
+          "id": "D-32",
+          "title": "Autonomous research loop",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "A durable loop iterates plan → execute → observe → update knowledge, asking for judgment and eventually drafting an output.",
+          "now": [
+            "One engine runner supports governed iterations, experiments, evidence-gated findings and resumable hosted runs.",
+            "Local, server and cluster runtimes share research state; workflow execution and knowledge writes remain governed."
+          ],
+          "next": [
+            "Complete end-to-end autonomy and catalog-grounded paper/product production; today's output is still a stepping stone, not unsupervised science."
+          ],
+          "flow": [
+            "Plan + retrieve",
+            "Experiment + analyse",
+            "Finding + next cycle"
+          ],
+          "surface": "r4 project loop start / status / replay",
+          "qualifier": ""
+        },
+        {
+          "id": "D-33",
+          "title": "Ask-the-scientist policy",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Projects declare which consequential actions require human input and how that changes with research maturity.",
+          "now": [
+            "Triggers cover cost, competing hypotheses, physical action and direction change.",
+            "Persisted per-project policies and maturity presets drive parked or deferred iterations; unknown action kinds never silently park."
+          ],
+          "next": [
+            "Refine emitters and evidence-based track pruning while keeping physical-action and cost gates explicit."
+          ],
+          "flow": [
+            "Proposed action",
+            "Policy + maturity",
+            "Continue / ask"
+          ],
+          "surface": "r4 project ask_policy --stage …",
+          "qualifier": ""
+        },
+        {
+          "id": "D-34",
+          "title": "Asynchronous questions and branches",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "A pending question need not stop independent research: approvals are durable and separate hypotheses can continue.",
+          "now": [
+            "The console inbox can be answered from any client with idempotent approval handling.",
+            "Profile mode defers gated work and round-robins up to four hypothesis tracks, with spin limits and per-track decisions."
+          ],
+          "next": [
+            "Add evidence-driven merge/prune refinement without allowing duplicate or unbounded question loops."
+          ],
+          "flow": [
+            "Durable question",
+            "Independent tracks",
+            "Decision + resume"
+          ],
+          "surface": "r4 project loop start --tracks N · approval inbox",
+          "qualifier": ""
+        },
+        {
+          "id": "D-35",
+          "title": "Knowledge growth by proposal",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Agent-originated facts, relationships and procedures enter as reviewable knowledge rather than silently becoming established truth.",
+          "now": [
+            "Nodes and edges carry proposed/established status, confidence, evidence references and reviewer identity; loop findings and lineage are proposed with confidence 0.0.",
+            "Session-history builds and skill promotion use proposal decisions; agent actors cannot self-approve."
+          ],
+          "next": [
+            "Expose status and confidence through generic list_nodes/list_edges projections and complete ADR-084 validity, rollback and result adapters."
+          ],
+          "flow": [
+            "Work + conversation",
+            "Proposal + evidence",
+            "Human establish"
+          ],
+          "surface": "knowledge_graph_decide · /umrs/knowledge/proposals",
+          "qualifier": ""
+        },
+        {
+          "id": "D-36",
+          "title": "Research budgets and hard stops",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "Projects can cap loop wall time and measured GPU consumption instead of relying on unattended good behavior.",
+          "now": [
+            "Wall-clock caps stop at iteration boundaries; Slurm sacct supplies measured GPU-seconds for GPU-hour caps.",
+            "Budget exhaustion records a named state reason and emits a durable admin notification."
+          ],
+          "next": [
+            "Extend measured accounting to currently unmeasured lanes; never estimate unsupported costs as if they were sacct truth."
+          ],
+          "flow": [
+            "Project cap",
+            "Measured time / GPU",
+            "Stop + notify"
+          ],
+          "surface": "r4 project budget · ADR-067",
+          "qualifier": ""
+        },
+        {
+          "id": "D-37",
+          "title": "Thin-client infrastructure boundary",
+          "owner": "R4 + UMRS",
+          "status": "Contradicts",
+          "summary": "R4 should never directly own a scheduler, bucket or database; infrastructure calls belong behind UMRS.",
+          "now": [
+            "Workflow, HPC-script, model and storage paths predominantly resolve through durable UMRS APIs.",
+            "Sensitive-project provider gates cover client and venue seams, and ordinary file APIs avoid storage credentials."
+          ],
+          "next": [
+            "Retire legacy direct scheduler/storage fallbacks and route remaining public-provider traffic through the institutional proxy or amend policy."
+          ],
+          "flow": [
+            "R4 request",
+            "UMRS-only authority",
+            "Scheduler / store / model"
+          ],
+          "surface": "D-37 · ADR-062 / ADR-074",
+          "qualifier": "Legacy direct paths remain a structural divergence"
+        },
+        {
+          "id": "D-38",
+          "title": "Low-effort knowledge ingestion",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Researchers supply files, directories, text, URLs or repositories; UMRS builds the durable knowledge chain.",
+          "now": [
+            "INGEST → UNDERSTAND → EMBED → VERIFY handles bytes, parsing, graph extraction, vectors and readiness.",
+            "Knowledge ingest v2 enables Docling PDF parsing and GLiNER pre-tagging by default with bundled offline weights, normally through the warm umrs-docmodels service."
+          ],
+          "next": [
+            "Keep operator disable/fallback behavior honest; broaden multimodal anchors and typed-spine validation; remote acquisition stays allowlisted and web-policy constrained."
+          ],
+          "flow": [
+            "Upload material",
+            "Parse + extract + embed",
+            "Verified knowledge"
+          ],
+          "surface": "r4 project import · r4 knowledge graph-ingest",
+          "qualifier": ""
+        }
+      ]
+    },
+    {
+      "key": "catalog",
+      "title": "Scientific Catalog",
+      "subtitle": "Portable domain knowledge with provenance, review and sharing controls",
+      "range": "D-39 — D-46 · D-60",
+      "functions": [
+        {
+          "id": "D-39",
+          "title": "Versioned Scientific Catalog",
+          "owner": "Scientific Catalog",
+          "status": "Partial",
+          "summary": "A named catalog object gathers the graph, vectors, skills, tools, models, ownership and provenance for a project or domain.",
+          "now": [
+            "Catalog rows, versions, member references, retirement, CLI and a console rail exist.",
+            "The separate data-asset catalog remains a searchable object index—not a synonym for the Scientific Catalog."
+          ],
+          "next": [
+            "Complete bundle/loop/registry integration so the object is the consistent unit of reproducibility and sharing."
+          ],
+          "flow": [
+            "Knowledge parts",
+            "Catalog name + version",
+            "Research + sharing"
+          ],
+          "surface": "r4 catalog create / list / show / patch",
+          "qualifier": "",
+          "related": [
+            "F-01",
+            "F-21",
+            "F-26"
+          ]
+        },
+        {
+          "id": "D-40",
+          "title": "Portable signed bundles",
+          "owner": "Scientific Catalog",
+          "status": "Implemented",
+          "summary": "A catalog can move between installations as an integrity-verified knowledge bundle with provenance and licence metadata.",
+          "now": [
+            "Signed r4-kb archives support upload/import, project retargeting, hostile-archive checks and reference restoration.",
+            "The newest active catalog gets a best-effort descriptive metadata round-trip; member graph/skill/MCP/embedding IDs and other version fields are not preserved."
+          ],
+          "next": [
+            "Evolve bundle capacity and remaining schema details without weakening signature, redaction or ownership checks."
+          ],
+          "flow": [
+            "Export + sign",
+            "Download / transfer",
+            "Verify + import"
+          ],
+          "surface": "r4 knowledge export-download · r4 knowledge import",
+          "qualifier": ""
+        },
+        {
+          "id": "D-41",
+          "title": "Bundle versions and upgrades",
+          "owner": "Scientific Catalog",
+          "status": "Partial",
+          "summary": "Older knowledge packages are read through explicit compatibility and upgrade rules rather than guessed schemas.",
+          "now": [
+            "Readers accept r4-kb 1.0–1.2 and backfill newer blocks, recording upgraded_from.",
+            "Export reconciles canonical rows, carries identity mapping and can rewrite an upgraded manifest with the stale signature removed."
+          ],
+          "next": [
+            "Finish the base portability preconditions and schema-final validation across every shared plane."
+          ],
+          "flow": [
+            "Read old manifest",
+            "Map + upgrade",
+            "Write current version"
+          ],
+          "surface": "r4-kb v1.0–1.2 · ADR-032",
+          "qualifier": ""
+        },
+        {
+          "id": "D-42",
+          "title": "Shared knowledge home",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "The knowledge graph lives in Postgres, and remote agents use the same scoped read APIs as local clients.",
+          "now": [
+            "Relational graph tables, registry and ontology closure avoid a separate graph-database authority.",
+            "The venue lease rail admits read-only graph, catalog and RAG families under the lease owner's minted identity."
+          ],
+          "next": [
+            "Keep remote mutations on owner surfaces and proposal routes; protect pure-read behavior from accidental writes."
+          ],
+          "flow": [
+            "Remote agent",
+            "Read-only lease rail",
+            "Postgres KG + vectors"
+          ],
+          "surface": "RAIL_GW_READ_ONLY_FAMILIES · ADR-063 / ADR-073",
+          "qualifier": ""
+        },
+        {
+          "id": "D-43",
+          "title": "Immutable versions and pins",
+          "owner": "Scientific Catalog",
+          "status": "Implemented",
+          "summary": "Catalog changes form a version chain, and research objects link back to exact catalog, model, tool and job identities.",
+          "now": [
+            "Change notes, member IDs and manual pins are complemented by job-submit, result and finding auto-pins.",
+            "Embedding models are resolved at catalog create; unknown or ambiguous targets are never guessed."
+          ],
+          "next": [
+            "Use these pins as the common reproducibility spine for publications, reviews and future citable registry services."
+          ],
+          "flow": [
+            "Catalog version",
+            "Job / result / finding pin",
+            "Reproducible reference"
+          ],
+          "surface": "r4 catalog pin / pinned-by · ADR-068",
+          "qualifier": ""
+        },
+        {
+          "id": "D-44",
+          "title": "Catalog quality measurement",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Verification jobs, domain benchmarks, skill tests and proposal statistics make knowledge quality observable.",
+          "now": [
+            "KNOWLEDGE_VERIFY hosts verifier backends and readiness reports; domain benchmarks score expected node retrieval.",
+            "Skill regression receipts and accepted/decided proposal rates provide complementary quality signals."
+          ],
+          "next": [
+            "Run more real-store and site-model evaluations and expand benchmark coverage beyond node-existence checks."
+          ],
+          "flow": [
+            "Verify + benchmark",
+            "Skill tests + decisions",
+            "Quality evidence"
+          ],
+          "surface": "r4 skill test · /umrs/knowledge/proposals/stats",
+          "qualifier": ""
+        },
+        {
+          "id": "D-45",
+          "title": "Claim-to-evidence publications",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "Publication helpers can build a provenance graph and store a draft body, but no loop or CLI calls them.",
+          "now": [
+            "build_publication and store_publication_body link evidence/catalog pins and can store an S3 artifact, with no invented authors or DOIs.",
+            "Only tests call these helpers; a published plan round records a finding/catalog candidate, not a Publication."
+          ],
+          "next": [
+            "Wire a real loop or supported CLI publication path to typed claims and stored artifacts; autonomous paper/product delivery remains planned."
+          ],
+          "flow": [
+            "Claim + evidence helpers",
+            "No production caller",
+            "Auditable draft target"
+          ],
+          "surface": "Implementation evidence: r4 research_loop/publish.py · D-45",
+          "qualifier": "Helpers and tests exist; no production publication path",
+          "surfaceKind": "evidence"
+        },
+        {
+          "id": "D-46",
+          "title": "Redacted, citable sharing",
+          "owner": "Scientific Catalog",
+          "status": "Partial",
+          "summary": "Export is deliberate: manifest metadata and opt-in raw source objects can be redacted, and each catalog has a stable scat- identifier.",
+          "now": [
+            "Contributor, licence, provenance, description and ontology rules cover manifest metadata; raw:drop excludes all raw objects or only declared kinds.",
+            "Imports resolve catalog IDs; cross-institution sharing is bundle export/import, not live federation."
+          ],
+          "next": [
+            "Add generic row/table-level redaction when a concrete use case requires it; DOI minting remains outside the current design."
+          ],
+          "flow": [
+            "Catalog + redaction rules",
+            "Signed export",
+            "scat- identifier"
+          ],
+          "surface": "r4 catalog create --redact FIELD:ACTION",
+          "qualifier": ""
+        },
+        {
+          "id": "D-60",
+          "title": "Typed multimodal knowledge spine",
+          "owner": "Scientific Catalog",
+          "status": "Partial",
+          "summary": "The target knowledge layer understands domain classes, media regions and separate embedding spaces—not just text chunks.",
+          "now": [
+            "LinkML ontology registration/binding and ontology-guided ingest add a scientific vocabulary; text retrieval is operational.",
+            "Graph, catalog and vector registries provide anchors, but store-wide typed classes and general media regions are incomplete."
+          ],
+          "next": [
+            "Implement ADR-081…085: typed writes, time/space anchors, per-space HNSW, governed claims and compact agent KG verbs."
+          ],
+          "flow": [
+            "Ontology + media anchor",
+            "Typed node / region / space",
+            "Agent knowledge verb"
+          ],
+          "surface": "r4 knowledge ontology · ADR-081…085 / ADR-116",
+          "qualifier": ""
+        }
+      ]
+    },
+    {
+      "key": "operations",
+      "title": "Topology, security and operations",
+      "subtitle": "Multi-cluster placement, locality, access, identity and audit",
+      "range": "D-47 — D-59",
+      "functions": [
+        {
+          "id": "D-47",
+          "title": "One institutional UMRS hub",
+          "owner": "UMRS",
+          "status": "Contradicts",
+          "summary": "Several clusters should be execution venues behind one institutional UMRS authority rather than separate platforms.",
+          "now": [
+            "A shared data0 Postgres and object store already hold many venue-scoped registries across four fronts.",
+            "The shared endpoint registry is the first convergence slice; accounts and per-cluster service topology remain transitional."
+          ],
+          "next": [
+            "Converge account, server and gateway lanes safely, including collision-safe venue keys and rollback receipts."
+          ],
+          "flow": [
+            "R4 clients",
+            "One UMRS hub",
+            "Many cluster venues"
+          ],
+          "surface": "ADR-060 · umrs-hub-convergence-plan",
+          "qualifier": "Per-cluster stacks still diverge from the target"
+        },
+        {
+          "id": "D-48",
+          "title": "Dedicated CPU agent venues",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "CPU-only hosts should absorb remote agent sessions when the front-end is saturated—without requiring a GPU.",
+          "now": [
+            "The cpu:<host> grammar, site declaration check and fail-closed venue guard exist.",
+            "Front-end workers already demonstrate the lease-token and sandbox model a CPU host should reuse."
+          ],
+          "next": [
+            "Provision the CPU worker/runtime rail and declare the first real host with live attach and restart receipts."
+          ],
+          "flow": [
+            "Session request",
+            "cpu:<host> declaration",
+            "CPU sandbox worker"
+          ],
+          "surface": "site.yaml extra.venues.cpu_hosts",
+          "qualifier": ""
+        },
+        {
+          "id": "D-49",
+          "title": "Trusted instrument hosts",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Robot- and instrument-bound MCP servers must stay on explicitly trusted hosts and remain reachable only through UMRS.",
+          "now": [
+            "trusted:<host> placement grammar and trusted-host-only classes are validated against site configuration.",
+            "Unsupported calls refuse by name, so no hardware request silently runs on the front-end."
+          ],
+          "next": [
+            "Deploy the trusted-host MCP worker/proxy and accept its venue marker at the existing call-time guard."
+          ],
+          "flow": [
+            "Agent tool call",
+            "UMRS trusted route",
+            "Robot / instrument host"
+          ],
+          "surface": "site.yaml extra.venues.trusted_hosts",
+          "qualifier": ""
+        },
+        {
+          "id": "D-50",
+          "title": "Constrained workstation connectivity",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "R4↔UMRS protocol traffic uses the institutional HTTPS edge and the protected direct-ZeroMQ data channel.",
+          "now": [
+            "Protocol traffic uses outbound HTTPS and direct-TCP CURVE sessions rather than workstation-created UMRS SSH tunnels.",
+            "Optional local tools have separate session web policy; ADR-112 also permits direct interactive SSH to the researcher's own HPC account."
+          ],
+          "next": [
+            "Keep provider routing and file transfer on the declared protocol lanes; keep direct HPC controls signed, user-owned and separate from scheduler authority."
+          ],
+          "flow": [
+            "R4↔UMRS protocol",
+            "HTTPS + direct ZeroMQ",
+            "UMRS edge / data plane"
+          ],
+          "surface": "R4_TRANSPORT_MODE=auto|gateway|direct",
+          "qualifier": "ADR-112 separately uses the user's own SSH for gate/profile setup, log witnessing and direct signed controls; it does not create an R4 scheduler client"
+        },
+        {
+          "id": "D-51",
+          "title": "Model locality by data class",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "A project's data classification decides whether inference may use local, institutional or public model sources.",
+          "now": [
+            "Sensitive is the remote-deployment default; venue start, lease proxy and client route resolution enforce class rules.",
+            "Loopback and declared institutional endpoints are distinguished from public providers; changes are audited."
+          ],
+          "next": [
+            "Finish proxying any remaining public-provider patterns and keep stand-alone defaults explicitly self-announcing."
+          ],
+          "flow": [
+            "Project data class",
+            "Locality gate",
+            "Allowed model source"
+          ],
+          "surface": "r4 project data-class · ADR-062",
+          "qualifier": ""
+        },
+        {
+          "id": "D-52",
+          "title": "Replayable traces and observability",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Loop runs and agent work leave durable traces that connect decisions, tool activity, findings and sessions.",
+          "now": [
+            "Trace IDs span loop attempts and findings; replay reconstructs iterations, gates and hosting details chronologically.",
+            "OpenTelemetry attributes, owner-scoped session joins and optional headless JSONL transcripts support investigation."
+          ],
+          "next": [
+            "Deepen whole-agent replay and correlate operational/security watchers without treating logs as permission evidence."
+          ],
+          "flow": [
+            "Session + trace ID",
+            "Decisions + tools + findings",
+            "Replay + audit"
+          ],
+          "surface": "r4 project loop replay · R4_TRANSCRIPT_DIR",
+          "qualifier": ""
+        },
+        {
+          "id": "D-53",
+          "title": "Canonical product names",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "The public vocabulary is fixed so documentation and interfaces do not invent competing expansions or spellings.",
+          "now": [
+            "Use R4, UMRS and mini-RiVault in prose; mini-rivault is the identifier form.",
+            "Legacy genai and rivault-* strings remain configuration identifiers, not new product names."
+          ],
+          "next": [
+            "Continue dated documentation sweeps as areas change; no mass identifier migration is required."
+          ],
+          "flow": [
+            "R4",
+            "UMRS",
+            "mini-RiVault"
+          ],
+          "surface": "D-53 · names are the names; expansions are unsettled",
+          "qualifier": ""
+        },
+        {
+          "id": "D-54",
+          "title": "Fine-tuning stays exceptional",
+          "owner": "R4 + UMRS",
+          "status": "Consistent",
+          "summary": "Competence grows through the Scientific Catalog by default; fine-tuning is not the everyday research-loop mechanism.",
+          "now": [
+            "The FINE_TUNE spec, executor and wrapper shapes exist, but public submission is refused unconditionally by _UNDISPATCHABLE_JOB_TYPES.",
+            "Model evaluation and batch inference use separate durable classes; ADR-062's separate per-project fine-tune policy flag is not wired."
+          ],
+          "next": [
+            "Build and verify the AI4S venue image, pass a live wrapper smoke, then remove the hard admission gate; implement any project policy separately."
+          ],
+          "flow": [
+            "Catalog learning first",
+            "Hard submission refusal",
+            "Future gated fine-tune"
+          ],
+          "surface": "ADR-047 / ADR-062 · policy aligned",
+          "qualifier": "Policy consistent; no fine-tune execution rail"
+        },
+        {
+          "id": "D-55",
+          "title": "Target-specific identity mapping",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Identity is translated per infrastructure target instead of copying one credential or pretending --account is impersonation.",
+          "now": [
+            "S3 uses attempt-scoped credentials, Kubernetes uses service accounts, and job rows preserve the requesting identity.",
+            "ADR-112 introduces declared HPC access modes, one resolver and typed refusals for cluster lanes."
+          ],
+          "next": [
+            "Finish per-site rollout and personal-account acceptance; do not fall back to another login after an identity failure."
+          ],
+          "flow": [
+            "R4 user + project",
+            "Identity resolver",
+            "Slurm / K8s / S3 identity"
+          ],
+          "surface": "ADR-069 superseded for Slurm by ADR-112",
+          "qualifier": ""
+        },
+        {
+          "id": "D-56",
+          "title": "Durable sessions after failure",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "Remote work checkpoints each turn so a front-end restart or worker loss does not erase the research session.",
+          "now": [
+            "Per-turn snapshots mirror through the lease rail to Postgres; SQLite is a rebuildable client read-model.",
+            "frontend_session attempts map to sandbox life and LOST work can be requeued from durable state."
+          ],
+          "next": [
+            "Complete ADR-057 authority details and exercise restart/preemption acceptance on every supported venue."
+          ],
+          "flow": [
+            "Turn snapshot",
+            "Postgres journal",
+            "Restore + requeue"
+          ],
+          "surface": "migration 0080 · ADR-036 / ADR-057",
+          "qualifier": ""
+        },
+        {
+          "id": "D-57",
+          "title": "Fast decision model",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "A small typed-judgment model assists routing, gates and triage beside the main chat model without granting permissions.",
+          "now": [
+            "Choice, score and probability-style questions use the normal inference API and a fixed prompt/logprob contract.",
+            "Nimble supports plan, tool-gate, lesson and loop decisions; relay logic replaces expiring walltime endpoints."
+          ],
+          "next": [
+            "Broaden site availability, rollout and acceptance while keeping decisions advisory to deterministic enforcement."
+          ],
+          "flow": [
+            "Typed question",
+            "Decision model",
+            "Evidence for a gate"
+          ],
+          "surface": "config.decision_model · decision_evaluate · ADR-076",
+          "qualifier": ""
+        },
+        {
+          "id": "D-58",
+          "title": "Endpoint sharing scopes",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "An endpoint owner can let specified users, projects, circles or the whole system use a model without transferring ownership.",
+          "now": [
+            "Access lists drive discovery, /v1/models visibility, warm reuse and owner/admin access updates.",
+            "Owner lifecycle stays separate from consumer permission; system scope is admin-granted."
+          ],
+          "next": [
+            "Add per-scope quotas where shared capacity requires them; use the generalized D-59 guard for new policy."
+          ],
+          "flow": [
+            "Endpoint owner",
+            "user/project/circle/system scope",
+            "Shared inference"
+          ],
+          "surface": "r4 endpoint up --access · r4 endpoint access",
+          "qualifier": ""
+        },
+        {
+          "id": "D-59",
+          "title": "One resource access guard",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "Endpoints, graphs, catalogs, RAG corpora, workflows and buckets share one scope grammar and membership authority.",
+          "now": [
+            "Multiple users and project-scoped circles can be listed per resource; users may belong to many circles.",
+            "Uniform access routes and shared-run staging use the guard, with admin-only system sharing and audited changes."
+          ],
+          "next": [
+            "Keep every read and helper on the same guard; external storage bindings deliberately remain project-locked."
+          ],
+          "flow": [
+            "Resource + access list",
+            "Live circle membership",
+            "Allowed / hidden"
+          ],
+          "surface": "r4 catalog access · workflow access · bucket access",
+          "qualifier": ""
+        }
+      ]
+    },
+    {
+      "key": "extended",
+      "title": "Extended agent platform",
+      "subtitle": "Stand-alone use, governed autonomy, service models and collaborative sessions",
+      "range": "D-61 — D-70",
+      "functions": [
+        {
+          "id": "D-61",
+          "title": "AI-assisted Security Watch",
+          "owner": "UMRS",
+          "status": "Absent",
+          "summary": "A planned watcher will detect and triage suspicious audit patterns, with deterministic guards remaining the only enforcement points.",
+          "now": [
+            "Edge, CURVE/ZAP, access, egress and sandbox guards already enforce policy and emit portions of the audit stream.",
+            "No service currently consumes the full security audit stream or performs governed containment."
+          ],
+          "next": [
+            "Build telemetry first, then T0 notify, shadow T1 containment, in-site triage and finally a restrictive admission reviewer."
+          ],
+          "flow": [
+            "Audit telemetry",
+            "Rules + in-site triage",
+            "Notify / governed contain"
+          ],
+          "surface": "ADR-088 · accepted design; implementation absent",
+          "qualifier": "Planned — no Security Watch service implementation"
+        },
+        {
+          "id": "D-62",
+          "title": "Single-host stand-alone platform",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "One scientist can run the same R4/UMRS product on one machine with local models, storage and edge services.",
+          "now": [
+            "The stand-alone compose stack boots; chat, KG, RAG, artifacts, loops and teams have development-mode validation.",
+            "Hardened/dev profiles share configuration-driven product code, and local CPU embeddings are separated from chat backend choice."
+          ],
+          "next": [
+            "Finish hardened/CI/Linux-GPU conformance, document model staging and close local step-lane and offline milestones."
+          ],
+          "flow": [
+            "r4-local up",
+            "One-host UMRS stack",
+            "Local research session"
+          ],
+          "surface": "./r4-local up · deploy/standalone/ · ADR-090",
+          "qualifier": ""
+        },
+        {
+          "id": "D-63",
+          "title": "One model-backend selection seam",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "Local CPU, explicitly allowed hosted and institutional remote models should all be adopted through the same endpoint registry.",
+          "now": [
+            "Most harness, extraction, RAG and loop consumers resolve registered READY/DEGRADED endpoints.",
+            "Chat and embedding backend knobs remain separate so switching a reader does not invalidate a catalog."
+          ],
+          "next": [
+            "Remove remaining special-case consumers and let venue credential proxies adopt registry-backed site endpoints."
+          ],
+          "flow": [
+            "Local / hosted / remote",
+            "EndpointRegistry row",
+            "One inference contract"
+          ],
+          "surface": "ADR-090 D-3/D-4 · resolve_model_route",
+          "qualifier": "",
+          "related": [
+            "D-10",
+            "D-11",
+            "D-67",
+            "F-28"
+          ]
+        },
+        {
+          "id": "D-64",
+          "title": "Local execution venue parity",
+          "owner": "R4 + UMRS",
+          "status": "Absent",
+          "summary": "Workflow jobs, agent sessions and uploaded steps should run on one host with the same durable lifecycle as a cluster venue.",
+          "now": [
+            "Compose is a legal execution authority and front-end sessions provide an existing sandbox model.",
+            "A full rootless-Podman local venue with the same step and lifecycle conformance is not implemented."
+          ],
+          "next": [
+            "Complete the identical-path workdir fix, uploaded-step podman lane, SL-CONF suite and live local parity receipts."
+          ],
+          "flow": [
+            "R4 / stand-alone",
+            "Local durable venue",
+            "Jobs + steps + sessions"
+          ],
+          "surface": "ADR-090 D-1/D-7 · WS-08/WS-09",
+          "qualifier": "Planned — local compose pieces do not yet equal full venue parity"
+        },
+        {
+          "id": "D-65",
+          "title": "Opt-in local tool sandbox",
+          "owner": "R4",
+          "status": "Partial",
+          "summary": "A local agent's shell, Python, code tools, language servers and local MCP children can run inside an OS sandbox.",
+          "now": [
+            "Bubblewrap on Linux and Seatbelt on macOS restrict writes, credentials and network access; a self-test fails closed.",
+            "The setting is off by default, announced at session open and controllable from CLI, console and bridge."
+          ],
+          "next": [
+            "Complete release/platform coverage and playbook guidance; this is R4-parented, not a sixth mini-RiVault profile."
+          ],
+          "flow": [
+            "Local tool spawn",
+            "OS sandbox + web proxy",
+            "Workspace-limited action"
+          ],
+          "surface": "/sandbox on · r4 --sandbox on · r4 doctor",
+          "qualifier": ""
+        },
+        {
+          "id": "D-66",
+          "title": "UMRS agent capability layer",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "One generated manifest should drive native and MCP tools, with planned compute submission and terminal-event delivery.",
+          "now": [
+            "Skill drift lint and a UMRS-generated tool/OpenAPI manifest establish the shared contract.",
+            "Slices add typed workflow parameters, plan→commit and notification-driven completion without a second client scheduler."
+          ],
+          "next": [
+            "Finish all slices and deployment, remove duplicated MCP behavior and complete code-mode/read-only sandbox gates."
+          ],
+          "flow": [
+            "UMRS OpenAPI",
+            "Generated agent tools",
+            "Plan → commit → event"
+          ],
+          "surface": "contracts/umrs-http/v1/agent-tools.json · ADR-105",
+          "qualifier": ""
+        },
+        {
+          "id": "D-67",
+          "title": "Always-ready service-model tier",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Fixed role aliases should give every user default chat, fast, decision, vision, OCR, embedding and rerank models.",
+          "now": [
+            "Role aliases, replica control, DRAINING, one-shot failover, rolling routes and public status badges have implementation slices.",
+            "TensorFold adapter slices exist, but service registry evidence remains venue-scoped; cross-front service discovery is not implemented."
+          ],
+          "next": [
+            "Deploy and accept the full fleet behavior: readiness probes, cross-front forwarding, rolling upgrades and bindings for every role."
+          ],
+          "flow": [
+            "svc-* role alias",
+            "Replica + drain + failover",
+            "Ready model service"
+          ],
+          "surface": "svc-chat · svc-fast · svc-decision · ADR-106",
+          "qualifier": "",
+          "related": [
+            "D-10",
+            "D-63",
+            "F-22",
+            "F-30"
+          ]
+        },
+        {
+          "id": "D-68",
+          "title": "User-registered HPC accounts",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Researchers register their own cluster login and allocations once, then run signed work charged to their own allocation.",
+          "now": [
+            "Gate v3, signed grants, canonical manifests, usage ledger, recovery and witness slices are implemented and deployed in stages.",
+            "A restricted transport key cannot run arbitrary commands as the user; platform lanes remain on the platform login."
+          ],
+          "next": [
+            "Verify gate-v3/re-enrolment and complete first non-maintainer grant, direct cancel, witness and older-grant reissue receipts."
+          ],
+          "flow": [
+            "Person + allocation",
+            "Signed gate / grant",
+            "Own HPC usage ledger"
+          ],
+          "surface": "ADR-112 · hpcaccess.* · D-68",
+          "qualifier": ""
+        },
+        {
+          "id": "D-69",
+          "title": "Messages between R4 sessions",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "One session can discover another session belonging to the same user and hand it a request or result.",
+          "now": [
+            "A private local bus supplies presence, inboxes and session_list/send/inbox tools with tainted-message permission handling.",
+            "Console notices wake eligible idle tabs; remote messages reuse the existing snapshot chat queue rather than a new bus."
+          ],
+          "next": [
+            "Complete the separately authorized two-venue receipt and keep named-tab delivery exact—never fall back to the wrong active session."
+          ],
+          "flow": [
+            "Sender session",
+            "Private inbox / venue queue",
+            "Receiver permission mode"
+          ],
+          "surface": "r4 session live · r4 session send · ADR-114",
+          "qualifier": ""
+        },
+        {
+          "id": "D-70",
+          "title": "Inspectable child agent sessions",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "Every spawned subagent should be a durable child with parent lineage and its own real messages and tool history.",
+          "now": [
+            "Stable child IDs, lineage, task/model metadata, event logs and read-only console inspection have repo-side slices.",
+            "Venue slices persist server-bound child snapshots and bounded, redacted event pages without a second writer."
+          ],
+          "next": [
+            "Review remaining hardening and verify nested, remote, cancellation, terminal-settling and after-restart acceptance."
+          ],
+          "flow": [
+            "Parent session",
+            "Durable child + lineage",
+            "Read-only inspection"
+          ],
+          "surface": "inspect_subagent · Sessions / Work details · D-70",
+          "qualifier": ""
+        }
+      ]
+    },
+    {
+      "key": "media",
+      "title": "Media, intake and review",
+      "subtitle": "Accepted ADR-115 functions for selecting data and reviewing scientific video",
+      "range": "D-71 — D-80",
+      "functions": [
+        {
+          "id": "D-71",
+          "title": "Seekable browser video",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Browsers should stream project media through authenticated UMRS range requests, never through a client-presigned URL.",
+          "now": [
+            "GET/HEAD handling supports one byte range, 206/416, ETag/If-Range and an inline media allowlist.",
+            "Authorization runs before S3 access; the edge forwards Range and If-Range with bounded connections."
+          ],
+          "next": [
+            "Complete the formal browser-seek receipt on a large faststart MP4; deployment evidence alone is not a playback acceptance test."
+          ],
+          "flow": [
+            "Browser Range",
+            "UMRS + S3 ranged read",
+            "206 inline video"
+          ],
+          "surface": "GET /gw/files/download · Range: bytes=…",
+          "qualifier": ""
+        },
+        {
+          "id": "D-72",
+          "title": "Universal object provenance",
+          "owner": "UMRS",
+          "status": "Absent",
+          "summary": "Every object UMRS writes should gain a server-computed SHA-256 and origin record in Postgres.",
+          "now": [
+            "Existing upload paths use MD5 for quota/dedup, and step outputs can be stored without a content hash.",
+            "No general route returns the required SHA-256 provenance for every written object."
+          ],
+          "next": [
+            "Add object_provenance, hash upload and step collection, and introduce OBJECT_VERIFY before trusting imported batches."
+          ],
+          "flow": [
+            "Object bytes",
+            "Server SHA-256 + origin",
+            "Postgres provenance"
+          ],
+          "surface": "ADR-115 S2 · OBJECT_VERIFY",
+          "qualifier": "Planned — universal SHA-256 and origin records are absent"
+        },
+        {
+          "id": "D-73",
+          "title": "Folder trees and run outputs",
+          "owner": "R4 + UMRS",
+          "status": "Absent",
+          "summary": "Researchers should navigate folder-shaped bucket trees and inspect a deterministic manifest of each execution's outputs.",
+          "now": [
+            "Current file listing is flat, raw-key metadata cannot address every output namespace and result views are incomplete.",
+            "Workflow artifacts already provide part of the underlying output record."
+          ],
+          "next": [
+            "Add delimiter listing, raw-key metadata with explicit bucket selection, per-execution outputs and r4 files tree."
+          ],
+          "flow": [
+            "Bucket / run",
+            "Tree + outputs manifest",
+            "Select for review"
+          ],
+          "surface": "ADR-115 S2 · r4 files tree (target)",
+          "qualifier": "Planned — folder and per-run review views are absent"
+        },
+        {
+          "id": "D-74",
+          "title": "Consistent bound-store resolution",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Files routes and the workflow runner must resolve exactly the same S3 store for a project with an external binding.",
+          "now": [
+            "One resolve_bucket_store rule serves the runner, owned-bucket operations and bucket creation.",
+            "Unreadable or failed bindings return a named error rather than silently using the default store."
+          ],
+          "next": [
+            "Complete migration verification for any existing personal buckets and retain the formal bound-store acceptance receipt."
+          ],
+          "flow": [
+            "Project binding",
+            "One bucket→store resolver",
+            "Files + runner parity"
+          ],
+          "surface": "resolve_bucket_store · ADR-077 / ADR-115",
+          "qualifier": ""
+        },
+        {
+          "id": "D-75",
+          "title": "Resumable large-file intake",
+          "owner": "R4 + UMRS",
+          "status": "Contradicts",
+          "summary": "Large uploads should resume verified parts through UMRS without exposing presigned part URLs to the client.",
+          "now": [
+            "An existing manifest path hands out presigned part PUTs and assembles parts in a temporary server file.",
+            "That route is not a valid final design: it conflicts with the platform's client-credential and transport boundary."
+          ],
+          "next": [
+            "Proxy parts with per-part SHA-256, use S3 multipart, resume, verify and only then ingest; remove the presign route."
+          ],
+          "flow": [
+            "Local large file",
+            "Verified proxied parts",
+            "Complete + ingest"
+          ],
+          "surface": "ADR-115 S5 · X-Part-SHA256 (target)",
+          "qualifier": "Current presigned-part approach diverges from the target"
+        },
+        {
+          "id": "D-76",
+          "title": "Local-directory input tree",
+          "owner": "R4",
+          "status": "Absent",
+          "summary": "A researcher should choose several files from a local directory tree and watch their upload state.",
+          "now": [
+            "Recursive CLI upload can walk a directory but has no selectable tree, hash badges or resumable status view.",
+            "The web application has no local file/directory input surface."
+          ],
+          "next": [
+            "Add r4 intake tree/push/status and the web 'This computer' tab backed by server lookup badges."
+          ],
+          "flow": [
+            "Local directory",
+            "Multi-select + status",
+            "Verified upload set"
+          ],
+          "surface": "r4 intake tree / push / status (target)",
+          "qualifier": "Planned — selectable local tree and upload-status surface are absent"
+        },
+        {
+          "id": "D-77",
+          "title": "Digest-pinned multi-video batches",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "A selected set of videos should become a gated workflow batch with frozen input identities and collision-safe names.",
+          "now": [
+            "A current ingest-trigger quiet window can coalesce work, but it is in-memory, capped and keyed by filename stem.",
+            "The trigger route and plan→commit seam provide the intended execution and authorization path."
+          ],
+          "next": [
+            "Add selection contracts, frozen manifest digests and chunked server-created runs that survive restart and duplicate stems."
+          ],
+          "flow": [
+            "Selected videos",
+            "Frozen selection digest",
+            "Gated batch runs"
+          ],
+          "surface": "ADR-115 S4 / S8 · selection block",
+          "qualifier": ""
+        },
+        {
+          "id": "D-78",
+          "title": "Governed Nextcloud import",
+          "owner": "UMRS",
+          "status": "Absent",
+          "summary": "Nextcloud/WebDAV should be a read-only UMRS source with sealed server credentials, controlled egress and tree selection.",
+          "now": [
+            "No UMRS Nextcloud connector is implemented; the fallback research script places an app password in the user's environment.",
+            "Current front network rules also require a precise, approved exception rather than broad outbound access."
+          ],
+          "next": [
+            "Implement umrs-transfer custody and SOURCE_IMPORT, or the separately approved local CLI relay, with exact-host egress."
+          ],
+          "flow": [
+            "Nextcloud tree",
+            "UMRS source import",
+            "Project S3 + provenance"
+          ],
+          "surface": "ADR-115 S7 / S7-alt · gated design",
+          "qualifier": "Planned — no UMRS-owned Nextcloud/WebDAV connector"
+        },
+        {
+          "id": "D-79",
+          "title": "Authenticated web media review",
+          "owner": "R4 + UMRS",
+          "status": "Absent",
+          "summary": "A browser review surface will combine playable outputs, server-attested media identity and write-once human judgments.",
+          "now": [
+            "The current web package has no files, review or workflow media view; existing demo players are outside the core product.",
+            "The design retains authenticated project authorization and makes review records immutable evidence."
+          ],
+          "next": [
+            "Build /app/media, Origin checks and a safe media CSP, then verify live project membership and review persistence."
+          ],
+          "flow": [
+            "Outputs pane",
+            "Authenticated player",
+            "Write-once review"
+          ],
+          "surface": "ADR-115 S3 · /app/media (target)",
+          "qualifier": "Planned — core web media and review surfaces are absent"
+        },
+        {
+          "id": "D-80",
+          "title": "Browser-playable derivatives",
+          "owner": "UMRS",
+          "status": "Absent",
+          "summary": "UMRS should create web-compatible H.264 derivatives whose lineage points back to the exact source object and workflow.",
+          "now": [
+            "Original HEVC and other scientific video formats are not reliably browser-playable.",
+            "No derivative transcode step or server-verified playable manifest exists in the platform."
+          ],
+          "next": [
+            "Add an H.264 +faststart job/step and /umrs/media/playable backed by verified provenance manifests."
+          ],
+          "flow": [
+            "Original video",
+            "Verified transcode",
+            "H.264 faststart derivative"
+          ],
+          "surface": "ADR-115 S6 · /umrs/media/playable (target)",
+          "qualifier": "Planned — transcoding and derivative manifests are absent"
+        }
+      ]
+    },
+    {
+      "key": "feature-packs",
+      "title": "Additional functions and design candidates",
+      "subtitle": "Daily surfaces, backend capabilities, accepted ADR features and explicitly open design questions",
+      "range": "F-01 — F-32",
+      "functions": [
+        {
+          "id": "F-01",
+          "title": "Data assets and conservation lineage",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "A searchable data-asset catalog and artifact-to-artifact lineage let researchers inspect what exists and how outputs were produced.",
+          "now": [
+            "Postgres catalog objects support summaries, tags, modality, extracted-text references and search/read/stats.",
+            "A2L lineage joins artifacts, executions and decisions to jobs and attempts; R4 exposes evidence and memory surfaces."
+          ],
+          "next": [
+            "Keep this operational object index distinct from the portable Scientific Catalog and complete identity-gated deployment everywhere."
+          ],
+          "flow": [
+            "Source object",
+            "Data asset + A2L links",
+            "Search / lineage"
+          ],
+          "surface": "r4 data assets · r4 evidence · r4 provenance",
+          "qualifier": "",
+          "related": [
+            "D-39",
+            "F-21",
+            "F-26"
+          ]
+        },
+        {
+          "id": "F-02",
+          "title": "Batch inference and model evaluation",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "Dedicated durable job classes run larger inference batches and deterministic model evaluations separately from interactive chat.",
+          "now": [
+            "Batch inference writes per-row outputs or errors with cancellation; model evaluation applies exact, substring or regex scoring.",
+            "Inputs, model venue and outputs remain under the same UMRS identity and storage rules as other jobs."
+          ],
+          "next": [
+            "These are deterministic metrics, not learned qualitative judging or approval to fine-tune; fine-tuning remains separately gated."
+          ],
+          "flow": [
+            "Dataset + model",
+            "Batch / eval durable job",
+            "Metrics + artifacts"
+          ],
+          "surface": "BATCH_INFER · MODEL_EVAL · ADR-047",
+          "qualifier": ""
+        },
+        {
+          "id": "F-03",
+          "title": "Ops Watch issue reporting",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "An hourly operational watcher turns firing alerts and container failures into deduplicated, redacted GitHub issues.",
+          "now": [
+            "Prometheus alerts, recent UMRS logs and non-zero container exits are fingerprinted into one issue per recurring problem.",
+            "Issues refresh on recurrence and close after a quiet window; optional small-model triage is explicitly unverified and report-only."
+          ],
+          "next": [
+            "Keep it separate from Security Watch: Ops Watch reports operations problems and does not modify production resources."
+          ],
+          "flow": [
+            "Alerts + logs",
+            "Fingerprint + redaction",
+            "GitHub issue lifecycle"
+          ],
+          "surface": "tools/ops_watch.py · .github/workflows/ops-watch.yaml",
+          "qualifier": ""
+        },
+        {
+          "id": "F-04",
+          "title": "Session web policy and quotas",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Every new local or remote session makes web access explicit and resolves administrator, owner and user limits.",
+          "now": [
+            "Off, allowlist and public choices are narrowed by the strictest applicable policy and stored with the session/job.",
+            "Remote concurrency, token/rate limits, idle/walltime and durable ask_user behavior share the policy plane."
+          ],
+          "next": [
+            "Carry the same resolved policy into knowledge URL/git ingest and every new venue without silently widening it."
+          ],
+          "flow": [
+            "Site / project / user rules",
+            "Resolved session policy",
+            "Web + usage limits"
+          ],
+          "surface": "/web · admin session show · ADR-099",
+          "qualifier": ""
+        },
+        {
+          "id": "F-05",
+          "title": "Work levels and scoped worktrees",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "Sessions, teams and loops can use isolated work levels whose files and proposed knowledge merge upward deliberately.",
+          "now": [
+            "Session worktrees, parent-based snapshots, cleanup and signed UMRS scope tokens exist; ingest provenance records path, branch and commit.",
+            "Scope tokens can narrow ingestion, upload, web and named-workflow permissions on existing HTTP paths."
+          ],
+          "next": [
+            "Complete the knowledge overlay, team/loop isolation and human-reviewed joint file+knowledge merge; unattended levels need explicit grants."
+          ],
+          "flow": [
+            "Session → worktree",
+            "Team / loop scope",
+            "Merge files + knowledge"
+          ],
+          "surface": "r4 worktree clean · ADR-108",
+          "qualifier": ""
+        },
+        {
+          "id": "F-06",
+          "title": "Routed vision endpoints for steps",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Workflow steps can invoke the vision services they declare without receiving generic network access or model credentials.",
+          "now": [
+            "Service vision roles and co-served SAM/SAM3.1 endpoints fit the endpoint registry and trigger-driven lifecycle.",
+            "A per-step Unix-socket forwarder keeps the upstream credential outside an otherwise network-none step."
+          ],
+          "next": [
+            "Complete site/venue acceptance for routed endpoints and new GPU profiles while preserving the files-only step contract."
+          ],
+          "flow": [
+            "Vision-dependent step",
+            "Unix-socket route",
+            "svc-vision / svc-vision2"
+          ],
+          "surface": "ADR-109 · routed endpoint forwarder",
+          "qualifier": ""
+        },
+        {
+          "id": "F-07",
+          "title": "Self-service workflow-step images",
+          "owner": "R4 + UMRS",
+          "status": "Absent",
+          "summary": "Verified researchers should register derived step images and run custom models without an administrator editing an allow-list.",
+          "now": [
+            "Image-independent hardening is live: trusted seccomp, fixed entrypoint and ignored image-supplied environment and volumes.",
+            "Upload, registry, archive validation, owner-scoped image references and a non-operator first-use execution path are not implemented."
+          ],
+          "next": [
+            "Implement r4 image base/push/list/show/share/pin, digest staging and quotas only after the dedicated or per-user identity gate is accepted."
+          ],
+          "flow": [
+            "Researcher image",
+            "Inspect + pin + stage",
+            "Sandboxed step"
+          ],
+          "surface": "r4 image push · user:<name>:<tag> · ADR-110",
+          "qualifier": "Planned — hardened step runtime exists, but no self-service image-registration rail",
+          "surfaceKind": "target"
+        },
+        {
+          "id": "F-08",
+          "title": "Private local saved memory",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "Small user- and project-scoped facts can persist outside chat history without becoming institutional knowledge automatically.",
+          "now": [
+            "One private file per fact is indexed per turn; bodies load through memory_read and writes refuse secrets.",
+            "CLI and console list, add, forget, disable or promote facts to reviewed instructions or knowledge proposals."
+          ],
+          "next": [
+            "Keep instructions, lessons, session facts and UMRS knowledge under their separate owners and review gates."
+          ],
+          "flow": [
+            "Explicit saved fact",
+            "User / project memory",
+            "Read / forget / promote"
+          ],
+          "surface": "/memory · r4 memory · ADR-111",
+          "qualifier": ""
+        },
+        {
+          "id": "F-09",
+          "title": "Immutable workflow versions",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Workflow definitions carry SemVer versions so every published version remains selectable and every run pins an exact digest.",
+          "now": [
+            "UMRS stores each owner/name/version immutably with source SHA-256; name@X and --version select explicitly.",
+            "Runs and plans pin version and digest, access is inherited per name and deletion can target one version or all."
+          ],
+          "next": [
+            "Keep migration and trigger behavior idempotent as older shared-directory workflows are adopted into versioned storage."
+          ],
+          "flow": [
+            "workflow.json SemVer",
+            "Immutable registry entry",
+            "Version-pinned run"
+          ],
+          "surface": "r4 workflow upload --version · name@X · ADR-113",
+          "qualifier": "",
+          "related": [
+            "D-08",
+            "F-18",
+            "F-31"
+          ]
+        },
+        {
+          "id": "F-10",
+          "title": "Local SearXNG web search",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "A user-started, loopback-only SearXNG container supplies public web search without requiring a hosted search API key.",
+          "now": [
+            "search-server up/down/status, guided console start and policy-aware web_search use a reachable local backend.",
+            "Nothing silently selects Public access or auto-starts SearXNG; the backend must be running and healthy."
+          ],
+          "next": [
+            "Retain secret-safe settings, progress diagnostics and strict session web-access enforcement as the feature rolls into releases."
+          ],
+          "flow": [
+            "Public web choice",
+            "Local SearXNG",
+            "web_search results"
+          ],
+          "surface": "r4 search-server up / status · ADR-102",
+          "qualifier": ""
+        },
+        {
+          "id": "F-11",
+          "title": "Declarative team plans",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "A lead can describe fan-out, per-item pipelines and reducers as data instead of asking agents to write orchestration code.",
+          "now": [
+            "A closed plan IR supports typed steps, structured outputs, human gates, content-keyed resume and local/server venues.",
+            "Permission forks, taint, per-model locality gates and token/agent/time/tool ceilings govern each role turn."
+          ],
+          "next": [
+            "Finish the deterministic workflow step kind and remaining presentation/acceptance legs; arbitrary agent-authored scripts never execute."
+          ],
+          "flow": [
+            "Declarative plan",
+            "Parallel governed steps",
+            "Closed reducer result"
+          ],
+          "surface": "r4 team plan · ADR-092",
+          "qualifier": "",
+          "related": [
+            "D-29"
+          ]
+        },
+        {
+          "id": "F-12",
+          "title": "Optional Globus source import",
+          "owner": "R4 + UMRS",
+          "status": "Absent",
+          "summary": "A proposed default-off provider would import approved external collections directly into approved project S3 storage.",
+          "now": [
+            "The 2026-11-17 plan is feasibility/design only: no connector, collection, credential or host change has been made.",
+            "UMRS would retain identity, durable jobs, authorization, SHA-256 provenance, knowledge ingest and workflow ownership."
+          ],
+          "next": [
+            "Pass institutional/security/network gates, write an ADR, then build import-only G2–G6; export and Globus Compute are separate decisions."
+          ],
+          "flow": [
+            "Approved collection",
+            "Globus endpoint-to-endpoint",
+            "Verified project S3"
+          ],
+          "surface": "globus-transfer-integration-plan-2026-11-17",
+          "qualifier": "Proposed — no implementation authority beyond investigation",
+          "commitment": "proposal"
+        },
+        {
+          "id": "F-13",
+          "title": "Onboarding, profiles and health",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "Guided setup connects a researcher to a gateway, model source and project, then checks that the environment is ready.",
+          "now": [
+            "Login/auth, offline profile initialization, onboarding, source add/use/set and account-health commands cover first-run setup.",
+            "Health and doctor diagnostics separate local configuration problems from edge, account and model availability."
+          ],
+          "next": [
+            "Keep packaged and stand-alone defaults honest and make each failure name the next corrective action; UMRS enrollment remains operator-owned."
+          ],
+          "flow": [
+            "Install + login",
+            "Source + project",
+            "Health / doctor"
+          ],
+          "surface": "r4 onboard · r4 auth login · r4 source · r4 doctor",
+          "qualifier": ""
+        },
+        {
+          "id": "F-14",
+          "title": "Local coding, testing and diffs",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "The companion can inspect and modify a repository, run tests, diagnose failures and show the resulting code changes.",
+          "now": [
+            "Shell, Python and file tools combine with apply-patch, LSP detection, compile/run helpers and iterative test-fix loops.",
+            "The console lists code changes and presents side-by-side diffs with workspace path and permission guards."
+          ],
+          "next": [
+            "Local commands have full user rights by default; opt into D-65 for process confinement rather than assuming every R4 operation is sandboxed."
+          ],
+          "flow": [
+            "Inspect + patch",
+            "Run + test + repair",
+            "Review diff"
+          ],
+          "surface": "r4 console · /code · companion/coding.py",
+          "qualifier": ""
+        },
+        {
+          "id": "F-15",
+          "title": "Evidence retrieval and cited search",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Researchers can retrieve project evidence, ask cited RAG questions and run bounded multi-hop searches across scientific materials.",
+          "now": [
+            "Dense and lexical lanes fuse through RRF with adaptive cuts, hydrated passages, sufficiency metadata and context packs.",
+            "Corpus upload/list/stats/delete, cited-answer checks and multi-hop search expose the retrieval pipeline to users and agents."
+          ],
+          "next": [
+            "Automatic pre-retrieval remains opt-in after its evaluation gate; reranker, graph-bridge and CJK improvements need their own measured gates."
+          ],
+          "flow": [
+            "Query + scope",
+            "Retrieve + fuse + cut",
+            "Cited answer / passages"
+          ],
+          "surface": "r4 rag query · r4 search · /umrs/rag/retrieve",
+          "qualifier": ""
+        },
+        {
+          "id": "F-16",
+          "title": "VS Code console host",
+          "owner": "R4",
+          "status": "Partial",
+          "summary": "The editor extension exposes console functions through the same companion bridge and VS Code-native tabs, diffs and terminals.",
+          "now": [
+            "Shared bridge and pure console modules support chat, approvals, sessions, work views, sandbox and editor integrations.",
+            "The parity matrix is tracked explicitly; current records still include partial and missing functions rather than full parity."
+          ],
+          "next": [
+            "Finish the remaining matrix and bridge-default migration without creating a second agent loop or session authority."
+          ],
+          "flow": [
+            "VS Code @r4",
+            "Companion JSONL bridge",
+            "Editor-native workspace"
+          ],
+          "surface": "vscode-extension/parity/console-parity.json · ADR-103",
+          "qualifier": ""
+        },
+        {
+          "id": "F-17",
+          "title": "Parameterized prompt recipes",
+          "owner": "R4",
+          "status": "Partial",
+          "summary": "Recipes package a prompt, model and tool parameters into a reusable, validated task definition.",
+          "now": [
+            "Local recipe schema validation, parameter substitution, security scanning and restricted companion execution exist.",
+            "Remote recipe listing is placeholder output and the UMRS fallback does not durably execute a recipe."
+          ],
+          "next": [
+            "Implement a real UMRS-owned execution path or clearly retire the placeholder; never report delegation text as a successful run."
+          ],
+          "flow": [
+            "Recipe + parameters",
+            "Validate + scan",
+            "Restricted local run"
+          ],
+          "surface": "r4 recipe validate / run · remote execution partial",
+          "qualifier": ""
+        },
+        {
+          "id": "F-18",
+          "title": "Local schedule definitions",
+          "owner": "R4",
+          "status": "Partial",
+          "summary": "Users can save cron-shaped job definitions locally, pause or resume them, and remove stale entries.",
+          "now": [
+            "Schedule records persist in the client configuration and expose save/list/pause/resume/remove operations.",
+            "The records are not synchronized to UMRS and do not themselves execute work."
+          ],
+          "next": [
+            "Decide the durable scheduling owner before adding execution; do not let R4 become a second scheduler beside UMRS."
+          ],
+          "flow": [
+            "Cron-shaped definition",
+            "Local record",
+            "Pause / resume / remove"
+          ],
+          "surface": "r4 schedule · local-only execution boundary",
+          "qualifier": "",
+          "related": [
+            "D-08",
+            "F-09",
+            "F-25"
+          ]
+        },
+        {
+          "id": "F-19",
+          "title": "Parameter-sweep rendering",
+          "owner": "R4",
+          "status": "Partial",
+          "summary": "A parameter grid or explicit combination list can expand into per-job HPC scripts and a reproducible manifest.",
+          "now": [
+            "Installed templates, cap-checked combinations, .sbatch rendering and manifest generation are available.",
+            "The generated bundle is an artifact for later submission; ExperimentRunner submission is not a functioning general rail."
+          ],
+          "next": [
+            "Submit rendered work through UMRS-owned durable jobs when the execution integration is implemented."
+          ],
+          "flow": [
+            "Grid + template",
+            "Render scripts + manifest",
+            "Submit separately"
+          ],
+          "surface": "r4 sweep list / render · submission partial",
+          "qualifier": ""
+        },
+        {
+          "id": "F-20",
+          "title": "University course-kit scaffolding",
+          "owner": "R4",
+          "status": "Implemented",
+          "summary": "R4 can materialize a bilingual English/Japanese course directory for teaching with the platform.",
+          "now": [
+            "The command creates the course file structure with a title, directory-safety checks and overwrite confirmation.",
+            "A JSON result lists generated files so automation can verify exactly what was created."
+          ],
+          "next": [
+            "This scaffolds teaching material only; it does not provide a learning-management system or student account service."
+          ],
+          "flow": [
+            "Course title + directory",
+            "Safety + overwrite check",
+            "Bilingual course kit"
+          ],
+          "surface": "r4 course · generated-file manifest",
+          "qualifier": ""
+        },
+        {
+          "id": "F-21",
+          "title": "Research objects and scientific memory",
+          "owner": "R4 + UMRS",
+          "status": "Implemented",
+          "summary": "Durable research sessions, hypotheses, experiments, evidence and append-only scientific memory record how a conclusion formed.",
+          "now": [
+            "Registries track protocols, status, results, confidence, evidence links, retractions and negative results across research runs.",
+            "R4 exposes evidence, memory, provenance and replay surfaces rather than hiding these records inside a chat transcript."
+          ],
+          "next": [
+            "Complete ADR-081/084 claim currency, supersession, result adapters and a canonical review experience."
+          ],
+          "flow": [
+            "Research session",
+            "Hypothesis + experiment",
+            "Evidence + scientific memory"
+          ],
+          "surface": "r4 evidence · r4 project findings / lineage · ADR-025",
+          "qualifier": "",
+          "related": [
+            "D-39",
+            "F-01",
+            "F-26"
+          ]
+        },
+        {
+          "id": "F-22",
+          "title": "Model registry, staging and certification",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Scoped model records govern versions, capabilities and safe downloads, while certification binds launcher fingerprints to smoke evidence.",
+          "now": [
+            "Registry entries cover LLM, embedding, vision, reranker, OCR and VLM types with ACLs, references and capability detection.",
+            "MODEL_DOWNLOAD supports guarded staging; provisioning can warn or refuse when required certification is absent."
+          ],
+          "next": [
+            "Add the certification writer and broader live acceptance; there is currently no normal verb that creates certification rows."
+          ],
+          "flow": [
+            "Model reference",
+            "Stage + detect + certify",
+            "Provisionable version"
+          ],
+          "surface": "r4 model stage / list / details · model_certifications",
+          "qualifier": "",
+          "related": [
+            "D-10",
+            "D-67",
+            "F-23"
+          ]
+        },
+        {
+          "id": "F-23",
+          "title": "Model conversion and quantization",
+          "owner": "UMRS",
+          "status": "Absent",
+          "summary": "The target converts registered models into serving-ready precisions and formats through auditable durable jobs.",
+          "now": [
+            "Specifications name FP16/BF16/FP8, AWQ/GPTQ, GGUF, safetensors and LoRA/QLoRA merge outputs.",
+            "The conversion module describes execution backends but does not implement a supported conversion execution rail."
+          ],
+          "next": [
+            "Implement offline conversion backends, resource estimates, manifests and acceptance tests before exposing conversion as a user function."
+          ],
+          "flow": [
+            "Source model + format",
+            "Conversion job",
+            "Registered serving artifact"
+          ],
+          "surface": "umrs/model_registry/conversion.py · planned backend",
+          "qualifier": "Planned — conversion specifications exist without an execution backend",
+          "related": [
+            "D-10",
+            "F-22"
+          ]
+        },
+        {
+          "id": "F-24",
+          "title": "Generic embedding and pipeline jobs",
+          "owner": "UMRS",
+          "status": "Absent",
+          "summary": "Generic EMBEDDING_BATCH and PIPELINE_RUN job types are modeled as potential durable compute classes.",
+          "now": [
+            "Actual text embedding runs through KNOWLEDGE_EMBED, RAG indexing and workflows rather than these generic classes.",
+            "The API explicitly rejects both types because no durable dispatch backend exists."
+          ],
+          "next": [
+            "Implement and accept real backends or retire the generic types through an ADR; do not create undispatchable immortal jobs."
+          ],
+          "flow": [
+            "Generic job intent",
+            "Dispatch admission",
+            "Backend currently refused"
+          ],
+          "surface": "umrs/api/jobs.py · _UNDISPATCHABLE_JOB_TYPES",
+          "qualifier": "Planned — job-type names exist, but submission is deliberately refused",
+          "surfaceKind": "evidence"
+        },
+        {
+          "id": "F-25",
+          "title": "Scheduled source connectors",
+          "owner": "UMRS",
+          "status": "Partial",
+          "summary": "Connector configurations can tick on schedules with checkpoints, deduplication, scanning and bounded dead-letter handling.",
+          "now": [
+            "Filesystem and GitHub-shaped text connectors have cron scheduling, content-hash cursors, metrics and sync state.",
+            "The default boot does not inject the complete knowledge-ingest callback, so collection alone is not a finished knowledge rail."
+          ],
+          "next": [
+            "Wire durable knowledge acquisition under project web policy; binary and Nextcloud imports remain separate ADR-115 work."
+          ],
+          "flow": [
+            "Connector + cron",
+            "Checkpoint + dedup + DLQ",
+            "Knowledge callback target"
+          ],
+          "surface": "umrs/scheduler/service.py · umrs/connectors/sync_runner.py",
+          "qualifier": ""
+        },
+        {
+          "id": "F-26",
+          "title": "Per-bucket KNN retrieval",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "A legacy ZeroMQ retrieval plane computes or reuses vectors per bucket and serves bounded nearest-neighbor queries.",
+          "now": [
+            "Bucket, ETag and model identity prevent duplicate ingestion while access and query limits constrain lookup.",
+            "HNSW or exact cosine paths support KNN search over this per-experience database."
+          ],
+          "next": [
+            "Keep this legacy plane distinct from K3/pgvector knowledge retrieval and govern any migration through ADR-083 embedding spaces."
+          ],
+          "flow": [
+            "Bucket + ETag + model",
+            "Vector index",
+            "Bounded KNN result"
+          ],
+          "surface": "umrs/server/knn_worker.py · indexed_prefilter.py",
+          "qualifier": "",
+          "related": [
+            "D-39",
+            "F-01",
+            "F-15"
+          ]
+        },
+        {
+          "id": "F-27",
+          "title": "Usage, governance and operator views",
+          "owner": "R4 + UMRS",
+          "status": "Partial",
+          "summary": "Read-only boards expose consumption, quotas, platform health, topology, timelines, audit events and site status.",
+          "now": [
+            "Governance, usage, quota, health, doctor, dashboard, map and operational timeline surfaces use live registries and event records.",
+            "Measured loop, remote-session and HPC-account ledgers cover important resource classes without inventing costs."
+          ],
+          "next": [
+            "General per-token/USD budgets and all connector/admin acceptance remain incomplete; operational visibility is not Security Watch."
+          ],
+          "flow": [
+            "Events + meters + registries",
+            "Quota / usage / health join",
+            "Researcher / operator view"
+          ],
+          "surface": "r4 governance · r4 usage · r4 ops · r4 health",
+          "qualifier": ""
+        },
+        {
+          "id": "F-28",
+          "title": "Sealed sources and lease inference",
+          "owner": "UMRS",
+          "status": "Implemented",
+          "summary": "Remote workers use scoped leases while a proxy unseals a provider source and injects credentials per request.",
+          "now": [
+            "Users push one-way sealed sources; workers never receive a user JWT or provider key.",
+            "The proxy validates session, project, source, path and locality rules, streams responses and records usage without request bodies."
+          ],
+          "next": [
+            "Complete registry-backed OCR and stand-alone hosted/remote adoption; sealed transport does not make every backend selectable yet."
+          ],
+          "flow": [
+            "Sealed model source",
+            "Lease + policy + unseal",
+            "Upstream model + usage"
+          ],
+          "surface": "r4 source push / unpush · umrs/infer_proxy/app.py",
+          "qualifier": "",
+          "related": [
+            "D-63",
+            "D-67"
+          ]
+        },
+        {
+          "id": "F-29",
+          "title": "Vector capacity and scale-out",
+          "owner": "UMRS",
+          "status": "Absent",
+          "summary": "An open design question asks when one Postgres/pgvector instance needs partitioning or a second instance.",
+          "now": [
+            "Current policy covers encoder identity, staleness and some HNSW choices, but not expected vector counts or growth thresholds.",
+            "No accepted per-project/catalog partition, capacity telemetry, split migration or post-split routing procedure exists."
+          ],
+          "next": [
+            "Define per-space count/dimension/index metrics, thresholds and migration semantics before claiming scale-out management."
+          ],
+          "flow": [
+            "Vector growth metrics",
+            "Partition threshold",
+            "Migrate + route"
+          ],
+          "surface": "Design §Open design questions · pgvector at scale",
+          "qualifier": "Open design question — not an accepted delivery commitment",
+          "commitment": "open-question"
+        },
+        {
+          "id": "F-30",
+          "title": "Concurrent GPU admission policy",
+          "owner": "UMRS",
+          "status": "Absent",
+          "summary": "A universal model/job admission policy should allocate concurrent LLM, Vision and VLM servers fairly across GPU capacity.",
+          "now": [
+            "On-demand endpoints and service replicas exist, but there is no universal cross-tier fairness, fragmentation or preemption policy.",
+            "Current scheduler and roster mechanics do not answer priority between user tiers, interactive models and batch work."
+          ],
+          "next": [
+            "Define GPU-capacity accounting, queue/admission rules, priority, preemption and partition-specific behavior through an ADR."
+          ],
+          "flow": [
+            "Model + job requests",
+            "Capacity + fairness policy",
+            "Admit / queue / preempt"
+          ],
+          "surface": "Design §Open design questions · model strategy",
+          "qualifier": "Open design question — not an accepted delivery commitment",
+          "commitment": "open-question",
+          "related": [
+            "D-10",
+            "D-67"
+          ]
+        },
+        {
+          "id": "F-31",
+          "title": "MCP-contributed workflow templates",
+          "owner": "R4 + UMRS",
+          "status": "Absent",
+          "summary": "An MCP package should be able to contribute a typed, reusable job template that compiles into the native workflow DAG.",
+          "now": [
+            "The MCP registry describes tools and placement, while R4 authors declarative workflows; no shared template-contribution contract joins them.",
+            "No accepted manifest maps template parameters, inputs, outputs and trust requirements into a native workflow step."
+          ],
+          "next": [
+            "Define the schema, trust/profile requirements, version/digest pins and conversion semantics rather than executing arbitrary package scripts."
+          ],
+          "flow": [
+            "MCP package template",
+            "Typed parameters + trust",
+            "Native workflow step"
+          ],
+          "surface": "Design §Open design questions · workflow definition ownership",
+          "qualifier": "Open design question — not an accepted delivery commitment",
+          "commitment": "open-question",
+          "related": [
+            "D-08",
+            "F-09"
+          ]
+        },
+        {
+          "id": "F-32",
+          "title": "Catalog rollback and restore",
+          "owner": "Scientific Catalog",
+          "status": "Absent",
+          "summary": "The reproducibility vision includes returning a project to an earlier Scientific Catalog version, not only exporting its history.",
+          "now": [
+            "Immutable versions, pins and export/import exist, but no first-class same-project rollback operation is defined.",
+            "Import into a project does not by itself define activation, raw/vector/graph reconciliation or subsequent pin behavior."
+          ],
+          "next": [
+            "Decide whether import is sufficient or implement an ADR-backed restore with activation, reconciliation and post-restore lineage."
+          ],
+          "flow": [
+            "Choose prior version",
+            "Reconcile knowledge planes",
+            "Activate + continue"
+          ],
+          "surface": "Design suggestion 1 · D-40 / D-43",
+          "qualifier": "Open design suggestion — not an accepted delivery commitment",
+          "commitment": "open-suggestion"
+        }
+      ]
+    }
+  ]
+}

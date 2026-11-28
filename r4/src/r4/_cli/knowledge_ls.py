@@ -28,6 +28,7 @@ List the project's knowledge: newest first, with who added each item.
   r4 knowledge ls --since 7d           added in the last 7 days (or an ISO date)
   r4 knowledge ls --graph methods      added to one graph (name or id)
   r4 knowledge ls --kind code --json   one kind, as JSON
+  r4 knowledge ls --long               each item's git source and work level
 
 WHO marks how each person added it: "mika" (their upload or their own
 text), "mika (kept)" (an assistant answer they kept: proposed until a
@@ -37,6 +38,10 @@ proposed).
 
 INDEXED says whether retrieval can find the item yet: yes, pending (the
 embed job has not finished) or stale (re-index due).
+
+--long adds, under each row, where the item came from in git (repository,
+branch, commit, path; "uncommitted" when the file had local changes) and
+the work level (scope) it was written in, when the item records them.
 """
 
 #: How a contribution's origin shows beside its contributor (K-1 tiers).
@@ -71,6 +76,12 @@ def register_ls(sub: Any) -> None:
     p.add_argument("--limit", "-n", type=int, default=25, help="Rows per page (max 100)")
     p.add_argument("--page", type=int, default=1, help="Page number (default 1)")
     p.add_argument("--json", "-j", action="store_true", dest="as_json", help="Print JSON")
+    p.add_argument(
+        "--long",
+        "-l",
+        action="store_true",
+        help="Also show each item's git source and work level (ADR-108)",
+    )
 
 
 class UsageError(ValueError):
@@ -206,10 +217,40 @@ def _row(artifact: dict[str, Any], names: dict[str, str]) -> list[str]:
 _HEADER = ["ADDED", "WHO", "KIND", "SIZE", "INDEXED", "GRAPH", "ID", "TITLE"]
 
 
-def _print_table(rows: list[list[str]]) -> None:
+def _source_line(provenance: Any) -> str:
+    """``repo@branch commit path (uncommitted)`` of a provenance block."""
+    if not isinstance(provenance, dict):
+        return ""
+    where = str(provenance.get("repo") or "")
+    if provenance.get("branch"):
+        where = f"{where}@{provenance['branch']}"
+    parts = [where, str(provenance.get("commit") or "")[:12], str(provenance.get("path") or "")]
+    if provenance.get("dirty") is True:
+        parts.append("(uncommitted)")
+    return " ".join(p for p in parts if p)
+
+
+def provenance_lines(metadata: Any) -> list[str]:
+    """ADR-108 D-6: ``source:`` (where the item came from in git, as the
+    client reported it) and ``scope:`` (the work level it was written in),
+    each only when recorded."""
+    meta = metadata if isinstance(metadata, dict) else {}
+    lines = []
+    source = _source_line(meta.get("provenance"))
+    if source:
+        lines.append(f"source: {source}")
+    if meta.get("scope_path"):
+        lines.append(f"scope:  {meta['scope_path']}")
+    return lines
+
+
+def _print_table(rows: list[list[str]], details: list[list[str]] | None = None) -> None:
     widths = [max(len(r[i]) for r in [_HEADER, *rows]) for i in range(len(_HEADER))]
-    for row in [_HEADER, *rows]:
+    print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(_HEADER)).rstrip())
+    for index, row in enumerate(rows):
         print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip())
+        for line in details[index] if details else ():
+            print(f"    {line}")
 
 
 def _fetch(args: argparse.Namespace, client: Any, project: str) -> dict[str, Any]:
@@ -227,12 +268,15 @@ def _fetch(args: argparse.Namespace, client: Any, project: str) -> dict[str, Any
     return payload
 
 
-def _print_listing(payload: dict[str, Any], names: dict[str, str], project: str) -> None:
+def _print_listing(
+    payload: dict[str, Any], names: dict[str, str], project: str, long: bool = False
+) -> None:
     artifacts = payload.get("artifacts") or []
     if not artifacts:
         print(f"No knowledge in project {project} matches (r4 knowledge upload <file> adds some).")
         return
-    _print_table([_row(a, names) for a in artifacts])
+    details = [provenance_lines(a.get("metadata")) for a in artifacts] if long else None
+    _print_table([_row(a, names) for a in artifacts], details)
     total = int(payload.get("total") or len(artifacts))
     if total > len(artifacts):
         page = payload.get("page", 1)
@@ -272,8 +316,16 @@ def handle_ls(args: argparse.Namespace) -> int:
     if args.as_json:
         print(json.dumps(payload, indent=2, default=str))
         return 0
-    _print_listing(payload, _graph_names(client.knowledge, project), project)
+    names = _graph_names(client.knowledge, project)
+    _print_listing(payload, names, project, bool(getattr(args, "long", False)))
     return 0
 
 
-__all__ = ["UsageError", "default_graph_id", "handle_ls", "parse_since", "register_ls"]
+__all__ = [
+    "UsageError",
+    "default_graph_id",
+    "handle_ls",
+    "parse_since",
+    "provenance_lines",
+    "register_ls",
+]

@@ -131,7 +131,6 @@ class TestLoginStoresTheSitesList:
         monkeypatch.setattr("r4.source.sync_umrs_connection_profile", lambda *a, **k: None)
         monkeypatch.setattr(login_cli, "_apply_discovered_services", lambda *a, **k: None)
         monkeypatch.setattr(login_cli, "_print_zmq_summary", lambda *a, **k: None)
-        monkeypatch.setattr(login_cli, "_deliver_s3cfg", lambda *a, **k: None)
 
     def _login(self, monkeypatch, body):
         _serve(monkeypatch, body)

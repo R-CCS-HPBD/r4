@@ -161,15 +161,27 @@ def _session_path(session_id: str) -> Path:
         raise ValueError("Invalid session ID") from exc
     if canonical_id != session_id:
         raise ValueError("Invalid session ID")
-    return SESSIONS_DIR / f"{canonical_id}.json"
+    return sessions_dir() / f"{canonical_id}.json"
 
 
-# Session storage location
-SESSIONS_DIR = Path(
-    os.environ.get("R4_AGENT_SESSIONS_DIR")
-    or os.environ.get("R4_AGENT_SESSIONS_DIR")
-    or os.path.expanduser("~/.config/r4/agent_sessions")
-)
+# Session storage location: None resolves ``sessions_dir()`` on each use; a
+# test (or embedder) may pin a directory by setting this name.
+SESSIONS_DIR: Path | None = None
+
+
+def sessions_dir() -> Path:
+    """``SESSIONS_DIR`` when pinned, else ``$R4_AGENT_SESSIONS_DIR``, else
+    ``agent_sessions`` under r4's config home.
+
+    Resolved on use. Until 2026-11-23 it was fixed at import to
+    ``~/.config/r4/agent_sessions`` whatever XDG_CONFIG_HOME said, so
+    ``r4 sessions`` mixed two homes in one listing.
+    """
+    if SESSIONS_DIR is not None:
+        return Path(SESSIONS_DIR)
+    from ..companion.config_paths import config_path
+
+    return config_path("R4_AGENT_SESSIONS_DIR", "agent_sessions")
 
 
 # Matches auto-generated session names so we can replace them with a title
@@ -431,10 +443,11 @@ class AgentSession:
         """
         sessions = []
 
-        if not SESSIONS_DIR.exists():
+        directory = sessions_dir()
+        if not directory.exists():
             return sessions
 
-        for path in SESSIONS_DIR.glob("*.json"):
+        for path in directory.glob("*.json"):
             try:
                 with open(path) as f:
                     data = json.load(f)
@@ -458,7 +471,8 @@ class AgentSession:
 
     def save(self) -> None:
         """Save session state to disk."""
-        SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+        directory = sessions_dir()
+        directory.mkdir(parents=True, exist_ok=True)
         session_path = _session_path(self.state.id)
 
         self.state.updated_at = datetime.now()
@@ -466,14 +480,14 @@ class AgentSession:
         temporary_path: str | None = None
         try:
             with tempfile.NamedTemporaryFile(
-                "w", dir=SESSIONS_DIR, prefix=f".{self.state.id}.", suffix=".tmp", delete=False
+                "w", dir=directory, prefix=f".{self.state.id}.", suffix=".tmp", delete=False
             ) as temporary_file:
                 temporary_path = temporary_file.name
                 json.dump(self.state.to_dict(), temporary_file, indent=2)
                 temporary_file.flush()
                 os.fsync(temporary_file.fileno())
             os.replace(temporary_path, session_path)
-            directory_fd = os.open(SESSIONS_DIR, os.O_RDONLY)
+            directory_fd = os.open(directory, os.O_RDONLY)
             try:
                 os.fsync(directory_fd)
             finally:

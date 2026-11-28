@@ -27,7 +27,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import shutil
 import threading
 import uuid
@@ -53,11 +52,23 @@ logger = logging.getLogger(__name__)
 HPC_CREW = "hpc"
 
 # Session storage location
-TEAMUP_SESSIONS_DIR = Path(
-    os.environ.get("R4_TEAMUP_SESSIONS_DIR")
-    or os.environ.get("R4_TEAMUP_SESSIONS_DIR")
-    or os.path.expanduser("~/.config/r4/teamup_sessions")
-)
+# None resolves ``teamup_sessions_dir()`` on each use; tests pin a directory
+# by setting this name.
+TEAMUP_SESSIONS_DIR: Path | None = None
+
+
+def teamup_sessions_dir() -> Path:
+    """``TEAMUP_SESSIONS_DIR`` when pinned, else ``$R4_TEAMUP_SESSIONS_DIR``,
+    else ``teamup_sessions`` under r4's config home.
+
+    Resolved on use. Until 2026-11-23 it was fixed at import to
+    ``~/.config/r4/teamup_sessions`` whatever XDG_CONFIG_HOME said.
+    """
+    if TEAMUP_SESSIONS_DIR is not None:
+        return Path(TEAMUP_SESSIONS_DIR)
+    from ..companion.config_paths import config_path
+
+    return config_path("R4_TEAMUP_SESSIONS_DIR", "teamup_sessions")
 
 
 class SessionStatus(Enum):
@@ -328,7 +339,7 @@ class TeamupSession:
         self.config = config
         self.client = client
         self.session_id = session_id or str(uuid.uuid4())[:8]
-        self.session_dir = session_dir or (TEAMUP_SESSIONS_DIR / self.session_id)
+        self.session_dir = session_dir or (teamup_sessions_dir() / self.session_id)
         self.status = SessionStatus.CREATED
         self.iteration = 0
         self.started_at = datetime.now()
@@ -791,7 +802,7 @@ class TeamupSession:
     @classmethod
     def load(cls, session_id: str, client: "Client") -> "TeamupSession":
         """Load an existing session from disk."""
-        session_dir = TEAMUP_SESSIONS_DIR / session_id
+        session_dir = teamup_sessions_dir() / session_id
         with cls._active_runs_lock:
             active = cls._active_runs.get(session_dir.resolve())
             if active is not None:
@@ -827,10 +838,11 @@ class TeamupSession:
         """List all available sessions."""
         sessions = []
 
-        if not TEAMUP_SESSIONS_DIR.exists():
+        root = teamup_sessions_dir()
+        if not root.exists():
             return sessions
 
-        for session_dir in TEAMUP_SESSIONS_DIR.iterdir():
+        for session_dir in root.iterdir():
             if not session_dir.is_dir():
                 continue
 

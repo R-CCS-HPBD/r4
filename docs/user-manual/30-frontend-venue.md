@@ -80,6 +80,19 @@ TUI:
    (lease revoked); `/venue sources` pushes/unpushes without starting;
    `/venue approvals` re-opens pending approvals. In the sessions pane,
    `t` stops the remote runtime of a Server row.
+6. `/venue pause [<id>]` pauses the worker between turns; the sandbox and
+   its lease stay up and turns you queue wait. The chip reads
+   `remote:paused · lease …` (warning colour) and keeps refreshing, so a
+   resume from another client (CLI, VS Code) shows within one poll.
+   `/venue resume [<id>]` sets it running again; resuming a session that is
+   not paused is refused with the server's reason. The VS Code chat view
+   takes the same two verbs.
+
+*2026-11-24 (SH-V1, decisions-2026-11-24 SH-D7):* before this date pause and
+resume existed only as `r4 session pause|resume`; `/venue pause` in the
+console printed the usage line. Pause is a venue (job-level) verb
+([ADR-065](../adr/065-entry-point-console-surface-ladder.md)): a local
+session has no pause, and `/venue pause` on one is refused by name.
 
 Refusals are re-told with the server's words: `source_not_pushed` (the
 picker offers the push), `unavailable` (the venue is not configured on
@@ -91,6 +104,8 @@ CLI:
 r4 session start <id> --source openai-main [--web public|allowlist|none] [--json]
 r4 session venue <id> [--json]      # state, sources, lease expiry, worker phase
 r4 session stop <id>
+r4 session pause <id>               # the worker waits between turns; the sandbox and its lease stay up
+r4 session resume <id>              # paused → running
 ```
 
 The sandbox never holds your provider key or your JWT: it holds a

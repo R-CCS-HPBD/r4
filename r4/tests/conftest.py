@@ -38,10 +38,52 @@ for _git_var in [k for k in os.environ if k.startswith("GIT_")]:
 
 
 @pytest.fixture(autouse=True)
+def _scratch_tempdir_per_test(tmp_path_factory, monkeypatch):
+    """Every ``tempfile.*`` dir a test creates lands in a per-test scratch dir
+    that is removed after the test (2026-11-23).
+
+    /tmp (tmpfs, ~1M inodes) ran out of inodes; among the leaked dirs were
+    1,002 r4-wt-contract-* from test_bridge_rpc_contract_console.py, whose
+    scratch repos were ``tempfile.mkdtemp`` without cleanup. The scratch dir
+    is short (``/tmp/r4-t-XXXX``) so unix socket paths under it stay within
+    the 108-byte limit. pytest's own base temp is resolved first, so
+    ``tmp_path`` never lands in the scratch dir. Child processes still see
+    the real TMPDIR. Guard: tests/test_tmp_leak_guard.py.
+    """
+    tmp_path_factory.getbasetemp()
+    scratch = tempfile.mkdtemp(prefix="r4-t-")
+    monkeypatch.setattr(tempfile, "tempdir", scratch)
+    yield
+    shutil.rmtree(scratch, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _no_process_sandbox_after_test():
+    """No test leaves a process-global sandbox context installed (2026-11-24).
+
+    CLI and session paths install one (``set_current_sandbox``) and nothing
+    in a test process takes it down; a leaked ``on`` context made every later
+    ``_shell_exec`` on that xdist worker run in bwrap with a private /tmp, so
+    test_tool_exec_limits.py could not see its pid files (CI gw3,
+    2026-11-23). Guard: test_sandbox_cli.py.
+    """
+    yield
+    try:
+        from r4.companion.sandbox import context as sandbox_context
+    except Exception:
+        return
+    sandbox_context.set_current_sandbox(None)
+    sandbox_context._AMBIENT = None
+
+
+@pytest.fixture(autouse=True)
 def _isolate_r4_config(tmp_path_factory, monkeypatch):
     """Point the r4 config dir at an isolated temp dir for every test."""
     cfg_dir = tmp_path_factory.mktemp("r4-config")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg_dir))
+    # R4_CONFIG_HOME outranks XDG_CONFIG_HOME (2026-11-23); an outer value (the
+    # v3 test preload, a developer shell) must not steer the suite.
+    monkeypatch.delenv("R4_CONFIG_HOME", raising=False)
 
     # Reset module-level caches that depend on the source store so state does
     # not leak between tests.

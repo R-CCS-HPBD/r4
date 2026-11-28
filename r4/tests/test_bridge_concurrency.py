@@ -377,3 +377,11 @@ def test_venue_projection_is_one_update():
     bs._project_runtime(session, {"state": "running"})
     assert session.metadata == {"venue_runtime": {"state": "running"}, "state": "ongoing"}
     assert _Meta.writes == 0  # no per-key writes a concurrent snapshot could split
+
+
+def test_a_host_lost_venue_projects_as_an_error():
+    """SH-H1a: a session whose host went down reads ended, never ongoing."""
+    session = type("S", (), {})()
+    session.metadata = {"state": "ongoing"}
+    bs._project_runtime(session, {"state": "host_lost"})
+    assert session.metadata["state"] == "error"

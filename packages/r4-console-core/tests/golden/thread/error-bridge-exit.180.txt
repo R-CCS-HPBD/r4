@@ -1,0 +1,10 @@
+ example · fit residuals                                                                                                                                                       error
+ › summarise the three papers
+   · context: 5 passages · skills literature · 28/125 tools
+   Starting the analysis. ┄ interrupted
+   ✗ python_exec fit3d.py — timeout after 120s
+   ⊘ web_fetch example.org/model — web access is off
+   ✗ R4 bridge exited (code 1) — enter restarts · /log details
+   └ ✗ 1.3s · 2 tools, 2 failed
+ › Message R4…
+ glm-5.3 · chat · ctx 9%                                                                                                                                      ✗ bridge down · ? help

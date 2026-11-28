@@ -65,6 +65,8 @@ WORKFLOW_POLICY_OPERATIONS = {
     "workflow_describe": "describe",
     "workflow_run": "run",
     "workflow_status": "status",
+    # ADR-105 D-6 (S6a): the executions list is a status-level read.
+    "workflow_executions": "status",
     "workflow_results": "results",
     "workflow_cancel": "cancel",
     "workflow_plan": "describe",

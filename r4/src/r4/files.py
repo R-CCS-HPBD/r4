@@ -191,3 +191,31 @@ class FilesClient:
             token = page.get("next_token")
             if not token:
                 return objects
+
+    def list_level(
+        self, bucket: str, prefix: str = "", *, provenance: bool = False
+    ) -> dict[str, list[Any]]:
+        """One folder level under *prefix* (ADR-115 D-4, ``delimiter=/``):
+        ``{"prefixes": [...], "objects": [...]}`` over every page. With
+        ``provenance`` each object carries its server-side provenance row
+        (sha256 and its state; ``legacy`` when UMRS holds none)."""
+        level: dict[str, list[Any]] = {"prefixes": [], "objects": []}
+        params: dict[str, str] = {"bucket": bucket, "prefix": prefix, "delimiter": "/"}
+        if provenance:
+            params["fields"] = "provenance"
+        while True:
+            page = self._json("GET", "/gw/files/list", params=params)
+            level["prefixes"].extend(page.get("prefixes") or [])
+            level["objects"].extend(page.get("objects") or [])
+            token = page.get("next_token")
+            if not token:
+                return level
+            params["token"] = token
+
+    def metadata(self, bucket: str, key: str) -> dict[str, Any]:
+        """``bucket/key`` exactly as the bucket holds it (no project prefix):
+        ContentType, ETag, size and provenance (``GET /gw/files/metadata/``)."""
+        from urllib.parse import quote
+
+        raw = quote(key.lstrip("/"), safe="/")
+        return dict(self._json("GET", f"/gw/files/metadata/{raw}", params={"bucket": bucket}))

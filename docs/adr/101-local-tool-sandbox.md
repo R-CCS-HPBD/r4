@@ -286,6 +286,15 @@ built:
   killed: the result says `sandbox: "stale"` with a reason, the `/mcp` row
   reads "sandbox pending restart", and while the sandbox is wanted, new
   registrations with UMRS are refused.
+  *(2026-11-23 note, hunt #47: an unidentified listener is now never used
+  either, sandbox on or off. A running daemon is reused or restarted only
+  when it is identified as above, owned by this uid and serving this config
+  (the pid file's `config`, or a legacy daemon's `--config`); anything else
+  answers `state: "failed"` with a reason naming `R4_REMOTE_PROXY_PORT`, and
+  nothing is registered through it. Before, a matching digest alone was
+  enough, so another user's proxy on the shared fixed port was accepted.
+  The `sandbox: "stale"` result above now applies only to our own daemon
+  that did not stop or lost the start race.)*
 - **LAN callers see no sandbox state.** `GET /` gives non-loopback callers
   only `{status, service, upstreams}`; the pid, the digest and the
   per-server `sandboxed`/`exempt` fields (and the health endpoint's
@@ -569,3 +578,7 @@ Open:
 - [SANDBOX-PROFILES-MAP.md](../SANDBOX-PROFILES-MAP.md) (what this is not)
 - User docs: [TUI reference §7](../r4/TUI_REFERENCE.md#7-sessions-local-and-remote), [security appendix](../user-manual/appendix-d-security.md#local-tool-sandbox-on-your-workstation)
 - `.github/instructions/companion.instructions.md`, `agent-safety.instructions.md`
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.4 DEC-A105-S6, §2.1 SH-D6):* ADR-105 D-6 (`umrs_script`, which amends this ADR's D-6 with a second way out of the sandbox) is re-scoped: its client code mode (S6b) stays Accepted but deferred, built only if a recorded benchmark shows a read that S6a server-side shaping plus S7 cannot do in two calls or fewer. Until then this ADR's D-6 keeps its one way out. Server-side execution of agent code is rejected in both deploy modes. A stand-alone UMRS without podman access keeps the local Hatch lane for MCP servers ([ADR-098](098-session-and-mcp-hosts.md) D-10). Status unchanged.

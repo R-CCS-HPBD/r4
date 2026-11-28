@@ -269,7 +269,14 @@ class TurnProgress:
     llm_calls_so_far: int = 0
 
 
-_SELECTION_STRATEGIES = frozenset({"passthrough", "policy_filter", "ranked"})
+#: Every strategy ``tool_selection.resolve_strategy`` / ``build_selection_context``
+#: accept. ``family`` is the default on windows of at most 32k tokens since
+#: ledger 365; missing here, every record on such a window raised and no
+#: tool_selection line reached the TUI (re-verification 2026-11-23, #1).
+_SELECTION_STRATEGIES = frozenset({"passthrough", "family", "policy_filter", "ranked"})
+
+#: Optional non-negative counts a record may carry (wire vs callable).
+_SELECTION_WIRE_FIELDS = ("wire_tools", "callable_tools", "wire_schema_tokens")
 
 
 @dataclass(frozen=True)
@@ -312,9 +319,19 @@ class ToolSelection:
     # what the identity's capability tier WOULD have removed — measured only,
     # {} when no manifest data path exists (never a fabricated size).
     would_filter: Dict[str, Any] = field(default_factory=dict)
+    # Tutorial dry run 2026-11-23: the tool schemas the request carries
+    # (``wire_tools``, ~``wire_schema_tokens`` tokens), of which
+    # ``callable_tools`` may run this turn. None when not measured.
+    wire_tools: Optional[int] = None
+    callable_tools: Optional[int] = None
+    wire_schema_tokens: Optional[int] = None
+    # Skills keyword activation turned on this turn: [{name, trigger}], on
+    # the turn's first record only (re-verification 2026-11-23, #3).
+    skills_activated: List[Dict[str, str]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         _require(self.strategy, _SELECTION_STRATEGIES, "strategy")
+        _require_wire_counts(self)
         if self.step_index < 0:
             raise ValueError(f"step_index must be >= 0, got {self.step_index}")
         if self.available_tools < 0 or self.candidate_tools < 0:
@@ -327,6 +344,14 @@ class ToolSelection:
         for key in self.schema_tokens_estimate:
             if key not in {"before", "after", "skill_bodies"}:
                 raise ValueError(f"schema_tokens_estimate: unknown key {key!r}")
+
+
+def _require_wire_counts(record: "ToolSelection") -> None:
+    """The optional wire counts are absent or non-negative."""
+    for name in _SELECTION_WIRE_FIELDS:
+        value = getattr(record, name)
+        if value is not None and value < 0:
+            raise ValueError(f"{name} must be >= 0, got {value}")
 
 
 _EVENT_TYPES = {

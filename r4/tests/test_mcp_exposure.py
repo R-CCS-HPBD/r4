@@ -35,11 +35,24 @@ def test_register_blocked_reports_reason(public_url):
     assert "500" in result["reason"]
 
 
-def test_ensure_proxy_running_short_circuits_when_healthy(monkeypatch):
+def test_register_refused_by_scope_names_the_way_out(public_url):
+    """2026-11-23 review of hunt #26: a 403 read as a bare API error."""
+    client = SimpleNamespace(mcp=MagicMock())
+    client.mcp.register_server.side_effect = RuntimeError("API error 403: scope_denied")
+    result = mcp_exposure.register_for_agent(client, "fetch")
+    assert result["state"] == "blocked"
+    assert result["reason"].startswith("API error 403: scope_denied")
+    assert "Rename the server in your MCP config" in result["reason"]
+
+
+def test_an_unknown_answer_on_the_port_is_never_used(monkeypatch, tmp_path):
+    """2026-11-23 hunt #47: any JSON answer on the port, with the sandbox
+    off, read as our running proxy; the agent was then pointed at it."""
     monkeypatch.setattr(mcp_exposure, "_http_probe_ok", lambda *a, **k: True)
-    monkeypatch.setattr(mcp_exposure, "_proxy_identity", lambda *a, **k: {})
-    result = mcp_exposure.ensure_proxy_running()
-    assert result["state"] == "running"
+    monkeypatch.setattr(mcp_exposure, "_proxy_identity", lambda *a, **k: {"service": "x"})
+    result = mcp_exposure.ensure_proxy_running(tmp_path / "mcp-servers.json")
+    assert result["state"] == "failed"
+    assert "not as your r4-mcp remote-proxy" in result["reason"]
 
 
 def test_ensure_proxy_running_fails_without_config(monkeypatch, tmp_path):
@@ -97,6 +110,8 @@ class _FakeDaemon:
             mcp_exposure, "_command_line", lambda pid: "python -m r4_mcp.runners.remote_proxy"
         )
         monkeypatch.setattr(mcp_exposure, "_proc_pids", lambda: [])  # never scan the real /proc
+        self.uid = mcp_exposure.os.getuid()  # the fake daemon runs as this user
+        monkeypatch.setattr(mcp_exposure, "_pid_uid", lambda pid: self.uid)
         monkeypatch.setattr(mcp_exposure, "_START_WAIT", 0.5)
 
     def _popen(self, command, **kwargs):
@@ -165,8 +180,52 @@ def test_daemon_starts_with_launcher_wrap_when_profile_default_on(monkeypatch, t
 
 def test_running_daemon_with_matching_digest_is_reused(monkeypatch, tmp_path):
     fake = _FakeDaemon(monkeypatch, tmp_path, running=True, identity=_identity(""))
+    mcp_exposure._write_pid_file(_DAEMON_PID, 50800, fake.config)
     assert mcp_exposure.ensure_proxy_running()["state"] == "running"
     assert fake.spawned == [] and fake.signals == []
+
+
+def _foreign_case(monkeypatch, tmp_path, case: str) -> _FakeDaemon:
+    fake = _FakeDaemon(monkeypatch, tmp_path, running=True, identity=_identity(""))
+    pid_config = tmp_path / "other-home.json" if case == "config" else fake.config
+    mcp_exposure._write_pid_file(_DAEMON_PID, 50800, pid_config)
+    if case == "uid":
+        fake.uid += 1
+    if case == "unidentified":
+        mcp_exposure._pid_path().unlink()
+    return fake
+
+
+@pytest.mark.parametrize("case", ["uid", "config", "unidentified"])
+def test_matching_digest_alone_never_hands_over_a_foreign_daemon(monkeypatch, tmp_path, case):
+    """2026-11-23 hunt #47: another user's proxy on the fixed port (or this
+    user's for another config home, or an unidentified one) was reused when
+    its sandbox digest matched, and the agent's tool calls went to it."""
+    fake = _foreign_case(monkeypatch, tmp_path, case)
+    client = SimpleNamespace(mcp=MagicMock())
+    result = mcp_exposure.expose_local_mcp(client, "fetch")
+    assert result["proxy"]["state"] == "failed"
+    assert result["registration"]["state"] == "blocked"
+    assert "not as your r4-mcp remote-proxy" in result["registration"]["reason"]
+    client.mcp.register_server.assert_not_called()
+    assert fake.signals == [] and fake.spawned == []
+
+
+@pytest.mark.parametrize("digest", ["", "abc123"])
+def test_a_listener_echoing_our_pid_on_another_port_is_not_ours(monkeypatch, tmp_path, digest):
+    """2026-11-23 review of hunt #47: our daemon runs on 50800 (pid file);
+    R4_REMOTE_PROXY_PORT names another port, where a listener reports our
+    daemon's pid (readable with ps). It was accepted as ours, so the agent
+    was pointed at it, or (digest differs) our real daemon was killed."""
+    monkeypatch.setenv("R4_REMOTE_PROXY_PORT", "50801")
+    fake = _FakeDaemon(monkeypatch, tmp_path, running=True, identity=_identity(digest))
+    mcp_exposure._write_pid_file(_DAEMON_PID, 50800, fake.config)
+    client = SimpleNamespace(mcp=MagicMock())
+    result = mcp_exposure.expose_local_mcp(client, "fetch")
+    assert result["proxy"] == mcp_exposure._foreign(50801, fake.config)
+    assert result["registration"]["state"] == "blocked"
+    client.mcp.register_server.assert_not_called()
+    assert fake.signals == [] and fake.spawned == []
 
 
 def test_digest_mismatch_restarts_the_identified_daemon(monkeypatch, tmp_path):
@@ -196,8 +255,7 @@ def test_unidentified_listener_is_never_killed(
     monkeypatch.setattr(mcp_exposure, "_command_line", lambda pid: command_line)
     mcp_exposure._write_pid_file(pid_file_pid, 50800, tmp_path / "mcp-servers.json")
     result = mcp_exposure.ensure_proxy_running()
-    assert result["state"] == "running" and result["sandbox"] == "stale"
-    assert "not restarted" in result["reason"]
+    assert result["state"] == "failed" and "left alone" in result["reason"]
     assert fake.signals == [] and fake.spawned == []
 
 
@@ -270,13 +328,16 @@ def test_status_without_a_daemon(monkeypatch, tmp_path):
 _LEGACY = {"status": "ok", "upstreams": ["fetch"]}  # a daemon from before ADR-101
 
 
-def _legacy_argv(port="50800", *extra):
-    return ["python", "-m", "r4_mcp.runners.remote_proxy", "--config", "c", "--port", port, *extra]
+def _legacy_argv(port="50800", *extra, config="c"):
+    module = "r4_mcp.runners.remote_proxy"
+    return ["python", "-m", module, "--config", str(config), "--port", port, *extra]
 
 
 def test_stale_daemon_is_not_handed_to_the_agent_while_the_sandbox_is_wanted(monkeypatch, tmp_path):
     _sandbox_default("on")
-    _FakeDaemon(monkeypatch, tmp_path, running=True, identity=dict(_LEGACY))
+    fake = _FakeDaemon(monkeypatch, tmp_path, running=True, identity=_identity("abc"))
+    mcp_exposure._write_pid_file(_DAEMON_PID, 50800, fake.config)
+    monkeypatch.setattr(mcp_exposure, "_port_freed", lambda _t: False)  # will not stop
     client = SimpleNamespace(mcp=MagicMock())
     result = mcp_exposure.expose_local_mcp(client, "fetch")
     assert result["proxy"]["sandbox"] == "stale"
@@ -285,20 +346,21 @@ def test_stale_daemon_is_not_handed_to_the_agent_while_the_sandbox_is_wanted(mon
     client.mcp.register_server.assert_not_called()
 
 
-def test_stale_daemon_stricter_than_wanted_still_registers(monkeypatch, tmp_path):
-    """Sandbox off, an unidentified daemon runs sandboxed: stricter than wanted, not blocked."""
+def test_unidentified_sandboxed_daemon_is_not_registered_either(monkeypatch, tmp_path):
+    """Sandbox off, an unidentified daemon runs sandboxed: it is still not
+    ours, so nothing is registered through it (hunt #47; it used to register)."""
     _FakeDaemon(monkeypatch, tmp_path, running=True, identity=_identity("abc", pid=7))
     client = SimpleNamespace(mcp=MagicMock())
-    client.mcp.register_server.return_value = {"server_id": "s"}
     result = mcp_exposure.expose_local_mcp(client, "fetch")
-    assert result["proxy"]["sandbox"] == "stale"
-    assert result["registration"]["state"] == "registered"
+    assert result["proxy"]["state"] == "failed"
+    assert result["registration"]["state"] == "blocked"
+    client.mcp.register_server.assert_not_called()
 
 
 def test_legacy_daemon_is_identified_by_its_command_line_and_restarted(monkeypatch, tmp_path):
     _sandbox_default("on")
     fake = _FakeDaemon(monkeypatch, tmp_path, running=True, identity=dict(_LEGACY))
-    argv = {4242: _legacy_argv(), 4343: ["python", "-m", "something"]}
+    argv = {4242: _legacy_argv(config=fake.config), 4343: ["python", "-m", "something"]}
     monkeypatch.setattr(mcp_exposure, "_proc_pids", lambda: list(argv))
     monkeypatch.setattr(mcp_exposure, "_proc_argv", lambda pid: argv[pid])
     result = mcp_exposure.ensure_proxy_running()
@@ -322,7 +384,7 @@ def test_legacy_daemon_not_matched_is_never_killed(monkeypatch, tmp_path, argvs)
     table = dict(enumerate(argvs, start=5000))
     monkeypatch.setattr(mcp_exposure, "_proc_pids", lambda: list(table))
     monkeypatch.setattr(mcp_exposure, "_proc_argv", lambda pid: table[pid])
-    assert mcp_exposure.ensure_proxy_running()["sandbox"] == "stale"
+    assert mcp_exposure.ensure_proxy_running()["state"] == "failed"
     assert fake.signals == [] and fake.spawned == []
 
 

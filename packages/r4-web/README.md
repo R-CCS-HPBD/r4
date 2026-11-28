@@ -54,7 +54,6 @@ four of them render only in demo mode. Corrected in ADR-115 S0.)
 | `/endpoints` | Endpoints | always rendered |
 | `/assets` | Assets | always rendered |
 | `/timeline` | Timeline | demo only; otherwise hidden until live |
-| `/companion` | Companion | always rendered |
 
 Planned: `/app/media` and `/app/media/review` (ADR-115 D-10, slice S3; the
 one new route [ADR-065](../../docs/adr/065-entry-point-console-surface-ladder.md)

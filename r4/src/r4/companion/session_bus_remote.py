@@ -208,6 +208,14 @@ def offline_address(target: str) -> LiveSession:
     return LiveSession(session_id=check_id(target), remote=True)
 
 
+def _owner_url(root: str, session_id: str, tail: str) -> str:
+    """The UMRS owner route for one bus verb; presence has no session segment."""
+    if tail == "presence":
+        return f"{root}/session-bus/presence"
+    base = f"{root}/{session_id}/session-bus"
+    return f"{base}/{tail}" if tail else base
+
+
 def for_owner_client(session: Any, entry: LiveSession) -> RemoteSessionBus:
     """Owner/JWT transport for a local-venue console; no credentials are added."""
     from .session_store import journal_prefix
@@ -218,9 +226,7 @@ def for_owner_client(session: Any, entry: LiveSession) -> RemoteSessionBus:
     sid = entry.session_id
 
     def wire(method: str, tail: str, body: Any) -> dict[str, Any]:
-        url = f"{root}/session-bus/presence" if tail == "presence" else f"{root}/{sid}/session-bus"
-        if tail:
-            url = f"{url}/{tail}"
+        url = _owner_url(root, sid, tail)
         kwargs = (
             {"json": body, "timeout": 15} if method not in {"GET", "DELETE"} else {"timeout": 15}
         )

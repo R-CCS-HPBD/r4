@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import weakref
 from typing import TYPE_CHECKING, Any, Callable
 
 from .cancellation import TurnCancelledError, response_for_cancelled_turn
@@ -29,6 +30,7 @@ def start_turn(
     current_turn_llm_calls = 0
 
     newly_activated = _activate_turn_skills(skills, user_message)
+    _note_turn_skill_activations(skills, newly_activated)
     if newly_activated:
         logger.info("Auto-activated skills: %s", newly_activated)
 
@@ -37,6 +39,31 @@ def start_turn(
         active_tool_names=skills.active_tool_names(),
     )
     return updated_at, current_turn_llm_calls, active_tools
+
+
+#: This turn's keyword activations per skill registry, until a bridge reports
+#: them (re-verification 2026-11-23 #3: the activation only reached the log).
+_TURN_ACTIVATIONS: "weakref.WeakKeyDictionary[Any, list[dict[str, str]]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _note_turn_skill_activations(skills: Any, names: list[str]) -> None:
+    """Keep ``[{name, trigger}]`` for this turn (replacing the last turn's)."""
+    rows = [{"name": str(name), "trigger": getattr(name, "trigger", "")} for name in names]
+    try:
+        _TURN_ACTIVATIONS[skills] = rows
+    except TypeError:  # a registry that cannot be weakly referenced
+        return
+
+
+def take_turn_skill_activations(skills: Any) -> list[dict[str, str]]:
+    """This turn's ``[{name, trigger}]`` keyword activations, once: the
+    first caller (the turn's first ``tool_selection`` record) gets them."""
+    try:
+        return _TURN_ACTIVATIONS.pop(skills, [])
+    except TypeError:
+        return []
 
 
 def _activate_turn_skills(skills: "SkillRegistry", user_message: str) -> list[str]:
@@ -49,7 +76,7 @@ def _activate_turn_skills(skills: "SkillRegistry", user_message: str) -> list[st
     only = agent_profile.skill_allowlist()
     for skill in skills.list_active():
         if skill.name not in only:
-            skills.deactivate(skill.name)
+            skills.deactivate(skill.name, by_user=False)
     return skills.auto_activate(user_message, only=only)
 
 

@@ -2,6 +2,15 @@
 
 > **English**: [QUICKSTART.md](./QUICKSTART.md)
 
+> **このページは古くなっています（2026-11-23）。** ここに書かれているのは
+> 設計刷新前のセットアップ（`RIVAULT_ORCHESTRATOR`、`GATEWAY_URL`、自前で
+> 用意する Slurm クラスタと PostgreSQL）で、現在の `r4` クライアントはどちらの
+> 変数も読みません。R4 + UMRS を自分のマシンで動かすには、リポジトリの
+> ルートで `./r4-local up` を一度実行してください。詳しくは
+> [ユーザーマニュアル 29 章](user-manual/29-standalone-deployment.md) と
+> チュートリアルの[事前準備ページ](tutorial/ja/00-prework.md)を参照してください。以下は参考用に
+> 残しています。
+
 この文書は英語版に対応する日本語クイックスタートです。約 30 分で最初の AI 研究プロジェクトまで進めます。
 
 ## 目次

@@ -27,7 +27,7 @@ def _skill_roots() -> List[tuple[Path, str]]:
     from r4.companion.skills import BUILTIN_SKILLS_DIR, SkillRegistry
 
     roots: List[tuple[Path, str]] = [(BUILTIN_SKILLS_DIR, "builtin")]
-    roots += [(path, "user") for path in SkillRegistry._USER_SKILL_DIRS]
+    roots += [(path, "user") for path in SkillRegistry.user_skill_roots()]
     roots += [(path, "project") for path in SkillRegistry._project_skill_dirs()]
     return roots
 
@@ -97,7 +97,9 @@ class SkillLoader:
             if not root.is_dir():
                 continue
             for child in sorted(root.iterdir(), key=lambda p: p.name):
-                skill = self._load_from_dir(child) if child.is_dir() else None
+                # Hidden: an install in progress, which the agent skips too.
+                visible = child.is_dir() and not child.name.startswith(".")
+                skill = self._load_from_dir(child) if visible else None
                 if skill:
                     self._skills[skill.name] = replace(skill, source=source)
         return list(self._skills.values())
@@ -157,7 +159,8 @@ class SkillLoader:
     def _read_text_if_exists(path: Path) -> str:
         if not path.exists():
             return ""
-        return path.read_text(encoding="utf-8", errors="replace")
+        # utf-8-sig drops a BOM, as the agent's parser does (hunt #32).
+        return path.read_text(encoding="utf-8-sig", errors="replace")
 
     @staticmethod
     def _read_json_if_exists(path: Path, default: Any = None) -> Any:

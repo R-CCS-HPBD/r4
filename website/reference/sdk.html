@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="14. SDK Reference · R4 + UMRS documentation manual"><title>14. SDK Reference · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html" aria-current="page">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" aria-current="page" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../reference/index.html" data-i18n-section="reference">CLI, SDK &amp; API reference</a><span>›</span><span lang="en">14. SDK Reference</span></nav><div class="source-note"><a href="../../docs/user-manual/14-sdk-reference.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/14-sdk-reference.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>14. SDK Reference</h1><p>Complete Python API reference for the <code>r4</code> SDK.</p>
+<h2 id="installation">Installation</h2>
+<pre><code class="language-bash">pip install r4
+</code></pre>
+<h2 id="quick-start">Quick Start</h2>
+<pre><code class="language-python">from r4 import Client
+
+client = Client()
+response = client.chat(&quot;Hello, world!&quot;)
+print(response.content)
+</code></pre>
+<h2 id="client">Client</h2>
+<h3 id="constructor">Constructor</h3>
+<pre><code class="language-python">from r4 import Client
+
+client = Client(
+    gateway_url=&quot;https://gateway.example.com&quot;,  # Or R4_GATEWAY_URL env
+    api_key=&quot;sk-xxxx&quot;,                           # Or R4_API_KEY env
+    project_id=&quot;mylab&quot;,                          # Or R4_PROJECT_ID env
+)
+
+Defaults (model via R4_MODEL, timeout via R4_TIMEOUT) come from the active
+profile / environment; tune per-call params (model, temperature, max_tokens,
+retries) on the individual methods.
+</code></pre>
+<h3 id="sub-clients">Sub-Clients</h3>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Type</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>client.rag</code></td>
+<td><code>RAGClient</code></td>
+<td>RAG operations</td>
+</tr>
+<tr>
+<td><code>client.mcp</code></td>
+<td><code>MCPClient</code></td>
+<td>MCP tool integration</td>
+</tr>
+<tr>
+<td><code>client.jobs</code></td>
+<td><code>JobClient</code></td>
+<td>Durable job tracking</td>
+</tr>
+<tr>
+<td><code>client.data</code></td>
+<td><code>DataClient</code></td>
+<td>File upload/download</td>
+</tr>
+<tr>
+<td><code>client.workflows</code></td>
+<td><code>WorkflowClient</code></td>
+<td>Workflow management</td>
+</tr>
+<tr>
+<td><code>client.vision</code></td>
+<td><code>VisionClient</code></td>
+<td>Vision model inference</td>
+</tr>
+<tr>
+<td><code>client.knowledge</code></td>
+<td><code>KnowledgeClient</code></td>
+<td>Knowledge graph/query, ingest, readiness, research loops, <code>.kb</code> export/restore</td>
+</tr>
+<tr>
+<td><code>client.artifacts</code></td>
+<td><code>ArtifactsClient</code></td>
+<td>A2L artifact + execution lineage (ch. 24)</td>
+</tr>
+<tr>
+<td><code>client.dashboard</code></td>
+<td><code>DashboardClient</code></td>
+<td>Ops board data (jobs, models, health, connectors)</td>
+</tr>
+<tr>
+<td><code>client.data_catalog</code></td>
+<td><code>DataCatalogClient</code></td>
+<td>Catalog objects and intake</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>No <code>client.models</code> sub-client — use <code>client.list_models()</code> directly.</p>
+</blockquote>
+<h2 id="chat">Chat</h2>
+<h3 id="client-chat"><code>client.chat()</code></h3>
+<p>Simple chat interface.</p>
+<pre><code class="language-python">def chat(
+    message: str,
+    *,
+    model: str = None,
+    system: str = None,
+    stream: bool = False,
+    temperature: float = 0.7,
+    max_tokens: int = None,
+    task: str = None,        # X-R4-Task header for routing
+    agent: str = None,       # X-R4-Agent header for routing
+) -&gt; Union[ChatResponse, Iterator[str]]
+</code></pre>
+<p><strong>Examples:</strong></p>
+<pre><code class="language-python"># Simple chat
+response = client.chat(&quot;What is Python?&quot;)
+print(response.content)
+
+# With options
+response = client.chat(
+    &quot;Write a haiku&quot;,
+    model=&quot;rivault-gpt-oss-static&quot;,
+    temperature=0.9,
+    max_tokens=100,
+)
+
+# Streaming
+for chunk in client.chat(&quot;Tell a story&quot;, stream=True):
+    print(chunk, end=&quot;&quot;, flush=True)
+</code></pre>
+<h3 id="client-chat-completion"><code>client.chat_completion()</code></h3>
+<p>Full OpenAI-compatible chat completion with message history.</p>
+<pre><code class="language-python">def chat_completion(
+    messages: List[dict],
+    *,
+    model: str = None,
+    stream: bool = False,
+    temperature: float = 0.7,
+    max_tokens: int = None,
+    tools: List[dict] = None,
+    tool_choice: Union[str, dict] = None,
+    task: str = None,          # X-R4-Task routing header
+    agent: str = None,         # X-R4-Agent routing header
+) -&gt; ChatCompletionResponse
+</code></pre>
+<p><strong>Example:</strong></p>
+<pre><code class="language-python">response = client.chat_completion([
+    {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;You are a helpful assistant.&quot;},
+    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;What is quantum computing?&quot;},
+    {&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: &quot;Quantum computing uses qubits...&quot;},
+    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;How does it differ from classical?&quot;},
+])
+print(response.choices[0].message.content)
+</code></pre>
+<h2 id="rag">RAG</h2>
+<p><em>Updated 2026-10-10:</em> <code>client.rag.chat_with_context()</code> and
+<code>client.rag.inject_context()</code> were removed. <code>retrieve()</code> and <code>fetch_passage()</code>
+are new. <code>query()</code> no longer sends a similarity threshold unless you pass one.</p>
+<h3 id="client-rag-upload"><code>client.rag.upload()</code></h3>
+<pre><code class="language-python">client.rag.upload(&quot;paper.pdf&quot;, project_id=&quot;mylab&quot;)
+# Directory upload lives on the data client (also usable for RAG corpora):
+client.data.upload_directory(&quot;./papers/&quot;, project_id=&quot;mylab&quot;)
+</code></pre>
+<h3 id="client-rag-retrieve"><code>client.rag.retrieve()</code></h3>
+<p>Ranked passages and UMRS's verdict on them, over <code>GET /gw/rag/retrieve</code>. The
+call makes no chat-model call.</p>
+<pre><code class="language-python">result = client.rag.retrieve(
+    &quot;What are the key findings?&quot;,      # or a list of 1-3 variants, fused server-side
+    project_id=&quot;mylab&quot;,                # default: the client's project
+    k_max=6,                           # upper bound, 1-12; omit for the server's default
+)
+print(result.sufficiency.status)       # sufficient | partial | insufficient | unknown
+for p in result.passages:              # r4_contracts.retrieval.RetrievedPassage, best first
+    print(p.rank, p.source_name, p.section, p.scores, p.lanes)
+    print(p.text[:200])
+</code></pre>
+<p>The return type is <code>r4_contracts.retrieval.RetrieveResult</code>. Its fields are
+<code>passages</code>, <code>sufficiency</code> (<code>status</code>, <code>basis</code>, <code>value</code>, <code>threshold</code>, <code>detail</code>),
+<code>searched</code> (candidate rows in scope; <code>0</code> means nothing to search), <code>space</code>
+(the embedding model), and <code>lanes</code> (per-stage status; <code>lanes[&quot;profile&quot;]</code> names
+the profile that sized the cut).</p>
+<p>Optional keyword arguments; any left unset is not sent, so the server's
+default applies:</p>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>graphs</code>, <code>exclude_graphs</code></td>
+<td>Graph ids or names to search only, or to leave out</td>
+</tr>
+<tr>
+<td><code>k_max</code>, <code>pool</code>, <code>per_artifact</code></td>
+<td>Passage bound (1-12), candidate pool (10-200), passages per document (1-4)</td>
+</tr>
+<tr>
+<td><code>lexical</code>, <code>rerank</code>, <code>merge</code></td>
+<td>Stage switches: <code>auto</code>, <code>on</code> or <code>off</code></td>
+</tr>
+<tr>
+<td><code>cutoff</code></td>
+<td><code>adaptive</code> (default) or <code>fixed</code></td>
+</tr>
+<tr>
+<td><code>threshold</code></td>
+<td>A float switches to the legacy absolute similarity cut</td>
+</tr>
+<tr>
+<td><code>profile</code></td>
+<td><code>auto</code>, <code>small</code>, <code>medium</code> or <code>large</code>: sizes the server's defaults for the reader</td>
+</tr>
+<tr>
+<td><code>reader_model</code></td>
+<td>The model that will read the passages; the server picks the profile from it</td>
+</tr>
+<tr>
+<td><code>trace</code></td>
+<td><code>True</code> asks for the stage trace</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>Seconds (default <code>R4_RAG_RETRIEVE_TIMEOUT</code>, 10; never above <code>R4_TIMEOUT</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>UMRS decides relevance, the cut and sufficiency. Read
+<code>result.sufficiency.status</code> and never re-cut <code>result.passages</code> by score.
+<code>r4.rag.passage_score(p)</code> gives the one score to display. An older server
+without the verb gets one fallback call to <code>/gw/rag/query</code>
+(<code>lanes[&quot;fallback&quot;]</code>, status <code>unknown</code>, or <code>insufficient</code> when nothing
+passed). With a knowledge bundle loaded (<code>client.rag.load_bundle(path)</code>, or
+<code>R4_KNOWLEDGE_BUNDLE=path</code>, which <code>r4 chat --knowledge</code> sets), the bundle is
+searched offline with BM25: no cut, and status <code>unknown</code>.
+<code>lanes[&quot;local_bundle&quot;][&quot;unapplied&quot;]</code> lists the options the bundle search
+could not apply.</p>
+<h3 id="client-rag-fetch-passage"><code>client.rag.fetch_passage()</code></h3>
+<p>One passage by its handle (<code>RetrievedPassage.source_id</code>), over
+<code>GET /gw/rag/passages/{node_id}</code>, with the same access rule as <code>retrieve()</code>.</p>
+<pre><code class="language-python">if result.passages:
+    passage = client.rag.fetch_passage(
+        result.passages[0].source_id,
+        project_id=&quot;mylab&quot;,            # the project the handle was retrieved in
+        window=1,                      # neighbouring chunks on each side, 0-2
+        max_chars=4000,
+    )
+    print(passage[&quot;source_name&quot;], passage[&quot;span&quot;], passage[&quot;text&quot;])
+</code></pre>
+<p>Returns <code>{source_id, artifact_id, source_name, text, span, window, text_source}</code>. A passage you cannot see raises <code>APIError</code> (HTTP 404).</p>
+<h3 id="answering-with-retrieved-context-replaces-chat-with-context">Answering with retrieved context (replaces <code>chat_with_context()</code>)</h3>
+<pre><code class="language-python">from r4_contracts.context_pack import render_pack
+
+question = &quot;Explain the methodology&quot;
+result = client.rag.retrieve(question, project_id=&quot;mylab&quot;)
+if result.passages and result.sufficiency.status != &quot;insufficient&quot;:
+    status = &quot;sufficient&quot; if result.sufficiency.status == &quot;sufficient&quot; else &quot;partial&quot;
+    prompt, labels = render_pack(question, result.passages, status=status)
+    print(client.chat(prompt).content)  # cites passages as [1], [2]; labels maps them to source_id
+else:
+    print(&quot;The project's documents do not answer this.&quot;)
+</code></pre>
+<p><code>render_pack</code> is the same renderer the platform's answer path and the R4
+console use. The module helper <code>r4.rag.inject_context_into_messages(messages, sources)</code> remains; it adds <code>RAGSource</code> objects (for example
+<code>client.rag.query(...).sources</code>) to a message list's system message.</p>
+<h3 id="client-rag-query"><code>client.rag.query()</code></h3>
+<p>An answer composed on the platform, with its sources, over <code>POST /gw/rag/query</code>.</p>
+<pre><code class="language-python">response = client.rag.query(
+    &quot;What are the key findings?&quot;,
+    project_id=&quot;mylab&quot;,
+    top_k=5,
+    # threshold=0.7,  # optional legacy absolute cut; default None = the server decides
+)
+print(response.answer)
+for src in response.sources:            # response.documents is a read-only alias
+    print(f&quot;{src.source_name}: {src.score:.3f} — {src.content[:100]}&quot;)
+</code></pre>
+<p><code>RAGSource</code> has <code>document_id</code>, <code>content</code>, <code>score</code> and <code>metadata</code>, the
+properties <code>source_name</code> and <code>section</code>, and <code>to_dict()</code>. In
+<code>RAGQuery.threshold</code>, <code>None</code> (the default) means the field is not sent.</p>
+<h3 id="client-rag-list-documents"><code>client.rag.list_documents()</code></h3>
+<pre><code class="language-python">docs = client.rag.list_documents(project_id=&quot;mylab&quot;)   # list of dicts from the server
+for doc in docs:
+    print(doc.get(&quot;document_id&quot;), doc.get(&quot;filename&quot;))
+</code></pre>
+<h3 id="client-rag-delete-document"><code>client.rag.delete_document()</code></h3>
+<pre><code class="language-python">result = client.rag.delete_document(doc_id, project_id=&quot;mylab&quot;)
+print(result.artifact_id, result.counts)
+</code></pre>
+<p>Resolves the document id to the knowledge artifact it names and deletes it
+like <code>client.knowledge.delete_artifact()</code>. Returns an
+<code>ArtifactDeleteResult</code>; raises <code>APIError</code> (404) when the id names no artifact
+of the project, and nothing was deleted.</p>
+<h3 id="client-knowledge-delete-artifact"><code>client.knowledge.delete_artifact()</code></h3>
+<pre><code class="language-python">result = client.knowledge.delete_artifact(&quot;art-0123abcd&quot;, project_id=&quot;mylab&quot;)
+print(result.counts)          # {&quot;artifacts&quot;: 1, &quot;nodes&quot;: …, &quot;edges&quot;: …, &quot;embeddings&quot;: …,
+                              #  &quot;ir&quot;: …, &quot;findings&quot;: …, &quot;events_detached&quot;: …}
+for obj in result.objects:    # stored bytes: deleted | kept_shared | kept | failed | not_attempted
+    print(obj[&quot;key&quot;], obj[&quot;outcome&quot;])
+</code></pre>
+<p>One server-side transaction over the artifact and everything derived from it;
+the stored bytes follow, best-effort (<code>result.failed_objects</code> names any that
+failed; the rows stay deleted). 404 for an unknown, foreign or already-deleted
+id. A user verb: a client in an agent context is refused.</p>
+<h2 id="models">Models</h2>
+<h3 id="client-list-models"><code>client.list_models()</code></h3>
+<pre><code class="language-python">models = client.list_models()
+for model in models:
+    print(f&quot;{model.name} ({model.scope}, {model.status})&quot;)
+</code></pre>
+<h3 id="model-scale">Model scale</h3>
+<p><em>Added 2026-10-10.</em> R4 sizes retrieval for the model that
+reads the passages. It detects that model's size class on its source, the
+same way <code>r4 model scale</code> does
+(<a href="cli.html#model-scale">Chapter 13</a>):</p>
+<pre><code class="language-python">from r4.model_scale import detect_model_scale
+
+scale = detect_model_scale(&quot;llama3.2:3b&quot;, source=&quot;ollama&quot;)   # a registered source; never raises
+print(scale.size_class, scale.profile, scale.basis)         # e.g. &quot;small small ollama&quot;
+print(scale.params_b, scale.active_params_b, scale.context)
+</code></pre>
+<p>The first decisive basis wins:</p>
+<ol>
+<li>a pin: <code>R4_MODEL_SCALE</code>, then <code>r4 model scale set</code>;</li>
+<li>a probe of the source: ollama <code>/api/show</code>, the platform model registry,
+an OpenAI-compatible <code>/v1/models</code>, or the hosted families (bedrock and
+anthropic are large);</li>
+<li>the name rule.</li>
+</ol>
+<p>Otherwise the class is <code>unknown</code>, and an unknown model reads with the
+<code>medium</code> profile. Small is at most 4B parameters, large is over 14B, and
+mixture-of-experts models use sqrt(total × active). A probe is bounded at
+2 s. Its results are cached for 7 days in <code>&lt;config&gt;/cache/model_scale.json</code>.</p>
+<h2 id="mcp">MCP</h2>
+<h3 id="client-mcp-list-servers"><code>client.mcp.list_servers()</code></h3>
+<pre><code class="language-python">servers = client.mcp.list_servers()
+</code></pre>
+<h3 id="client-mcp-list-tools"><code>client.mcp.list_tools()</code></h3>
+<pre><code class="language-python">tools = client.mcp.list_tools()
+</code></pre>
+<h3 id="client-mcp-invoke"><code>client.mcp.invoke()</code></h3>
+<pre><code class="language-python">result = client.mcp.invoke(
+    &quot;filesystem&quot;,
+    &quot;read_file&quot;,
+    {&quot;path&quot;: &quot;/data/results.json&quot;},
+)
+</code></pre>
+<h3 id="client-mcp-chat-with-tools"><code>client.mcp.chat_with_tools()</code></h3>
+<pre><code class="language-python">response = client.mcp.chat_with_tools(
+    &quot;Search the database for protein structures&quot;,
+    tools=[&quot;database.query&quot;],
+)
+</code></pre>
+<h2 id="jobs">Jobs</h2>
+<h3 id="client-jobs-list"><code>client.jobs.list()</code></h3>
+<pre><code class="language-python">jobs = client.jobs.list(status=&quot;running&quot;, project=&quot;mylab&quot;)
+</code></pre>
+<h3 id="client-jobs-get"><code>client.jobs.get()</code></h3>
+<pre><code class="language-python">job = client.jobs.get(job_id)
+print(f&quot;Status: {job.status}, Type: {job.type}&quot;)
+</code></pre>
+<h3 id="client-jobs-cancel-client-jobs-retry"><code>client.jobs.cancel()</code> / <code>client.jobs.retry()</code></h3>
+<pre><code class="language-python">client.jobs.cancel(job_id)
+client.jobs.retry(job_id)
+</code></pre>
+<h2 id="workflows">Workflows</h2>
+<h3 id="client-workflows-list-workflows"><code>client.workflows.list_workflows()</code></h3>
+<pre><code class="language-python">workflows = client.workflows.list_workflows()
+</code></pre>
+<p>Other workflow verbs: <code>upload</code>, <code>describe</code>, <code>get_results</code>, <code>cancel</code>,
+<code>wait_for_completion</code>, <code>approve_gate</code>, and <code>lint_file</code> for offline validation.</p>
+<p>Versions (ADR-113, 2026-11-08): each row carries <code>version</code> (the default),
+<code>versions</code> (every registered one) and <code>source_sha256</code>;
+<code>list_workflows(all_versions=True)</code> returns one row per version. Every verb
+that names a workflow (<code>trigger</code>, <code>plan</code>, <code>describe</code>, <code>definition_package</code>,
+<code>export</code>, <code>delete</code>, <code>save_run_definition</code>) takes <code>version=</code> or the
+<code>&quot;name@1.2.0&quot;</code> shorthand; <code>r4.workflows.parse_workflow_ref(&quot;name@1.2.0&quot;)</code>
+returns <code>(&quot;name&quot;, &quot;1.2.0&quot;)</code>. <code>adopt(from_name, name, version)</code> and
+<code>set_trigger_version(name, version | None)</code> cover migration and the trigger
+pin; run status and results carry <code>workflow_version</code> and <code>source_sha256</code>.</p>
+<h3 id="client-workflows-export"><code>client.workflows.export()</code></h3>
+<pre><code class="language-python">path = client.workflows.export(&quot;my-pipeline&quot;, &quot;exports/&quot;, overwrite=False)
+</code></pre>
+<p>Downloads a workflow you can see (own, <code>system</code>, or shared) as a zip and
+returns its <code>Path</code>: <code>./NAME.zip</code> by default, <code>DIR/NAME.zip</code> for an existing
+directory or a destination ending in <code>/</code> (created when missing). The file is verified against its <code>EXPORT.json</code> checksums before
+it is renamed into place; a mismatch raises <code>R4Error</code> and leaves no file.
+<code>r4.workflows.extract_export(path, dest_dir)</code> unpacks it, refusing paths
+that escape <code>dest_dir</code>. Container images are not included.</p>
+<h3 id="client-workflows-trigger"><code>client.workflows.trigger()</code></h3>
+<pre><code class="language-python"># 2026-11-08: keywords corrected to the SDK's (`parameters=`, `project_id=`).
+execution = client.workflows.trigger(
+    &quot;my-pipeline&quot;,
+    version=&quot;1.2.0&quot;,          # optional; default: the highest registered
+    parameters={&quot;key&quot;: &quot;value&quot;},
+    project_id=&quot;mylab&quot;,
+)
+</code></pre>
+<h3 id="client-workflows-status"><code>client.workflows.status()</code></h3>
+<pre><code class="language-python">status = client.workflows.status(execution_id)
+</code></pre>
+<h2 id="data">Data</h2>
+<h3 id="client-data-upload-client-data-download"><code>client.data.upload()</code> / <code>client.data.download()</code></h3>
+<pre><code class="language-python">client.data.upload(&quot;data.csv&quot;, project=&quot;mylab&quot;)
+client.data.download(&quot;results/output.csv&quot;, local_path=&quot;./output.csv&quot;)
+client.data.list_files(project=&quot;mylab&quot;)
+</code></pre>
+<h2 id="vision">Vision</h2>
+<h3 id="client-vision-submit-async-task-flow"><code>client.vision.submit()</code> (async task flow)</h3>
+<pre><code class="language-python">task = client.vision.submit(
+    &quot;cell.png&quot;,
+    model=&quot;sam3&quot;,
+    adapter=&quot;sam3&quot;,
+)
+status = client.vision.status(task.task_id, model=&quot;sam3&quot;)
+result = client.vision.get(task.task_id, model=&quot;sam3&quot;)
+
+# Low-level helper: upload a file for vision input
+file_ref = client.vision.upload_file(&quot;cell.png&quot;)
+</code></pre>
+<h2 id="health">Health</h2>
+<pre><code class="language-python">health = client.health()
+readiness = client.readiness()
+</code></pre>
+<h2 id="environment-variables">Environment Variables</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Client Parameter</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>R4_GATEWAY_URL</code></td>
+<td><code>gateway_url</code></td>
+<td>Gateway endpoint</td>
+</tr>
+<tr>
+<td><code>R4_API_KEY</code></td>
+<td><code>api_key</code></td>
+<td>Authentication token</td>
+</tr>
+<tr>
+<td><code>R4_PROJECT_ID</code></td>
+<td><code>project_id</code></td>
+<td>Default project</td>
+</tr>
+<tr>
+<td><code>R4_MODEL</code></td>
+<td><code>model</code></td>
+<td>Default model</td>
+</tr>
+<tr>
+<td><code>R4_TIMEOUT</code></td>
+<td><code>timeout</code></td>
+<td>Request timeout</td>
+</tr>
+<tr>
+<td><code>R4_RAG_RETRIEVE_TIMEOUT</code></td>
+<td><code>rag.retrieve(timeout=...)</code></td>
+<td>Retrieve and passage-fetch timeout, default 10 s (added 2026-10-10)</td>
+</tr>
+<tr>
+<td><code>R4_KNOWLEDGE_BUNDLE</code></td>
+<td><code>rag.load_bundle(path)</code></td>
+<td>Bundle that <code>client.rag</code> searches offline (added 2026-10-10)</td>
+</tr>
+</tbody>
+</table>
+<p>The retrieval router, profile and citation-check variables (<code>R4_RAG_*</code>,
+<code>R4_MODEL_SCALE</code>) are listed in
+<a href="environment.html#r4-retrieval">Appendix B</a>.</p>
+<h2 id="code-examples">Code Examples</h2>
+<p>See the <a href="../../docs/r4/examples/README.md">examples directory</a> for runnable scripts:</p>
+<ul>
+<li><a href="../../docs/r4/examples/simple_chat.py">simple_chat.py</a> — Basic chat</li>
+<li><a href="../../docs/r4/examples/streaming_chat.py">streaming_chat.py</a> — Streaming responses</li>
+<li><a href="../../docs/r4/examples/multi_turn_conversation.py">multi_turn_conversation.py</a> — Multi-turn dialogue</li>
+<li><a href="../../docs/r4/examples/rag_workflow.py">rag_workflow.py</a> — RAG pipeline</li>
+<li><a href="../../docs/r4/examples/mcp_tools.py">mcp_tools.py</a> — MCP tool usage</li>
+<li><a href="../../docs/r4/examples/batch_processing.py">batch_processing.py</a> — Batch operations</li>
+<li><a href="../../docs/r4/examples/error_handling.py">error_handling.py</a> — Error handling patterns</li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../reference/cli.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">13. CLI Reference</strong></a>
+      <a class="next" href="../reference/api.html"><span data-i18n="source.next">Next →</span><strong lang="en">Design: APIs</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#installation">Installation</a><a class="toc-h2" href="#quick-start">Quick Start</a><a class="toc-h2" href="#client">Client</a><a class="toc-h3" href="#constructor">Constructor</a><a class="toc-h3" href="#sub-clients">Sub-Clients</a><a class="toc-h2" href="#chat">Chat</a><a class="toc-h3" href="#client-chat">client.chat()</a><a class="toc-h3" href="#client-chat-completion">client.chat_completion()</a><a class="toc-h2" href="#rag">RAG</a><a class="toc-h3" href="#client-rag-upload">client.rag.upload()</a><a class="toc-h3" href="#client-rag-retrieve">client.rag.retrieve()</a><a class="toc-h3" href="#client-rag-fetch-passage">client.rag.fetch_passage()</a><a class="toc-h3" href="#answering-with-retrieved-context-replaces-chat-with-context">Answering with retrieved context (replaces chat_with_context() )</a><a class="toc-h3" href="#client-rag-query">client.rag.query()</a><a class="toc-h3" href="#client-rag-list-documents">client.rag.list_documents()</a><a class="toc-h3" href="#client-rag-delete-document">client.rag.delete_document()</a><a class="toc-h3" href="#client-knowledge-delete-artifact">client.knowledge.delete_artifact()</a><a class="toc-h2" href="#models">Models</a><a class="toc-h3" href="#client-list-models">client.list_models()</a><a class="toc-h3" href="#model-scale">Model scale</a><a class="toc-h2" href="#mcp">MCP</a><a class="toc-h3" href="#client-mcp-list-servers">client.mcp.list_servers()</a><a class="toc-h3" href="#client-mcp-list-tools">client.mcp.list_tools()</a><a class="toc-h3" href="#client-mcp-invoke">client.mcp.invoke()</a><a class="toc-h3" href="#client-mcp-chat-with-tools">client.mcp.chat_with_tools()</a><a class="toc-h2" href="#jobs">Jobs</a><a class="toc-h3" href="#client-jobs-list">client.jobs.list()</a><a class="toc-h3" href="#client-jobs-get">client.jobs.get()</a><a class="toc-h3" href="#client-jobs-cancel-client-jobs-retry">client.jobs.cancel() / client.jobs.retry()</a><a class="toc-h2" href="#workflows">Workflows</a><a class="toc-h3" href="#client-workflows-list-workflows">client.workflows.list_workflows()</a><a class="toc-h3" href="#client-workflows-export">client.workflows.export()</a><a class="toc-h3" href="#client-workflows-trigger">client.workflows.trigger()</a><a class="toc-h3" href="#client-workflows-status">client.workflows.status()</a><a class="toc-h2" href="#data">Data</a><a class="toc-h3" href="#client-data-upload-client-data-download">client.data.upload() / client.data.download()</a><a class="toc-h2" href="#vision">Vision</a><a class="toc-h3" href="#client-vision-submit-async-task-flow">client.vision.submit() (async task flow)</a><a class="toc-h2" href="#health">Health</a><a class="toc-h2" href="#environment-variables">Environment Variables</a><a class="toc-h2" href="#code-examples">Code Examples</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · CLI, SDK &amp; API reference</footer></body></html>

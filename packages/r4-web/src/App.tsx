@@ -8,7 +8,6 @@ import { Report } from "./views/Report";
 import { Artifacts } from "./views/Artifacts";
 import { Graph } from "./views/Graph";
 import { Timeline } from "./views/Timeline";
-import { Companion } from "./views/Companion";
 import { Models } from "./views/Models";
 import { Jobs } from "./views/Jobs";
 import { Endpoints } from "./views/Endpoints";
@@ -57,7 +56,6 @@ function App() {
         <Route path="/endpoints" element={<Endpoints />} />
         <Route path="/assets" element={<Assets />} />
         <Route path="/timeline" element={DEMO_MODE ? <Timeline /> : <HiddenUntilLive view="Timeline" />} />
-        <Route path="/companion" element={<Companion />} />
       </Routes>
     </Layout>
   );

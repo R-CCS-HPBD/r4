@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from .skills import SkillRegistry
 
 from .taint import TaintRegistry
+from .tool_args import ToolArgumentError, coerce_to_schema
 
 logger = logging.getLogger(__name__)
 
@@ -1790,7 +1791,7 @@ def _truncate_trailing_garbage(raw: str) -> str | None:
     return None
 
 
-def _repair_tool_arguments(arguments: Any) -> dict[str, Any] | None:
+def _repair_tool_arguments(arguments: Any, schema: Any = None) -> dict[str, Any] | None:
     """Repair-before-reject argument parsing chain (pattern: OpenHands
     agent/utils.py — handle GLM/MiniMax-class malformation before failing).
 
@@ -1798,17 +1799,25 @@ def _repair_tool_arguments(arguments: Any) -> dict[str, Any] | None:
     strict JSON strings, strings with control chars, GLM stringified
     containers, or JSON followed by commentary. Returns the argument dict, or
     ``None`` when nothing recovers a dict.
+
+    With the tool's ``parameters`` ``schema`` (2026-11-23 hunt), a JSON string
+    becomes an object/array only where the schema asks for one (file_write
+    can write a JSON file again), and boolean/integer fields parse strictly
+    (``"false"`` is False, ``"3"`` is 3); a top-level value that fits neither
+    raises :class:`~r4.companion.tool_args.ToolArgumentError` (nested values
+    that do not parse are left as sent). Without a schema the
+    legacy GLM destringify of every value applies.
     """
     if isinstance(arguments, dict):
-        return _destringify_glm_values(dict(arguments))
-    if not isinstance(arguments, str):
+        parsed: dict[str, Any] | None = dict(arguments)
+    elif isinstance(arguments, str):
+        text = arguments.strip()
+        parsed = _parse_arguments_dict(_argument_parse_candidates(text)) if text else {}
+    else:
         return None
-
-    text = arguments.strip()
-    if not text:
-        return {}
-
-    return _parse_arguments_dict(_argument_parse_candidates(text))
+    if parsed is None or schema is None:
+        return _destringify_glm_values(parsed) if parsed is not None else None
+    return coerce_to_schema(parsed, schema)
 
 
 def _argument_parse_candidates(text: str) -> list[str]:
@@ -1824,15 +1833,33 @@ def _argument_parse_candidates(text: str) -> list[str]:
 
 
 def _parse_arguments_dict(candidates: list[str]) -> dict[str, Any] | None:
-    """First candidate parsing to a dict, destringified."""
+    """First candidate parsing to a dict."""
     for candidate in candidates:
         try:
             parsed = json.loads(candidate)
         except (json.JSONDecodeError, ValueError):
             continue
         if isinstance(parsed, dict):
-            return _destringify_glm_values(parsed)
+            return parsed
     return None
+
+
+def _repaired_call_arguments(
+    name: str, args_str: Any, tool_def: dict[str, Any] | None, call_id: str
+) -> "dict[str, Any] | _PreparedToolCall":
+    """The call's repaired arguments, coerced to the tool's schema when the
+    tool is known, or the prepared failure for arguments that do not parse."""
+    schema = (tool_def or {}).get("parameters")
+    try:
+        args = _repair_tool_arguments(args_str, schema)
+    except ToolArgumentError as exc:
+        detail = f"Error: argument {exc.argument} has the wrong type for {name}: {exc}"
+        return _prepared_failure(name, {}, call_id, "invalid_argument_type", detail)
+    if args is None:
+        return _prepared_failure(
+            name, {}, call_id, "invalid_arguments", f"Error: invalid JSON arguments for {name}"
+        )
+    return args
 
 
 # Transient provider error classification (patterns: goose retry.rs
@@ -1986,6 +2013,12 @@ def _tool_failure_text(kind: str, *, name: str, detail: str) -> str:
             "Arguments failed to parse. Fix them against the tool schema and "
             "retry ONCE with valid JSON; if the same call fails again, switch "
             "approach instead of retrying."
+        ),
+        "invalid_argument_type": (
+            "The arguments parsed, but the named argument has the wrong type for "
+            "the tool schema. Resend the call ONCE with only that argument fixed "
+            "(true/false for a boolean, a plain number for an integer); if it "
+            "fails again, switch approach instead of retrying."
         ),
         "user_rejected": (
             "The user rejected this call at the approval prompt. Do NOT retry "
@@ -2847,7 +2880,9 @@ class ResearchCompanion:
             offer_only_names=offer_only_names,
             extra_filtered_out=extra_filtered_out,
             utility_offered=utility_offered,
+            wire=wire_tools,
         )
+        self._record_request(messages, wire_tools, user_message, intent)
         tool_schemas = _tools_to_openai_schema(wire_tools) if wire_tools else None
 
         if stream and not tool_schemas:
@@ -2860,6 +2895,40 @@ class ResearchCompanion:
             tools=wire_tools,
             stream=stream,
         )
+
+    def _record_request(
+        self,
+        messages: list[dict[str, Any]],
+        wire_tools: list[dict[str, Any]],
+        model_message: str,
+        intent: str,
+    ) -> None:
+        """Keep this turn's request composition on the context manager for
+        ``/context`` (tutorial dry run 2026-11-23); accounting never fails a turn."""
+        if self._context is None:
+            return
+        from .request_composition import measure_request
+
+        refused = getattr(self, "_turn_refusals", None) or {}
+        try:
+            self._context.last_request = measure_request(
+                messages=messages,
+                wire_tools=wire_tools,
+                callable_count=sum(1 for t in wire_tools if t.get("name") not in refused),
+                retrieval_chars=max(0, len(model_message) - len(intent)),
+                context=self._context,
+                skill_bodies=self._active_skill_text(),
+            )
+        except Exception:
+            logger.debug("request composition skipped", exc_info=True)
+
+    def _active_skill_text(self) -> str:
+        if self._skills is None:
+            return ""
+        try:
+            return str(self._skills.active_system_prompt() or "")
+        except Exception:  # accounting never crashes a turn
+            return ""
 
     def _wire_tools(
         self, tools: list[dict[str, Any]], intent: str
@@ -2942,8 +3011,7 @@ class ResearchCompanion:
         tools untouched with ({}, None)."""
         from .tool_selection import select_with_family
 
-        strategy = (os.environ.get("R4_TOOL_SELECTION_STRATEGY") or "passthrough").strip()
-        if strategy != "family":
+        if self._selection_strategy() != "family":
             return tools, {}, None
         return select_with_family(tools=tools, message_text=user_message)
 
@@ -2955,6 +3023,7 @@ class ResearchCompanion:
         offer_only_names: frozenset[str] | None = None,
         extra_filtered_out: dict[str, dict[str, Any]] | None = None,
         utility_offered: dict[str, Any] | None = None,
+        wire: list[dict[str, Any]] | None = None,
     ) -> Any:
         """Per-turn ToolSelectionContext (ADR-037 passthrough-first).
 
@@ -2964,7 +3033,7 @@ class ResearchCompanion:
         """
         from .tool_selection import build_selection_context
 
-        strategy = (os.environ.get("R4_TOOL_SELECTION_STRATEGY") or "passthrough").strip()
+        strategy = self._selection_strategy()
         skills_active: tuple[str, ...] = ()
         if self._skills is not None:
             try:
@@ -2989,7 +3058,49 @@ class ResearchCompanion:
             extra_filtered_out=extra_filtered_out,
             utility_offered=utility_offered,
             user_denied_names=self._user_denied_removed(tools, allowed_tools),
+            wire=wire,
+            refused_names=frozenset(getattr(self, "_turn_refusals", None) or {}),
         )
+
+    def _selection_strategy(self) -> str:
+        """ADR-037 strategy: the env flag, else ``family`` on a window of at
+        most 32k tokens (tutorial dry run 2026-11-23), else passthrough."""
+        from .tool_selection import resolve_strategy
+
+        return resolve_strategy(self._selection_window())
+
+    def _selection_window(self) -> int | None:
+        """The window the strategy keys on: the env pin, the session's synced
+        window, else this agent's published one. No network probe. The synced
+        window is whatever ``sync_session_context_budget`` settled on: the
+        served or published window, else the model name table or the Ollama
+        default ``num_ctx`` (``context_window_for``); a model known only that
+        way at 32k or less selects ``family`` too, on purpose — the history
+        budget is just as small (review 2026-11-23). With no window at all the
+        passthrough default holds."""
+        raw = os.environ.get("R4_MODEL_CONTEXT_WINDOW", "").strip()
+        if raw.isdigit() and int(raw) > 0:
+            return int(raw)
+        synced = getattr(self._context, "model_context_window", None)
+        if isinstance(synced, int) and synced > 0:
+            return synced
+        published = getattr(self, "model_context_window", None)
+        return published if isinstance(published, int) and published > 0 else None
+
+    def wire_tools_for_budget(
+        self, tools: list[dict[str, Any]], intent: str
+    ) -> list[dict[str, Any]]:
+        """The tools array ``send(tools=tools)`` would carry this turn, for the
+        payload budget: session filters, the selection strategy and the meta
+        tools beside them (the budget counted the whole registry before:
+        tutorial dry run 2026-11-23).
+
+        The meta tools come FIRST: a hard-limit trim keeps the earliest tools,
+        and ``send`` appends the metas again whatever the fit kept, so they
+        must be the part the trim never drops (review 2026-11-23)."""
+        wire, _filtered, _utility = self._wire_tools(tools, intent)
+        full = self._with_async_agent_tools(self._with_tool_result_fetch(wire))
+        return [*full[len(wire) :], *wire]
 
     def _user_denied_removed(
         self,
@@ -3141,7 +3252,7 @@ class ResearchCompanion:
             raise  # a quota refusal ends the turn: the ladder would only re-send
         except Exception as exc:  # noqa: BLE001 - any refusal falls back to the ladder
             return self._think_close_refused(response, exc)
-        self._record_chat_usage(raw, filtered, tools=payload.get("tools"))
+        self._record_chat_usage(raw, filtered, tools=payload.get("tools"), sent=payload["messages"])
         forced = raw.raw_response or {"choices": [{"message": {"content": raw.content}}]}
         if _response_choice(forced).get("finish_reason") == THINK_BUDGET_FINISH:
             return self._think_close_refused(response, "the model kept deliberating")
@@ -4151,11 +4262,15 @@ class ResearchCompanion:
             # don't support it simply omit the chunk → estimate fallback.
             "stream_options": {"include_usage": True},
         }
-        max_tokens = self._output_token_limit(payload["messages"])
+        # G10 (hunt #24): the round's measured usage counts these bounded
+        # messages, so the calibration reads them (_record_streaming_usage).
+        self._last_stream_sent = payload["messages"]
+        wire_tools = self._request_tools(tools)
+        max_tokens = self._output_token_limit(payload["messages"], wire_tools)
         if max_tokens:
             payload["max_tokens"] = max_tokens
-        if tools and not self._tool_calling_disabled:
-            payload["tools"] = tools
+        if wire_tools:
+            payload["tools"] = wire_tools
         return payload
 
     def _stream_chat_collect(
@@ -4245,13 +4360,16 @@ class ResearchCompanion:
         # Consume-on-read keeps the value paired with exactly this round; a
         # server that sent no usage chunk leaves None → estimate fallback.
         real = getattr(self.client, "_last_stream_usage", None)
+        stream_sent = getattr(self, "_last_stream_sent", None)  # consume-on-read, as usage
+        self._last_stream_sent = None
         if real is not None:
             self.client._last_stream_usage = None
             payload = self._measured_stream_usage_payload(real)
             if payload is not None:
                 # G10: re-anchor the context estimator (independent of the
-                # cost-accounting callback below).
-                self._observe_prompt_usage(messages, payload["prompt_tokens"], tools=tools)
+                # cost-accounting callback below) on the messages as sent.
+                sent = stream_sent or messages
+                self._observe_prompt_usage(sent, payload["prompt_tokens"], tools=tools)
                 if self._usage_callback:
                     self._usage_callback(self._call_type, payload)
                 return
@@ -4945,7 +5063,7 @@ class ResearchCompanion:
             # Context-overflow recursion already finished the round (usage
             # accounted inside); the value IS the final response dict.
             return raw
-        self._record_chat_usage(raw, filtered, tools=payload.get("tools"))
+        self._record_chat_usage(raw, filtered, tools=payload.get("tools"), sent=payload["messages"])
         return raw.raw_response or {"choices": [{"message": {"content": raw.content}}]}
 
     def _sampling(self) -> dict[str, float]:
@@ -4980,11 +5098,12 @@ class ResearchCompanion:
             **self._sampling(),
             "stream": False,
         }
-        max_tokens = self._output_token_limit(payload["messages"])
+        wire_tools = self._request_tools(tools)
+        max_tokens = self._output_token_limit(payload["messages"], wire_tools)
         if max_tokens:
             payload["max_tokens"] = max_tokens
-        if tools and not self._tool_calling_disabled:
-            payload["tools"] = tools
+        if wire_tools:
+            payload["tools"] = wire_tools
         return payload
 
     def _chat_call_with_recovery(
@@ -5050,8 +5169,14 @@ class ResearchCompanion:
         filtered: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        sent: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Per-call token accounting (extracted from _chat for the gate)."""
+        """Per-call token accounting (extracted from _chat for the gate).
+
+        G10 calibrates on ``sent``, the bounded messages the provider counted
+        (``filtered`` before ``_bounded_history``: about 2x the chars in
+        file_write-heavy loops, hunt #24); ``filtered`` when not given.
+        """
         usage = getattr(raw, "usage", None)  # fakes and stream-closed rounds may carry none
         prompt_tokens = self._normalize_token_count(getattr(usage, "prompt_tokens", 0))
         completion_tokens = self._normalize_token_count(getattr(usage, "completion_tokens", 0))
@@ -5059,7 +5184,9 @@ class ResearchCompanion:
         if total_tokens > 0:
             # G10: provider-measured counts re-anchor the context estimator
             # even when no usage_callback is wired for cost accounting.
-            self._observe_prompt_usage(filtered, prompt_tokens, tools=tools)
+            self._observe_prompt_usage(
+                filtered if sent is None else sent, prompt_tokens, tools=tools
+            )
         if not self._usage_callback:
             return
         estimated = total_tokens <= 0
@@ -5190,6 +5317,7 @@ class ResearchCompanion:
             history=history,
             user_message=user_message or " ",
             tools=tools,
+            keep_last_user=not user_message,
         )
         rebuilt = _rebuild_fitted_messages(system_parts, history, user_message)
         if budget.hard_limit_exceeded:
@@ -5419,20 +5547,14 @@ class ResearchCompanion:
             data={"name": name, "arguments": args_str, "tool_call_id": call_id},
         )
         self._check_turn_cancel()
-        args = _repair_tool_arguments(args_str)
-        if args is None:
-            return _prepared_failure(
-                name,
-                {},
-                call_id,
-                "invalid_arguments",
-                f"Error: invalid JSON arguments for {name}",
-            )
         # A name this turn does not offer (made up, hidden after a denial, or
         # empty) fails before the permission gate: its approval card ran
         # nothing on "yes", and "always" granted the made-up name for the
         # session (companion sweep 2026-10-21).
         tool_def = next((tool for tool in available_tools if tool["name"] == name), None)
+        args = _repaired_call_arguments(name, args_str, tool_def, call_id)
+        if isinstance(args, _PreparedToolCall):
+            return args
         if not tool_def:
             return _prepared_failure(
                 name, args, call_id, "unknown_tool", f"Error: unknown tool '{name}'"
@@ -5539,11 +5661,12 @@ class ResearchCompanion:
 
     def _emit_permission_notes(self) -> None:
         """Put in the transcript what autopilot let through or backed up for
-        this call (ADR-104 amendment 2): a person is not asked, but sees it."""
-        from .permissions import take_permission_notes
+        this call (ADR-104 amendment 2), and which allow rule let it through
+        (``[rule] …``): a person is not asked, but sees it."""
+        from .permissions import labelled_permission_note, take_permission_notes
 
         for note in take_permission_notes():
-            self._emit(CompanionEventType.THINKING, f"[autopilot] {note}")
+            self._emit(CompanionEventType.THINKING, labelled_permission_note(note))
 
     def _denied_call(
         self, name: str, args: dict[str, Any], *, by_user: bool, call_id: str = ""
@@ -5872,12 +5995,21 @@ class ResearchCompanion:
             return None
         return wanted if wanted > 0 else None
 
-    def _output_token_limit(self, messages: list[dict[str, Any]]) -> int | None:
+    def _request_tools(self, tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+        """The tools array a request carries (none once tool calling is off)."""
+        return tools if tools and not self._tool_calling_disabled else None
+
+    def _output_token_limit(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+    ) -> int | None:
         """ADR-087 output limit for one request; ``None`` = leave the server default.
 
         Clamped to the context window left after the prompt (published
         ``model_context_window`` or the name table); below 4,096 tokens of
-        room nothing is sent.
+        room nothing is sent. The prompt counts the ``tools`` schemas too, and
+        the margin grows with it (10%, at least 1,024 tokens) for estimator
+        error: without them a 131k reasoning model asked for more than its
+        window on the first request (hunt #20, 2026-11-23).
         """
         model = self._effective_model() or ""
         wanted = self._requested_output_tokens(model)
@@ -5887,7 +6019,9 @@ class ResearchCompanion:
         if not window:
             return int(wanted)
         prompt = self._estimate_tokens(json.dumps(messages, ensure_ascii=False, default=str))
-        room = int(window) - prompt - 1_024
+        if tools:
+            prompt += self._estimate_tokens(json.dumps(tools, ensure_ascii=False, default=str))
+        room = int(window) - prompt - max(1_024, prompt // 10)
         return min(int(wanted), room) if room >= 4_096 else None
 
     @staticmethod

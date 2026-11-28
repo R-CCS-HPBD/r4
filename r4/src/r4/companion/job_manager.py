@@ -97,7 +97,9 @@ class JobManager:
             The job UUID.
         """
         job_id = str(uuid4())
-        log_dir = Path.home() / ".config" / "r4" / "logs"
+        from .config_paths import config_path
+
+        log_dir = config_path(None, "logs")
         log_dir.mkdir(parents=True, exist_ok=True)
         log_path = log_dir / f"{job_id}.log"
 

@@ -44,6 +44,8 @@ from r4_contracts.team_engine.spec import TeamSpec, WorkflowStyle
 from r4_teamengine_spi.context import AgentBroker, BudgetMeter, RunContext, RuntimeServices
 from r4_teamengine_spi.engine import EngineRun
 
+from ..config import _resolve_config_dir
+from ..scopes import level_scopes_for
 from .brokers import (
     ClientModelBroker,
     FileEventSink,
@@ -68,11 +70,9 @@ logger = logging.getLogger(__name__)
 
 AUTO = "auto"  # TeamService(records=AUTO): UMRS when a source is configured
 
-# Beside the rest of r4's state: $XDG_CONFIG_HOME/r4, else ~/.config/r4.
-TEAM_RUNS_DIR = Path(
-    os.environ.get("R4_TEAM_RUNS_DIR")
-    or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "r4" / "team_runs"
-)
+# Beside the rest of r4's state: the config home (R4_CONFIG_HOME, else
+# $XDG_CONFIG_HOME/r4, else ~/.config/r4).
+TEAM_RUNS_DIR = Path(os.environ.get("R4_TEAM_RUNS_DIR") or _resolve_config_dir() / "team_runs")
 
 
 @dataclass
@@ -541,6 +541,7 @@ class TeamService:
                 seed=seed or 7,
             ),
             agents=self._agent_broker(spec, run_id, meter),
+            scopes=level_scopes_for(self._client),
         )
 
     def _agent_broker(self, spec: TeamSpec, run_id: str, meter: BudgetMeter) -> AgentBroker | None:

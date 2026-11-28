@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="21. UMRS Operations · R4 + UMRS documentation manual"><title>21. UMRS Operations · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" aria-current="page" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">21. UMRS Operations</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/21-umrs-operations.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/21-umrs-operations.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>21. UMRS Operations</h1><p>UMRS (Unified Model Runtime Service) is the data plane and orchestration backend. This chapter covers operator-facing management tasks.</p>
+<h2 id="umrs-client">UMRS Client</h2>
+<p>The <code>umrs</code> CLI provides direct diagnostics and operations:</p>
+<pre><code class="language-bash">umrs --help
+</code></pre>
+<h3 id="connectivity">Connectivity</h3>
+<pre><code class="language-bash"># Check server readiness
+umrs ping --url &lt;umrs-url&gt;
+
+# Server status
+umrs status all
+</code></pre>
+<h3 id="file-operations">File Operations</h3>
+<pre><code class="language-bash">umrs data upload &lt;file&gt; --url &lt;umrs-url&gt;
+umrs data dir-upload &lt;dir&gt; --url &lt;umrs-url&gt;
+umrs data download --url &lt;umrs-url&gt;
+umrs bucket list --url &lt;umrs-url&gt;
+</code></pre>
+<h3 id="model-registry">Model Registry</h3>
+<pre><code class="language-bash">umrs model list --url &lt;umrs-url&gt;
+umrs model register &lt;name&gt; --path &lt;path&gt; --url &lt;umrs-url&gt;
+umrs model download &lt;name&gt; --url &lt;umrs-url&gt;
+</code></pre>
+<h3 id="job-operations">Job Operations</h3>
+<pre><code class="language-bash">umrs job submit &lt;type&gt; --url &lt;umrs-url&gt;
+umrs job status &lt;job-id&gt; --url &lt;umrs-url&gt;
+umrs job list --url &lt;umrs-url&gt;
+umrs job cancel &lt;job-id&gt; --url &lt;umrs-url&gt;
+</code></pre>
+<h3 id="workflow-operations">Workflow Operations</h3>
+<pre><code class="language-bash">umrs upload-workflow &lt;file&gt; --url &lt;umrs-url&gt;
+umrs run-workflow &lt;name&gt; --url &lt;umrs-url&gt;
+umrs workflow list --url &lt;umrs-url&gt;
+</code></pre>
+<h2 id="monitoring">Monitoring</h2>
+<h3 id="tui-monitor">TUI Monitor</h3>
+<p>Live multi-tab dashboard:</p>
+<pre><code class="language-bash">umrs monitor --url &lt;umrs-url&gt;
+</code></pre>
+<p>Tabs: Jobs | Status | Models | Workflows | Connection</p>
+<h3 id="server-maintenance">Server Maintenance</h3>
+<pre><code class="language-bash">umrs check --url &lt;umrs-url&gt; --admin-token &lt;token&gt;
+umrs recompute --url &lt;umrs-url&gt; --admin-token &lt;token&gt;
+umrs reload --url &lt;umrs-url&gt; --admin-token &lt;token&gt;
+</code></pre>
+<h2 id="rest-api-endpoints">REST API Endpoints</h2>
+<p>UMRS exposes a FastAPI surface for platform integration:</p>
+<table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th>Method</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/umrs/endpoints/provision</code></td>
+<td>POST</td>
+<td>Provision Mini-RiVault endpoint</td>
+</tr>
+<tr>
+<td><code>/umrs/endpoints/{id}</code></td>
+<td>GET/DELETE</td>
+<td>Inspect/teardown endpoint</td>
+</tr>
+<tr>
+<td><code>/umrs/mcp/servers</code></td>
+<td>GET/POST</td>
+<td>MCP server management</td>
+</tr>
+<tr>
+<td><code>/umrs/mcp/invoke</code></td>
+<td>POST</td>
+<td>Invoke MCP tool</td>
+</tr>
+<tr>
+<td><code>/umrs/components/{chunkers,embedders,rerankers}</code></td>
+<td>GET</td>
+<td>RAG component registry (the <code>/umrs/pipelines</code> CRUD was deleted 2026-10-18)</td>
+</tr>
+<tr>
+<td><code>/umrs/llm/v1/models</code></td>
+<td>GET</td>
+<td>List available LLM models</td>
+</tr>
+<tr>
+<td><code>/umrs/llm/v1/chat/completions</code></td>
+<td>POST</td>
+<td>Chat completion</td>
+</tr>
+<tr>
+<td><code>/umrs/llm/v1/embeddings</code></td>
+<td>POST</td>
+<td>Text embeddings</td>
+</tr>
+<tr>
+<td><code>/umrs/files/</code></td>
+<td>GET/POST/DELETE</td>
+<td>File management</td>
+</tr>
+<tr>
+<td><code>/umrs/egress_audit/audit</code></td>
+<td>GET</td>
+<td>Egress audit logs</td>
+</tr>
+</tbody>
+</table>
+<h2 id="durable-job-system">Durable Job System</h2>
+<h3 id="job-states">Job States</h3>
+<pre><code>queued → running → completed
+                 → failed (→ retry → running)
+                 → cancelled
+                 → lost (crash recovery)
+</code></pre>
+<h3 id="crash-recovery">Crash Recovery</h3>
+<p>On UMRS restart:</p>
+<ol>
+<li>All in-flight attempts are marked <code>LOST</code></li>
+<li>Parent jobs are requeued (if retries remain)</li>
+<li>New attempts created from scratch</li>
+<li>No backend cleanup needed — relies on isolation</li>
+</ol>
+<h3 id="job-attempt-separation">Job/Attempt Separation</h3>
+<ul>
+<li><strong>Job</strong> = user intent (immutable spec)</li>
+<li><strong>Attempt</strong> = one execution try (multiple per job on retries)</li>
+<li><strong>Commit Pointer</strong> = marks which attempt's outputs are current</li>
+<li>All outputs scoped to <code>s3://…/jobs/&lt;job_id&gt;/attempt_&lt;n&gt;/…</code></li>
+</ul>
+<h2 id="orchestration-backends">Orchestration Backends</h2>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>Target</th>
+<th>Wrapper</th>
+<th>Environment</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>slurm</code></td>
+<td>SlurmTarget</td>
+<td>SingularityWrapper</td>
+<td>HPC</td>
+</tr>
+<tr>
+<td><code>k8s</code></td>
+<td>K8sTarget</td>
+<td>K8sJobWrapper</td>
+<td>Kubernetes</td>
+</tr>
+<tr>
+<td><code>compose</code></td>
+<td>ComposeTarget</td>
+<td>DockerWrapper</td>
+<td>Development</td>
+</tr>
+</tbody>
+</table>
+<h2 id="deployment-validation">Deployment Validation</h2>
+<h3 id="site-profile">Site profile</h3>
+<pre><code class="language-bash">cd umrs/deploy/&lt;site-profile&gt;
+set -o allexport &amp;&amp; source .env &amp;&amp; set +o allexport
+export UMRS_SITE_CONFIG=&quot;$PWD/site.yaml&quot;
+
+# Run validation
+./validate_harness.sh --case text
+
+# Manual LiteLLM check
+curl -H &quot;Authorization: Bearer $LITELLM_MASTER_KEY&quot; \
+  http://&lt;compute-node&gt;:8001/v1/models
+</code></pre>
+<h3 id="quick-redeploy">Quick Redeploy</h3>
+<pre><code class="language-bash">cd /path/to/umrs/deploy/&lt;site-profile&gt;
+git pull
+pip install -e ../../src
+./stop.sh &amp;&amp; ./start.sh
+</code></pre>
+<h2 id="context-storage">Context Storage</h2>
+<p>UMRS stores conversations and memory durably:</p>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversations</code></td>
+<td>Thread of messages with cache-invalidation <code>rev</code></td>
+</tr>
+<tr>
+<td><code>messages</code></td>
+<td>Single turn: role, content, token_count, seq</td>
+</tr>
+<tr>
+<td><code>conversation_summaries</code></td>
+<td>Compacted older messages</td>
+</tr>
+<tr>
+<td><code>memory_items</code> + <code>memory_vectors</code></td>
+<td>Long-term retrievable facts (pgvector)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="security-invariants">Security Invariants</h2>
+<table>
+<thead>
+<tr>
+<th>Invariant</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Model download egress</td>
+<td>Only jobs with public egress; inference is offline</td>
+</tr>
+<tr>
+<td>Execution authority</td>
+<td>Never changes after job creation</td>
+</tr>
+<tr>
+<td>Gateway file fetch</td>
+<td>Centralized auditing, size enforcement, PII control</td>
+</tr>
+<tr>
+<td>RAG inside mini-RiVault</td>
+<td>All indexing/retrieval inside containers</td>
+</tr>
+<tr>
+<td>MCP inside mini-RiVault</td>
+<td>No standalone external MCP servers</td>
+</tr>
+</tbody>
+</table>
+<h2 id="durability-migrations-2026-08-wave">Durability &amp; Migrations (2026-08 wave)</h2>
+<p>All research-layer state, workflow executions, and connector sync state are
+<strong>Postgres-backed</strong> when the environment provides a database. Semantics are
+env-driven per store (<code>pg|memory|auto</code>, default <code>auto</code> — PG when
+<code>DB_HOST</code>/<code>DATABASE_URL</code> present, else in-memory). See
+<a href="../reference/environment.html#umrs-store-backends-durability-2026-08">Appendix B — UMRS Store Backends</a>
+for the full env-var list and
+<a href="../status/gap-analysis.html">docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md</a>
+for per-module connectivity.</p>
+<p><strong>Apply migrations on a new host:</strong></p>
+<pre><code class="language-bash"># From a UMRS container on the cluster (python has psycopg2 inside):
+python -m umrs.migrations --db-url postgresql://user:pass@host:5432/umrs_db
+
+# Or status check only:
+python -m umrs.migrations --db-url .../umrs_db --status
+</code></pre>
+<p><strong>Rebuild + redeploy after a backbone change:</strong> redeploy the UMRS servers
+with your site's deployment tooling (for a single host,
+<a href="standalone.html">deploy/standalone</a>), then apply pending
+migrations as shown above and restart the servers once if any were applied.
+Treat host checkouts as read-only and let the tooling own them. The R-CCS
+sites are deployed by the development repository's converge workflow; its
+runbook is in
+<a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/.github/instructions/deployment-operations.instructions.md">.github/instructions/deployment-operations.instructions.md</a>,
+which is not part of the public tree.</p>
+<p><strong>Canonical identity backfill (one-off per installation, 2026-09-24):</strong>
+artifacts ingested before 2026-09-24 carry no
+<code>metadata.canonical_identity</code>, so a bundle import cannot recognise them as
+the same document. New ingests stamp themselves. Run the backfill once after
+the deploy that ships it, dry-run first. Servers that share one database and
+one bucket need a single run from any one server container (an operator
+step, as the deploy user):</p>
+<pre><code class="language-bash">podman exec &lt;umrs-server-container&gt; python -m umrs.knowledge.identity_backfill          # dry-run: counts only
+podman exec &lt;umrs-server-container&gt; python -m umrs.knowledge.identity_backfill --apply  # write
+# optional: --project-id &lt;project&gt; to limit the run
+</code></pre>
+<p>The output is one JSON line (<code>scanned</code>, <code>stamped</code>, <code>unreadable</code>,
+<code>no_object</code>, <code>by_normalization</code>). <code>no_object</code> counts rows minted without
+bytes (legacy <code>rag://</code> corpus rows, loop findings); they are skipped
+without a fetch. The run pages by artifact id and never overwrites an
+existing stamp, so re-running is safe. Rows whose bytes are unreadable, or
+over 64 MiB, stay unstamped on purpose; export computes their identity on
+the fly.</p>
+<p><strong>Canonical durable stores now live:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Tables</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>scientific_memory</td>
+<td><code>scientific_memory_entries</code></td>
+</tr>
+<tr>
+<td>evidence</td>
+<td><code>evidence_items</code></td>
+</tr>
+<tr>
+<td>experiment_registry</td>
+<td><code>experiments</code>, <code>experiment_results</code></td>
+</tr>
+<tr>
+<td>embeddings_api</td>
+<td><code>sat_embeddings</code> (pgvector)</td>
+</tr>
+<tr>
+<td>knowledge_graph_api</td>
+<td><code>sat_kg_nodes</code>, <code>sat_kg_edges</code></td>
+</tr>
+<tr>
+<td>knowledge_model</td>
+<td><code>sat_knowledge_objects</code> (+versions+tombstones)</td>
+</tr>
+<tr>
+<td>tenants</td>
+<td><code>sat_tenants</code></td>
+</tr>
+<tr>
+<td>hypothesis_lifecycle</td>
+<td><code>hypotheses</code>, <code>hypothesis_history</code></td>
+</tr>
+<tr>
+<td>knowledge core</td>
+<td><code>knowledge_artifacts</code> (a2l + store), <code>knowledge_ir</code>, <code>knowledge_nodes</code>, <code>knowledge_edges</code>, <code>readiness_approvals</code></td>
+</tr>
+<tr>
+<td>workflow executions</td>
+<td><code>workflow_executions</code></td>
+</tr>
+<tr>
+<td>connector sync</td>
+<td><code>connector_sync_state</code>, <code>connector_seen_hashes</code></td>
+</tr>
+</tbody>
+</table>
+<p>Restart/failover recovery: each factory warms local cache from Postgres on
+first read (read-through); no behavioral warm-up step needed from
+operators.</p>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="../../docs/user-manual/22-demos.md">Chapter 22 — Demo Suite</a></li>
+<li><a href="../reference/environment.html">Appendix B — Environment Variables</a></li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../operations/users-access.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">20. User &amp; Access Management</strong></a>
+      <a class="next" href="../operations/admin-guide.html"><span data-i18n="source.next">Next →</span><strong lang="en">R4 Platform — Admin Guide</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#umrs-client">UMRS Client</a><a class="toc-h3" href="#connectivity">Connectivity</a><a class="toc-h3" href="#file-operations">File Operations</a><a class="toc-h3" href="#model-registry">Model Registry</a><a class="toc-h3" href="#job-operations">Job Operations</a><a class="toc-h3" href="#workflow-operations">Workflow Operations</a><a class="toc-h2" href="#monitoring">Monitoring</a><a class="toc-h3" href="#tui-monitor">TUI Monitor</a><a class="toc-h3" href="#server-maintenance">Server Maintenance</a><a class="toc-h2" href="#rest-api-endpoints">REST API Endpoints</a><a class="toc-h2" href="#durable-job-system">Durable Job System</a><a class="toc-h3" href="#job-states">Job States</a><a class="toc-h3" href="#crash-recovery">Crash Recovery</a><a class="toc-h3" href="#job-attempt-separation">Job/Attempt Separation</a><a class="toc-h2" href="#orchestration-backends">Orchestration Backends</a><a class="toc-h2" href="#deployment-validation">Deployment Validation</a><a class="toc-h3" href="#site-profile">Site profile</a><a class="toc-h3" href="#quick-redeploy">Quick Redeploy</a><a class="toc-h2" href="#context-storage">Context Storage</a><a class="toc-h2" href="#security-invariants">Security Invariants</a><a class="toc-h2" href="#durability-migrations-2026-08-wave">Durability &amp; Migrations (2026-08 wave)</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>

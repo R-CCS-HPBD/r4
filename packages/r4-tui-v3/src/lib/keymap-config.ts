@@ -1,6 +1,6 @@
 /**
  * D1: user keymap overrides.
- * Config file: ${R4_CONFIG_HOME or ~/.config/r4}/v3-keymap.json — a flat
+ * Config file: <config home>/v3-keymap.json (config-home.ts) — a flat
  * `{ "cmd.id": "key+chord" }` map. Overrides are ADDITIVE (defaults are
  * never removed) and silently ignored when invalid so a broken file can
  * never wedge the console.
@@ -10,11 +10,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
+import { configHome } from "./config-home";
+
 export type KeymapOverrides = Record<string, string>;
 
 export function keymapConfigPath(home: string = homedir()): string {
-  const base = process.env.R4_CONFIG_HOME ?? join(home, ".config", "r4");
-  return join(base, "v3-keymap.json");
+  return join(configHome(process.env, home), "v3-keymap.json");
 }
 
 /** Read + validate the overrides file; returns {} on any problem. */

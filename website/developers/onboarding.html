@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Developer onboarding — day 1 to first PR · R4 + UMRS documentation manual"><title>Developer onboarding — day 1 to first PR · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" aria-current="page" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../developers/index.html" data-i18n-section="developers">Architecture &amp; contributors</a><span>›</span><span lang="en">Developer onboarding — day 1 to first PR</span></nav><div class="source-note"><a href="../../docs/onboarding/developer.md"><span data-i18n="source.original">Original source</span>: docs/onboarding/developer.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>Developer onboarding — day 1 to first PR</h1><p><strong>Status:</strong> LIVE — written 2026-10-18 (plan H-11.5), verified against the tree
+of that date. Reading order and where each truth lives: <a href="documentation-map.html">docs/README.md</a>.
+Rules: <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/AGENTS.md">AGENTS.md</a> (short) and <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/CONSTITUTION.md">CONSTITUTION.md</a> (binding).
+Human workflow: <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/CONTRIBUTING.md">CONTRIBUTING.md</a>. This file is the one
+home of the setup, gate and suite commands.</p>
+<h2 id="1-keep-daily-use-apart-from-development">1. Keep daily use apart from development</h2>
+<p>A console started from a development checkout runs that checkout's working
+tree: <code>r4 console</code> prefers the Console v3 source of the checkout its <code>r4</code> is
+imported from (<code>r4/src/r4/_cli/console.py</code>, launch order), and the Python
+bridge it spawns imports your uncommitted code. For everyday research use a
+separate install:</p>
+<pre><code class="language-bash"># the release's wheels as a uv tool (r4, umrs in ~/.local/bin) plus its
+# console binary; pin a tag with R4_VERSION
+curl -fsSL https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/scripts/install-r4.sh | R4_VERSION=&lt;tag&gt; bash
+</code></pre>
+<p>(2026-11-07: the installer used to clone into <code>~/.r4/src</code> and pin with
+<code>R4_BRANCH</code>; that is now its fallback, <code>R4_FROM_SOURCE=1 R4_BRANCH=&lt;tag&gt;</code>,
+used automatically only when no release publishes a client bundle.)</p>
+<p>Put that install's <code>r4</code> first on your <code>PATH</code> for daily work and call the
+checkout's <code>.venv/bin/r4</code> (or <code>make</code> targets) only while developing. Moving
+the pinned install forward is a deliberate step: rerun the installer with the
+next tag.</p>
+<p><code>r4 doctor</code> checks where the running <code>r4</code> package comes from (row
+<code>install_source</code>, added 2026-10-18, plan H-3.5). The pinned install (a
+wheel install since 2026-11-07; the source fallback's clone in <code>~/.r4/src</code>,
+installed editable) and a clean development checkout both pass. With uncommitted changes under the package
+directory the row turns into a warning (<code>–</code>) naming the count and the path.
+<code>r4 doctor --json</code> also shows <code>kind</code>: <code>checkout</code> for any git clone, including
+the source fallback's clone, and <code>installed</code> for a non-git install such as
+the installer's wheels. The
+warning never fails doctor. If you see it during daily use, check the path it
+names: usually your <code>r4</code> is the development checkout.</p>
+<h2 id="2-development-checkout">2. Development checkout</h2>
+<p>This section is the one home for setup (2026-10-18). How a change travels
+from a pull request to a release is in <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</p>
+<p>Prerequisites: Python 3.11+ (the checkout's <code>uv.lock</code> and <code>.python-version</code>;
+the r4 client alone still supports 3.10, ADR-096), <a href="https://docs.astral.sh/uv/">uv</a>, git (the <code>umrs</code>
+submodule, <code>UMRS-org/umrs</code>, is public), Podman or Docker for
+integration tests, bun ≥ 1.3.14 only to work on the console (<code>Makefile</code>
+<code>BUN_MIN</code>).</p>
+<pre><code class="language-bash">git clone --recurse-submodules https://github.com/R-CCS-HPBD/r4.git
+cd r4
+git submodule update --init --recursive    # only if you cloned without submodules
+make venv &amp;&amp; source .venv/bin/activate
+make install                       # client + server (or: make install-client); also readies packages/r4-tui-v3 when bun is found
+# alternative to make venv/install: uv sync --all-packages --all-extras
+# (a venv made before 2026-10-21 is 3.10: rm -rf .venv, then sync again; ADR-096)
+bash scripts/install-hooks.sh       # links the tracked pre-commit and pre-push hooks (idempotent)
+git -C umrs remote add upstream https://github.com/UMRS-org/umrs.git   # the pre-push hook fetches from a remote named &quot;upstream&quot;
+</code></pre>
+<p>Maintainers of the private development repository clone from their own
+remote instead (and set <code>R4_REPO_URL</code> / <code>R4_RELEASE_REPO</code> for the installer
+and <code>r4 tui install</code>).</p>
+<p><strong>umrs remotes (corrected 2026-10-18).</strong> <code>.gitmodules</code> names
+<code>UMRS-org/umrs</code>, branch <code>ai4s-platform</code> (flipped from the fork on
+2026-09-15, see the rollout block of
+<a href="../../docs/adr/010-umrs-submodule-branch-policy.md">ADR-010</a>). In a fresh clone the
+submodule's <code>origin</code> therefore <em>is</em> UMRS-org. The pre-push hook
+(<code>scripts/check-umrs-lineage.sh</code>) looks for a remote named <code>upstream</code>, which
+is why the last command above repeats origin's URL under that name.</p>
+<ul>
+<li><strong>Maintainer layout:</strong> <code>origin</code> = the maintainer's fork (push mirror),
+<code>upstream</code> = UMRS-org. umrs commits go to both:
+<code>git -C umrs push upstream HEAD:ai4s-platform</code>, then the same to <code>origin</code>.</li>
+<li><strong>Contributors without push rights on UMRS-org:</strong> fork umrs, push your
+branch to your fork and open a PR against <code>UMRS-org/umrs</code>, branch
+<code>ai4s-platform</code>. After it merges, bump the parent pointer to the merged
+commit (or ask the maintainer to). The hook refuses a parent push whose pin
+is not on UMRS-org, and CI fetches the pin from there.</li>
+</ul>
+<p><strong>Hooks</strong> (rewritten 2026-10-18, plan H-3.4). The hooks are tracked in
+<code>scripts/git-hooks/</code>; <code>bash scripts/install-hooks.sh</code> links them into the
+shared <code>.git/hooks/</code> (one run covers every worktree; the links point at the
+main checkout's <code>scripts/git-hooks/</code>). The installer is idempotent, prints
+what it did, and refuses to replace a hook that is a regular file (an older
+hand-made <code>.git/hooks/pre-commit</code>, or <code>pre-commit install</code>) unless you pass
+<code>--force</code>, which keeps the old file as <code>&lt;hook&gt;.local-backup</code>.</p>
+<ul>
+<li><code>pre-commit</code> (blocking): <code>bun run check</code> in <code>packages/r4-tui-v3</code> when
+files there are staged, then <code>scripts/ci-lint-local.sh --files &lt;staged paths&gt;</code> on every commit. It blocks on the gate's own verdict: the
+complexity baseline is the ratchet, while lizard, C901 and xenon stay
+informational as in CI, so pre-existing lizard noise does not block. The
+checks run with every <code>GIT_*</code> variable removed, so a test that creates a
+temp repository cannot write the real one (plan H-3.3).</li>
+<li><code>pre-push</code>: refuses a parent push whose umrs pin is not on UMRS-org
+(<code>scripts/check-umrs-lineage.sh</code>).</li>
+</ul>
+<p>The tracked <code>.pre-commit-config.yaml</code> lists five validators at the
+<code>pre-push</code> stage; all five run in the gate's boundary check, so the
+pre-commit hook covers them. Do not run <code>pre-commit install</code>: it would
+replace these hooks.</p>
+<p><strong>Dependencies and image locks</strong> (2026-10-26,
+<a href="../../docs/adr/100-dependency-locks-cooldown-refresh.md">ADR-100</a>). The workspace
+<code>uv.lock</code> is the one source of versions; the images the converge builds
+install committed locks exported from it, with <code>pip install --no-deps</code>.</p>
+<ul>
+<li>Add or change a dependency in the member's <code>pyproject.toml</code>, then
+<code>uv lock</code>, <code>python scripts/deps/lockctl.py export</code>,
+<code>python scripts/deps/lockctl.py derive-umrs</code> (rewrites <code>umrs/src/uv.lock</code>)
+and <code>python scripts/deps/lockctl.py check</code>. Commit the umrs half
+(<code>src/uv.lock</code>, <code>docker/server-image/</code>) in <code>umrs/</code> and the rest in the
+parent, as for any umrs change. Never edit a <code>*.lock.txt</code> by hand.
+<code>check</code> needs uv (offline): each workspace image lock must equal a fresh
+<code>uv export</code>; the gateway sidecar and assistant-frontend locks are compiled
+with uv.lock as constraints and must agree with it.</li>
+<li>Once the monthly refresh has run, <code>pyproject.toml</code> carries an
+<code>exclude-newer</code> cutoff (7-day cooldown): uv resolves nothing newer. For a
+package released after it, <code>python scripts/deps/lockctl.py allow-new &lt;pkg&gt;</code>
+first.</li>
+<li>The workflows named below (<code>security-weekly.yaml</code>, <code>deps-refresh.yaml</code>,
+<code>server-image-smoke.yaml</code>) run only in the development repository (noted
+2026-11-07); the scripts they call are in this tree and run locally.</li>
+<li>Security fix (Trivy CRITICAL/HIGH in <code>security-weekly.yaml</code> or the CI
+scan): <code>bash scripts/deps/refresh.sh &lt;pkg&gt;...</code> locally, or dispatch
+<code>deps-refresh.yaml</code> with <code>packages</code>; only those packages move, in uv.lock
+and in every image lock. Trivy scans the image locks too
+(<code>TRIVY_FILE_PATTERNS</code>).</li>
+<li>The monthly refresh (<code>deps-refresh.yaml</code>, the 2nd of each month) opens a
+PR <code>deps/refresh-YYYY-MM</code>. CI starts when a maintainer pushes to the
+branch; the umrs half comes as a pushed umrs branch or a patch artifact
+with the commands in the PR body.</li>
+<li>Image smoke test: <code>bash scripts/deps/image-smoke.sh</code> builds the server
+image (CPU) and loads the spaCy model in it; <code>server-image-smoke.yaml</code>
+runs it on dependency PRs.</li>
+</ul>
+<h2 id="3-first-green-gate">3. First green gate</h2>
+<pre><code class="language-bash">bash scripts/ci-lint-local.sh --full             # whole tree; must print ALL CHECKS PASSED
+bash scripts/ci-lint-local.sh --files &lt;changed&gt;  # what you run before every commit
+bash scripts/ci-lint-local.sh --umrs-changed     # after umrs edits (git -C umrs add -N new files first)
+</code></pre>
+<p>The gate runs the secret scan, ruff lint and format, the complexity gate
+(max 9 per function; baselines only shrink), the boundary validators and the
+component-scoped tests. If it is red on a file you did not touch, check that
+your branch is rebased on <code>origin/main</code> before you chase it.</p>
+<p>Full suites (run the ones your change touches before a PR):</p>
+<pre><code class="language-bash">.venv/bin/python -m pytest r4/tests -q -p no:cacheprovider
+cd packages/r4-tui-v3 &amp;&amp; npx tsc --noEmit -p . &amp;&amp; bun run test
+cd umrs &amp;&amp; ../.venv/bin/python -m pytest tests/ --ignore=tests/s3_test/old --ignore=tests/test_rag_pipeline.py -q -p no:cacheprovider
+PYTHONPATH=umrs/src .venv/bin/python -m pytest tests/ -q -p no:cacheprovider   # repo root
+</code></pre>
+<p>The whole repo-root suite completes (2026-10-18: about 2,600 tests, about two
+minutes). This corrects the earlier note that it hangs on three E2E files:
+the heavyweight E2E files only skip unless you opt in (<code>R4_E2E_K8S=1</code>,
+<code>R4_E2E_COMPOSE=1</code>, <code>ASSISTANT_E2E_URL</code>, or <code>R4_RUN_E2E=1</code> for the <code>e2e</code>
+tier), and <code>tests/test_root_suite_default_skips.py</code> keeps it that way. One
+exception: <code>tests/test_research_journey_e2e.py</code> runs its gateway steps
+whenever something answers on <code>GATEWAY_URL</code> (default <code>localhost:8080</code>), so
+a machine with a local stack up runs them against that stack. Test tiers and markers: <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/TESTING.md">TESTING.md</a>. <code>make ci</code> runs
+<code>scripts/ci-lint-local.sh</code> on your changes (fixed 2026-11-07; before, it
+named targets that did not exist).</p>
+<h2 id="4-first-pr">4. First PR</h2>
+<ol>
+<li>Pick an issue, plan item or gap row (<code>D-nn</code>) with the maintainers; the
+gap rows are in
+<a href="../status/gap-analysis.html">the gap analysis</a>.</li>
+<li>Work in your own worktree, one per session (plan H-3.2):
+<code>git fetch origin &amp;&amp; git worktree add ../r4-&lt;slug&gt; origin/main -b &lt;topic&gt;</code>.
+If the change touches umrs, initialise the submodule there
+(<code>git -C ../r4-&lt;slug&gt; submodule update --init umrs</code>). Never run two
+sessions, human or agent, in one checkout.</li>
+<li>Write the test that fails on the old code, then the fix.</li>
+<li>Gate (the installed pre-commit hook runs it on every commit), then
+update in the same commit the docs your change makes wrong (dated) and
+the gap-analysis row. Maintainers also record the change in the
+development records of the private repository when they port it.</li>
+<li>Fetch and rebase on <code>origin/main</code>, push <code>&lt;topic&gt;</code>, open the
+PR and fill in <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/.github/pull_request_template.md">the template</a>.</li>
+<li><strong>Proposed convention, pending maintainer decision M-H8</strong> (plan H-3.1):
+one PR per wave; merge only on green CI, with a merge commit so the ledger
+entry stays with its change (squash is fine for a one-commit wave). Until
+the maintainer decides M-H8, agent waves that the maintainer grants push
+to <code>main</code> directly; as a contributor, open a PR.</li>
+<li>After the merge: <code>git worktree remove ../r4-&lt;slug&gt;</code> and delete the
+branch.</li>
+</ol>
+<p>Never: ad-hoc SSH deploys or host edits (Ansible only), credential handling,
+<code>git stash</code>, blanket <code>git checkout -- .</code>, force-push.</p>
+<h2 id="5-where-to-ask">5. Where to ask</h2>
+<ul>
+<li>The maintainer for scope, authority and anything
+marked <strong>[M]</strong> in a plan. Without another channel, open a GitHub issue
+that says it is a scope question (the repository has no issue templates).</li>
+<li>A GitHub issue for bugs, with profile, cluster and versions; read
+<a href="../start/troubleshooting.html">troubleshooting</a> first.</li>
+<li>Escalations that block your work go by name into the PR or issue, never
+only into chat.</li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../developers/documentation-map.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Documentation map — R4 + UMRS</strong></a>
+      <a class="next" href="../developers/adrs.html"><span data-i18n="source.next">Next →</span><strong lang="en">Architecture Decision Records</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#1-keep-daily-use-apart-from-development">1. Keep daily use apart from development</a><a class="toc-h2" href="#2-development-checkout">2. Development checkout</a><a class="toc-h2" href="#3-first-green-gate">3. First green gate</a><a class="toc-h2" href="#4-first-pr">4. First PR</a><a class="toc-h2" href="#5-where-to-ask">5. Where to ask</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Architecture &amp; contributors</footer></body></html>

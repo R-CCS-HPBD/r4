@@ -49,6 +49,19 @@ model_mem() {
   return 0
 }
 
+# The weights' download size in whole GB, rounded up (the Q4_K_M figures
+# above; llama3.2:3b 2.0 GB). Empty for a model not listed. Used by the
+# tutorial check (lib/tutorial_check.sh) for the room a second model needs.
+model_size_gb() {
+  case "$1" in
+    llama3.2:3b) printf '2' ;;
+    qwen2.5:7b) printf '5' ;;
+    qwen2.5:14b) printf '9' ;;
+    qwen3:30b) printf '19' ;;
+  esac
+  return 0
+}
+
 # Parallel slots (ADR-093 MD-11): 2 on a capable host (>= 16 GB or a GPU)
 # when the two-slot limit still leaves 10 GiB for the platform services;
 # otherwise 1. Args: mem_mib vram_mib model.
@@ -153,3 +166,57 @@ native_context_fix() {
 
 # 0 when SERVED (the window a native ollama reports) holds WANT tokens.
 context_holds() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 >= $2 )); }
+
+# ── the stub model (CI only; S-D62-3, DEC-090-CI, 2026-11-24) ─────────────
+# A canned OpenAI-compatible model (lib/stub_model.py) for the GitHub-hosted
+# e2e lane, which has no room for an ollama model. It runs in the UMRS image
+# (python, stdlib only) on the egress-less models network under the alias
+# `models`, the host register_model names for a container model, so
+# `model register` adopts it through the real POST + PUT registry path.
+# Answers are canned: never for research. Needs (standalone.sh): load_env and
+# profile_args run, ENGINE_BIN, HERE, stack_project, _umrs_image, compose.
+
+stub_model_container() { printf '%s-stub-model' "$(stack_project)"; }
+
+# Empty when the stub may start; else why not. The container ollama owns the
+# `models` alias whenever models-local is on. Args: active profiles.
+stub_model_refusal() {
+  case ",$1," in
+    *,models-local,*) printf 'the models-local profile is on, and its ollama is already "models". Run the stub with STANDALONE_PROFILES=core.' ;;
+  esac
+  return 0
+}
+
+# Args: model name (default STANDALONE_CHAT_MODEL). Waits until umrs reaches it.
+stub_model_start() {
+  local name="${1:-$(cfg_get STANDALONE_CHAT_MODEL)}" why ctr
+  why="$(stub_model_refusal "$(active_profiles)")"
+  [[ -z "$why" ]] || die "no stub model: ${why}"
+  ctr="$(stub_model_container)"
+  "$ENGINE_BIN" rm -f "$ctr" >/dev/null 2>&1 || true
+  "$ENGINE_BIN" run -d --name "$ctr" \
+    --network "$(stack_project)_standalone-models" --network-alias models \
+    --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --pids-limit 64 --memory 256m -e STUB_MODEL_NAME="$name" \
+    --entrypoint python "$(_umrs_image)" -u -c "$(cat "${HERE}/lib/stub_model.py")" 11434 \
+    >/dev/null || die "the stub model did not start. Is the stack up? (./standalone.sh up)"
+  stub_model_wait || die "umrs cannot reach the stub model at models:11434 (${ENGINE_BIN} logs ${ctr})"
+  ok "stub model '${name}' at models:11434 (canned answers). Adopt it: ./standalone.sh model register ${name}"
+}
+
+# umrs reaches the stub as it will reach the model: models:11434, from inside.
+stub_model_wait() {
+  local _
+  for _ in $(seq 1 30); do
+    compose exec -T umrs python -c \
+      'import urllib.request;urllib.request.urlopen("http://models:11434/v1/models",timeout=3).close()' \
+      >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+
+stub_model_stop() {
+  "$ENGINE_BIN" rm -f "$(stub_model_container)" >/dev/null 2>&1 || true
+  ok "stub model stopped"
+}

@@ -220,3 +220,31 @@ class TestAnnotate:
         synth_inventory("fresh")
         cmd_generate(out, fresh=True)
         assert cmd_annotate(out, "open(white)", "unknown") == 1
+
+
+class TestDecisionWave3JoinRows:
+    """Wave 2/3 join (2026-11-27): the routes A105-S6a and S-D37-3 added are
+    in the baseline, and the summary counts its rows. The executions list
+    resolves the caller through ``get_caller_identity``, which the auditor
+    does not infer, so ``check`` failed on it as a new unauthed route."""
+
+    _BASE = Path(__file__).resolve().parents[1] / "tools/route_inventory.base.json"
+    JOIN_ROUTES = {
+        ("/umrs/workflows/executions", ("GET",)),
+        ("/umrs/infer/leases", ("POST",)),
+        ("/umrs/infer/leases/{lease_id}", ("DELETE",)),
+    }
+
+    def _data(self):
+        return json.loads(self._BASE.read_text())
+
+    def test_join_routes_are_registered(self):
+        keys = {(row["path"], tuple(row["methods"])) for row in self._data()["routes"]}
+        assert keys >= self.JOIN_ROUTES
+
+    def test_summary_counts_the_rows(self):
+        data = self._data()
+        counts: dict[str, int] = {}
+        for row in data["routes"]:
+            counts[row["auth"]] = counts.get(row["auth"], 0) + 1
+        assert data["summary"] == counts

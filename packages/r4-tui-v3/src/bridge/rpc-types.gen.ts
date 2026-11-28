@@ -2413,8 +2413,10 @@ export interface RpcResultMap {
   "session.venue_answer": SessionVenueAnswerResult;
   "session.venue_approvals": SessionVenueApprovalsResult;
   "session.venue_decide": SessionVenueDecideResult;
+  "session.venue_pause": SessionVenueStatusResult;
   "session.venue_policy": SessionVenuePolicyResult;
   "session.venue_questions": SessionVenueQuestionsResult;
+  "session.venue_resume": SessionVenueStatusResult;
   "session.venue_start": SessionVenueStartResult;
   "session.venue_status": SessionVenueStatusResult;
   "session.venue_stop": SessionVenueStopResult;

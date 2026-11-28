@@ -869,7 +869,7 @@ def _resolve_profile_api_key(args: Namespace) -> str:
 def _ensure_umrs_user_config(args: Namespace) -> None:
     """Create a default umrs user config if none exists.
 
-    After ``r4 auth login`` syncs the connection profile and s3cfg, the
+    After ``r4 auth login`` syncs the connection profile, the
     umrs still needs a user config JSON (``~/.config/umrs/users/<user>.json``)
     to be fully operational.  This mirrors the logic of ``umrs login``
     but runs non-interactively (skip if the file already exists).
@@ -1008,30 +1008,8 @@ def _autodiscover_zmq_ports(profile: str, gateway_url: str, api_key: str) -> Non
             _print_zmq_summary(zmq_info, services)
         elif zmq_info.get("_services"):
             _apply_discovered_services(source.name, zmq_info["_services"])
-
-        _deliver_s3cfg(zmq_info, profile)
     except Exception:
         pass  # Auto-discovery is best-effort
-
-
-def _deliver_s3cfg(zmq_info: dict, profile: str) -> None:
-    """Connect-info s3cfg leg (D-16-gated write inside; notice otherwise)."""
-    s3cfg_content = zmq_info.get("_s3cfg_content")
-    if not s3cfg_content:
-        return
-    username = _load_resolved_username(profile)
-    wrote = _write_s3cfg_from_connect_info(
-        profile,
-        s3cfg_content,
-        username,
-        zmq_info.get("_services"),
-    )
-    if not wrote:
-        print(
-            "  ℹ S3 credentials not written locally (D-16): use "
-            "`r4 files` for bucket data — storage is reached through "
-            "UMRS. Set R4_WRITE_S3CFG=1 only for the legacy transition."
-        )
 
 
 def _resolve_jwt_token(profile: str, api_key: str) -> str | None:
@@ -1206,125 +1184,10 @@ def _apply_discovered_services(profile_name: str, services: dict) -> None:
         pass
 
 
-def _write_s3cfg_from_connect_info(
-    profile: str,
-    s3cfg_content: str,
-    username: str | None,
-    services: dict | None,
-) -> bool:
-    """Write the s3cfg delivered by connect-info to the local filesystem.
-
-    D-16 (2026-09-22): storage credentials no longer reach clients by
-    default — client data movement goes through UMRS (``r4 files`` /
-    ZeroMQ FILE/OBJECT). Set ``R4_WRITE_S3CFG=1`` only for the transition
-    window where a legacy consumer still needs the file. Returns True
-    when a write happened (login prints a notice otherwise).
-    """
-    import os
-
-    if os.environ.get("R4_WRITE_S3CFG", "").strip().lower() not in ("1", "true", "yes"):
-        logger.info(
-            "s3cfg delivery skipped (D-16): storage is reached through UMRS "
-            "(r4 files); set R4_WRITE_S3CFG=1 for the legacy transition window"
-        )
-        return False
-
-    if not s3cfg_content:
-        return False
-    if not username:
-        username = _extract_username_from_s3cfg(s3cfg_content)
-    if not username:
-        return False
-
-    from ..source import _resolve_umrs_cfg_dir
-
-    s3cfg_dir = _resolve_umrs_cfg_dir()
-    s3cfg_path = s3cfg_dir / f"s3cfg_{username}"
-    existing = _read_file_safe(s3cfg_path)
-
-    s3cfg_content = _rewrite_s3cfg_minio_host(s3cfg_content, services)
-
-    if existing and existing.strip() == s3cfg_content.strip():
-        return True
-
-    _write_file_secure(s3cfg_dir, s3cfg_path, s3cfg_content, existing)
-    return True
-
-
-def _read_file_safe(path) -> str:
-    """Read a file, returning empty string on missing/error."""
-    try:
-        if path.is_file():
-            return path.read_text(encoding="utf-8")
-    except OSError:
-        pass
-    return ""
-
-
-def _write_file_secure(s3cfg_dir, s3cfg_path, content: str, existing: str) -> None:
-    """Write content to s3cfg_path with 0600 permissions."""
-    try:
-        from pathlib import Path
-
-        from .._atomic import atomic_write_text
-
-        # The S3 secret is 0600 from the first byte (before 2026-10-21: umask
-        # mode, then chmod).
-        atomic_write_text(Path(s3cfg_path), content, mode=0o600)
-        label = "updated" if existing else "written to"
-        print(f"  ✓ S3 credentials {label}: {s3cfg_path}")
-    except Exception as exc:
-        print(f"  ⚠ Failed to write S3 credentials: {exc}")
-
-
-def _extract_username_from_s3cfg(s3cfg_content: str) -> str | None:
-    """Extract access_key from s3cfg content as fallback username."""
-    import configparser
-
-    try:
-        cfg = configparser.ConfigParser(inline_comment_prefixes=("#", ";"))
-        cfg.read_string(s3cfg_content)
-        return cfg.get("default", "access_key", fallback=None)
-    except Exception:
-        return None
-
-
-def _rewrite_s3cfg_minio_host(
-    s3cfg_content: str,
-    services: dict | None,
-) -> str:
-    """Rewrite host_base/host_bucket in s3cfg to match the S3 URL from services.
-
-    ``s3_url`` is the canonical key (ADR-055); ``minio_url`` is the key older
-    servers emit and is read as the fallback.
-    """
-    import configparser
-
-    s3_url = _service_s3_url(services)
-    if not s3_url:
-        return s3cfg_content
-    try:
-        from urllib.parse import urlparse
-
-        parsed = urlparse(s3_url)
-        target_host = parsed.hostname
-        target_port = parsed.port
-        use_https = parsed.scheme == "https"
-        if not target_host:
-            return s3cfg_content
-        target = f"{target_host}:{target_port}" if target_port else target_host
-        cfg = configparser.ConfigParser(inline_comment_prefixes=("#", ";"))
-        cfg.read_string(s3cfg_content)
-        if cfg.has_option("default", "host_base"):
-            old_host = cfg.get("default", "host_base").strip()
-            if old_host != target:
-                s3cfg_content = s3cfg_content.replace(old_host, target)
-        s3cfg_content = s3cfg_content.replace(
-            "use_https = True", f"use_https = {use_https}"
-        ).replace("use_https = False", f"use_https = {use_https}")
-    except Exception:
-        pass
-    return s3cfg_content
+_S3CFG_DROPPED = (
+    "connect-info carried s3cfg_content; discarded (D-16/DEC-016): r4 never "
+    "holds storage credentials, bucket data goes through UMRS (r4 files)"
+)
 
 
 def _fetch_connect_info(gateway_base_url: str, jwt_token: str | None = None) -> dict | None:
@@ -1332,8 +1195,9 @@ def _fetch_connect_info(gateway_base_url: str, jwt_token: str | None = None) -> 
 
     Returns a dict with ``zmq`` info (host, control_port, etc.) and
     optionally ``services`` (minio_url, rag_url).  When *jwt_token* is
-    provided the request is authenticated, and the response may include
-    ``s3cfg_content`` for local credential setup.  Returns None on failure.
+    provided the request is authenticated. An ``s3cfg_content`` field (servers
+    before DEC-016, 2026-11-24) is discarded, never kept or written.
+    Returns None on failure.
     """
     import json as _json
     import urllib.request
@@ -1356,10 +1220,10 @@ def _fetch_connect_info(gateway_base_url: str, jwt_token: str | None = None) -> 
         services = data.get("services")
         if services and isinstance(services, dict):
             zmq["_services"] = services
-        # Attach s3cfg content if delivered
-        s3cfg_content = data.get("s3cfg_content")
-        if s3cfg_content:
-            zmq["_s3cfg_content"] = s3cfg_content
+        # DEC-016 (2026-11-24): r4 never writes or keeps storage
+        # credentials; an older server's ``s3cfg_content`` is dropped here.
+        if data.get("s3cfg_content"):
+            logger.info(_S3CFG_DROPPED)
         # ADR-062 amendment (2026-10-15): the site's institutional-provider
         # allowlist — stored on the platform source so source locality is
         # classified against the site's list (never user input). Absent

@@ -1,0 +1,24 @@
+ fixture session                                                            idle
+   R4 · fixture-model via local
+   Type to chat · / commands · ^K sessions · ^T tasks · ? keys
+
+   Recent
+     ◦ fixture session 0 with a de…                                      3h ago
+     ✓ fixture session 1 with a de…                                      6h ago
+     ✓ fixture session 2 with a de…                                      9h ago
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ › Message R4…
+ fixture-model · chat · ctx 0%                              ^K sessions · ? help

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="2. Quick Start · R4 + UMRS documentation manual"><title>2. Quick Start · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html" aria-current="page">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group is-current"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" aria-current="page" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../start/index.html" data-i18n-section="start">Get started</a><span>›</span><span lang="en">2. Quick Start</span></nav><div class="source-note"><a href="../../docs/user-manual/02-quickstart.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/02-quickstart.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>2. Quick Start</h1><p>This guide gets you from zero to chatting with a model in under 5 minutes. It assumes an administrator has already deployed Gateway, UMRS, and the backing infrastructure.</p>
+<blockquote>
+<p><strong>New user? Need an account first?</strong> See <a href="onboarding.html">Chapter 0 — Account Creation &amp; Onboarding</a> for the full admin + user walkthrough.</p>
+</blockquote>
+<blockquote>
+<p><strong>Need to deploy infrastructure first?</strong> See <a href="../operations/deployment.html">Chapter 16 — Deployment Overview</a>.</p>
+</blockquote>
+<h2 id="step-1-install-the-client">Step 1: Install the Client</h2>
+<p>The R4 client consists of three lightweight packages:</p>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Purpose</th>
+<th>CLI</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>r4-contracts</code></td>
+<td>Shared schemas (stdlib, zero deps)</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>r4</code></td>
+<td>Primary user CLI/SDK</td>
+<td><code>r4</code></td>
+</tr>
+<tr>
+<td><code>umrs</code></td>
+<td>UMRS diagnostics &amp; control plane</td>
+<td><code>umrs</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="recommended-one-command-installer">Recommended: One-Command Installer</h3>
+<p>macOS and Linux; on Windows, run it inside
+<a href="https://learn.microsoft.com/windows/wsl/install">WSL2</a>:</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/scripts/install-r4.sh | bash
+export PATH=&quot;$HOME/.local/bin:$PATH&quot;   # only if the installer says so
+</code></pre>
+<p>Since 2026-11-07 the installer installs the newest release (release
+candidates included) as a <a href="https://docs.astral.sh/uv/">uv</a> tool. It uses your
+<code>uv</code> or installs it with the official installer, downloads the release's
+client bundle <code>r4-client-&lt;tag&gt;.tar.gz</code>, checks each package against the
+bundle's <code>SHA256SUMS</code> (a mismatch aborts), installs <code>r4</code> and <code>umrs</code> from those
+local files only (Python 3.12), and runs <code>r4 tui install</code> for the console
+binary of the same release.</p>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pin a release</td>
+<td><code>curl -fsSL .../install-r4.sh | R4_VERSION=v0.2.0-rc2 bash</code></td>
+</tr>
+<tr>
+<td>Upgrade</td>
+<td>run the install command again</td>
+</tr>
+<tr>
+<td>Uninstall</td>
+<td><code>uv tool uninstall r4</code>; <code>rm -f ~/.local/share/r4/bin/r4-tui</code> removes the console binary (<code>$R4_TUI_HOME/bin/r4-tui</code> when <code>R4_TUI_HOME</code> is set; the rest of <code>~/.local/share/r4</code> holds the delete-guard trash)</td>
+</tr>
+<tr>
+<td>Skip the console binary</td>
+<td><code>R4_SKIP_TUI=1</code></td>
+</tr>
+<tr>
+<td>Install from source instead</td>
+<td><code>R4_FROM_SOURCE=1</code> (with <code>R4_BRANCH=&lt;branch or tag&gt;</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>When no release publishes a client bundle yet, or with <code>R4_FROM_SOURCE=1</code>,
+the installer falls back to the source install: a clone in <code>~/.r4/src</code> and a
+virtual environment in <code>~/.r4/venv</code> (needs <code>git</code> and Python 3.10+). All
+settings are listed at the top of <code>scripts/install-r4.sh</code>.</p>
+<p>The packages are not on PyPI (<code>r4</code> depends on workspace packages of this
+repository), so <code>pip install r4</code> does not work; use the installer or a local
+clone.</p>
+<h3 id="from-a-local-clone">From a Local Clone</h3>
+<pre><code class="language-bash">git clone --recurse-submodules https://github.com/R-CCS-HPBD/r4.git
+cd r4
+make install-client              # r4 + r4-contracts + umrs client
+# or
+make install                     # full monorepo install (developers)
+</code></pre>
+<h3 id="optional-extras">Optional Extras</h3>
+<p>Install extras from the clone, into the active virtual environment:</p>
+<pre><code class="language-bash">pip install -e &quot;./r4[chat]&quot;              # Chat command extras
+pip install -e &quot;./r4[jupyter]&quot;           # Jupyter notebook integration
+pip install -e &quot;./r4[umrs]&quot;              # ZeroMQ transport for efficient file transfers
+pip install -e &quot;./r4[mcp-use]&quot;           # MCP protocol support (Python 3.11+)
+pip install -e &quot;./umrs/src[client-full]&quot; # ZMQ/CURVE + S3 transport for umrs
+</code></pre>
+<h3 id="no-server-yet-run-the-stand-alone-stack">No Server Yet? Run the Stand-Alone Stack</h3>
+<p>To try R4 on one machine without a deployed site, run the stand-alone stack
+(the UMRS server and its gateway in containers, from the prebuilt image
+<code>ghcr.io/r-ccs-hpbd/r4-standalone-umrs</code>, with a local model server) from the clone with <code>./r4-local up</code>.
+See <a href="../operations/standalone.html">the stand-alone stack</a>.</p>
+<h2 id="step-2-authenticate">Step 2: Authenticate</h2>
+<h3 id="unified-login-recommended">Unified Login (Recommended)</h3>
+<p>Replace <code>TOKEN</code> with the token your administrator sent. A token minted on the
+front carries the site's gateway URL and your project (2026-10-03), so the
+token alone is enough:</p>
+<pre><code class="language-bash">r4 login --api-key TOKEN
+
+# Extended setup — prompts for model, scaffolds R4.md, runs health checks
+r4 login --api-key TOKEN --full
+</code></pre>
+<p>If the token carries no gateway URL (an older token, or one minted with
+<code>--no-gateway-url</code>), name it explicitly — the site's public URL, <code>https://HOST/SITE</code>:</p>
+<pre><code class="language-bash">r4 login --gateway-url &quot;https://HOST/SITE&quot; --project PROJECT_ID --api-key TOKEN
+</code></pre>
+<h3 id="api-key-jwt-alternative">API-Key / JWT (Alternative)</h3>
+<pre><code class="language-bash">r4 auth login --api-key TOKEN
+</code></pre>
+<h3 id="oidc-shared-deployments">OIDC (Shared deployments)</h3>
+<p>OIDC tokens never carry a gateway URL, so <code>--gateway-url</code> stays required:</p>
+<pre><code class="language-bash">export R4_OIDC_ISSUER=&quot;https://&lt;your-okta-domain&gt;/oauth2/default&quot;
+export R4_OIDC_CLIENT_ID=&quot;&lt;public-client-id&gt;&quot;
+
+r4 auth login \
+  --gateway-url &quot;https://HOST/SITE&quot; \
+  --project PROJECT_ID \
+  --oidc
+</code></pre>
+<h3 id="get-a-token">Get a Token</h3>
+<p>Ask your administrator to create your account and issue a token. Run inside
+the site's UMRS server container, the token embeds that site's public gateway URL from <code>UMRS_PUBLIC_GATEWAY_URL</code>;
+elsewhere pass <code>--gateway-url &quot;https://HOST/SITE&quot;</code>:</p>
+<pre><code class="language-bash"># Admin runs on the UMRS server (USERNAME, PROJECT_ID: your values):
+umrs-server admin user add USERNAME --project PROJECT_ID --issue-token
+
+# Or generate a token separately:
+umrs-server admin token generate-jwt \
+  --user USERNAME \
+  --project PROJECT_ID \
+  --days 30
+</code></pre>
+<h2 id="step-3-verify">Step 3: Verify</h2>
+<pre><code class="language-bash">r4 config show        # Show saved profile
+r4 auth status        # Verify credentials
+r4 health             # Platform health check
+r4 model list         # First authenticated call
+</code></pre>
+<p>If <code>r4 model list</code> returns <code>Authentication failed</code>, your token is invalid. Regenerate it and re-run <code>r4 auth login</code>.</p>
+<h2 id="step-4-use-the-platform">Step 4: Use the Platform</h2>
+<h3 id="bring-up-an-endpoint">Bring Up an Endpoint</h3>
+<pre><code class="language-bash"># List available endpoints
+r4 endpoint list
+
+# Provision a new endpoint
+r4 endpoint up --model Qwen/Qwen2.5-7B-Instruct --wait
+
+# Or use a public cloud endpoint (no UMRS required)
+r4 up --public openai --api-key sk-xxxx --model gpt-4o
+</code></pre>
+<h3 id="chat">Chat</h3>
+<pre><code class="language-bash"># One-shot
+r4 chat &quot;What is quantum computing?&quot;
+
+# Streaming
+r4 chat &quot;Count from 1 to 10.&quot; --stream
+
+# Interactive session
+r4 chat -i
+</code></pre>
+<h3 id="interactive-console-v3">Interactive Console v3</h3>
+<pre><code class="language-bash">r4 tui install   # once per machine or client update
+r4 console
+</code></pre>
+<p>The installed Console v3 binary does not require Node.js. Inside the console, use <code>/models</code> to select a model, <code>/mode</code> to change interaction mode, <code>/trust</code> to adjust tool approval, and <code>/quit</code> (or Ctrl+Q twice) to exit.</p>
+<h3 id="create-a-project-and-ask-a-cited-question">Create a project and ask a cited question</h3>
+<pre><code class="language-bash">r4 project create mylab        # local project record
+r4 project register mylab      # durable UMRS project
+r4 project switch mylab        # make subsequent commands target mylab
+r4 project import ./papers     # durable ingest → understand → embed → verify
+r4 knowledge ls
+r4 rag docs list --project mylab
+r4 rag query &quot;What are the key findings?&quot; --project mylab
+</code></pre>
+<p><code>r4 project import</code> already runs the durable ingestion chain; do not run the deprecated local-manifest <code>r4 project init</code> afterward.</p>
+<h3 id="python-sdk">Python SDK</h3>
+<pre><code class="language-python">from r4 import Client
+
+client = Client()
+response = client.chat(&quot;What is quantum computing?&quot;)
+print(response.content)
+</code></pre>
+<h2 id="step-5-run-the-demo-suite-repository-checkout-only">Step 5: Run the Demo Suite (repository checkout only)</h2>
+<p>If you cloned the R4 repository, run this from its root. This step is not needed after the release installer.</p>
+<pre><code class="language-bash">bash demos/run_all.sh --auto
+</code></pre>
+<h2 id="quick-troubleshooting">Quick Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>Solution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>r4</code> not found</td>
+<td><code>export PATH=&quot;$HOME/.local/bin:$PATH&quot;</code></td>
+</tr>
+<tr>
+<td>Authentication failed</td>
+<td>Regenerate token: <code>umrs-server admin token generate-jwt</code></td>
+</tr>
+<tr>
+<td>Connection refused</td>
+<td>Check <code>r4 config show</code> for correct Gateway URL</td>
+</tr>
+<tr>
+<td>No models available</td>
+<td>Verify endpoint is running: <code>r4 endpoint list</code></td>
+</tr>
+<tr>
+<td>Timeout errors</td>
+<td>Check <code>r4 health</code> for service status</td>
+</tr>
+</tbody>
+</table>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="authentication.html">Chapter 3 — Authentication</a> for detailed auth options</li>
+<li><a href="../guide/chat-companion.html">Chapter 4 — Chat &amp; Companion</a> for interactive features</li>
+<li><a href="../guide/endpoints.html">Chapter 6 — Endpoints</a> for endpoint management</li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../start/onboarding.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">0. Account Creation &amp; Onboarding</strong></a>
+      <a class="next" href="../start/authentication.html"><span data-i18n="source.next">Next →</span><strong lang="en">3. Authentication</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#step-1-install-the-client">Step 1: Install the Client</a><a class="toc-h3" href="#recommended-one-command-installer">Recommended: One-Command Installer</a><a class="toc-h3" href="#from-a-local-clone">From a Local Clone</a><a class="toc-h3" href="#optional-extras">Optional Extras</a><a class="toc-h3" href="#no-server-yet-run-the-stand-alone-stack">No Server Yet? Run the Stand-Alone Stack</a><a class="toc-h2" href="#step-2-authenticate">Step 2: Authenticate</a><a class="toc-h3" href="#unified-login-recommended">Unified Login (Recommended)</a><a class="toc-h3" href="#api-key-jwt-alternative">API-Key / JWT (Alternative)</a><a class="toc-h3" href="#oidc-shared-deployments">OIDC (Shared deployments)</a><a class="toc-h3" href="#get-a-token">Get a Token</a><a class="toc-h2" href="#step-3-verify">Step 3: Verify</a><a class="toc-h2" href="#step-4-use-the-platform">Step 4: Use the Platform</a><a class="toc-h3" href="#bring-up-an-endpoint">Bring Up an Endpoint</a><a class="toc-h3" href="#chat">Chat</a><a class="toc-h3" href="#interactive-console-v3">Interactive Console v3</a><a class="toc-h3" href="#create-a-project-and-ask-a-cited-question">Create a project and ask a cited question</a><a class="toc-h3" href="#python-sdk">Python SDK</a><a class="toc-h2" href="#step-5-run-the-demo-suite-repository-checkout-only">Step 5: Run the Demo Suite (repository checkout only)</a><a class="toc-h2" href="#quick-troubleshooting">Quick Troubleshooting</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Get started</footer></body></html>

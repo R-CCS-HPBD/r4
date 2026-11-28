@@ -1,0 +1,24 @@
+ › Library
+ WORKFLOWS (2)
+ ▌ fit-residuals  fit a line to the picks · v1.2.0                       project
+   video-track    detect and track objects                               project
+ SKILLS (1)
+   ✓ code           run and edit code                          builtin · 2 tools
+ MCP SERVERS (1)
+   ✓ docs-search    search the docs                                    connected
+
+
+
+
+
+
+
+
+
+
+
+
+
+ › type to filter
+ › Message R4…
+ enter choose · f5 refresh · esc back

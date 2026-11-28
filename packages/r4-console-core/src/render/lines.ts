@@ -1,0 +1,67 @@
+/**
+ * `renderLines(view, width, ui)`: one session's screen as rows of styled
+ * text (plan sections 2.2 and 3.2). Pure: the same view, width and UI state
+ * give the same rows, so the TUI's plain mode, the golden files and the web
+ * tests read one renderer.
+ *
+ * Rows, top to bottom: header, Thread, live line (while a turn runs), dock,
+ * composer, footer. The Side region (Tasks, the artifact viewer) is laid out
+ * by the client beside these rows.
+ */
+
+import type { SessionView } from "../view/state";
+import { turnsOf } from "../view/selectors";
+import { composerRows, headerRow, liveLine, pageFooterRow, welcomeLines } from "./chrome";
+import { type RenderCtx, type ThreadUi, makeCtx } from "./context";
+import { CARD_MIN_ROWS, dockAsk, dockRows, showsCard } from "./dock";
+import { type Row, rowText } from "./spans";
+import { placed, threadTurnRows } from "./turn";
+
+/** The Thread of the session, or of the Task named by `ui.taskId`. A
+ * session with no turn shows the welcome. */
+export function threadRows(ctx: RenderCtx): Row[] {
+  const idle = ctx.ui.taskId === undefined && turnsOf(ctx.view).length === 0;
+  return idle ? placed(welcomeLines(ctx), ctx) : threadTurnRows(ctx);
+}
+
+/** The Thread in `room` rows: its tail when it is longer, blank rows after
+ * it when it is shorter. */
+function fitThread(rows: Row[], room: number | undefined): Row[] {
+  if (room === undefined) return rows;
+  const size = Math.max(0, room);
+  if (rows.length >= size) return rows.slice(rows.length - size);
+  const blanks = Array.from({ length: size - rows.length }, (): Row => ({ region: "thread", spans: [] }));
+  return [...rows, ...blanks];
+}
+
+/** Rows the dock may take: the Thread keeps at least half the screen (12
+ * rows at 80x24). On a screen too short for that the dock still gets the
+ * rows of the smallest card, but never more than the fixed rows leave. */
+function dockRoom(height: number | undefined, fixed: number): number {
+  if (height === undefined) return Number.POSITIVE_INFINITY;
+  const left = Math.max(0, height - fixed);
+  return Math.min(left, Math.max(CARD_MIN_ROWS, left - Math.floor(height / 2)));
+}
+
+/** A screen shorter than its fixed rows keeps the rows nearest the composer. */
+function fitScreen(rows: Row[], height: number | undefined): Row[] {
+  return height === undefined || rows.length <= height ? rows : rows.slice(rows.length - Math.max(0, height));
+}
+
+export function renderLines(view: SessionView, width: number, ui: ThreadUi = {}): Row[] {
+  const ctx = makeCtx(view, width, ui);
+  const live = liveLine(ctx);
+  const composer = composerRows(ctx);
+  const fixed = 2 + live.length + composer.length;
+  const dock = dockRows(ctx, dockRoom(ui.height, fixed));
+  const ask = dockAsk(ctx);
+  const card = ask && showsCard(ask, ctx) ? ask : undefined;
+  const room = ui.height === undefined ? undefined : ui.height - fixed - dock.length;
+  const rows = [headerRow(ctx), ...fitThread(threadRows(ctx), room), ...live, ...dock, ...composer, pageFooterRow(ctx, card)];
+  return fitScreen(rows, ui.height);
+}
+
+/** The screen as plain text, one line per row: what a golden file holds. */
+export function renderText(view: SessionView, width: number, ui: ThreadUi = {}): string {
+  return `${renderLines(view, width, ui).map(rowText).join("\n")}\n`;
+}

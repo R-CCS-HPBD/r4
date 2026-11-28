@@ -1,6 +1,6 @@
 # ADR-082: Multimodal anchors in the catalogue plane — facets, regions, media fragments, header probes, excerpts
 
-**Status:** Proposed (2026-10-03)
+**Status:** Accepted (2026-11-24, maintainer delegation; see decisions-2026-11-24.md); D-5/D-6 accepted but gated on D-12's podman embedding-job sandbox leg. Was: Proposed (2026-10-03)
 **Date:** 2026-10-03
 **Relates to:** ADR-031 (amended: `node_id` is the catalogue → spine anchor; regions are catalogue sub-objects), ADR-081 (typed spine), ADR-084 (results adapters), ADR-061 (sandbox profiles), ADR-077 (bound storage), ADR-080 (access guard), CONSTITUTION §2 (no presigned URLs to clients), CONSTITUTION §2.1 (sandbox rule), gap rows D-12 (prerequisite: the `embedding-job` sandbox leg), D-14, D-15, D-18, D-38, **D-60**
 
@@ -226,3 +226,7 @@ cache lifetime and quota.
 - docs/development/kg-multimodal-investigation-2026-10-03.md
 
 *(2026-11-06: partner-demo specifics replaced with neutral wording; the originals are kept in the private r4-private-demo repository (repo-rename plan P5b-3).)*
+
+## Acceptance note (2026-11-24)
+
+Accepted (KN-4). D-1…D-4, D-7, D-8 (data-only facets and regions; results land as anchors) proceed now (slice KN-S9 before the results adapters, so adapters write regions from day one). D-5 `MEDIA_PROBE` and D-6 `media_excerpt` wait on D-12's sandboxed embedding-job profile; a site without podman refuses probe jobs by name. Excerpt cache: 7 days, counted against the project storage quota, served only through the gateway files route (no presigned URL or credential reaches a client). Keyframe sampling caps (KN-7): scene change, at most 1 per 2 s and 300 per asset. Residency is D-17.

@@ -455,7 +455,7 @@ class TestRound2Fixes:
         # End to end: the real PermissionManager's card, through the admin
         # view (the umrs side also hides the detail of an older worker:
         # umrs tests/test_venue_parity_routes.py).
-        frontend_service = pytest.importorskip("umrs.venues.frontend_service")
+        frontend_service = pytest.importorskip("umrs_r4.venues.frontend_service")
         admin_view = getattr(frontend_service, "admin_view", None)
         if admin_view is None:
             pytest.skip("the importable umrs predates RS-1 admin views")

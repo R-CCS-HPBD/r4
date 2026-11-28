@@ -24,6 +24,11 @@ from pathlib import Path
 
 from umrs.pipeline_sdk import StepContext
 
+# The bundle's own folder goes on sys.path below; without this, importing the
+# steps writes __pycache__/*.pyc into the bundle, the upload zips it, and the
+# immutable version's digest changes with no source edit (ADR-113).
+sys.dont_write_bytecode = True
+
 HERE = Path(__file__).resolve().parent
 BUCKET = "local"
 

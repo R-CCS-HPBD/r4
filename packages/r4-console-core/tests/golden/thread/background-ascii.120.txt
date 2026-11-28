@@ -1,0 +1,11 @@
+ example · fit residuals                                                                         4 running · 1 needs you
+ › /teamup run paper-review "check the fit section"
+   ▶ teamup paper-review                                                                  * 1/4 · 3m12s
+     ⤷ literature  + 9 tools — "3 prior fits, same ak135 model"                                   1m40s
+     ⤷ experiment  * job 468124 on rccs ng-dgx-m3 · array 3/8                                     2m58s
+     ⤷ reviewer    ? wants to write results/fit.md                                    ← needs you   21s
+     ⤷ writer      o waiting on experiment, reviewer
+ * teamup paper-review · 2 running · 3m12s · esc esc stops this turn only
+ ? from reviewer › write_file results/fit.md — ^G to answer
+ › Message R4…
+ glm-5.3 · autopilot · ctx 22%                                                            enter open · ^T tasks · ? help

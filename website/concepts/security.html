@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Design: Security · R4 + UMRS documentation manual"><title>Design: Security · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" aria-current="page" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../concepts/index.html" data-i18n-section="concepts">Concepts &amp; architecture</a><span>›</span><span lang="en">Design: Security</span></nav><div class="source-note source-note--dated"><a href="../../docs/architecture/design/security.md"><span data-i18n="source.original">Original source</span>: docs/architecture/design/security.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>Design: Security</h1><blockquote>
+<p><strong>Updated 2026-09-22 (design reset)</strong>
+<strong>Audience:</strong> Developers, architects, security reviewers
+<strong>Status:</strong> CANONICAL security model — §1 is the design's model
+(<a href="platform.html">R4-UMRS-DESIGN.md</a>, &quot;Data flow and security
+model&quot;); §3 says, layer by layer, what enforces it today (file paths
+verified on the date above) and which gap row it falls short on
+(<a href="../status/gap-analysis.html">R4-UMRS-GAP-ANALYSIS-2026-09-22.md</a>).
+Operator-facing invariants: <a href="../operations/platform-contract.html">PLATFORM_CONTRACT.md</a>.
+Binding rules: <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/CONSTITUTION.md">CONSTITUTION.md §2</a>.</p>
+</blockquote>
+<hr />
+<h2 id="1-the-design-s-security-model">1. The design's security model</h2>
+<p>Data moves in one direction by default: from the scientist's side into
+UMRS-controlled storage, then into sandboxed compute, with results written
+back to storage and summarised into the catalog. Nothing crosses a boundary
+without authentication, and nothing runs outside a sandbox.</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Mechanism</th>
+<th>Guarantee</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Transport</td>
+<td>ZeroMQ with CurveZMQ (Curve25519) encryption</td>
+<td>Confidentiality and integrity of every client–server message</td>
+</tr>
+<tr>
+<td>Authentication</td>
+<td>ZAP with per-user keys managed by UMRS accounts</td>
+<td>Only enrolled users and hosts can connect; every message is attributable</td>
+</tr>
+<tr>
+<td>Execution isolation</td>
+<td>mini-RiVault: firewalled Podman sandbox per job, session or model server</td>
+<td>Jobs see only mounted data and permitted endpoints; no lateral movement</td>
+</tr>
+<tr>
+<td>Storage access</td>
+<td>S3 and Postgres reachable only from UMRS and from sandboxes it launches, scoped by project</td>
+<td>Data never exposed directly to clients or to the wider cluster</td>
+</tr>
+<tr>
+<td>Model locality</td>
+<td>LLM / Vision / VLM self-deployed inside the institution</td>
+<td>Research data never leaves the site for inference</td>
+</tr>
+<tr>
+<td>Tool access</td>
+<td>MCP servers for hardware run on trusted hosts and are reached through UMRS</td>
+<td>Agents cannot bypass the gateway to touch instruments</td>
+</tr>
+<tr>
+<td>Sharing</td>
+<td>Catalog export is an explicit, metadata-carrying bundle</td>
+<td>Knowledge is shared deliberately, with provenance and licence attached</td>
+</tr>
+</tbody>
+</table>
+<p>The intent: one gateway (UMRS), one sandbox type (mini-RiVault), one
+transport (ZeroMQ / Curve / ZAP), two stores (S3, Postgres + pgvector).</p>
+<hr />
+<h2 id="2-boundaries-today">2. Boundaries today</h2>
+<pre><code class="language-mermaid">flowchart TB
+    subgraph WS[Scientist's workstation]
+        R4[r4 console + companion]
+    end
+    subgraph FE[Front-end host]
+        AP[Apache :443 TLS&lt;br/&gt;umrs-front only]
+        EDGE[NGINX + auth-sidecar edge&lt;br/&gt;auth_request · rate limits · audit]
+        UMRS[UMRS server&lt;br/&gt;HTTP sidecar + ZeroMQ]
+        PG[(Postgres + pgvector)]
+        S3[(S3)]
+        FV[frontend venue&lt;br/&gt;rootless Podman · egress-net]
+        IP[inference proxy&lt;br/&gt;sealed provider keys]
+    end
+    subgraph HPC[Compute nodes]
+        MRV[mini-RiVault&lt;br/&gt;podman-compose · offline at boot · EgressGuard]
+    end
+    R4 -- HTTPS + JWT --&gt; AP --&gt; EDGE -- HTTP --&gt; UMRS
+    R4 -- ZeroMQ CURVE · ZAP --&gt; UMRS
+    UMRS --&gt; PG
+    UMRS --&gt; S3
+    UMRS -- sbatch --&gt; MRV
+    MRV -- presigned / STS --&gt; S3
+    UMRS --&gt; FV -- only via --&gt; IP
+</code></pre>
+<p>Trust zones today: the workstation (untrusted client), the edge (JWT
+boundary), the UMRS process (authorisation and durable state), the sandboxes
+(mini-RiVault on compute nodes; frontend venue on the front-end), the
+stores. The design collapses the first two zones into UMRS (D-02).</p>
+<hr />
+<h2 id="3-layer-by-layer-what-enforces-it-today">3. Layer by layer: what enforces it today</h2>
+<h3 id="3-1-transport">3.1 Transport</h3>
+<table>
+<thead>
+<tr>
+<th>Today</th>
+<th>Where</th>
+<th>Gap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>External HTTPS terminated by Apache on umrs-front port 443, proxied to NGINX</td>
+<td><code>deploy/ansible/roles/front_end/tasks/apache-gateway-proxy.yaml</code></td>
+<td>D-05 (other profiles: NGINX directly)</td>
+</tr>
+<tr>
+<td>Edge → UMRS and UMRS → mini-RiVault are plain HTTP on the internal network</td>
+<td><code>gateway/nginx/conf.d/server.conf</code> (<code>proxy_pass http://umrs</code>), <code>umrs/src/umrs/api/llm.py</code></td>
+<td>D-05</td>
+</tr>
+<tr>
+<td>ZeroMQ direct TCP, CURVE-encrypted when <code>UMRS_ZMQ_AUTH_TYPE</code> is <code>curve</code> or <code>session</code>; server sockets refuse to bind without key material</td>
+<td><code>umrs/src/umrs/core/MessageQueue.py</code>, <code>core/zmq_security.py</code></td>
+<td>D-01 (two transports), D-50</td>
+</tr>
+<tr>
+<td>Bridge (console ↔ companion) is local JSONL, no network</td>
+<td><code>packages/r4-tui-v3/src/bridge/jsonl-client.ts</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3-2-authentication-and-identity">3.2 Authentication and identity</h3>
+<table>
+<thead>
+<tr>
+<th>Today</th>
+<th>Where</th>
+<th>Gap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>JWT (admin-issued HS256, or OIDC RS256 via JWKS; SAML SP flow) validated by the sidecar on every <code>/gw/*</code> route through NGINX <code>auth_request</code>; dev secret refused unless <code>GATEWAY_ALLOW_INSECURE_DEV_AUTH</code> on loopback</td>
+<td><code>gateway/sidecar/main.py</code> (<code>validate_jwt</code>, <code>validate_auth_config</code>), <code>gateway/sidecar/saml_sp.py</code>, <code>gateway/nginx/conf.d/server.conf</code></td>
+<td>D-02</td>
+</tr>
+<tr>
+<td>Sidecar forwards <code>X-User-ID</code>, <code>X-Project-ID</code>, <code>X-Verified-Project-ID</code>, <code>X-Verified-Is-Admin</code>, <code>X-Verified-Workflow-Author</code>, <code>X-Verified-Project-Memberships</code>, signed as <code>X-Verified-HMAC</code>; UMRS strict mode honours <code>X-Verified-*</code> only with a valid signature (<code>UMRS_HANDSHAKE_HMAC_SECRET</code>)</td>
+<td><code>gateway/sidecar/main.py</code>, <code>umrs/src/umrs/api/_verified_headers.py</code>, <code>r4-contracts/src/r4_contracts/handshake_hmac.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Session-CURVE: <code>r4 auth login</code> generates an ephemeral keypair, registers it at <code>POST /umrs/zmq/session</code> with grants copied from the JWT; the ZAP authenticator consults the shared <code>SessionCredentialsProvider</code>; umrs-front runs <code>session</code> mode</td>
+<td><code>r4/src/r4/curve_session.py</code>, <code>umrs/src/umrs/api/zmq_sessions.py</code>, <code>umrs/src/umrs/core/session_curve_provider.py</code>, <code>deploy/ansible/inventory/umrs-front/group_vars/umrs_front.yaml</code></td>
+<td>D-03 (identity from JWT, not a UMRS key authority)</td>
+</tr>
+<tr>
+<td>ZeroMQ commands also carry the JWT; the server builds a per-client auth context</td>
+<td><code>umrs/src/umrs/shared/auth.py</code>, <code>core/MessageQueue.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Cluster-hosted loops reach UMRS through <code>/gw/loopjob/*</code> with a pre-signed <code>X-Verified-HMAC</code> instead of a JWT</td>
+<td><code>gateway/nginx/conf.d/server.conf</code> (<code>/gw/loopjob/</code>)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Remote-session workers authenticate to the rail with a lease token, never a JWT</td>
+<td><code>umrs/src/umrs/api/_rail_identity.py</code>, <code>api/companion_venue.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Accounts: JSON records (role, Slurm accounts, projects, quota); durable projects and circles in Postgres</td>
+<td><code>umrs/src/umrs/admin/user_store.py</code>, <code>api/projects.py</code>, <code>api/circles.py</code></td>
+<td>D-06</td>
+</tr>
+<tr>
+<td>Agent authority (2026-11-09, ADR-104 amendment 3): autopilot auto-answers every local non-deletion permission prompt with an audit note, including taint and optional server-policy prompts, but recognised user-file deletion/worktree removal asks; explicit denies and backend/sandbox authorization remain authoritative</td>
+<td><code>umrs/src/umrs/companion_trust/</code>, <code>shared/scope_grammar.py</code>, <code>r4/src/r4/companion/permissions.py</code>, <code>companion/taint.py</code>, <code>r4-contracts/src/r4_contracts/taint.py</code> (ADR-035, ADR-039, ADR-104)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Agent-originated knowledge mutation requires an approved proposal for the target graph (<code>x-r4-actor: agent</code>); <code>knowledge_graph_decide</code> never auto-approves</td>
+<td><code>umrs/src/umrs/api/_knowledge_mutation_guard.py</code>, migration 0069, <code>r4/src/r4/companion/knowledge_graph_tools.py</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3-3-execution-isolation">3.3 Execution isolation</h3>
+<table>
+<thead>
+<tr>
+<th>Today</th>
+<th>Where</th>
+<th>Gap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Compute mini-RiVault: podman-compose stack under Slurm; <code>TRANSFORMERS_OFFLINE=1</code>, <code>HF_HUB_OFFLINE=1</code>, no proxy variables, optional live probe — checked before launch</td>
+<td><code>umrs/src/umrs/mini-rivault-llm/assert-offline.sh</code>, <code>serve-model.slurm</code>, <code>serve-model.yaml</code> (ADR-006)</td>
+<td>D-12 (Singularity path still in <code>orchestrator/slurm_backend.py</code>)</td>
+</tr>
+<tr>
+<td>Job-private podman configuration, private network pool, dead-job GC</td>
+<td><code>umrs/src/umrs/mini-rivault-llm/venue.sh</code> (ADR-045)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>EgressGuard: deny-by-default forward proxy with exact-host allowlist, private ranges always denied, one audit line per decision; only <code>model_download</code> and <code>knowledge_ingest</code> jobs and project/user-tier endpoints may talk out</td>
+<td><code>mcp-servers/src/r4_mcp/egress_guard.py</code>, <code>umrs/src/umrs/knowledge/egress_fetch.py</code>, <code>orchestrator/site_config.py</code> (<code>egress_proxy_*</code>), <code>orchestrator/deployment_spec.py</code> (tier), <code>api/endpoints.py</code> (system tier admin-only) (ADR-015, ADR-040)</td>
+<td>D-13 (no named profile contract)</td>
+</tr>
+<tr>
+<td>Direct TCP egress from Slurm compute nodes is site-dependent</td>
+<td><a href="../operations/platform-contract.html">PLATFORM_CONTRACT.md</a> 3.4, <a href="../../docs/admin/security/EGRESS_INFRASTRUCTURE.md">EGRESS_INFRASTRUCTURE.md</a></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Frontend venue: rootless Podman worker on <code>egress-net</code>, dual-homed egress pod, isolation self-test at start (direct egress and external DNS must fail); host nftables guard is privileged and opt-in</td>
+<td><code>umrs/src/umrs/venues/frontend_podman.py</code>, <code>venues/egress_nft.py</code>, <code>r4/src/r4/venue_worker.py</code>, <code>deploy/ansible/roles/front_end/tasks/frontend-venue-privileged.yaml</code> (ADR-046)</td>
+<td>D-12 (rootless has no host filter)</td>
+</tr>
+<tr>
+<td>Custom MCP servers: manifest must declare <code>sandbox.network = egress_guard</code>, <code>filesystem = read_only</code>, positive memory and runtime limits; hard-fail at load</td>
+<td><code>mcp-servers/src/r4_mcp/runners/custom_mcp.py</code> (ADR-023)</td>
+<td>D-24</td>
+</tr>
+<tr>
+<td>Not sandboxed: embedding and ingest compute (UMRS server process), default MCP runtimes (host venv), the UMRS server itself</td>
+<td><code>umrs/src/umrs/inference/embeddings.py</code>, <code>jobs/knowledge_adapters.py</code>, <code>deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml</code></td>
+<td>D-12</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3-4-storage-access">3.4 Storage access</h3>
+<table>
+<thead>
+<tr>
+<th>Today</th>
+<th>Where</th>
+<th>Gap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Presigned S3 URLs are minted by UMRS for compute only; clients get bytes streamed by UMRS (<code>/gw/files/download/</code>, ranged since ADR-115 D-1); audit never logs the query string. (2026-11-13: the <code>/internal/s3/</code> X-Accel location and the sidecar <code>/validate-download</code> presign chain were removed.)</td>
+<td><code>umrs/src/umrs/api/files.py</code>, <code>umrs/src/umrs/api/_ranged_download.py</code>, <code>gateway/nginx/conf.d/server.conf</code> (<code>/gw/files/download/</code>), <code>gateway/tests/test_nginx_audit_runtime.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Attempt-scoped credential records (<code>jobs/&lt;job_id&gt;/attempt_&lt;n&gt;/</code> prefix, short TTL) and per-attempt STS <code>AssumeRole</code> with a prefix-true inline policy, fail-closed</td>
+<td><code>umrs/src/umrs/jobs/attempt_credentials.py</code>, <code>jobs/sts_federation.py</code>, <code>api/jobs.py</code> (<code>…/attempts/{attempt_id}/credentials[/sts]</code>) (ADR-043, ADR-055)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Per-user <code>s3cfg</code> is still delivered to the client at login</td>
+<td><code>r4/src/r4/_cli/login.py</code> (<code>_write_s3cfg_from_connect_info</code>), <code>umrs/src/umrs/shared/storage/user_s3cfg.py</code></td>
+<td>D-16 (being removed, never extended)</td>
+</tr>
+<tr>
+<td>Postgres is reached only by UMRS; <code>EXPORT_EMBEDDINGS</code> returns rows through the server, the client never connects</td>
+<td><code>umrs/doc/zmq_api_contract.md</code>, <code>umrs/src/umrs/shared/pg.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Knowledge reads gated by visibility tier (`project</td>
+<td>system</td>
+<td>ambient`) and asset/source grants</td>
+</tr>
+<tr>
+<td>Object store backend: SeaweedFS on umrs-front, MinIO elsewhere</td>
+<td><code>umrs/src/umrs/shared/storage/s3.py</code> (<code>S3_BACKEND</code>)</td>
+<td>D-17</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3-5-model-locality">3.5 Model locality</h3>
+<table>
+<thead>
+<tr>
+<th>Today</th>
+<th>Where</th>
+<th>Gap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Inference containers are offline at boot; model weights are pre-staged or fetched only by <code>model_download</code> jobs</td>
+<td><code>assert-offline.sh</code>, <code>umrs/src/umrs/jobs/model_download.py</code> (ADR-006)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Remote sessions may route to a public provider through the credential-injecting inference proxy: per-request lease check, path policy per provider kind, unseal of the sealed key, credential-stripping, no redirect following; worker never sees the key</td>
+<td><code>umrs/src/umrs/infer_proxy/app.py</code>, <code>security/seal.py</code>, <code>security/sealed_sources.py</code> (migration 0086), <code>api/user_sources.py</code> (ADR-046)</td>
+<td>D-51 (no per-project data-class rule)</td>
+</tr>
+<tr>
+<td>The local companion can call public providers directly with the user's own key</td>
+<td><code>r4/src/r4/providers/</code></td>
+<td>D-37, D-51</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3-6-tool-access">3.6 Tool access</h3>
+<table>
+<thead>
+<tr>
+<th>Today</th>
+<th>Where</th>
+<th>Gap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MCP server URLs are SSRF-checked at registration and call time (loopback, RFC 1918, link-local, cloud metadata blocked; <code>MCP_URL_ALLOWLIST</code> override)</td>
+<td><code>umrs/src/umrs/api/mcp.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Per-tool capability flags; dangerous tools filtered at registration; hardening contract C1–C10</td>
+<td><code>mcp-servers/hatch-registry/packages/*/hatch.json</code> (<code>capabilities.tool_capabilities</code>), <code>mcp-servers/src/r4_mcp/security.py</code> (ADR-022, ADR-023)</td>
+<td>D-24 (no trust-class vocabulary)</td>
+</tr>
+<tr>
+<td>Hatch packages run locally through the R4 bridge; default runtimes on the front-end are a host venv</td>
+<td><code>r4/src/r4/integrations/hatch_runtime.py</code>, <code>deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml</code></td>
+<td>D-21 (no trusted-host venue, D-49)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3-7-sharing">3.7 Sharing</h3>
+<table>
+<thead>
+<tr>
+<th>Today</th>
+<th>Where</th>
+<th>Gap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>r4-kb</code> v1.2 bundle: SHA-256 manifest hash, HMAC signature, embedding-model pin; import verifies integrity and retargets the project</td>
+<td><code>umrs/src/umrs/knowledge/bundle_export.py</code>, <code>bundle_import.py</code> (ADR-013, ADR-032)</td>
+<td>D-40 (no contributors / licence), D-46 (no redaction, no registry)</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="4-audit-and-secrets">4. Audit and secrets</h2>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>Written by</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Every edge request, JWT validation result, download validation</td>
+<td>auth sidecar</td>
+<td>Postgres <code>gateway_audit_log</code> (<code>gateway/sidecar/main.py</code>)</td>
+</tr>
+<tr>
+<td>Egress decisions</td>
+<td>EgressGuard; <code>/umrs/egress/audit</code> sink</td>
+<td><code>egress-audit.jsonl</code> in the sandbox; <code>egress_requests</code> (migration 0005)</td>
+</tr>
+<tr>
+<td>Inference-proxy requests (no bodies, headers or tokens)</td>
+<td><code>umrs/src/umrs/infer_proxy/app.py</code></td>
+<td>broker audit table</td>
+</tr>
+<tr>
+<td>Job and attempt transitions, manifests, credential mints</td>
+<td>UMRS jobs</td>
+<td>Postgres (<code>umrs/src/umrs/jobs/</code>)</td>
+</tr>
+<tr>
+<td>Knowledge proposals and decisions; A2L lineage</td>
+<td>UMRS knowledge / A2L</td>
+<td>migration 0069 tables; <code>umrs/src/umrs/a2l/</code></td>
+</tr>
+<tr>
+<td>Companion tool calls and hatch invocations</td>
+<td><code>r4/src/r4/companion/event_log.py</code>, hatch runtime bridge</td>
+<td>workstation session store</td>
+</tr>
+</tbody>
+</table>
+<p>Secrets, all environment-driven (<code>site.yaml</code> + <code>.env</code>, never in git; ADR-008):
+the edge JWT secret or JWKS URL and <code>UMRS_HANDSHAKE_HMAC_SECRET</code> (sidecar ↔
+UMRS), the ZeroMQ server CURVE key (<code>GET /umrs/zmq/server-key</code> publishes
+the public half), S3 credentials held by UMRS (attempts get STS
+credentials instead), the Postgres password, the LiteLLM service key
+injected by <code>umrs/src/umrs/api/llm.py</code>, and sealed provider keys whose
+private half lives only in the inference proxy. Lifecycle and rotation:
+<a href="../../docs/admin/operations/SECRET_LIFECYCLE.md">SECRET_LIFECYCLE.md</a>.</p>
+<hr />
+<h2 id="5-invariants-enforced-by-tests-and-validators">5. Invariants enforced by tests and validators</h2>
+<table>
+<thead>
+<tr>
+<th>Invariant</th>
+<th>Enforcement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Inference containers boot offline; only <code>model_download</code> and <code>knowledge_ingest</code> have (allowlisted) egress</td>
+<td><code>assert-offline.sh</code>, EgressGuard tests, <code>tools/contracts_fence.py</code></td>
+</tr>
+<tr>
+<td>Presigned URLs never reach external clients or audit logs</td>
+<td><code>gateway/tests/test_nginx_audit_runtime.py</code>, <code>gateway/tests/test_nginx_config.py</code></td>
+</tr>
+<tr>
+<td>Every <code>/gw/*</code> route authenticates except documented probes</td>
+<td><code>tests/test_gateway_route_characterization.py</code></td>
+</tr>
+<tr>
+<td>The edge is stateless; sidecar refuses the dev secret outside dev/test</td>
+<td><code>gateway/sidecar/main.py</code> (<code>validate_auth_config</code>), CONSTITUTION §2</td>
+</tr>
+<tr>
+<td><code>X-Verified-*</code> trusted only with a valid HMAC in strict mode</td>
+<td><code>umrs/src/umrs/api/_verified_headers.py</code></td>
+</tr>
+<tr>
+<td>ZeroMQ <code>session</code> / <code>curve</code> sockets fail closed without key material</td>
+<td><code>umrs/src/umrs/core/zmq_security.py</code></td>
+</tr>
+<tr>
+<td>Agent knowledge mutation requires a recorded user decision</td>
+<td><code>umrs/src/umrs/api/_knowledge_mutation_guard.py</code></td>
+</tr>
+<tr>
+<td>Remote-session workers never hold a JWT or provider key</td>
+<td><code>r4/src/r4/venue_worker.py</code>, <code>umrs/src/umrs/infer_proxy/</code></td>
+</tr>
+<tr>
+<td>No new path hands storage credentials to a client</td>
+<td>CONSTITUTION §2 (D-16 shrinks, never grows)</td>
+</tr>
+<tr>
+<td>Package boundaries (<code>r4</code> ∤ <code>umrs</code>, edge imports neither, contracts stdlib-only)</td>
+<td><code>tools/import_boundary_validator.py</code>, <code>tools/contracts_fence.py</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="related-documents">Related documents</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../docs/admin/security/SYSTEM_AUTHORITY_TRUST_MODEL.md">SYSTEM_AUTHORITY_TRUST_MODEL.md</a></td>
+<td>Authority model</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/security/UNTRUSTED_INPUT_SECURITY.md">UNTRUSTED_INPUT_SECURITY.md</a></td>
+<td>Input validation and sanitisation</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/security/EGRESS_INFRASTRUCTURE.md">EGRESS_INFRASTRUCTURE.md</a></td>
+<td>Site-level egress containment</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/SECRET_LIFECYCLE.md">SECRET_LIFECYCLE.md</a></td>
+<td>Credential management</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/AUDIT_AND_INCIDENT_RECONSTRUCTION.md">AUDIT_AND_INCIDENT_RECONSTRUCTION.md</a></td>
+<td>Audit and forensics</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/boundaries/GATEWAY_SIDECAR_BOUNDARY.md">GATEWAY_SIDECAR_BOUNDARY.md</a></td>
+<td>Edge ↔ UMRS sidecar contract (pre-reset)</td>
+</tr>
+<tr>
+<td><a href="../operations/platform-contract.html">PLATFORM_CONTRACT.md</a></td>
+<td>Operator-facing invariants</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/design/architecture.md">architecture.md</a></td>
+<td>Target architecture and implementation map</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/design/dataflow.md">dataflow.md</a></td>
+<td>Where data crosses these boundaries</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../concepts/architecture.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">R4 + UMRS — Architecture</strong></a>
+      <a class="next" href="../concepts/glossary.html"><span data-i18n="source.next">Next →</span><strong lang="en">Glossary — Canonical Terminology</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#1-the-design-s-security-model">1. The design&#x27;s security model</a><a class="toc-h2" href="#2-boundaries-today">2. Boundaries today</a><a class="toc-h2" href="#3-layer-by-layer-what-enforces-it-today">3. Layer by layer: what enforces it today</a><a class="toc-h3" href="#3-1-transport">3.1 Transport</a><a class="toc-h3" href="#3-2-authentication-and-identity">3.2 Authentication and identity</a><a class="toc-h3" href="#3-3-execution-isolation">3.3 Execution isolation</a><a class="toc-h3" href="#3-4-storage-access">3.4 Storage access</a><a class="toc-h3" href="#3-5-model-locality">3.5 Model locality</a><a class="toc-h3" href="#3-6-tool-access">3.6 Tool access</a><a class="toc-h3" href="#3-7-sharing">3.7 Sharing</a><a class="toc-h2" href="#4-audit-and-secrets">4. Audit and secrets</a><a class="toc-h2" href="#5-invariants-enforced-by-tests-and-validators">5. Invariants enforced by tests and validators</a><a class="toc-h2" href="#related-documents">Related documents</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Concepts &amp; architecture</footer></body></html>

@@ -68,6 +68,8 @@ TOP_LEVEL_COMMANDS = [
     "explain",
     "onboard",
     "completion",
+    "worker",
+    "worker run",
 ]
 
 

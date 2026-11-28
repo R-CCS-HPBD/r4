@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="R4 Platform — Troubleshooting Guide · R4 + UMRS documentation manual"><title>R4 Platform — Troubleshooting Guide · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html" aria-current="page">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group is-current"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" aria-current="page" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../start/index.html" data-i18n-section="start">Get started</a><span>›</span><span lang="en">R4 Platform — Troubleshooting Guide</span></nav><div class="source-note source-note--dated"><a href="../../docs/getting-started/troubleshooting.md"><span data-i18n="source.original">Original source</span>: docs/getting-started/troubleshooting.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>R4 Platform — Troubleshooting Guide</h1><blockquote>
+<p><strong>Audience:</strong> End users, operators, administrators
+<strong>Status:</strong> Command examples refreshed 2026-11-20; deployment/topology notes remain dated 2026-06-07 and require site verification</p>
+</blockquote>
+<p>This guide covers common problems, their causes, and solutions. For operational
+error codes and diagnostics, see <a href="../../docs/admin/operations/ERRORS.md">Operations: Errors</a> and
+<a href="../../docs/admin/operations/DIAGNOSTICS.md">Operations: Diagnostics</a>.</p>
+<hr />
+<h2 id="table-of-contents">Table of Contents</h2>
+<ol>
+<li><a href="#client-side-issues">Client-Side Issues</a></li>
+<li><a href="#authentication-issues">Authentication Issues</a></li>
+<li><a href="#endpoint-issues">Endpoint Issues</a></li>
+<li><a href="#chatrag-issues">Chat/RAG Issues</a></li>
+<li><a href="#workflowjob-issues">Workflow/Job Issues</a></li>
+<li><a href="#deployment-issues">Deployment Issues</a></li>
+<li><a href="#performance-issues">Performance Issues</a></li>
+<li><a href="#getting-help">Getting Help</a></li>
+</ol>
+<hr />
+<h2 id="client-side-issues">Client-Side Issues</h2>
+<h3 id="connection-refused-or-cannot-reach-gateway">&quot;Connection refused&quot; or &quot;Cannot reach gateway&quot;</h3>
+<p><strong>Symptoms:</strong> Any <code>r4</code> command fails with connection error.</p>
+<p><strong>Causes:</strong></p>
+<ul>
+<li>Gateway is not running</li>
+<li>Wrong gateway URL configured</li>
+<li>Network/VPN not connected</li>
+<li>Firewall blocking the port</li>
+</ul>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># 1. Check the saved profile and authenticated health
+r4 config show
+r4 health
+
+# 2. Try a different gateway without editing the saved profile
+R4_GATEWAY_URL=&quot;https://&lt;gateway-host&gt;/&lt;site&gt;&quot; r4 health
+
+# 3. Check if VPN is required and connected
+</code></pre>
+<h3 id="ssl-certificate-verify-failed">&quot;SSL certificate verify failed&quot;</h3>
+<p><strong>Symptoms:</strong> SSL errors when connecting to gateway.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Only for a deliberate development endpoint with a self-signed cert:
+R4_VERIFY_SSL=0 r4 health
+
+# For production: install the private CA into the system/Python trust store.
+# Keep certificate verification enabled; do not use R4_VERIFY_SSL=0 as a fix.
+</code></pre>
+<h3 id="command-not-found-r4">&quot;Command not found: r4&quot;</h3>
+<p><strong>Symptoms:</strong> <code>r4: command not found</code></p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Locate the installed command
+command -v r4 || true
+export PATH=&quot;$HOME/.local/bin:$PATH&quot;
+
+# Re-run the release installer (do not use the unrelated PyPI package named r4)
+curl -fsSL https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/scripts/install-r4.sh | bash
+r4 --version
+</code></pre>
+<hr />
+<h2 id="authentication-issues">Authentication Issues</h2>
+<h3 id="401-unauthorized">&quot;401 Unauthorized&quot;</h3>
+<p><strong>Symptoms:</strong> Every request returns 401.</p>
+<p><strong>Causes:</strong></p>
+<ul>
+<li>Token expired</li>
+<li>Invalid API key</li>
+<li>Wrong gateway URL (authenticated against different gateway)</li>
+<li>Gateway rejecting the token</li>
+</ul>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># 1. Re-authenticate
+r4 auth login --gateway-url &lt;correct-url&gt;
+
+# 2. Inspect token/account and project status
+r4 auth status
+r4 project current
+
+# 3. Inspect saved contexts; choose one explicitly for a command
+r4 config context list
+R4_PROFILE=&lt;profile-name&gt; r4 auth status
+
+# 4. Clear and re-authenticate
+r4 auth logout
+r4 auth login --gateway-url &lt;url&gt;
+</code></pre>
+<h3 id="403-forbidden">&quot;403 Forbidden&quot;</h3>
+<p><strong>Symptoms:</strong> 403 on specific operations.</p>
+<p><strong>Causes:</strong></p>
+<ul>
+<li>Insufficient permissions (project membership, model access)</li>
+<li>Rate limit exceeded</li>
+<li>Operation requires admin role</li>
+</ul>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Check project membership
+r4 project member list &lt;project&gt;
+
+# Check available models (scope-limited)
+r4 model list
+
+# Contact admin for access
+</code></pre>
+<h3 id="oidc-login-opens-browser-but-fails">OIDC login opens browser but fails</h3>
+<p><strong>Symptoms:</strong> Browser opens, login succeeds, but CLI doesn't receive token.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Use API key instead
+r4 auth login --api-key sk-xxxx
+
+# Or check callback URL reachability
+# OIDC callback must be reachable from the browser
+</code></pre>
+<hr />
+<h2 id="endpoint-issues">Endpoint Issues</h2>
+<h3 id="endpoint-stuck-in-provisioning">Endpoint stuck in &quot;provisioning&quot;</h3>
+<p><strong>Symptoms:</strong> <code>r4 endpoint up</code> returns a job ID, but endpoint never becomes ready.</p>
+<p><strong>Causes:</strong></p>
+<ul>
+<li>Slurm queue is full — job is waiting for resources</li>
+<li>No GPU nodes available</li>
+<li>Slurm partition misconfigured</li>
+</ul>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># 1. Check Slurm queue (admin)
+squeue -p gpu
+
+# 2. Check specific endpoint status
+r4 endpoint status &lt;endpoint-id&gt;
+
+# 3. Check UMRS job status
+r4 job describe &lt;job-id&gt;
+
+# 4. Cancel and retry with different model
+r4 endpoint down &lt;endpoint-id&gt;
+r4 endpoint up --model &lt;smaller-model&gt;
+
+# 5. Check Slurm logs (admin)
+sacct -j &lt;slurm-job-id&gt;
+</code></pre>
+<h3 id="endpoint-starting-but-never-ready">Endpoint &quot;starting&quot; but never &quot;ready&quot;</h3>
+<p><strong>Symptoms:</strong> Endpoint shows <code>starting</code> status indefinitely.</p>
+<p><strong>Causes:</strong></p>
+<ul>
+<li>Model loading is slow (large model on cold start)</li>
+<li>vLLM failed to start</li>
+<li>LiteLLM health check failing</li>
+<li>Container runtime error</li>
+</ul>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Wait — large models can take 5-15 minutes to load
+# Check endpoint details for errors
+r4 endpoint status &lt;endpoint-id&gt;
+
+# Admin: check Slurm job output
+scontrol show job &lt;slurm-job-id&gt;
+# Check container logs on compute node
+
+# Cancel and retry
+r4 endpoint down &lt;endpoint-id&gt;
+</code></pre>
+<h3 id="no-endpoints-available">&quot;No endpoints available&quot;</h3>
+<p><strong>Symptoms:</strong> Can't chat or run inference.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Check active endpoints
+r4 endpoint list
+
+# Provision an endpoint
+r4 endpoint up --model &lt;model-name&gt;
+
+# If endpoints exist but are &quot;draining&quot;:
+# Wait for drain to complete or provision new one
+r4 endpoint up --model &lt;model-name&gt;
+</code></pre>
+<hr />
+<h2 id="chat-rag-issues">Chat/RAG Issues</h2>
+<h3 id="chat-returns-empty-or-timeout">Chat returns empty or timeout</h3>
+<p><strong>Symptoms:</strong> Chat request hangs or returns empty.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># 1. Check endpoint is ready
+r4 endpoint list
+
+# 2. Try with explicit model
+r4 chat &quot;test&quot; --model &lt;model-name&gt;
+
+# 3. Increase the request timeout for this invocation
+R4_TIMEOUT=120 r4 chat &quot;test&quot; --model &lt;model-name&gt;
+
+# Non-streaming is already the default. Add --stream only to test the streaming path.
+</code></pre>
+<h3 id="rag-returns-no-results">RAG returns no results</h3>
+<p><strong>Symptoms:</strong> <code>r4 rag query</code> returns empty or irrelevant results.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># 1. Verify documents were uploaded
+r4 rag docs list --project &lt;project&gt;
+
+# 2. Recursively upload a directory when needed
+r4 rag bulk-upload ./docs/ --project &lt;project&gt; --recursive
+
+# 3. Try broader query
+r4 rag query &quot;broader search terms&quot; --project &lt;project&gt;
+
+# 4. Check project is correct
+r4 project current
+</code></pre>
+<h3 id="model-not-found">&quot;Model not found&quot;</h3>
+<p><strong>Symptoms:</strong> Chat or endpoint provision fails with model not found.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># List available models
+r4 model list
+
+# Check model name spelling
+# Model names are static — use exact name from the list
+
+# If model is missing (admin):
+r4 model register &lt;model-name&gt; --path /shared/models/&lt;model-name&gt;
+</code></pre>
+<hr />
+<h2 id="workflow-job-issues">Workflow/Job Issues</h2>
+<h3 id="job-fails-immediately">Job fails immediately</h3>
+<p><strong>Symptoms:</strong> Job transitions to <code>failed</code> shortly after submission.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Check job details, attempts and status detail
+r4 job describe &lt;job-id&gt;
+r4 job describe &lt;job-id&gt; --json
+
+# Common causes:
+# - Invalid workflow YAML syntax
+# - Missing required parameters
+# - Model not available
+# - File not found in S3
+</code></pre>
+<h3 id="job-stuck-in-running">Job stuck in &quot;running&quot;</h3>
+<p><strong>Symptoms:</strong> Job shows <code>running</code> for much longer than expected.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Check for long-running steps
+r4 job describe &lt;job-id&gt; --json
+
+# Cancel and retry
+r4 job cancel &lt;job-id&gt;
+r4 workflow run &lt;workflow&gt; --params '{&quot;input&quot;: &quot;data.csv&quot;}'
+
+# Admin: check UMRS logs for reconciler issues
+</code></pre>
+<hr />
+<h2 id="deployment-issues">Deployment Issues</h2>
+<h3 id="gateway-won-t-start">Gateway won't start</h3>
+<p><strong>Symptoms:</strong> Gateway service fails to start.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Check environment
+echo $GATEWAY_ENVIRONMENT
+
+# Check JWT secret presence without printing its value
+test -n &quot;${JWT_SECRET:-}&quot; || echo &quot;JWT_SECRET is unset&quot;
+
+# Check NGINX config
+nginx -t
+
+# Check auth sidecar logs
+journalctl -u r4-gateway-sidecar -n 50
+
+# Check port availability
+lsof -i :8080
+</code></pre>
+<h3 id="umrs-can-t-connect-to-postgresql">UMRS can't connect to PostgreSQL</h3>
+<p><strong>Symptoms:</strong> UMRS startup fails with database connection error.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Verify PostgreSQL is running
+pg_isready -h &lt;host&gt; -p 5432
+
+# Check connection from UMRS host
+psql -h &lt;host&gt; -U umrs -d umrs -c &quot;SELECT 1&quot;
+
+# Check pgvector extension
+psql -h &lt;host&gt; -U umrs -d umrs -c &quot;SELECT * FROM pg_extension WHERE extname='vector'&quot;
+
+# Check firewall rules between UMRS and PostgreSQL
+</code></pre>
+<h3 id="minio-s3-unreachable">MinIO/S3 unreachable</h3>
+<p><strong>Symptoms:</strong> File uploads fail, RAG indexing fails.</p>
+<p><strong>Solutions:</strong></p>
+<pre><code class="language-bash"># Check MinIO health
+curl http://&lt;s3-host&gt;:9000/status            # SeaweedFS; MinIO profiles: /minio/health/live
+
+# List buckets visible to your account through UMRS (no workstation S3 keys)
+r4 bucket list
+
+# Operators: check the deployed store's protected configuration and logs on the host.
+# Do not put S3 credentials into shared diagnostics or shell history.
+</code></pre>
+<hr />
+<h2 id="performance-issues">Performance Issues</h2>
+<h3 id="chat-latency-is-high">Chat latency is high</h3>
+<p><strong>Causes:</strong></p>
+<ul>
+<li>Model is large and cold (first request after endpoint provision)</li>
+<li>HPC network latency</li>
+<li>Proxy overhead</li>
+</ul>
+<p><strong>Mitigations:</strong></p>
+<pre><code class="language-bash"># Pre-warm endpoint with a simple request
+r4 chat &quot;ping&quot; --model &lt;model&gt;
+
+# Use smaller model for latency-sensitive tasks
+r4 endpoint up --model &lt;smaller-model&gt;
+
+# Check endpoint node location vs client location
+</code></pre>
+<h3 id="rag-search-is-slow">RAG search is slow</h3>
+<p><strong>Causes:</strong></p>
+<ul>
+<li>Large document collection</li>
+<li>Vector index not optimized</li>
+</ul>
+<p><strong>Mitigations:</strong></p>
+<pre><code class="language-bash"># Inspect corpus size before changing query or indexing policy
+r4 rag stats --project &lt;project&gt;
+
+# Keep projects separated by corpus; operators can inspect parser/index timings.
+</code></pre>
+<h3 id="endpoint-provisioning-is-slow">Endpoint provisioning is slow</h3>
+<p><strong>Causes:</strong></p>
+<ul>
+<li>Slurm queue contention</li>
+<li>Large model loading time</li>
+<li>Cold HPC node boot</li>
+</ul>
+<p><strong>Mitigations:</strong></p>
+<pre><code class="language-bash"># Use warm pool (system tier, admin-configured)
+# Provision during off-peak hours
+# Use smaller model for quick iterations
+</code></pre>
+<hr />
+<h2 id="getting-help">Getting Help</h2>
+<h3 id="diagnostic-commands">Diagnostic Commands</h3>
+<pre><code class="language-bash"># Full config dump
+r4 config show
+
+# Version info
+r4 --version
+
+# Check all active resources
+r4 endpoint list
+r4 project list
+r4 model list
+r4 job list --limit 10
+
+# Gateway + authenticated platform health
+r4 health
+
+# Verbose mode for any command
+r4 --verbose chat &quot;test&quot;
+</code></pre>
+<h3 id="log-locations">Log Locations</h3>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Log Path</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gateway NGINX</td>
+<td><code>/var/log/r4-gateway/access.log</code>, <code>error.log</code></td>
+</tr>
+<tr>
+<td>Auth Sidecar</td>
+<td><code>journalctl -u r4-gateway-sidecar</code></td>
+</tr>
+<tr>
+<td>UMRS</td>
+<td><code>journalctl -u umrs-server</code></td>
+</tr>
+<tr>
+<td>Mini-RiVault</td>
+<td><code>r4 endpoint logs &lt;id&gt; --tail 100</code> (no follow mode; the response identifies job attempts and log objects)</td>
+</tr>
+<tr>
+<td>Slurm jobs</td>
+<td><code>/var/log/slurm/</code> or <code>sacct</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="escalation">Escalation</h3>
+<ol>
+<li>Check this guide and <a href="../../docs/admin/operations/ERRORS.md">Operations: Errors</a></li>
+<li>Check <a href="../../docs/admin/operations/OPERATOR_RUNBOOK.md">Operator Runbook</a> (admin)</li>
+<li>Run diagnostic commands and collect logs</li>
+<li>Open a GitHub issue with: r4 version, command used, full error output, logs</li>
+</ol>
+<hr />
+<h2 id="related-documents">Related Documents</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../docs/getting-started/user-guide.md">User Guide</a></td>
+<td>Usage instructions</td>
+</tr>
+<tr>
+<td><a href="../operations/admin-guide.html">Admin Guide</a></td>
+<td>Deployment and administration</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/ERRORS.md">Operations: Errors</a></td>
+<td>Error code reference</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/DIAGNOSTICS.md">Operations: Diagnostics</a></td>
+<td>Diagnostic procedures</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/OPERATOR_RUNBOOK.md">Operator Runbook</a></td>
+<td>Failure detection and remediation</td>
+</tr>
+<tr>
+<td><a href="../../docs/user-manual/appendix-a-troubleshooting.md">User Manual: Appendix A</a></td>
+<td>Additional troubleshooting</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../start/authentication.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">3. Authentication</strong></a>
+      <a class="next" href="../concepts/index.html"><span data-i18n="source.next">Next →</span><strong lang="en">Concepts &amp; architecture</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#table-of-contents">Table of Contents</a><a class="toc-h2" href="#client-side-issues">Client-Side Issues</a><a class="toc-h3" href="#connection-refused-or-cannot-reach-gateway">&quot;Connection refused&quot; or &quot;Cannot reach gateway&quot;</a><a class="toc-h3" href="#ssl-certificate-verify-failed">&quot;SSL certificate verify failed&quot;</a><a class="toc-h3" href="#command-not-found-r4">&quot;Command not found: r4&quot;</a><a class="toc-h2" href="#authentication-issues">Authentication Issues</a><a class="toc-h3" href="#401-unauthorized">&quot;401 Unauthorized&quot;</a><a class="toc-h3" href="#403-forbidden">&quot;403 Forbidden&quot;</a><a class="toc-h3" href="#oidc-login-opens-browser-but-fails">OIDC login opens browser but fails</a><a class="toc-h2" href="#endpoint-issues">Endpoint Issues</a><a class="toc-h3" href="#endpoint-stuck-in-provisioning">Endpoint stuck in &quot;provisioning&quot;</a><a class="toc-h3" href="#endpoint-starting-but-never-ready">Endpoint &quot;starting&quot; but never &quot;ready&quot;</a><a class="toc-h3" href="#no-endpoints-available">&quot;No endpoints available&quot;</a><a class="toc-h2" href="#chat-rag-issues">Chat/RAG Issues</a><a class="toc-h3" href="#chat-returns-empty-or-timeout">Chat returns empty or timeout</a><a class="toc-h3" href="#rag-returns-no-results">RAG returns no results</a><a class="toc-h3" href="#model-not-found">&quot;Model not found&quot;</a><a class="toc-h2" href="#workflow-job-issues">Workflow/Job Issues</a><a class="toc-h3" href="#job-fails-immediately">Job fails immediately</a><a class="toc-h3" href="#job-stuck-in-running">Job stuck in &quot;running&quot;</a><a class="toc-h2" href="#deployment-issues">Deployment Issues</a><a class="toc-h3" href="#gateway-won-t-start">Gateway won&#x27;t start</a><a class="toc-h3" href="#umrs-can-t-connect-to-postgresql">UMRS can&#x27;t connect to PostgreSQL</a><a class="toc-h3" href="#minio-s3-unreachable">MinIO/S3 unreachable</a><a class="toc-h2" href="#performance-issues">Performance Issues</a><a class="toc-h3" href="#chat-latency-is-high">Chat latency is high</a><a class="toc-h3" href="#rag-search-is-slow">RAG search is slow</a><a class="toc-h3" href="#endpoint-provisioning-is-slow">Endpoint provisioning is slow</a><a class="toc-h2" href="#getting-help">Getting Help</a><a class="toc-h3" href="#diagnostic-commands">Diagnostic Commands</a><a class="toc-h3" href="#log-locations">Log Locations</a><a class="toc-h3" href="#escalation">Escalation</a><a class="toc-h2" href="#related-documents">Related Documents</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Get started</footer></body></html>

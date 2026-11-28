@@ -292,14 +292,27 @@ class _RateLimited(FakeClient):
 
 def test_an_nginx_rate_limit_429_is_retried_once_after_retry_after(monkeypatch):
     """Stab cycle 3 (client-server-compat#0): nginx now rejects with 429, not 503."""
+    import threading
+    import time
+
     from r4.decisions import evaluator
 
     slept = []
-    monkeypatch.setattr(evaluator.time, "sleep", slept.append)
-    client = _RateLimited()
-    ev = DecisionModel(client, "Bespoke-Nimble-9B", timeout=5.0).evaluate(
-        "x", {"refund": QUESTIONS["refund"]}
-    )
+    monkeypatch.setattr(evaluator, "_sleep", slept.append)
+    # Another thread sleeping meanwhile must not show up here: patching the
+    # process-wide time.sleep did, and failed the 2026-11-20 merge gate with
+    # 57k recorded sleeps from a background thread.
+    stop = threading.Event()
+    noise = threading.Thread(target=lambda: [time.sleep(0) for _ in iter(stop.is_set, True)])
+    noise.start()
+    try:
+        client = _RateLimited()
+        ev = DecisionModel(client, "Bespoke-Nimble-9B", timeout=5.0).evaluate(
+            "x", {"refund": QUESTIONS["refund"]}
+        )
+    finally:
+        stop.set()
+        noise.join()
     assert ev.answers["refund"]["noul"] == pytest.approx(0.8)
     assert slept == [1.0]
     assert len(client.timeouts) == 2 and client.timeouts[1] <= 4.0
@@ -309,7 +322,7 @@ def test_a_second_429_or_a_retry_after_past_half_the_timeout_is_final(monkeypatc
     from r4.decisions import evaluator
     from r4.errors import RateLimitError
 
-    monkeypatch.setattr(evaluator.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(evaluator, "_sleep", lambda _s: None)
     client = _RateLimited(fails=2)
     with pytest.raises(RateLimitError):
         DecisionModel(client, "Bespoke-Nimble-9B").evaluate("x", {"refund": QUESTIONS["refund"]})

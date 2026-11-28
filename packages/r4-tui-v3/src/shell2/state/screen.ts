@@ -1,0 +1,167 @@
+/**
+ * One frame of shell2 as rows by region (plan section 2.2): header, Thread,
+ * live line, dock, composer, footer. Every row comes from the core's
+ * `renderLines`, so the terminal shows what the text goldens and the web
+ * tests show. Pure: the same input gives the same rows.
+ *
+ * The composer region is the core's one row of an empty composer, a place
+ * holder: on the terminal the composer component draws itself there
+ * (composer-seam.ts), and `composerRows` says how tall it is.
+ *
+ * The shell adds one thing the core does not have yet: a scroll offset.
+ * `renderLines` shows the tail of the Thread; scrolled up, the Thread region
+ * is a window of the same rows further back.
+ */
+
+import {
+  type RecentSession,
+  type Region,
+  type Row,
+  type ThreadUi,
+  makeCtx,
+  renderLines,
+  threadRows,
+} from "../../../../r4-console-core/src/render/index";
+import { type SessionView, turnsOf } from "../../../../r4-console-core/src/view/index";
+import { type DockFace, dockCap, dockFaceRows, dockFooterKeys, placeDock } from "../dock";
+import { activeGlyphOptions } from "../settings/active";
+import { type NavState, toastAt } from "./nav";
+
+export interface ScreenInput {
+  view: SessionView;
+  width: number;
+  height: number;
+  /** The clock (epoch ms): a 1 Hz timer in the app drives it. */
+  now: number;
+  spinnerFrame: number;
+  nav: NavState;
+  /** Rows the composer component takes, as the shell measured it (default
+   * 1). The composer draws itself; the Thread gets what is left. */
+  composerRows?: number;
+  queued: readonly string[];
+  liveTokens?: number;
+  exceptions: readonly string[];
+  /** The dock of lane UX-S3 (`DockController.face`). Given: the dock region
+   * is drawn from it (`../dock/render.ts`) under the dock cap, and the
+   * footer names its keys. Absent: the core draws its own dock. */
+  dock?: DockFace;
+  /** The child Thread on screen (lane UX-S4): the core draws that Task's
+   * turns, the breadcrumb and the read-only composer row. */
+  taskId?: string;
+  /** The Ask whose card the core draws open, when no `dock` is given (the
+   * dock of lane UX-S3 says which card is open itself). */
+  answering?: string;
+  /** The footer keys of the focus (the Tasks list, its verb menu): they win
+   * over the dock's; default: the dock's, else derived from the view. */
+  keys?: readonly string[];
+  /** "Recent in <project>" on the idle screen (lane UX-S5,
+   * `sessions/recent.ts`); the core draws it while the session has no turn. */
+  recent?: readonly RecentSession[];
+}
+
+export type Screen = Record<Region, Row[]>;
+
+/** The smallest screen the shell lays out; a smaller terminal is drawn as this. */
+export const MIN_WIDTH = 20;
+export const MIN_HEIGHT = 4;
+
+function emptyScreen(): Screen {
+  return { header: [], thread: [], live: [], dock: [], composer: [], footer: [] };
+}
+
+/** After a failed turn the core names `. retry · edit · details`. Lane
+ * UX-S4 has the verb menu of a Task (`menu/`, `turnVerbs` for a turn), but
+ * `.` on the composer types a dot and the Thread has no focus of its own
+ * yet, so the footer still names the key that exists. */
+function footerKeys(view: SessionView): { keys?: readonly string[] } {
+  return turnsOf(view).at(-1)?.status === "failed" ? { keys: ["^O details"] } : {};
+}
+
+/** The footer keys of what has the keys: the Tasks list or its menu
+ * (`keys`), else the dock's card, else the view's. */
+function focusKeys(input: ScreenInput): { keys?: readonly string[] } {
+  const keys = input.keys ?? (input.dock ? dockFooterKeys(input.dock) : undefined);
+  return keys ? { keys } : footerKeys(input.view);
+}
+
+/** The rows `renderLines` lays out. It reserves one row for an empty
+ * composer; a composer that is taller takes its extra rows from here. */
+function coreHeight(input: ScreenInput): number {
+  const extra = Math.max(1, input.composerRows ?? 1) - 1;
+  return Math.max(MIN_HEIGHT, Math.max(MIN_HEIGHT, input.height) - extra);
+}
+
+/** The UI state `renderLines` takes, from the shell's own state. */
+export function threadUi(input: ScreenInput): ThreadUi {
+  const toast = toastAt(input.nav, input.now);
+  return {
+    // Lane UX-S7: the ASCII set and the static running mark, when set.
+    ...activeGlyphOptions(),
+    now: input.now,
+    height: coreHeight(input),
+    spinnerFrame: input.spinnerFrame,
+    detail: input.nav.detail,
+    input: "",
+    queued: input.queued,
+    exceptions: input.exceptions,
+    ...focusKeys(input),
+    ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
+    ...(input.answering === undefined ? {} : { answering: input.answering }),
+    ...(input.liveTokens === undefined ? {} : { liveTokens: input.liveTokens }),
+    ...(toast === "" ? {} : { toast }),
+    ...(input.recent === undefined ? {} : { recent: input.recent }),
+  };
+}
+
+function width(input: ScreenInput): number {
+  return Math.max(MIN_WIDTH, input.width);
+}
+
+/** Every row of the Thread, not cut to the screen. */
+function wholeThread(input: ScreenInput): Row[] {
+  const { height: _height, ...ui } = threadUi(input);
+  return threadRows(makeCtx(input.view, width(input), ui));
+}
+
+/** How far up the Thread can scroll: its rows that do not fit the region. */
+export function maxScroll(input: ScreenInput): number {
+  const room = composeScreen({ ...input, nav: { ...input.nav, scroll: 0 } }).thread.length;
+  return Math.max(0, wholeThread(input).length - room);
+}
+
+/** The Thread region `scroll` rows above its tail. */
+function scrolled(input: ScreenInput, room: number): Row[] {
+  const all = wholeThread(input);
+  const end = Math.max(room, all.length - input.nav.scroll);
+  return all.slice(Math.max(0, end - room), end);
+}
+
+/** The dock of lane UX-S3 in place of the core's own: as many rows as the
+ * dock cap allows, and the Thread cut to what is left of the same frame. */
+function withDock(input: ScreenInput, face: DockFace, screen: Screen): void {
+  const ui = threadUi(input);
+  const fixed = screen.header.length + screen.live.length + screen.composer.length + screen.footer.length;
+  const rows = dockFaceRows(face, makeCtx(input.view, width(input), ui), dockCap(ui.height ?? MIN_HEIGHT, fixed));
+  const placed = placeDock({ thread: screen.thread, dock: screen.dock }, wholeThread(input), rows);
+  screen.thread = placed.thread;
+  screen.dock = placed.dock;
+}
+
+export function composeScreen(input: ScreenInput): Screen {
+  const screen = emptyScreen();
+  for (const row of renderLines(input.view, width(input), threadUi(input))) screen[row.region].push(row);
+  if (input.dock) withDock(input, input.dock, screen);
+  if (input.nav.scroll > 0) {
+    const window = scrolled(input, screen.thread.length);
+    if (window.length === screen.thread.length) screen.thread = window;
+  }
+  return screen;
+}
+
+/** The regions top to bottom: the order they are drawn in. */
+export const REGION_ORDER: readonly Region[] = ["header", "thread", "live", "dock", "composer", "footer"];
+
+/** The frame as one list of rows. */
+export function screenRows(screen: Screen): Row[] {
+  return REGION_ORDER.flatMap((region) => screen[region]);
+}

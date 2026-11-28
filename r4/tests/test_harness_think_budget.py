@@ -137,7 +137,7 @@ def _agent(replies: list[Any]) -> tuple[ResearchCompanion, list[tuple[dict, dict
     model = "glm-5.3@rikyu"
     client = SimpleNamespace(_config=SimpleNamespace(model=model), _request=fake_request)
     agent = ResearchCompanion(client, model=model)
-    agent._output_token_limit = lambda _messages: None
+    agent._output_token_limit = lambda *_a, **_k: None
     return agent, calls
 
 
@@ -216,7 +216,7 @@ def test_reasoning_only_stream_is_not_resent_blocking() -> None:
         _request=lambda *_a, **_k: pytest.fail("re-sent the round blocking"),
     )
     agent = ResearchCompanion(client, model=model)
-    agent._output_token_limit = lambda _messages: None
+    agent._output_token_limit = lambda *_a, **_k: None
     streamed, response = agent._agentic_round_response(list(_MESSAGES), _TOOLS, True)
     assert streamed is response
     assert response["choices"][0]["finish_reason"] == "length"

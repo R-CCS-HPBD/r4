@@ -689,3 +689,99 @@ test("/web shows the choice and changes it", async () => {
   assert.equal(webAsks.length, 1);
   assert.deepEqual(bridge.calls.find(([m]) => m === "session.web_access_set")[1], { mode: "allowlist", domains: ["b.org"], source: "prompt" });
 });
+
+test("a tool a Stop cut short ends as cancelled; the preview and its truncation ride along (hunt 42, 43)", async () => {
+  const { host, posts } = makeHost({
+    send_message: (params, bridge) => {
+      bridge.emit("control_event", { type: "tool_call_end", payload: { tool_call_id: "t1", name: "file_read", status: "cancelled", result_preview: "Tool call stopped" } });
+      bridge.emit("control_event", { type: "tool_call_end", payload: { tool_call_id: "t2", name: "file_read", status: "done", result_preview: "x".repeat(2000), result_truncated: true } });
+      return { response: "", cancelled: true, state: { session: SESSION } };
+    },
+  });
+  await host.initialize();
+  await host.send("read it");
+  const cards = posts.filter((p) => p.type === "toolCall");
+  assert.deepEqual(cards.map((c) => [c.toolCallId, c.status]), [["t1", "cancelled"], ["t2", "completed"]]);
+  assert.equal(cards[1].resultPreview.length, 2000);
+  assert.equal(cards[1].resultTruncated, true);
+});
+
+test("a plan accepted with execute_auto moves the mode picker to agent (hunt 44)", async () => {
+  const { host, posts } = makeHost({
+    send_message: () => ({ response: "1. do it", state: { session: { ...SESSION, interaction_mode: "plan", plan_awaiting_confirmation: true } } }),
+    confirm_plan: () => ({ response: "done", state: { session: { ...SESSION, interaction_mode: "autopilot" } } }),
+  });
+  await host.initialize();
+  await host.send("plan it");
+  assert.equal(posts.filter((p) => p.type === "modeChanged").at(-1).mode, "plan");
+  await host.confirmPlan("execute_auto");
+  assert.deepEqual(posts.filter((p) => p.type === "modeChanged").at(-1), { type: "modeChanged", sessionId: "s-1", mode: "agent" });
+});
+
+test("a slash verb that changed the mode moves the picker (hunt 44)", async () => {
+  const { host, posts } = makeHost({
+    dispatch_slash_command: () => ({ handled: true, output: [{ kind: "info", text: "plan mode" }], state: { session: { ...SESSION, interaction_mode: "plan" } } }),
+  });
+  await host.initialize();
+  await host.send("/plan");
+  assert.equal(posts.filter((p) => p.type === "modeChanged").at(-1).mode, "plan");
+});
+
+const INBOX_WAKE = "New messages from other R4 sessions arrived. Read them with session_inbox and act on them as you judge fit.";
+
+async function settle() {
+  for (let i = 0; i < 5; i++) await tick();
+}
+
+// Pin R4_SESSION_BUS_WAKE for one test (undefined = unset) and restore it after,
+// so the wake tests do not depend on the developer's shell.
+function setWakeEnv(t, value) {
+  const prior = process.env.R4_SESSION_BUS_WAKE;
+  if (value === undefined) delete process.env.R4_SESSION_BUS_WAKE;
+  else process.env.R4_SESSION_BUS_WAKE = value;
+  t.after(() => {
+    if (prior === undefined) delete process.env.R4_SESSION_BUS_WAKE;
+    else process.env.R4_SESSION_BUS_WAKE = prior;
+  });
+}
+
+test("a session_inbox row for this session shows a notice and wakes an idle session once (hunt 45)", async (t) => {
+  setWakeEnv(t, undefined);
+  const { host, bridge, posts } = makeHost({ send_message: () => ({ response: "read them", state: { session: SESSION } }) });
+  await host.initialize();
+  posts.length = 0;
+  bridge.emit("session_inbox", { session_id: "s-1", unread: 2, from: ["console-a"], latest: "m-7" });
+  await settle();
+  assert.deepEqual(posts.find((p) => p.type === "notice"), {
+    type: "notice",
+    sessionId: "s-1",
+    key: "session-inbox",
+    text: "✉ 2 unread messages from console-a — the agent reads them with session_inbox",
+  });
+  assert.deepEqual(bridge.calls.filter(([m]) => m === "send_message"), [["send_message", { text: INBOX_WAKE }]]);
+  assert.ok(!posts.some((p) => p.type === "userMessage"), "the wake is not echoed as the user's words");
+  bridge.emit("session_inbox", { session_id: "s-1", unread: 2, from: ["console-a"], latest: "m-7" });
+  await settle();
+  assert.equal(bridge.calls.filter(([m]) => m === "send_message").length, 1, "one wake per arrival");
+});
+
+test("a session_inbox row for another session, or with nothing unread, is dropped (hunt 45)", async () => {
+  const { host, bridge, posts } = makeHost();
+  await host.initialize();
+  posts.length = 0;
+  bridge.emit("session_inbox", { session_id: "other", unread: 1, latest: "m-1" });
+  bridge.emit("session_inbox", { session_id: "s-1", unread: 0, latest: "m-2" });
+  await settle();
+  assert.deepEqual(posts, []);
+  assert.equal(bridge.calls.filter(([m]) => m === "send_message").length, 0);
+});
+
+test("R4_SESSION_BUS_WAKE=0 keeps the notice and skips the wake (hunt 45)", async (t) => {
+  setWakeEnv(t, "0");
+  const { host, bridge, posts } = makeHost();
+  await host.initialize();
+  bridge.emit("session_inbox", { session_id: "s-1", unread: 1, latest: "m-3" });
+  await settle();
+  assert.ok(posts.some((p) => p.type === "notice" && p.key === "session-inbox"));
+  assert.equal(bridge.calls.filter(([m]) => m === "send_message").length, 0);
+});

@@ -1,0 +1,266 @@
+"""Tool call and result pairing for the native ``view_op`` emitter.
+
+A call is announced twice: a control envelope (``tool_call_start``: a
+one-argument summary, often empty) and then the legacy ``tool_call`` event
+(the arguments as a JSON string); both carry ``tool_call_id``. It ends with
+a legacy ``tool_result`` or ``tool_blocked``. So: the first announcement
+adds the block, the second fills the primary argument, and the legacy end
+line closes it. A line without a call id pairs with the oldest open call of
+the same tool name.
+
+Port of ``packages/r4-console-core/src/project/tools.ts`` (lane UX-V1,
+task v1-01).
+"""
+
+from __future__ import annotations
+
+import json
+
+from r4.companion.ui.view_ops_state import (
+    OpenTool,
+    Projection,
+    Rec,
+    Thread,
+    block_id,
+    count,
+    emit,
+    find_tool,
+    first_line,
+    js_keys,
+    js_length,
+    rec,
+    text,
+)
+from r4.companion.ui.view_ops_turn import end_text, end_thinking, ensure_turn
+
+_PRIMARY_KEYS = (
+    "command",
+    "code",
+    "pattern",
+    "query",
+    "q",
+    "url",
+    "path",
+    "file_path",
+    "task",
+    "question",
+)
+_WRITE_TOOLS = {"file_write", "file_edit", "apply_patch"}
+_FIGURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".pdf", ".webp")
+_FAILED_STATUSES = {"error", "failed", "fail"}
+
+
+def _arguments_of(raw_arguments: object) -> object:
+    """The decoded arguments: a JSON string parsed, anything else as is."""
+    if not isinstance(raw_arguments, str):
+        return raw_arguments
+    try:
+        return json.loads(raw_arguments)
+    except ValueError:
+        return {}
+
+
+def _values_of(args: object) -> list[object]:
+    """``Object.values(args)`` for an object (JS key order) or an array."""
+    if isinstance(args, dict):
+        return [args[key] for key in js_keys(args)]
+    return list(args) if isinstance(args, list) else []
+
+
+def _stands_elsewhere(name: str) -> bool:
+    return name == "ask_user" or name.endswith("agent_spawn")
+
+
+def _add_tool_block(p: Projection, thread: Thread, at: int, tool: OpenTool) -> None:
+    turn_id = ensure_turn(p, thread, at)
+    tool.block_id = f"{turn_id}:tool:{tool.call_id}" if tool.call_id else block_id(thread, "tool")
+    tool.shown = True
+    block = {
+        "id": tool.block_id,
+        "turnId": turn_id,
+        "kind": "tool",
+        "tool": {"name": tool.name, "primaryArg": tool.primary_arg},
+    }
+    emit(p, at, "block.add", {"block": block})
+
+
+def _refill_arg(p: Projection, at: int, tool: OpenTool, primary_arg: str) -> None:
+    if primary_arg == "" or primary_arg == tool.primary_arg:
+        return
+    tool.primary_arg = primary_arg
+    if not tool.shown:
+        return
+    patch = {"tool": {"name": tool.name, "primaryArg": primary_arg}}
+    emit(p, at, "block.patch", {"blockId": tool.block_id, "patch": patch})
+
+
+def _take_tool(p: Projection, thread: Thread, at: int, data: Rec, must_show: bool) -> OpenTool:
+    call_id = text(data.get("tool_call_id"))
+    name = text(data.get("name"))
+    index = find_tool(thread, call_id, name)
+    if index >= 0:
+        tool = thread.tools.pop(index)
+    else:
+        tool = OpenTool(block_id="", call_id=call_id, name=name, primary_arg="", shown=False)
+    hidden = index >= 0 and not must_show and _stands_elsewhere(name)
+    if not tool.shown and not hidden:
+        _add_tool_block(p, thread, at, tool)
+    return tool
+
+
+def _strip_prefix(line: str, prefix: str) -> str:
+    return line[len(prefix) :].strip() if line.startswith(prefix) else line
+
+
+def _artifact_kind(path: str) -> str:
+    return "figure" if path.lower().endswith(_FIGURE_SUFFIXES) else "file"
+
+
+def _register_write(p: Projection, thread: Thread, at: int, tool: OpenTool) -> None:
+    if tool.name.strip().lower() not in _WRITE_TOOLS or tool.primary_arg == "":
+        return
+    produced_by: Rec = {"turnId": thread.turn_id}
+    if thread.task_id:
+        produced_by["taskId"] = thread.task_id
+    artifact = {
+        "id": f"file:{tool.primary_arg}",
+        "kind": _artifact_kind(tool.primary_arg),
+        "title": tool.primary_arg,
+        "ref": tool.primary_arg,
+        "producedBy": produced_by,
+    }
+    emit(p, at, "artifact.add", {"artifact": artifact})
+
+
+def _close_ok(p: Projection, thread: Thread, at: int, tool: OpenTool, data: Rec) -> None:
+    result = text(data.get("result"))
+    tool_fields: Rec = {
+        "name": tool.name,
+        "primaryArg": tool.primary_arg,
+        "resultSize": result_size_of(result, count(data.get("result_chars"))),
+    }
+    if data.get("result_truncated") is True:
+        tool_fields["truncated"] = True
+    patch = {"tool": tool_fields, "body": result}
+    emit(p, at, "block.close", {"blockId": tool.block_id, "state": "ok", "patch": patch})
+    _register_write(p, thread, at, tool)
+
+
+def _close_failed(p: Projection, at: int, tool: OpenTool, data: Rec, message: str) -> None:
+    summary = _strip_prefix(first_line(message), f"Error executing {tool.name}:")
+    patch = {"summary": summary, "body": text(data.get("result")), "error": {"kind": "tool"}}
+    emit(p, at, "block.close", {"blockId": tool.block_id, "state": "failed", "patch": patch})
+
+
+def primary_arg_of(raw_arguments: object) -> str:
+    """The primary argument of a call, from the ``arguments`` of the legacy
+    ``tool_call`` event (a JSON string, or already an object): the first line
+    of the first non-empty string among the keys ``command, code, pattern,
+    query, q, url, path, file_path, task, question`` (in that order), else of
+    the first non-empty string value in JS order (``Object.values``: an
+    object's array-index keys first; an array's items). ``""`` when there is
+    none or the JSON is broken. A JSON string or number has no value here
+    (``Object.values`` of a JS string would give its characters)."""
+    args = _arguments_of(raw_arguments)
+    named = [rec(args).get(key) for key in _PRIMARY_KEYS]
+    for value in [*named, *_values_of(args)]:
+        if isinstance(value, str) and value:
+            return first_line(value)
+    return ""
+
+
+def result_size_of(result: str, chars: float) -> str:
+    """``40 lines``, or ``9 chars`` for a one-line result. Trailing newlines
+    do not count as lines. ``chars`` is the size of the full result when the
+    wire names it (``result_chars``); 0 means the JS ``result.length``
+    (UTF-16 units: an emoji counts 2). A whole float prints without
+    ``.0``, as JS prints it."""
+    lines = len(result.rstrip("\n").split("\n"))
+    if lines > 1:
+        return f"{lines} lines"
+    size = chars or js_length(result)
+    shown = int(size) if float(size).is_integer() else size
+    return f"{shown} chars"
+
+
+def tool_start(
+    p: Projection, thread: Thread, at: int, call_id: str, name: str, primary_arg: str
+) -> None:
+    """A call was announced (either line). Idempotent by call id.
+
+    A known call id only refills the primary argument: when the new one is
+    not empty and differs, the tool remembers it and, if it has a block,
+    ``block.patch`` with ``patch: {"tool": {"name", "primaryArg"}}``.
+
+    A new call (or one with an empty call id): make sure a turn is open,
+    close the open thinking block, then the open text block, append the
+    :class:`OpenTool` to ``thread.tools``, and add its block unless the tool
+    is ``ask_user`` or its name ends with ``agent_spawn`` (then ``shown``
+    stays False and ``block_id`` ``""``). The block is ``block.add`` with
+    ``{"id", "turnId", "kind": "tool", "tool": {"name", "primaryArg"}}``; its
+    id is ``<turnId>:tool:<callId>``, or ``block_id(thread, "tool")`` when
+    the call id is empty.
+    """
+    index = find_tool(thread, call_id, name) if call_id else -1
+    if index >= 0:
+        _refill_arg(p, at, thread.tools[index], primary_arg)
+        return
+    ensure_turn(p, thread, at)
+    end_thinking(p, thread, at)
+    end_text(p, thread, at)
+    tool = OpenTool(block_id="", call_id=call_id, name=name, primary_arg=primary_arg, shown=False)
+    thread.tools.append(tool)
+    if not _stands_elsewhere(name):
+        _add_tool_block(p, thread, at, tool)
+
+
+def tool_result(p: Projection, thread: Thread, at: int, data: Rec, message: str) -> None:
+    """Legacy ``tool_result``: the call ended.
+
+    The call is found by ``data["tool_call_id"]``, or with no id by
+    ``data["name"]`` (the oldest open one), and leaves ``thread.tools``. A
+    result with no announced call gets a tool block now (empty primary
+    argument). ``data["status"]``:
+
+    * ``error``, ``failed`` or ``fail``: ``block.close`` ``failed`` with
+      ``patch: {"summary", "body", "error": {"kind": "tool"}}``. The summary
+      is the first line of ``message`` without a leading
+      ``Error executing <name>:``, stripped; the body is ``data["result"]``.
+      A failed call is never hidden: an ``ask_user`` or ``*agent_spawn``
+      call gets its block first.
+    * ``cancelled``: ``block.close`` ``stopped``, no patch.
+    * anything else: ``block.close`` ``ok`` with ``patch: {"tool": {"name",
+      "primaryArg", "resultSize"}, "body": result}``; ``truncated: True`` in
+      the tool when ``data["result_truncated"] is True``. ``resultSize`` is
+      ``result_size_of(result, data["result_chars"])``. Then, for a tool
+      named ``file_write``, ``file_edit`` or ``apply_patch`` (name stripped,
+      lower case) with a primary argument: ``artifact.add`` with
+      ``{"id": "file:<path>", "kind", "title": path, "ref": path,
+      "producedBy": {"turnId"}}`` (plus ``taskId`` on a sub-agent's thread);
+      ``kind`` is ``figure`` for a path ending in ``.png .jpg .jpeg .gif
+      .svg .pdf .webp`` (any case), else ``file``.
+
+    A known call that stands elsewhere and did not fail emits nothing.
+    """
+    failed = text(data.get("status")) in _FAILED_STATUSES
+    tool = _take_tool(p, thread, at, data, failed)
+    if not tool.shown:
+        return
+    if failed:
+        _close_failed(p, at, tool, data, message)
+    elif data.get("status") == "cancelled":
+        emit(p, at, "block.close", {"blockId": tool.block_id, "state": "stopped"})
+    else:
+        _close_ok(p, thread, at, tool, data)
+
+
+def tool_blocked(p: Projection, thread: Thread, at: int, data: Rec, message: str) -> None:
+    """Legacy ``tool_blocked``: policy refused the call; it has no result
+    event. The call is taken as in :func:`tool_result` and always has a
+    block. ``block.close`` ``blocked`` with ``patch: {"summary", "error":
+    {"kind": "policy"}}``; the summary is the first line of ``message``
+    without a leading ``Tool <name>``, stripped."""
+    tool = _take_tool(p, thread, at, data, True)
+    summary = _strip_prefix(first_line(message), f"Tool {tool.name}")
+    patch = {"summary": summary, "error": {"kind": "policy"}}
+    emit(p, at, "block.close", {"blockId": tool.block_id, "state": "blocked", "patch": patch})

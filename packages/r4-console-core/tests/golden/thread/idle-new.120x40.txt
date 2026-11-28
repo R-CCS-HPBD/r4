@@ -1,0 +1,40 @@
+ example · new session                                                                                              idle
+   R4 · glm-5.3 via rccs
+   Type to chat · / commands · ^K sessions · ^T tasks · ? keys
+
+   Recent in example
+     ✓ fit residuals          6.7s · 5 tools                                                     2h ago
+     ◦ night-session compare  loop 3/10, sleeping until 02:00
+     ✗ yield eval             failed: model timeout                                              4d ago
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ › Message R4…
+ glm-5.3 · chat · ctx 0%                                                                            ^K sessions · ? help

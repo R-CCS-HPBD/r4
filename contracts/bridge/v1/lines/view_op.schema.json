@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/bridge/v1/lines/view_op.schema.json",
+  "title": "view_op",
+  "description": "A one-way line of the companion bridge's JSONL wire (lane UX-V1, 2026-11-26): one op of the console view contract, written by the bridge beside its existing lines when R4_BRIDGE_VIEW_OPS=1. The line has no `id`, so a client that does not know it treats it as an unmatched line and drops it. The ops of one bridge process are one stream: `seq` counts per session id from 1 and a session that is loaded again keeps counting; a client that starts a new bridge process expects a snapshot first. Written by hand; it lives in `lines/` because every file directly under contracts/bridge/v1/ is a generated RPC result schema.",
+  "x-bridge-protocol": 1,
+  "type": "object",
+  "properties": {
+    "view_op": {
+      "description": "One ViewOp: { v: 1, sid, seq, at, op, ... }.",
+      "$ref": "https://r4.dev/contracts/view/v1/view.schema.json"
+    }
+  },
+  "required": [
+    "view_op"
+  ],
+  "additionalProperties": false
+}

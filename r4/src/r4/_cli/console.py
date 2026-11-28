@@ -18,7 +18,9 @@ import shutil
 import subprocess
 import sys
 from argparse import ArgumentParser, Namespace
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from .base import CommandHandler
 from .registry import command
@@ -190,6 +192,29 @@ def launch_notes(target: Path | None, reason: str) -> list[str]:
     return []
 
 
+# The console's shells (UI overhaul plan 2026-11-24, UI-D1): ``classic`` is
+# the default; ``next`` is the rewrite in packages/r4-tui-v3/src/shell2.
+# The TUI's own list is src/shell2/state/flag.ts.
+CONSOLE_SHELLS = ("classic", "next")
+
+# Accessibility switches (UI overhaul plan, lane UX-S7), passed on to the
+# TUI as given; the TUI's list is src/shell2/settings/types.ts A11Y_FLAGS.
+# NO_COLOR and the R4_TUI_* variables reach it through the environment.
+A11Y_FLAGS = ("--plain", "--no-color", "--ascii", "--reduced-motion", "--no-mouse")
+_A11Y_HELP = {
+    "--plain": "Print the session as plain lines: no full screen, no spinner (for screen readers)",
+    "--no-color": "No colour of its own (same as NO_COLOR); ASCII state glyphs",
+    "--ascii": "ASCII state glyphs (* ? + x ! # o)",
+    "--reduced-motion": "A static mark in place of the spinner",
+    "--no-mouse": "Leave the mouse to the terminal (native selection)",
+}
+
+
+def a11y_argv(args: Namespace) -> list[str]:
+    """The accessibility switches ``args`` holds, in ``A11Y_FLAGS`` order."""
+    return [flag for flag in A11Y_FLAGS if getattr(args, flag[2:].replace("-", "_"), False)]
+
+
 @command
 class ConsoleCommand(CommandHandler):
     """``r4 console`` — Research Operations Console (v3)."""
@@ -220,6 +245,17 @@ class ConsoleCommand(CommandHandler):
             action="store_true",
             help="Start fresh — skip the tab-layout auto-resume (A1)",
         )
+        p.add_argument(
+            "--shell",
+            choices=CONSOLE_SHELLS,
+            default=None,
+            help=(
+                "Console shell: classic (default) or next, the rewritten shell "
+                "(a preview: chat only so far). R4_TUI_SHELL sets the same."
+            ),
+        )
+        for flag in A11Y_FLAGS:
+            p.add_argument(flag, action="store_true", help=_A11Y_HELP[flag])
         return p
 
     def handle(self, args: Namespace) -> int:
@@ -233,25 +269,47 @@ def console_available() -> bool:
     return _console_package_dir() is not None and _find_bun() is not None
 
 
-def _tui_argv(head: list[str], *, demo: bool, fresh: bool) -> list[str]:
-    """Launch argv for both TUI lanes (binary + dev source)."""
+def _tui_argv(
+    head: list[str],
+    *,
+    demo: bool,
+    fresh: bool,
+    shell: str | None = None,
+    a11y: Sequence[str] = (),
+) -> list[str]:
+    """Launch argv for both TUI lanes (binary + dev source).
+
+    ``shell`` is ``r4 console --shell``: passed on only when given, so
+    ``R4_TUI_SHELL`` in the environment still decides without it.
+    ``a11y`` are the accessibility switches, appended as given.
+    """
     argv = list(head)
     if demo:
         argv.append("--demo")
     if fresh:
         argv.append("--fresh")
+    if shell:
+        argv.extend(["--shell", shell])
+    argv.extend(a11y)
     return argv
 
 
 def _launch_binary(
-    binary: Path, *, demo: bool, fresh: bool = False, backend: str, env: dict
+    binary: Path,
+    *,
+    demo: bool,
+    fresh: bool = False,
+    shell: str | None = None,
+    a11y: Sequence[str] = (),
+    backend: str,
+    env: dict[str, str],
 ) -> int:
     """Launch the compiled single-file TUI binary in the user's CWD.
 
     Never spawn from the package dir: its bunfig.toml preload references
     modules that do not exist inside a compiled binary.
     """
-    argv = _tui_argv([str(binary)], demo=demo, fresh=fresh)
+    argv = _tui_argv([str(binary)], demo=demo, fresh=fresh, shell=shell, a11y=a11y)
     print(f"Starting Console v3 ({backend}) via {binary} …", file=sys.stderr)
     proc: subprocess.Popen[bytes] | None = None
     try:
@@ -273,7 +331,15 @@ def _launch_binary(
         return 1
 
 
-def _launch_dev_source(*, demo: bool, fresh: bool = False, backend: str, env: dict) -> int:
+def _launch_dev_source(
+    *,
+    demo: bool,
+    fresh: bool = False,
+    shell: str | None = None,
+    a11y: Sequence[str] = (),
+    backend: str,
+    env: dict[str, str],
+) -> int:
     """Fallback: run the TUI from a repo checkout via bun."""
     pkg = _console_package_dir()
     if pkg is None:
@@ -306,6 +372,8 @@ def _launch_dev_source(*, demo: bool, fresh: bool = False, backend: str, env: di
         [bun, "--preload", "@opentui/solid/preload", "src/cli.tsx"],
         demo=demo,
         fresh=fresh,
+        shell=shell,
+        a11y=a11y,
     )
 
     print(f"Starting Console v3 ({backend}) from {pkg} …", file=sys.stderr)
@@ -328,10 +396,8 @@ def _launch_dev_source(*, demo: bool, fresh: bool = False, backend: str, env: di
         return 1
 
 
-def cmd_console(args: Namespace) -> int:
-    demo = bool(getattr(args, "demo", False) or getattr(args, "offline", False))
-    fresh = bool(getattr(args, "fresh", False))
-    backend = "offline" if demo else (getattr(args, "backend", None) or "cli")
+def _console_env(args: Namespace, *, demo: bool, backend: str) -> dict[str, str]:
+    """The TUI's environment: backend, interpreter, workspace root, source."""
     env = os.environ.copy()
     env["R4_TUI_BACKEND"] = backend
     env["R4_TUI_PYTHON"] = sys.executable
@@ -346,10 +412,26 @@ def cmd_console(args: Namespace) -> int:
     # explicit R4_SOURCE applies even when R4_GATEWAY_URL is exported.
     if getattr(args, "source", None):
         env["R4_SOURCE"] = args.source
+    return env
+
+
+def cmd_console(args: Namespace) -> int:
+    demo = bool(getattr(args, "demo", False) or getattr(args, "offline", False))
+    fresh = bool(getattr(args, "fresh", False))
+    # Only a given --shell reaches the launcher: without it the TUI reads
+    # R4_TUI_SHELL itself and the launch call is what it was.
+    shell = getattr(args, "shell", None)
+    chosen: dict[str, Any] = {"shell": shell} if shell else {}
+    # The accessibility switches, also only when given (lane UX-S7).
+    a11y = a11y_argv(args)
+    if a11y:
+        chosen["a11y"] = a11y
+    backend = "offline" if demo else (getattr(args, "backend", None) or "cli")
+    env = _console_env(args, demo=demo, backend=backend)
 
     kind, target, reason = plan_console_launch()
     for note in launch_notes(target, reason):
         print(f"r4: {note}", file=sys.stderr)
     if kind == "binary" and target is not None:
-        return _launch_binary(target, demo=demo, fresh=fresh, backend=backend, env=env)
-    return _launch_dev_source(demo=demo, fresh=fresh, backend=backend, env=env)
+        return _launch_binary(target, demo=demo, fresh=fresh, backend=backend, env=env, **chosen)
+    return _launch_dev_source(demo=demo, fresh=fresh, backend=backend, env=env, **chosen)

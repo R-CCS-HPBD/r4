@@ -107,9 +107,10 @@ except (ValueError, KeyError, TypeError):
 }
 
 # What the stack's project may use, as the server's row says, and how to
-# narrow it. The institutional list here is always the packaged one (RIKEN's
-# Rikyu): compose passes no UMRS_INSTITUTIONAL_PROVIDER_HOSTS to umrs, and
-# register never runs `r4 login`, which is how r4 learns a site's list.
+# narrow it. compose passes UMRS_INSTITUTIONAL_PROVIDER_HOSTS to umrs
+# (compose.yaml; since 2026-11-22), default RIKEN's Rikyu, empty = none; the
+# note names Rikyu, which is right for that default only. register never
+# runs `r4 login`, which is how r4 learns a site's list (corrected 2026-11-23).
 # Args: r4 project data-class owner user.
 project_class_note() {
   local r4="$1" project="$2" klass="$3" owner="$4" user="$5"
@@ -152,8 +153,8 @@ cmd_register() {
   # ADR-062 amendment D-4 (2026-10-15): this deployment's NEW project rows
   # take data_class=non_sensitive (UMRS_PROJECT_DEFAULT_DATA_CLASS in
   # compose.yaml), so commercial providers' keys are allowed for them;
-  # institutional providers (here always the packaged list: Rikyu) and
-  # models on this machine serve sensitive projects too. The row is made first (a
+  # institutional providers (UMRS_INSTITUTIONAL_PROVIDER_HOSTS, default
+  # Rikyu) and models on this machine serve sensitive projects too. The row is made first (a
   # one-day token, the same user and project), then its class is said from
   # what the server answered, with the narrowing command for that project.
   row="$(mint_client_token "$user" "$project" 1 | ensure_stack_project "$project")" \

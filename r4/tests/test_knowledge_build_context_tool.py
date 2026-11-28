@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from r4.companion.knowledge_tools import build_knowledge_tools
 
@@ -86,7 +86,12 @@ class TestGates:
     def test_projectless_refused(self) -> None:
         client = _client_with_mode("open")
         client.config.project_id = None
-        out = json.loads(_tool(client)["execute"](content="c", title="t"))
+        # The tool falls back to the process-wide project registry; pin it
+        # empty so a project another test selected cannot leak in (CI order).
+        empty = MagicMock()
+        empty.get_current.return_value = None
+        with patch("r4.project.get_project_manager", return_value=empty):
+            out = json.loads(_tool(client)["execute"](content="c", title="t"))
         assert out["code"] == "project_missing"
 
     def test_oversize_refused(self) -> None:

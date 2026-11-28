@@ -208,13 +208,41 @@ def _list(client, args) -> int:
     return 0
 
 
+def _origin_label(row: dict[str, object]) -> str:
+    """DEC-D39 (S-D39a): where an imported catalog came from, for ``show``.
+
+    ``row`` is the catalog row the server returned. Returns:
+
+    - ``""`` when ``row.get("origin_catalog_id")`` is missing, None or ""
+      (the catalog was made on this installation);
+    - ``"origin=<origin_catalog_id>"`` when the fingerprint is missing,
+      None or "";
+    - ``"origin=<origin_catalog_id> from <origin_fingerprint>"`` otherwise.
+
+    Values are printed as given (``str(value)``), never looked up.
+    """
+    origin = row.get("origin_catalog_id")
+    if not origin:
+        return ""
+    fingerprint = row.get("origin_fingerprint")
+    if not fingerprint:
+        return f"origin={origin}"
+    return f"origin={origin} from {fingerprint}"
+
+
 def _show(client, args) -> int:
     row = client.get_scientific_catalog(args.catalog_id)
+    human = (
+        f"{row.get('catalog_id')}  {row.get('project_id')}/{row.get('name')} "
+        f"v{row.get('version')}  status={row.get('status')}"
+    )
+    label = _origin_label(row)
+    if label:
+        human = f"{human}  {label}"
     _emit(
         row,
         args.as_json,
-        f"{row.get('catalog_id')}  {row.get('project_id')}/{row.get('name')} "
-        f"v{row.get('version')}  status={row.get('status')}",
+        human,
     )
     return 0
 

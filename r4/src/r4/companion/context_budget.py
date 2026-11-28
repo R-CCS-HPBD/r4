@@ -78,11 +78,17 @@ def retrieval_profile(
 
 
 def effective_context_budget(raw_limit: int) -> int:
-    """Convert a model's max context into a safe companion budget."""
+    """Convert a model's max context into a safe companion budget.
+
+    90% of the window less the extra headroom, which is at most a quarter of
+    that: a window up to ~18k keeps a usable budget below the window (hunt
+    #23, 2026-11-23: the old 4,096 floor made an 8k window's budget equal the
+    reply reserve, and a 4k window's equal the whole window).
+    """
     if raw_limit <= 0:
         return DEFAULT_MAX_TOKENS
     scaled = int(raw_limit * CONTEXT_LIMIT_HEADROOM_RATIO)
-    return max(4_096, scaled - EXTRA_HEADROOM_TOKENS)
+    return scaled - min(EXTRA_HEADROOM_TOKENS, scaled // 4)
 
 
 def _positive_int(value: Any) -> int | None:

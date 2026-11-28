@@ -52,7 +52,7 @@ class TestWorkflowClient:
         workflow_dir = tmp_path / "ct-analysis"
         workflow_dir.mkdir()
         (workflow_dir / "workflow.json").write_text(
-            '{"name": "ct-analysis", "version": "1.0", '
+            '{"name": "ct-analysis", "version": "1.0.0", '
             '"description": "Segments CT slices.", '
             '"source": {"type": "local_path", "path": "."}, '
             '"steps": [{"name": "s1", "entrypoint": "steps:StepOne", "depends_on": []}]}',

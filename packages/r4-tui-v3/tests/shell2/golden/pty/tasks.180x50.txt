@@ -1,0 +1,50 @@
+ fixture session                                                                                                                                                                idle
+   R4 · fixture-model via local                                                                                                         │ Tasks                       type to filter
+   Type to chat · / commands · ^K sessions · ^T tasks · ? keys                                                                          │ RUNNING (1)
+                                                                                                                                        │   ▶ fx-residual-team ◦ 0/3 queued       #s
+                                                                                                                                        │     ⤷ pm ◦ plan the residual study
+                                                                                                                                        │     ⤷ se ◦ watch the fit job
+                                                                                                                                        │     ⤷ pg ◦ write the per-station fit
+                                                                                                                                        │     ⤷ cd ◦ lint the fit module
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+                                                                                                                                        │
+ › Message R4…                                                                                                                          │
+ fixture-model · chat · ctx 0%                                                                                                                                  ^K sessions · ? help

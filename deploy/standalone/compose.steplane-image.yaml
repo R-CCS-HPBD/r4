@@ -1,0 +1,15 @@
+# Stand-alone — the platform step image on profile P1 (S-D64-3).
+#
+# standalone.sh adds this overlay unless STANDALONE_HPC=1 (lib/steplane.sh
+# step_lane_env). The step image is the image umrs runs (pulled or built),
+# already in the host's store: the staged lane runs --pull=never.
+#
+# It is an overlay, not a line in compose.yaml, because of profile P2: there
+# site.hpc.yaml names the CLUSTER's platform step image (step_executor.image,
+# which the HPC lane needs), and UMRS reads a site value only where the
+# environment does not already set it (ADR-008). A UMRS_STEP_IMAGE in
+# compose.yaml, even an empty one, would replace it with this host's image.
+services:
+  umrs:
+    environment:
+      UMRS_STEP_IMAGE: ${STANDALONE_STEP_IMAGE:?set by standalone.sh}

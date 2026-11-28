@@ -275,9 +275,16 @@ port_holder() {
   for engine in docker podman; do
     command -v "$engine" >/dev/null 2>&1 || continue
     name="$("$engine" ps --format '{{.Names}}\t{{.Ports}}' 2>/dev/null | port_owner "$1" || true)"
-    [[ -n "$name" ]] && { printf '%s %s' "$engine" "$name"; return 0; }
+    [[ -n "$name" ]] && { printf '%s %s' "$(engine_behind "$engine")" "$name"; return 0; }
   done
   return 0
+}
+
+# The engine a CLI drives: a `docker` that is podman underneath (podman-docker,
+# or a docker CLI on the podman machine socket) is podman, as detect_engine
+# reads it; otherwise that stack's own containers look like another engine's.
+engine_behind() {
+  if [[ "$1" == docker ]] && docker_is_podman; then printf 'podman'; else printf '%s' "$1"; fi
 }
 
 # Whether HOLDER ("<engine> <container>") is this stack under ENGINE.

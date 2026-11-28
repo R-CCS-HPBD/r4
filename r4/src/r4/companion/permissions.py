@@ -9,6 +9,7 @@ Permission modes:
 
 from __future__ import annotations
 
+import codecs
 import contextvars
 import enum
 import hashlib
@@ -23,7 +24,12 @@ from typing import Any, Callable, Iterable
 from r4_contracts.team_engine.plan import GATE_TOOL, TEAM_AGENT_DENY
 
 from . import agent_workspace
-from .permission_rules import RuleSet, dangerous_path_reason
+from .permission_rules import (
+    MCP_INVOKE,
+    RuleSet,
+    dangerous_path_reason,
+    prefix_miss_reason,
+)
 from .taint import TaintRegistry
 from .team_plan_tools import RUN_ARGUMENTS, describe_run_call
 
@@ -133,6 +139,8 @@ SAFE_TOOLS: frozenset[str] = frozenset(
         "workflow_list",
         "workflow_describe",
         "workflow_status",
+        # ADR-105 D-6 (S6a): lists the caller's own executions; a read.
+        "workflow_executions",
         "workflow_results",
         "workflow_wait",
         # Multi-HPC (2026-10-24): the site inventory reads and changes
@@ -172,6 +180,8 @@ SAFE_TOOLS: frozenset[str] = frozenset(
         "job_wait_any",
         # ADR-105 S3: a plan is a UMRS computation that stores nothing.
         "workflow_plan",
+        # ADR-105 S7 (D-10): a job's receipt is references read from UMRS.
+        "job_receipt",
     }
 )
 
@@ -312,10 +322,23 @@ _PERMISSION_NOTES: contextvars.ContextVar[tuple[str, ...]] = contextvars.Context
 )
 
 
-def note_permission(text: str) -> None:
-    """Record one note for the call being checked now."""
-    logger.info("autopilot: %s", text)
-    _PERMISSION_NOTES.set((*_PERMISSION_NOTES.get(), text))
+RULE_NOTE_PREFIX = "[rule] "
+
+
+def note_permission(text: str, *, kind: str = "autopilot") -> None:
+    """Record one note for the call being checked now. ``kind="rule"`` marks
+    a note about a user/project allow rule, which holds in every mode: it is
+    stored with ``[rule] `` so no surface labels it ``[autopilot]``
+    (re-verification 2026-11-23)."""
+    logger.info("%s: %s", kind, text)
+    note = f"{RULE_NOTE_PREFIX}{text}" if kind == "rule" else text
+    _PERMISSION_NOTES.set((*_PERMISSION_NOTES.get(), note))
+
+
+def labelled_permission_note(note: str) -> str:
+    """The note as a transcript line: ``[rule] …`` as stored, any other note
+    is autopilot's (``[autopilot] …``)."""
+    return note if note.startswith(RULE_NOTE_PREFIX) else f"[autopilot] {note}"
 
 
 def take_permission_notes() -> tuple[str, ...]:
@@ -418,13 +441,15 @@ _SHELL_NEVER_AUTO_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         # Glob-shaped dotfiles: any filename token starting with a literal '.'
         # immediately followed by glob metachars (`cat .env*`, `cat ~/.ss*/id_*`,
         # `head .en?` — a regex-only fence otherwise never sees the expansion).
-        r"(^|[/\s])\.\w*[*?]+",
+        # A bracket class counts too (`~/.ss[!x]`; review of item 9,
+        # 2026-11-23: plain classes are also expanded, see _flat_spellings).
+        r"(^|[/\s])\.\w*[*?\[]+",
         # Wildcards inside credential-directory paths (`cre?entials` under
         # .aws, so the credential-path axis itself can't be globbed past).
         # Leading dot is REQUIRED: bare `config/` (`cat config/*.yaml`,
         # `ls config/*`) matches some real directory in almost every repo
         # and would falsely escalate to never_auto (post-review rule 9).
-        r"\.(aws|ssh|config|netrc|s3cfg|gitconfig)/[^\s]*[*?]",
+        r"\.(aws|ssh|config|netrc|s3cfg|gitconfig)/[^\s]*[*?\[]",
         r"\bkeyring\b",
         r"\bdotenv_values?\b",
         # The marker that makes the r4 CLI and client refuse the person's acts
@@ -612,6 +637,85 @@ def _normalize_wrapper(command: str) -> str:
     return command
 
 
+# Read on the command with every quote and backslash removed: bash joins
+# ``~/.ss''h`` and ``cred''entials`` back into the real path, so an empty
+# quote pair must not hide a credential path (harness bug hunt item 9).
+_FLAT_FENCE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    _SHELL_NEVER_AUTO_FLAT_PATTERNS + _CREDENTIAL_PATH_PATTERNS
+)
+
+# Shell expansions that spell a credential path without naming it (review of
+# item 9, 2026-11-23): an ANSI-C string (``$'\x73'``), a locale string
+# (``$""``), a parameter expansion (``${UNSET}``, ``$X\sh``), a brace list
+# (``{s,}``) or character range (``{h..h}``) and a bracket class (``[h]``).
+# Each is rewritten the way bash may expand it, and every spelling is read.
+_ANSI_C_RE = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
+_EMPTY_EXPANSION_RE = re.compile(r"\$\{[^}]*\}|\$\w*(?=[\"'\\])")
+_ALTERNATIVES_RE = re.compile(r"\{([^{}\s]*,[^{}\s]*)\}|\{(\w)\.\.(\w)\}|\[([^\]\s!^]+)\]")
+_CLASS_PART_RE = re.compile(r"(.)-(.)|(.)", re.S)
+#: More spellings than this ask instead of being read one by one.
+_MAX_SPELLINGS = 256
+
+
+def _flat_spellings(command: str) -> list[str] | None:
+    """The quote-free spellings of ``command`` (as written, and with its
+    expansions rewritten and brace / bracket alternatives expanded); None
+    when there are more than :data:`_MAX_SPELLINGS`."""
+    rewritten = _EMPTY_EXPANSION_RE.sub("", _ANSI_C_RE.sub(_ansi_c_text, command))
+    expanded = _expand_alternatives(_FLATTEN_RE.sub("", rewritten))
+    if expanded is None:
+        return None
+    return [_FLATTEN_RE.sub("", command), *expanded]
+
+
+def _ansi_c_text(match: re.Match[str]) -> str:
+    """The text a ``$'…'`` string stands for (its escapes decoded)."""
+    try:
+        return codecs.decode(match.group(1), "unicode_escape")
+    except (UnicodeError, ValueError):
+        return match.group(1)
+
+
+def _expand_alternatives(text: str) -> list[str] | None:
+    """Every spelling of ``text`` with its brace lists, character ranges
+    and bracket classes expanded; None past :data:`_MAX_SPELLINGS`."""
+    done: list[str] = []
+    pending = [text]
+    while pending:
+        current = pending.pop()
+        match = _ALTERNATIVES_RE.search(current)
+        if match is None:
+            done.append(current)
+            continue
+        head, tail = current[: match.start()], current[match.end() :]
+        pending.extend(head + choice + tail for choice in _alternatives(match))
+        if len(pending) + len(done) > _MAX_SPELLINGS:
+            return None
+    return done
+
+
+def _alternatives(match: re.Match[str]) -> list[str]:
+    """The words one brace list, character range or bracket class may
+    stand for."""
+    listed, low, high, chars = match.groups()
+    if listed is not None:
+        return listed.split(",")
+    if low is not None:
+        start, end = sorted((ord(low), ord(high)))
+        return [chr(code) for code in range(start, end + 1)]
+    return _class_chars(chars)
+
+
+def _class_chars(body: str) -> list[str]:
+    """The characters a bracket class lists (``a-c`` ranges expanded)."""
+    chars: set[str] = set()
+    for part in _CLASS_PART_RE.finditer(body):
+        low, high, single = part.groups()
+        start, end = (ord(single), ord(single)) if single else sorted((ord(low), ord(high)))
+        chars.update(chr(code) for code in range(start, end + 1))
+    return sorted(chars)
+
+
 _COMMAND_FENCE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     tuple((pattern, "never_auto") for pattern in _SHELL_NEVER_AUTO_PATTERNS)
     + tuple((pattern, "never_auto") for pattern in _CREDENTIAL_PATH_PATTERNS)
@@ -645,15 +749,20 @@ def _shell_command_fence(tool_name: str, arguments: dict) -> str | None:
         return None
     if _WRAPPER_UNSCANNABLE_RE.search(command):
         return "never_auto"
-    return _scan_command(_normalize_wrapper(command))
+    return _scan_command(command)
 
 
-def _scan_command(command: str) -> str | None:
-    """The fence label of a normalized command: the flattened (quote-free)
-    rules first, then the pattern rules in order; None when none matches."""
-    flat = _FLATTEN_RE.sub("", command)
-    if any(pattern.search(flat) for pattern in _SHELL_NEVER_AUTO_FLAT_PATTERNS):
+def _scan_command(raw: str) -> str | None:
+    """The fence label of a command: the flattened (quote-free) spellings
+    of the raw text first (the in-word quote stripping of
+    :func:`_normalize_wrapper` would break a ``$'…'`` string), then the
+    pattern rules in order on the normalized text; None when none matches."""
+    spellings = _flat_spellings(raw)
+    if spellings is None:
         return "never_auto"
+    if any(p.search(text) for text in spellings for p in _FLAT_FENCE_PATTERNS):
+        return "never_auto"
+    command = _normalize_wrapper(raw)
     for pattern, label in _COMMAND_FENCE_RULES:
         if pattern.search(command):
             return label
@@ -728,7 +837,11 @@ class Decision:
     tool_wide: bool = False
 
 
-_DEFAULT_ASK = Decision("ask", "default")
+#: Why the mode's own ask fires (the default rung), per permission mode.
+_DEFAULT_ASK_REASONS = {
+    "ask_always": "ask-always mode: every tool asks",
+    "auto_safe": "chat mode: tools that change files or run commands ask",
+}
 
 # Tools that change saved memory (ADR-111); ``_rung_memory_taint`` asks for
 # them once the session has seen untrusted content.
@@ -759,7 +872,30 @@ def touches_memory(tool_name: str, arguments: Any) -> bool:
 
     text = json.dumps(arguments, default=str, ensure_ascii=False)
     markers = (*_MEMORY_MARKERS, str(memory_root()))
-    return any(marker in text for marker in markers)
+    if any(marker in text for marker in markers):
+        return True
+    return _writes_under(tool_name, arguments, memory_root())
+
+
+def _writes_under(tool_name: str, arguments: Any, root: os.PathLike[str]) -> bool:
+    """Whether a file tool's path resolves under ``root`` in any spelling
+    (``//``, ``/./``, ``../r4``, a symlink; harness bug hunt item 12)."""
+    if not isinstance(arguments, dict):
+        return False
+    real_root = os.path.realpath(os.path.expanduser(str(root)))
+    paths = _path_arg_values(tool_name, arguments) + _patch_targets(tool_name, arguments)
+    for value in paths:
+        for real in {_real_path(value), os.path.realpath(os.path.expanduser(value))}:
+            if real and (real == real_root or real.startswith(real_root.rstrip(os.sep) + os.sep)):
+                return True
+    return False
+
+
+def _patch_targets(tool_name: str, arguments: dict[str, Any]) -> list[str]:
+    """The files an ``apply_patch`` call writes (none for other tools)."""
+    from .permission_rules import _written_paths
+
+    return _written_paths(tool_name, arguments) if tool_name == "apply_patch" else []
 
 
 # ADR-114 D-5: the call that hands text to another of the user's sessions.
@@ -847,6 +983,10 @@ class PermissionManager:
         self._card_approvals: dict[str, float] = {}
         # G14: persistent permission rules, set by the session after load.
         self.ruleset: RuleSet | None = None
+        # Told (tool, reason, arguments) when an ask has nobody to answer it
+        # (headless ``r4 -p``): the surface says how to get past it, with a
+        # rule as narrow as the call allows. Never approves.
+        self.no_approver_notice: Callable[[str, str, dict[str, Any]], None] | None = None
 
     @property
     def trust_source(self) -> str:
@@ -1022,7 +1162,14 @@ class PermissionManager:
             decision = answer(tool_name, arguments)
             if decision is not None:
                 return decision
-        return _DEFAULT_ASK
+        return self._default_ask(tool_name, arguments)
+
+    def _default_ask(self, tool_name: str, arguments: dict[str, Any]) -> Decision:
+        """The mode's ask, with its reason and any prefix allow rule that
+        missed this call (tutorial dry run 2026-11-23: it had no reason)."""
+        reason = _DEFAULT_ASK_REASONS.get(self.mode.value, f"{self.mode.value} mode asks")
+        missed = prefix_miss_reason(self.ruleset, tool_name, arguments)
+        return Decision("ask", "default", f"{reason}; {missed}" if missed else reason)
 
     def check(self, tool_name: str, arguments: dict[str, Any]) -> bool:
         """Return True if the tool call is allowed (asking when it must)."""
@@ -1047,17 +1194,24 @@ class PermissionManager:
             return self._run_allowed(decision, tool_name, arguments)
         if decision.fenced:
             return self._require_fenced_approval(tool_name, arguments, decision.reason)
-        return self._require_explicit_approval(tool_name, arguments, reason=decision.reason or None)
+        label = "ask" if decision.source == "default" else "fence"
+        return self._require_explicit_approval(
+            tool_name, arguments, reason=decision.reason or None, label=label
+        )
 
     def denies_tool(self, tool_name: str) -> bool:
         """True when every call of this tool is denied, whatever its
         arguments: the session is in DENY, a rule denies the whole tool, or
         nobody can be asked (no approval callback) about a tool that is not
-        auto-approved. Only such a deny hides the tool (ADR-104 D-2)."""
+        auto-approved and no allow rule names (harness bug hunt item 13: one
+        refused call hid ``shell_exec`` that ``shell_exec(prefix:pytest)``
+        still allowed). Only such a deny hides the tool (ADR-104 D-2)."""
         if self.mode == PermissionMode.DENY:
             return True
         if self.ruleset and self.ruleset.denies_tool(tool_name):
             return True
+        if self.ruleset and self.ruleset.allows_some(tool_name):
+            return False
         return self._approval_callback is None and not self._auto_runs(tool_name)
 
     def _auto_runs(self, tool_name: str) -> bool:
@@ -1074,6 +1228,10 @@ class PermissionManager:
         """Run an allowed call nobody was asked about: through the decision
         gate when ``escalate``, and only once its deletes are recoverable
         (ADR-104 amendment 2)."""
+        if decision.source == "rule":
+            # Say which rule let it through: rule allows were silent
+            # (re-verification 2026-11-23).
+            note_permission(f"{tool_name}: {decision.reason}", kind="rule")
         if decision.escalate and not self._gated_allow(tool_name, arguments):
             return False
         return self._deletes_recoverable(tool_name, arguments)
@@ -1118,8 +1276,16 @@ class PermissionManager:
         return self._require_explicit_approval(tool_name, arguments, reason=reason)
 
     def _rule(self, behavior: str, tool_name: str, arguments: dict[str, Any]) -> Any:
+        """The first matching rule. ``mcp_invoke`` also meets the deny and
+        ask rules of the MCP tool it names (harness bug hunt item 6); an
+        allow on that tool does not approve the generic call."""
         ruleset = self.ruleset
-        return ruleset.first(behavior, tool_name, arguments) if ruleset else None
+        if not ruleset:
+            return None
+        rule = ruleset.first(behavior, tool_name, arguments)
+        if rule is None and tool_name == MCP_INVOKE and behavior != "allow":
+            rule = ruleset.first_mcp_invoke(behavior, arguments)
+        return rule
 
     def _rung_deny_mode(self, tool_name: str, arguments: dict[str, Any]) -> Decision | None:
         if self.mode != PermissionMode.DENY:
@@ -1131,7 +1297,8 @@ class PermissionManager:
         if rule is None:
             return None
         reason = f"{rule.source} permission rule denies ({rule.raw or rule.tool_name})"
-        return Decision("deny", "rule", reason, tool_wide=not rule.prefix)
+        tool_wide = not rule.prefix and rule.matches_name(tool_name)
+        return Decision("deny", "rule", reason, tool_wide=tool_wide)
 
     def _rung_never_auto(self, tool_name: str, arguments: dict[str, Any]) -> Decision | None:
         # A local prompt in chat/plan; amendment 3 auto-answers it in TRUST.
@@ -1223,7 +1390,9 @@ class PermissionManager:
         rule = self._rule("allow", tool_name, arguments)
         if rule is None:
             return None
-        return Decision("allow", "rule", f"{rule.source} permission rule allows", escalate=True)
+        reason = f"{rule.source} permission rule allows ({rule.raw or rule.tool_name})"
+        logger.info("%s: %s", tool_name, reason)
+        return Decision("allow", "rule", reason, escalate=True)
 
     def _rung_trust(self, tool_name: str, arguments: dict[str, Any]) -> Decision | None:
         # Autopilot runs what the floor let through; the opt-in organisation
@@ -1262,25 +1431,34 @@ class PermissionManager:
         arguments: dict,
         *,
         reason: str | None = None,
+        label: str = "fence",
     ) -> bool:
         """Prompt via the approval callback; deny closed without one.
 
         ``reason`` names the rung that asked (never-auto / taint / credential
-        fence / trust-allowlist miss) so the approval UI can tell the user WHY
-        this call could not be auto-approved — without it, autopilot looks
-        broken even when the fences behave exactly as designed.
+        fence / trust-allowlist miss / the mode's own ask, ``label`` "ask")
+        so the approval UI can tell the user WHY this call could not be
+        auto-approved — without it, autopilot looks broken even when the
+        fences behave exactly as designed.
         """
         if self._approval_callback:
             description = self._card(tool_name, arguments)
             if reason:
-                description = f"[fence: {reason}]\n{description}"
+                description = f"[{label}: {reason}]\n{description}"
             approved = self._approval_callback(tool_name, description, arguments)
             if approved:
                 self._note_card_approval(tool_name, arguments)
                 self._note_commit_approval(tool_name, arguments)
             return approved
-        # No callback — deny by default (safe)
-        logger.warning("No approval callback set, denying tool: %s", tool_name)
+        # No callback — deny by default (safe). A surface that set a notice
+        # already tells the person, so the log line drops to debug there (it
+        # printed the refusal twice headless, re-verification 2026-11-23).
+        notice = getattr(self, "no_approver_notice", None)
+        if notice is None:
+            logger.warning("No approval callback set, denying tool: %s", tool_name)
+            return False
+        logger.debug("No approval callback set, denying tool: %s", tool_name)
+        notice(tool_name, reason or "", arguments)
         return False
 
     def _require_fenced_approval(self, tool_name: str, arguments: dict, reason: str) -> bool:
@@ -1392,6 +1570,7 @@ class _AgentPermissionFork(PermissionManager):
     _card_approvals = _from_parent("_card_approvals")
     _commit_approvals = _from_parent("_commit_approvals")
     ruleset = _from_parent("ruleset")
+    no_approver_notice = _from_parent("no_approver_notice")
 
     def __init__(
         self,
@@ -1483,7 +1662,7 @@ class _AgentPermissionFork(PermissionManager):
             logger.info("agent %s: %s refused (%s)", self._label, tool_name, refusal)
             return Decision("deny", "agent_refusal", refusal, tool_wide=True)
         decision = super().decide(tool_name, arguments)
-        if decision is _DEFAULT_ASK and tool_name in self._grants:
+        if decision.source == "default" and tool_name in self._grants:
             return Decision("allow", "card_grant")
         return decision
 

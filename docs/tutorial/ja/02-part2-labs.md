@@ -1,6 +1,7 @@
 # 第 2 部の演習 — 小さなワークフロー（約 3 時間）
 
-2026-10-29 · R4 + UMRS チュートリアル · 日本語 ([English](../en/02-part2-labs.md)) ·
+2026-10-29、2026-11-23 改訂（ワークフローのバージョン、ADR-113。長い実行は
+`/term` で。実地のドライランを受けた修正：名前、再実行、`watch` の DAG） · R4 + UMRS チュートリアル · 日本語 ([English](../en/02-part2-labs.md)) ·
 `slides/tutorial-r4-umrs.ja.pptx` の第 2 部（スライド 44〜51）
 
 第 1 部では、速くしたソルバで 1 回の計算が 1 秒もかかりませんでした。
@@ -24,7 +25,14 @@
 利用するときは International Seismological Centre (2026), On-line Bulletin,
 https://doi.org/10.31905/D808B830 を出典として明記してください）、または**合成**データ
 `docs/tutorial/tasks/eikonal/data/synthetic-kii/`。どちらにも `event.json` と
-`p_picks.csv` があります。
+`p_picks.csv` があります。実際の読み取り値のフォルダはリポジトリに入っていません。
+第 1 部を飛ばした場合や、新しく clone したリポジトリで作業する場合は、先に
+ダウンロードするか、以下のすべてのコマンドで `kii-channel-2021-12-03` を
+`synthetic-kii` に置き換えてください：
+
+```text
+!.venv/bin/python docs/tutorial/tasks/eikonal/fetch_isc_picks.py --event 621611300 --out docs/tutorial/tasks/eikonal/data/kii-channel-2021-12-03
+```
 
 ## 用語
 
@@ -32,10 +40,26 @@ https://doi.org/10.31905/D808B830 を出典として明記してください）�
   `teardown()` を持ち、`from umrs.pipeline_sdk import Step, StepContext, StepResult`
   でインポートします。
 - **`workflow.json`**：バンドルの定義ファイル（マニフェスト）です。`name`、
-  `source`、`steps` を持ちます。各ステップは `name`、`description`、
+  `version`、`source`、`steps` を持ちます。各ステップは `name`、`description`、
   `entrypoint`（`"module:Class"`）、`config`、`depends_on` を持ちます
   （アップロード時の決まりで、すべてのステップに `description` と `depends_on`
   が必須です）。
+- **バージョン**：`version` はセマンティックバージョン
+  `MAJOR.MINOR.PATCH` でなければなりません（`1.0` ではなく `1.0.0`。それ以外は
+  サーバが受け付けません）。アップロードするたびに `NAME@VERSION` として保存され、
+  **あとから変更できません**。すでにあるバージョンのまま中身を変えたファイルを
+  アップロードすると、``version 1.0.0 already exists with different content;
+  bump `version` in workflow.json``（`workflows.version_exists`）で拒否されます。
+  そのため、編集したバンドルをアップロードし直す前には毎回**バージョンを
+  上げます**。ステップを足したらマイナー（`1.0.0` → `1.1.0`）、修正ならパッチ
+  （`1.1.0` → `1.1.1`）です。`/workflow run NAME` は最も新しいバージョンを、
+  `/workflow run NAME@1.0.0` はそのバージョンを実行します。一覧は
+  `/workflow versions NAME` で見られます（`!r4 workflow versions NAME` でも可）。
+- **名前**：ワークフローは、フォルダの名前ではなく、`workflow.json` の `name`
+  で登録されます。フォルダ `seismic-wf/` の中身は `seismic-model-search` で、
+  自分の `my-seismic-wf/` の中身は `my-seismic` になります。実行の行ではその
+  名前を使います。（2026-11-23 より前のクライアントはフォルダ名で登録して
+  いました。）
 - **バケット**：ディスク上のオブジェクトストレージ（ファイルを名前で出し入れする
   保存場所）です。実行（run）は、`bucket` パラメータで指定したバケットから入力を
   読み、`<bucket>-output` に出力を書きます。
@@ -70,15 +94,16 @@ NumPy のソルバ（`eikonal.py`、対角の平面ごとに更新する版）�
 !cp -r docs/tutorial/workflows/seismic-wf my-seismic-wf
 ```
 
-> my-seismic-wf/workflow.json で search_low のステップだけを残し、
-> ワークフローの名前を my-seismic に変えて。steps.py は変更しないこと。
+> ファイル my-seismic-wf/workflow.json を編集して、search_low のステップだけを残し、
+> ワークフローの名前を my-seismic に変えて。version は 1.0.0 のままにすること。
+> steps.py は変更しないこと。
 
 結果は次のようになるはずです：
 
 ```json
 {
   "name": "my-seismic",
-  "version": "1.0",
+  "version": "1.0.0",
   "description": "Tutorial Part 2: fit a 1-D P-velocity model to first-P picks with 3-D eikonal solves (fan-out search, gather and rank).",
   "source": {"type": "local_path", "path": "."},
   "execution_mode": "in_process",
@@ -137,10 +162,18 @@ class ModelSearchStep(Step):
 複数のステップで使えます。`debug_delay_seconds` は、Lab 2.5 の失敗クリニック
 （わざと壊したバンドルを直す演習）のためだけにあります。
 
-アップロードする前に、手元で確認します（サーバ側の試し実行（ドライラン）はありません）：
+アップロードする前に、手元で確認します（サーバ側の試し実行（ドライラン）はありません）。
+手元での試し実行はワークステーションで約 30 秒、ノート PC では 1 分を超えることも
+あるので、ターミナルペイン（`/term` を開き、ペインをクリック）で、リポジトリの
+フォルダから実行します：
+
+```bash
+.venv/bin/python my-seismic-wf/run_local.py --data docs/tutorial/tasks/eikonal/data/kii-channel-2021-12-03 --workflow my-seismic-wf/workflow.json
+```
+
+そのあとチャット欄をクリックして lint します：
 
 ```text
-/code run my-seismic-wf/run_local.py --timeout 300 -- --data docs/tutorial/tasks/eikonal/data/kii-channel-2021-12-03 --workflow my-seismic-wf/workflow.json
 !r4 workflow lint my-seismic-wf
 ```
 
@@ -149,8 +182,13 @@ class ModelSearchStep(Step):
 扱う）、**リポジトリのフォルダに** `local-run/local-output/search_low.json` を
 書き出します。82 個の採点結果（モデルごとの残差の評価）で、それぞれにモデルの
 各層の値、`rms_s`（残差の RMS＝二乗平均平方根、秒）、`mean_s`（平均残差、秒）が
-入っています。ワークステーションでは約 30 秒かかりました。`lint`（形式の検査）が
-確認するのはバンドルの形式だけです。それでは足りない理由は Lab 2.5 で分かります。
+入っています。バンドルの中には何も書き込まない（`__pycache__` もできない）ので、
+アップロードされるのは自分のソースファイルだけです。`lint`（形式の検査）が
+確認するのはバンドルの形式とバージョンの書式（`1.0` ではなく `1.0.0`）で、
+そのバージョンがすでにアップロード済みかどうかは確認しません。それでは足りない
+理由は Lab 2.5 で分かります。警告が 1 つ出るはずです：`name_differs_from_folder`。
+アップロードで登録されるのは `my-seismic` なので、`my-seismic-wf` ではなくその
+名前で実行する、という知らせです。
 （`my-seismic-wf/` と `local-run/` は自分用のもので、git の管理対象外です。）
 
 ## Lab 2.2 — データをアップロードし、実行し、結果を読む（20 分、スライド 48）
@@ -181,12 +219,20 @@ class ModelSearchStep(Step):
 /workflow run seismic-model-search --param bucket=<you>.default.seismic
 ```
 
+アップロード結果の行にはワークフローの名前（`workflow.json` の `name`）が
+表示されます。保存されるのは `seismic-model-search@1.0.0` としてです。同じ
+ファイルをもう一度アップロードしても、同じバージョンをもう一度実行しても
+問題ありませんが、ファイルを変えたら新しいバージョンが必要です（用語の項）。
+
 Work ペイン（`/work`、または引数なしの `/workflow`）で進み具合を見ます。
 **Alt+W** で実行中のワークフローのグラフ（ステップのつながりの図）が開きます。
 Work ペインでは、ワークフローの行で `t` を押すとそのワークフローを実行し、
 ジョブの行で `t`（実行の行では Shift+T）を押すとトレース（実行経過の記録）を
-表示します。実行には 1 分以上かかります（`--wait` は 20 秒が上限なので、
-頼らないでください）。そのあと：
+表示します。実行には 1 分以上かかります。コンソールの `--wait` は 20 秒が上限
+なので、頼らないでください。実行を最後まで見届けるには、Work ペインを使うか、
+`/term`（ペインをクリック）で `r4 workflow watch <execution-id>` を実行します。
+`watch` はステップをグラフとして描き（`search_low` と `search_high` を横に並べ、
+その下に `rank`）、各ステップの状態を更新していきます。そのあと：
 
 ```text
 /workflow status <execution-id>
@@ -194,11 +240,13 @@ Work ペインでは、ワークフローの行で `t` を押すとそのワー�
 !r4 files download report.md --bucket <you>.default.seismic-output -o report.md
 ```
 
-`report.md` をエージェントと一緒に読みましょう。`/workflow list` で自分の
-実行の一覧が、`/workflow show seismic-model-search` でアップロードしたバンドルが
+`report.md` をエージェントと一緒に読みましょう。`/workflow list` で登録済みの
+ワークフローの一覧が（自分の実行は Work ペイン `/work` にあります）、
+`/workflow show seismic-model-search` でアップロードしたバンドルが
 表示されます。自分の 1 ステップのコピーも同じように実行でき
 （`/workflow upload my-seismic-wf`、`/workflow run my-seismic --param bucket=…`）、
-出力バケットに `search_low.json` が残ります。
+出力バケットに `search_low.json` が残ります。これで `my-seismic@1.0.0` が
+保存されました。
 
 *コンソールの外で*（代わりの方法）：`r4 workflow run docs/tutorial/workflows/seismic-wf -p bucket=<b> --wait`、
 `r4 workflow results <id>`、`r4 files download …`。
@@ -210,9 +258,9 @@ Work ペインでは、ワークフローの行で `t` を押すとそのワー�
 
 自分のコピーに分岐を戻します。エージェントに依頼します：
 
-> my-seismic-wf/workflow.json に、search_high と rank のステップを
-> docs/tutorial/workflows/seismic-wf/workflow.json とまったく同じ形で戻して。
-> そのうえで、RankStep の ctx.input_keys に何が入るかを説明して。
+> ファイル my-seismic-wf/workflow.json を編集して、search_high と rank のステップを
+> docs/tutorial/workflows/seismic-wf/workflow.json とまったく同じ形で戻し、
+> version を 1.1.0 に上げて。そのうえで、RankStep の ctx.input_keys に何が入るかを説明して。
 
 戻す 2 つの項目：
 
@@ -284,16 +332,27 @@ class RankStep(Step):
 `rank` は両方の終了を待ち、その `ctx.input_keys` には**両方**の親のキー
 `["search_low.json", "search_high.json"]` が入ります。
 
-手元での確認、lint、アップロード、実行、レポートの取得：
+`"version"` が `"1.1.0"` になったことを確認します。上げないとアップロードは
+拒否されます（`version_exists`）。`my-seismic@1.0.0` にはすでに 1 ステップの
+バンドルが入っているからです。そのあと、手元での確認（`/term` で、約 1 分）、lint、
+アップロード、実行、レポートの取得：
+
+```bash
+.venv/bin/python my-seismic-wf/run_local.py --data docs/tutorial/tasks/eikonal/data/kii-channel-2021-12-03 --workflow my-seismic-wf/workflow.json
+```
 
 ```text
-/code run my-seismic-wf/run_local.py --timeout 300 -- --data docs/tutorial/tasks/eikonal/data/kii-channel-2021-12-03 --workflow my-seismic-wf/workflow.json
 !r4 workflow lint my-seismic-wf
 /workflow upload my-seismic-wf
+/workflow versions my-seismic
 /workflow run my-seismic --param bucket=<you>.default.seismic
 /workflow results <execution-id>
 !r4 files download report.md --bucket <you>.default.seismic-output -o report.md
 ```
+
+`versions` には `1.0.0` と `1.1.0` が並びます。`/workflow run my-seismic` は
+最も新しいバージョンを実行し、`/workflow run my-seismic@1.0.0 --param bucket=…`
+なら今でも 1 ステップ版を実行できます。
 
 合成データでの期待値（4 km 格子、計算 163 回、手元の PC で NumPy を使って 54 秒）：
 ak135 の RMS は **1.48 秒**（平均残差 −1.30 秒）、最良のモデルの RMS は
@@ -313,27 +372,33 @@ ak135 の RMS は **1.48 秒**（平均残差 −1.30 秒）、最良のモデ�
    *「docs/tutorial/workflows/legacy/plot_travel_times.py を、my-seismic-wf の
    'rank' の後に動く 4 つ目のステップ 'plot' にして。ステップでは matplotlib は
    使えないので、標準ライブラリだけで（NumPy は可）travel_times.svg を書き出す
-   こと。終える前に run_local.py で試しに実行し、r4 workflow lint も実行して。」*
-   自分のスクリプトを持ち込んでもかまいません。
+   こと。ファイルの作成と編集は file_write と file_edit で行うこと。
+   workflow.json の version は 1.2.0 に上げて。終える前に run_local.py で
+   試しに実行し、r4 workflow lint も shell_exec で実行して。」* 自分のスクリプトを持ち込んでも
+   かまいません。どちらの場合も、アップロードの前にバージョンを上げてください。
 2. **外部のスキルを取り込む。** スキルは GitHub 上のパスを指定してインストール
    します：`!r4 skill github install <owner>/<repo>/skills/<name>`（完全な URL
    でのインストールにはまだ対応していません）。インストールすると `/skills` に
    表示されます。共有のスキル集（GitHub のリポジトリ）は当日、講師が案内します。
 3. **エラーから直す。** *「実行が失敗した。`/workflow results <id>` を
-   読んで原因を見つけ、修正し、アップロードして再実行して。」*
+   読んで原因を見つけ、file_edit で修正し、workflow.json のパッチバージョンを上げて
+   （1.2.0 → 1.2.1）、アップロードして再実行して。」*
 
 自分で作ったステップと比べてみましょう。エージェントは標準ライブラリだけを
 使ったか、読み取り値を入力バケットから読んでいるか（元のスクリプトの `DATA`
-のような固定のパスではなく）、`depends_on: ["rank"]` を加えたか、先に手元での
-確認と `lint` を通したか。
+のような固定のパスではなく）、`depends_on: ["rank"]` を加えたか、バージョンを
+上げたか、先に手元での確認と `lint` を通したか。
 
 ## Lab 2.5 — 失敗クリニック（20 分、スライド 51）
 
 講師が各ペアに壊れたバンドルを 1 つ渡します（`docs/tutorial/workflows/make_fault_set.py`
 で `docs/tutorial/workflows/faults/` に生成したもの。どれも `seismic-wf` の
-コピーで、`workflow.json` に誤りが 1 つだけあり、名前は `seismic-<fault>` です）。
-アップロードして実行し、エラーを読み、`workflow.json` を（自分で、または
-エージェントと）直して、もう一度アップロードして実行してください：
+コピーで、`workflow.json` に誤りが 1 つだけあり、名前は `seismic-<fault>`、
+バージョンは `1.0.0` です）。アップロードして実行し（名前は `seismic-<フォルダ名>`）、エラーを読んだら、
+**`workflow.json` を直し、パッチバージョンを上げて（`1.0.0` → `1.0.1`）、
+もう一度アップロードして実行してください**（自分で、またはエージェントと）。
+バージョンを上げないと、直したバンドルのアップロードは `version_exists` で
+拒否されます。
 
 ```text
 /workflow upload docs/tutorial/workflows/faults/f1-bad-entrypoint
@@ -348,13 +413,21 @@ ak135 の RMS は **1.48 秒**（平均残差 −1.30 秒）、最良のモデ�
 | ジョブの試行（再試行を含む各回の実行）の履歴 | `/job <id>` |
 | アクティビティ（操作とイベントの記録） | `/logs`（アクティビティペイン）、**F9** |
 | UMRS のプロセス内で動いたステップの出力（print など） | `/term` を開いて `./r4-local logs umrs` |
+| 実行を最後まで見届ける | Work ペイン（`/work`、Alt+W）、または `/term` → `r4 workflow watch <id>` |
+| アップロードの拒否：``version 1.0.0 already exists with different content; bump `version` in workflow.json``（`workflows.version_exists`） | ファイルを変えたのにバージョンを変えていない。バージョンを上げて（`1.0.0` → `1.0.1`）アップロードし直す。保存済みのバージョンは `/workflow versions <name>` で一覧できる |
+| 送信前にアップロードが拒否される：``workflow.json does not meet the upload contract — version: must be a semantic version MAJOR.MINOR.PATCH (ADR-113), got '1.0'``（`r4 workflow lint` も `invalid_version` として指摘する） | 数字を 3 つ書く。`1.0` ではなく `1.0.1` |
+| ステップがタイムアウトしたのに、実行がまだ実行中と表示される（f3） | 実行が失敗になるのは、もう一方の実行中のステップ（`search_high`）が終わったときです。そのステップの終了を待ってから `/workflow results <id>` を見る |
 
-注意：**壊れた 4 つのバンドルは、どれも `r4 workflow lint` を通過します。**
+注意：**壊れた 4 つのバンドルは、どれも `r4 workflow lint` を通過します**
+（出るのは `name_differs_from_folder` の警告だけです。フォルダ `fN-…` の中身は
+`seismic-fN-…` という名前のワークフローです）。ワークフローは**一度に 1 つ**
+実行してください。ノート PC ではすべてのステップが同じ umrs コンテナの中で
+動くので、同時に実行すると互いに大きく遅くなります。
 
 ## 宿題（スライド 53）
 
 ISC Bulletin から別の地震を選び（エージェントにダウンロードを頼むか、
-`!cd docs/tutorial/tasks/eikonal && python fetch_isc_picks.py --event <id> --out data/<name>`。
+`!.venv/bin/python docs/tutorial/tasks/eikonal/fetch_isc_picks.py --event <id> --out docs/tutorial/tasks/eikonal/data/<name>`。
 `<id>` は ISC のイベント ID、`<name>` は保存するフォルダ名）、自分のワークフローで
 実行してみてください。データの出典（ISC Bulletin の DOI）も一緒に記録して
 おきましょう。さらに進むなら、

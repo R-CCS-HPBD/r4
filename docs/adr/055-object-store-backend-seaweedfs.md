@@ -142,6 +142,12 @@ MinIO adapter is the pre-existing code path).
   stale s3cfg; bucket grants come back with the next configuration reload
   (`reload_configuration` → `create_s3_sql_users`). Buckets are recreated
   empty — the maintainer confirmed the MinIO contents are not needed.
+  **2026-11-24 note (DEC-016, S-D16):** login-time delivery is gone
+  (`_get_or_create_user_s3cfg` removed with the connect-info emission leg), and
+  `user_s3cfg_is_current` went with it as dead code (no production caller).
+  The `umrs` CLI no longer writes an s3cfg found in a STATUS/reload reply, and
+  `UMRSThreads.record_status` no longer stores `s3cfg_content`. Bucket grants
+  still come back through `reload_configuration` → `create_s3_sql_users`.
 - **Legacy data removal (follow-up, same day):** opt-in role tasks
   (`-e umrs_front_purge_legacy_minio_data=true`) remove the retired container,
   `umrs_minio_data` and its bind directory, refused unless SeaweedFS answered

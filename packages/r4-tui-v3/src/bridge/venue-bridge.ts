@@ -254,8 +254,10 @@ function applyStopResult(
   actions.sendSystemNotice("remote session stopped" + which);
 }
 
-/** States whose lease / state can still change server-side. */
-const LIVE_VENUE_STATES = new Set(["provisioning", "running"]);
+/** States whose lease / state can still change server-side. "paused" too
+ * (SH-V1): the worker keeps heartbeating and another client (CLI, VS Code,
+ * an admin) may resume it — the chip follows within one poll. */
+const LIVE_VENUE_STATES = new Set(["provisioning", "running", "paused"]);
 
 function venueRuntimeIsLive(runtime: VenueRuntime | null): boolean {
   return runtime !== null && LIVE_VENUE_STATES.has(runtime.state);

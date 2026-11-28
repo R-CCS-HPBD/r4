@@ -1,0 +1,261 @@
+/**
+ * RPC requests and replies: the session snapshot, the turn's start (the
+ * user line is in the request, the turn id in `turn_opened`) and its end
+ * (the reply), and the `cost` envelope that feeds the turn's usage.
+ */
+
+import type { TurnUsage } from "../view/types";
+import { type Rec, isId, isRecord } from "../view/fields";
+import { classifyError } from "./errors";
+import {
+  type Projection,
+  type SentSession,
+  MAIN_KEY,
+  count,
+  emit,
+  firstLine,
+  newThread,
+  own,
+  patchSession,
+  rec,
+  text,
+} from "./state";
+import { addError, appendText, closeTurn, ensureTurn, openTurn, takeUser } from "./turn";
+
+const MODES = ["chat", "plan", "autopilot"];
+
+function modeOf(session: Rec): string {
+  const mode = text(session.interaction_mode);
+  return MODES.includes(mode) ? mode : "chat";
+}
+
+/** The session fields a state reply carries (`result.session`). */
+function sessionFields(session: Rec): Pick<SentSession, "title" | "model" | "mode"> {
+  return { title: text(session.name), model: text(session.model), mode: modeOf(session) };
+}
+
+// ── Snapshot ────────────────────────────────────────────────────────────────
+
+interface HistoryTurn {
+  id: string;
+  user: string;
+  status: string;
+  startedAt: number;
+  endedAt: number;
+  blocks: Rec[];
+}
+
+function historyTurn(id: string, user: string, at: number): HistoryTurn {
+  return { id, user, status: "done", startedAt: at, endedAt: at, blocks: [] };
+}
+
+function historyBlock(turn: HistoryTurn, body: string, at: number): Rec {
+  const id = `${turn.id}:b${turn.blocks.length + 1}`;
+  return { id, kind: "text", state: "ok", body, startedAt: at, endedAt: at };
+}
+
+/** Earlier messages as closed turns: a user message starts one, an
+ * assistant message is a text block of it. The journal keeps no tool rows. */
+function historyTurns(messages: unknown, at: number): HistoryTurn[] {
+  const turns: HistoryTurn[] = [];
+  for (const message of Array.isArray(messages) ? messages.filter(isRecord) : []) {
+    const body = text(message.content);
+    if (message.role === "user") {
+      const id = text(rec(message.metadata).turn_id) || `history-${turns.length + 1}`;
+      turns.push(historyTurn(id, body, at));
+    } else if (message.role === "assistant" && body) {
+      const turn = lastTurn(turns, at);
+      turn.blocks.push(historyBlock(turn, body, at));
+    }
+  }
+  return turns;
+}
+
+/** The turn an assistant message belongs to; one with no user line when
+ * the history starts with the assistant. */
+function lastTurn(turns: HistoryTurn[], at: number): HistoryTurn {
+  if (turns.length === 0) turns.push(historyTurn("history-1", "", at));
+  return turns[turns.length - 1] as HistoryTurn;
+}
+
+function usageSummary(result: Rec): { tokIn: number; tokOut: number } | null {
+  const summary = rec(rec(result.usage).summary);
+  if (typeof summary.prompt_tokens !== "number") return null;
+  return { tokIn: count(summary.prompt_tokens), tokOut: count(summary.completion_tokens) };
+}
+
+/** Forget every pairing fact: the bridge now speaks for this session. A
+ * session id counts its ops from 1 the first time; the same id keeps
+ * counting, also when another session was loaded in between. */
+function resetFor(p: Projection, sid: string): void {
+  if (p.sid !== null) p.seqBySid[p.sid] = p.seq;
+  p.seq = own(p.seqBySid, sid) ?? 0;
+  p.sid = sid;
+  p.main = newThread(MAIN_KEY);
+  p.children = {};
+  p.taskOfChild = {};
+  p.tasks = {};
+  p.asks = {};
+  p.approvalArgs = {};
+  p.pendingUser = null;
+  p.stopped = false;
+  p.failed = false;
+}
+
+/** `initialize` and `load_session` answer the whole session state: one
+ * `session.snapshot`. A session that runs in a venue has only the lossy
+ * remote projection (`detail: "limited"`, plan section 3.4). */
+export function sessionReply(p: Projection, at: number, result: Rec): void {
+  const state = rec(result.session);
+  if (!isId(state.id)) return;
+  resetFor(p, state.id);
+  const venue = text(state.venue) || "local";
+  const fields = sessionFields(state);
+  p.sent = { ...fields, ctxPct: 0, state: "idle" };
+  p.usageBase = usageSummary(result);
+  const session = {
+    id: state.id,
+    project: text(rec(result.config).project_id),
+    venue,
+    ...p.sent,
+    detail: venue === "local" ? "full" : "limited",
+  };
+  emit(p, at, "session.snapshot", { session, turns: historyTurns(result.messages, at), tasks: [], asks: [], artifacts: [] });
+}
+
+/** Any other reply that carries this session's read-model keeps title,
+ * model and mode current (`session.rename`, `set_model`, …). */
+export function patchFromReply(p: Projection, at: number, result: Rec): void {
+  const state = isRecord(result.session) ? result.session : rec(rec(result.state).session);
+  if (state.id !== p.sid) return;
+  patchSession(p, at, sessionFields(state));
+}
+
+// ── Turn start and end ──────────────────────────────────────────────────────
+
+/** A turn request: its text is the user line of the turn it starts. */
+export function turnRequest(p: Projection, params: Rec): void {
+  p.pendingUser = text(params.text) || text(params.command);
+  p.stopped = false;
+}
+
+/** Legacy `turn_opened`: the turn's id. */
+export function turnOpened(p: Projection, at: number, data: Rec): void {
+  if (p.main.turnId !== null) return;
+  openTurn(p, p.main, at, text(data.turn_id), takeUser(p, p.main));
+}
+
+/** The open turn of the session; opened with the pending user line when
+ * the bridge sent no `turn_opened` (an older bridge, a slash command). */
+function mainTurn(p: Projection, at: number): string {
+  return ensureTurn(p, p.main, at);
+}
+
+// ── Usage ───────────────────────────────────────────────────────────────────
+
+function ctxPct(payload: Rec): number | undefined {
+  const limit = count(payload.context_limit_tokens);
+  return limit > 0 ? Math.round((100 * count(payload.context_used_tokens)) / limit) : undefined;
+}
+
+/**
+ * `cost` goes out at every tool start and at the end of a turn. Only its
+ * session totals are safe to use: `turn_tokens` repeats on every line of a
+ * round. The first line of a turn gives the base (total minus that round),
+ * and the turn's usage is the last total minus the base.
+ */
+export function costEnvelope(p: Projection, at: number, payload: Rec): void {
+  const model = text(payload.model);
+  patchSession(p, at, { ctxPct: ctxPct(payload), model: model || undefined });
+  const main = p.main;
+  if (main.turnId === null) return;
+  const total = count(payload.total_tokens);
+  const costTotal = count(payload.cost_usd_total);
+  main.usage ??= {
+    baseTokens: total - count(payload.turn_tokens),
+    baseCost: costTotal - count(payload.cost_usd_turn),
+    tokens: 0,
+    cost: 0,
+    priced: false,
+  };
+  main.usage.tokens = total - main.usage.baseTokens;
+  main.usage.cost = costTotal - main.usage.baseCost;
+  main.usage.priced = payload.price_known === true;
+}
+
+/** The in/out split exists only in the state replies' cumulative
+ * `usage.summary`; `cost` lines carry one total. */
+function splitOf(p: Projection, result: Rec): { tokIn: number; tokOut: number } | null {
+  const now = usageSummary(rec(result.state));
+  const base = p.usageBase;
+  if (now) p.usageBase = now;
+  if (!now || !base) return null;
+  const split = { tokIn: now.tokIn - base.tokIn, tokOut: now.tokOut - base.tokOut };
+  return split.tokIn + split.tokOut > 0 ? split : null;
+}
+
+/** The turn's usage, or undefined when the wire gave none. Without a split
+ * the whole count is `tokIn` (README, "Points for the v1 freeze"). */
+function usageOfTurn(p: Projection, result: Rec, cited: number): TurnUsage | undefined {
+  const track = p.main.usage;
+  const split = splitOf(p, result) ?? (track && track.tokens > 0 ? { tokIn: track.tokens, tokOut: 0 } : null);
+  if (!split) return undefined;
+  const usage: TurnUsage = { ...split };
+  if (track?.priced) usage.cost = Math.round(track.cost * 1e6) / 1e6;
+  if (cited > 0) usage.cited = cited;
+  return usage;
+}
+
+// ── Turn replies ────────────────────────────────────────────────────────────
+
+function addCitations(p: Projection, at: number, turnId: string, citations: Rec[]): void {
+  for (const cite of citations) {
+    const sid = text(cite.sid);
+    const id = `cite:${text(cite.artifact_id) || sid}`;
+    const artifact = { id, kind: "citation", title: text(cite.title) || sid, ref: sid, producedBy: { turnId } };
+    emit(p, at, "artifact.add", { artifact });
+  }
+}
+
+/** The reply of a stopped turn (`cancelled: true`, or after `turn_stopped`)
+ * only confirms the stop: its `response` is the bridge's stop marker, not
+ * an answer. It closes a turn that is still open and never opens one. */
+function stopConfirmed(p: Projection, at: number, result: Rec): void {
+  p.pendingUser = null;
+  closeTurn(p, p.main, at, "stopped");
+  patchFromReply(p, at, result);
+}
+
+/** A turn method answered `ok: true`. A reply to a turn that streamed
+ * nothing carries the whole answer in `response`. */
+export function turnDone(p: Projection, at: number, result: Rec): void {
+  const stopped = p.stopped || result.cancelled === true;
+  p.stopped = false;
+  if (stopped) return stopConfirmed(p, at, result);
+  const response = text(result.response);
+  // No turn to close: the method ran none at all.
+  if (p.main.turnId === null && response === "") {
+    p.pendingUser = null;
+    patchFromReply(p, at, result);
+    return;
+  }
+  const turnId = mainTurn(p, at);
+  if (!p.main.spoke) appendText(p, p.main, at, response);
+  const citations = Array.isArray(result.citations) ? result.citations.filter(isRecord) : [];
+  addCitations(p, at, turnId, citations);
+  closeTurn(p, p.main, at, "done", usageOfTurn(p, result, citations.length));
+  patchFromReply(p, at, result);
+}
+
+/** A turn method answered `ok: false`: the model call, the quota or the
+ * session store refused. The bridge is alive, so this is never `bridge_exit`. */
+export function turnFailed(p: Projection, at: number, error: Rec): void {
+  if (p.stopped) {
+    p.stopped = false;
+    return;
+  }
+  mainTurn(p, at);
+  const message = text(error.message) || "the request failed";
+  addError(p, p.main, at, classifyError(error), firstLine(message), text(error.hint));
+  closeTurn(p, p.main, at, "failed", usageOfTurn(p, {}, 0));
+}

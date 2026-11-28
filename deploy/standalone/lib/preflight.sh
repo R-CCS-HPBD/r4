@@ -15,11 +15,18 @@
 #     another program are moved in env/local.env by quickstart, refused with
 #     the fix line otherwise. A moved port never lands on a port the stack
 #     itself publishes.
+#   - profile P2 (STANDALONE_HPC=1, 2026-11-24 slice S-D62-4): site.hpc.yaml
+#     exists and every key the cluster lane needs carries a real value, and
+#     the SSH key and known_hosts files compose.hpc.yaml mounts are usable.
+#   - the deploy profile (2026-11-24 slice S-D62-2): P1 or P2 with the
+#     active env overlay, env/local.env and the shell's knobs, through
+#     tools/standalone_profile_validator.py; a dev knob in a hardened
+#     overlay (or a relaxed gate in any) is refused by its rule name.
 #
 # One pass per process: quickstart, bootstrap and up all call it.
 # Needs: lib/common.sh, state.sh, host.sh, and from standalone.sh: HERE,
 # MIN_RAM_GB, MIN_DISK_GB, MIN_BUILD_DISK_GB, detect_engine, cfg_get,
-# model_host.
+# model_host, hpc_wanted.
 
 cmd_preflight() {
   [[ "${PREFLIGHT_PASSED:-0}" == 1 ]] && return 0
@@ -33,7 +40,141 @@ cmd_preflight() {
   esac
   preflight_disk
   preflight_ports
+  preflight_hpc_site
+  preflight_profile
+  warn_other_checkout
   PREFLIGHT_PASSED=1
+}
+
+# ── the deploy profile (S-D62-2) ───────────────────────────────────────────
+# The overlays as this host composes them: base.env, profile.<active>.env,
+# env/local.env, env/.env.secrets, then the shell (a variable set there wins
+# at compose time).
+PROFILE_VALIDATOR="${HERE}/../../tools/standalone_profile_validator.py"
+
+preflight_profile() {
+  local env_profile profile=P1 out
+  env_profile="$(resolve_profile hardened)"
+  if hpc_wanted; then profile=P2; fi
+  [[ -f "$PROFILE_VALIDATOR" ]] || die "the profile validator is missing (${PROFILE_VALIDATOR}); run from a full checkout."
+  local args=(--profile "$profile" --env-profile "$env_profile" --dir "$HERE" --environ)
+  if [[ -f "$LOCAL_ENV" ]]; then args+=(--env "$LOCAL_ENV"); fi
+  # load_env passes the generated secrets file LAST, so a knob written there
+  # wins at compose time; check it too (review 2026-11-24).
+  if [[ -f "$SECRETS" ]]; then args+=(--env "$SECRETS"); fi
+  out="$(python3 "$PROFILE_VALIDATOR" "${args[@]}" 2>&1)" || die "the ${profile} ${env_profile} profile is refused:
+${out}
+   Remove that setting from env/local.env, env/.env.secrets or your shell. Relaxed development settings belong to the dev profile only, chosen on purpose (./standalone.sh up --dev)."
+  ok "profile ${profile} (${env_profile}): no relaxed control"
+}
+
+# ── profile P2: your own Slurm cluster ─────────────────────────────────────
+# site.hpc.yaml (from site.hpc.example.yaml) is read without a YAML parser on
+# the host: a key's value is the text after `key:` on a non-comment line, with
+# a trailing comment and quotes removed. A key left empty, "" or as its
+# <placeholder> would open the lane with a value that cannot work, or keep it
+# shut without saying why (UMRS opens it on non-empty values alone), so each
+# is refused here by name.
+HPC_SITE_REQUIRED_KEYS="partition operator login consent_ref image image_archive_dir workdir_root helper_path venue_script ssh_target ssh_user"
+HPC_SITE_ABSOLUTE_KEYS="image_archive_dir workdir_root helper_path venue_script slurm_job_info_dir slurm_wrapper_script"
+# Not part of P2 and unset in the example (model serving on the cluster). If
+# set anyway, a <placeholder> or relative value is refused: UMRS would send
+# it, unquoted, into a shell command on the login node (review 2026-11-24).
+HPC_SITE_OPTIONAL_KEYS="slurm_job_info_dir slurm_wrapper_script"
+
+preflight_hpc_site() {
+  hpc_wanted || return 0
+  local site="${HERE}/site.hpc.yaml" bad
+  [[ -f "$site" ]] || die "STANDALONE_HPC=1 but ${site} does not exist.
+   Start from the example: cp site.hpc.example.yaml site.hpc.yaml, then fill in every <placeholder> (README, Profile P2)."
+  bad="$(hpc_site_problems "$site")"
+  [[ -z "$bad" ]] || die "site.hpc.yaml is not ready for profile P2:
+${bad}
+   Fill each in (README, Profile P2 names every key), then run this again."
+  hpc_ssh_files "$(hpc_site_value "$site" ssh_target)" "$(hpc_site_value "$site" ssh_port)"
+  ok "profile P2: site.hpc.yaml names your cluster ($(hpc_site_value "$site" ssh_target))"
+}
+
+# Every value of KEY in FILE, one line each. Args: file key.
+hpc_site_values() {
+  awk -v k="$2" '
+    /^[[:space:]]*#/ { next }
+    { line = $0; sub(/[[:space:]]+#.*$/, "", line) }
+    match(line, "^[[:space:]]*" k ":") {
+      v = substr(line, RLENGTH + 1)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+      gsub(/^["\047]|["\047]$/, "", v)
+      print v; seen = 1
+    }
+    END { if (!seen) print "" }' "$1"
+}
+
+hpc_site_value() { hpc_site_values "$1" "$2" | head -1; }
+
+# What is wrong with one VALUE of KEY, or nothing. Args: key value.
+hpc_value_problem() {
+  local key="$1" value="$2"
+  if [[ -z "$value" ]]; then printf 'empty'; return 0; fi
+  if [[ "$value" == *"<"*">"* ]]; then printf 'still the placeholder %s' "$value"; return 0; fi
+  if [[ " ${HPC_SITE_ABSOLUTE_KEYS} " == *" ${key} "* && "$value" != /* ]]; then
+    printf 'must be an absolute path on the cluster (got %s)' "$value"; return 0
+  fi
+  if [[ "$key" == image && ( "$value" != *:* || "$value" == *@* ) ]]; then
+    printf 'must be name:tag, no digest (got %s): the name stage_step_image.sh prints' "$value"
+  fi
+}
+
+# One "  - key: problem" line per bad value, the lane switches included.
+hpc_site_problems() {
+  local site="$1" key value why
+  for key in $HPC_SITE_REQUIRED_KEYS; do
+    while IFS= read -r value; do
+      why="$(hpc_value_problem "$key" "$value")"
+      [[ -z "$why" ]] || printf '  - %s: %s\n' "$key" "$why"
+    done < <(hpc_site_values "$site" "$key")
+  done
+  hpc_optional_problems "$site"
+  [[ "$(hpc_site_value "$site" kind)" == slurm-remote ]] || printf '  - scheduler.kind: must be slurm-remote\n'
+  [[ "$(hpc_site_value "$site" remote_enabled)" == true ]] || printf '  - step_executor.remote_enabled: must be true\n'
+  [[ "$(hpc_site_value "$site" extends)" == site.yaml ]] || printf '  - extends: must be site.yaml (the P1 file compose mounts beside it)\n'
+}
+
+# The same lines for HPC_SITE_OPTIONAL_KEYS, which may be absent or empty.
+hpc_optional_problems() {
+  local site="$1" key value why
+  for key in $HPC_SITE_OPTIONAL_KEYS; do
+    while IFS= read -r value; do
+      [[ -n "$value" ]] || continue
+      why="$(hpc_value_problem "$key" "$value")"
+      [[ -z "$why" ]] || printf '  - %s: %s\n' "$key" "$why"
+    done < <(hpc_site_values "$site" "$key")
+  done
+}
+
+# The files compose.hpc.yaml mounts. Args: ssh_target ssh_port.
+hpc_ssh_files() {
+  local key known
+  key="$(cfg_get STANDALONE_HPC_SSH_KEY)"; known="$(cfg_get STANDALONE_HPC_KNOWN_HOSTS)"
+  [[ -n "$key" && -f "$key" ]] || die "profile P2 needs STANDALONE_HPC_SSH_KEY=<private key file> in env/local.env (got '${key}'): one key without a passphrase, used only for the cluster."
+  [[ "$(file_mode "$key")" =~ ^[0-7]00$ ]] || die "${key} is readable by others (mode $(file_mode "$key")); ssh refuses it. Fix: chmod 600 ${key}"
+  [[ -n "$known" && -f "$known" ]] || die "profile P2 needs STANDALONE_HPC_KNOWN_HOSTS=<known_hosts file> in env/local.env (got '${known}'), holding the login node's host key."
+  hpc_host_known "$known" "$1" "${2:-22}"
+}
+
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
+# The login node's host key must already be in the file: the container's ssh
+# would otherwise trust whatever key answers first and forget it.
+hpc_host_known() {
+  local known="$1" host="$2" port="$3" name="$2"
+  [[ "$port" == 22 ]] || name="[${host}]:${port}"
+  if ! command -v ssh-keygen >/dev/null 2>&1; then
+    warn "ssh-keygen not found: cannot check that ${known} holds ${name}'s host key"
+    return 0
+  fi
+  ssh-keygen -F "$name" -f "$known" >/dev/null 2>&1 || die "${known} has no host key for ${name}.
+   Log in once by hand (ssh ${host}), check the fingerprint with your cluster's documentation, then:
+   ssh-keygen -F '${name}' >> ${known}"
 }
 
 preflight_tools() {
@@ -241,6 +382,34 @@ preflight_ports() {
   done
   if [[ "$(resolve_profile hardened)" == dev ]]; then preflight_dev_ports; fi
   ok "ports 8080 and 5555-5563: free or held by this stack"
+}
+
+# ── one stack per machine ─────────────────────────────────────────────────
+# Every checkout drives the same compose project, so another clone or
+# worktree's bootstrap/up/reset acts on the stack running from here (a
+# bootstrap without env/.secrets would give its stores new secrets). Compose
+# labels each container with the directory it ran from.
+stack_owner_dir() {
+  local id
+  id="$("$ENGINE_BIN" ps -q --filter "label=com.docker.compose.project=$(stack_project)" 2>/dev/null | head -1)"
+  [[ -n "$id" ]] || return 0
+  "$ENGINE_BIN" inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null || true
+}
+
+# Whether two paths name one directory (symlinks resolved when they exist).
+same_dir() {
+  local a b
+  a="$(cd "$1" 2>/dev/null && pwd -P)" || a="$1"
+  b="$(cd "$2" 2>/dev/null && pwd -P)" || b="$2"
+  [[ "$a" == "$b" ]]
+}
+
+warn_other_checkout() {
+  local owner; owner="$(stack_owner_dir)"
+  if [[ -z "$owner" || "$owner" == "<no value>" ]] || same_dir "$owner" "$HERE"; then return 0; fi
+  warn "the stack '$(stack_project)' is running from another checkout: ${owner}
+  Commands here act on THAT stack (bootstrap without its env/.secrets gives its stores new secrets; reset wipes its data).
+  Use that checkout, or stop it there first: ./standalone.sh down"
 }
 
 # The host port a dev variable publishes: its value, else its default.

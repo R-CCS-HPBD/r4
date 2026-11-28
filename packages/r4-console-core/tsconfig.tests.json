@@ -1,0 +1,8 @@
+{
+  "//": "Tests run under bun and may read files; src keeps its own stricter project (tsconfig.json).",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["bun"]
+  },
+  "include": ["tests/**/*", "src/**/*"]
+}

@@ -11,13 +11,19 @@ is the nearest directory at or above cwd that already holds a ``.r4/``
 directory (the home directory excluded), else cwd itself — so a subdirectory
 of a project never grows a second ``.r4/`` that would shadow the project's
 ``.r4/config.toml`` (``r4.config`` resolves the nearest one). When the
-workspace is not writable the file goes to the system temp dir as
-``r4_large_<tool>_<sha12>.txt`` (the location used before W2).
+workspace is not writable the file goes to this user's private temp dir as
+``r4_large_<tool>_<sha12>.txt``.
 
 Under the terminal-bench ablation profile (``R4_AGENT_PROFILE=terminal``; TB
 4.0 harness-efficiency plan 2026-10-24, item H16) spills go to
-``$TMPDIR/r4-outputs/<tool>_<sha12>.txt`` instead, so a benchmark verifier
+``<private temp dir>/<tool>_<sha12>.txt`` instead, so a benchmark verifier
 never sees an R4 artefact in the task's directory.
+
+The private temp dir is ``$TMPDIR/r4-outputs-<uid>``: mode 0700, owned by
+this user (anything else is refused), files 0600. Until 2026-11-23 both temp
+locations were shared (``$TMPDIR/r4-outputs`` and ``$TMPDIR`` itself) with
+the default umask: a second user on the host could not spill at all, and
+another user's pre-created directory could read the spills.
 
 Inspired by goose's ``large_response_handler``.
 """
@@ -29,6 +35,7 @@ import hashlib
 import logging
 import os
 import re
+import stat
 import tempfile
 from pathlib import Path
 from typing import Optional
@@ -48,7 +55,7 @@ SPILL_TAIL_CHARS = 1_000
 
 # Workspace-relative spill directory; a ``*`` .gitignore keeps spills out of git.
 WORKSPACE_SPILL_DIR = Path(".r4") / "outputs"
-# Spill directory name under the system temp dir for the terminal profile.
+# Spill directory name prefix under the system temp dir (``<name>-<uid>``).
 TERMINAL_PROFILE_SPILL_DIR = "r4-outputs"
 _SPILL_GITIGNORE = "# R4 tool-output spills (regenerable)\n*\n"
 
@@ -119,8 +126,34 @@ def _home_dir() -> Optional[Path]:
         return None
 
 
+def _walk_stops() -> set[Path]:
+    """Where the ``.r4`` walk ends: the home dir and the system temp dir."""
+    stops = {Path(tempfile.gettempdir()).resolve()}
+    home = _home_dir()
+    if home is not None:
+        stops.add(home)
+    return stops
+
+
+def _own_dot_r4(parent: Path) -> bool:
+    """``parent/.r4`` is a real directory owned by this user."""
+    try:
+        info = os.lstat(parent / ".r4")
+    except OSError:
+        return False
+    owned = not hasattr(os, "getuid") or info.st_uid == os.getuid()
+    return stat.S_ISDIR(info.st_mode) and owned
+
+
 def workspace_root(start: Path) -> Path:
-    """Nearest directory at/above *start* holding ``.r4/`` (home excluded), else *start*.
+    """Nearest directory at/above *start* holding this user's ``.r4/``, else *start*.
+
+    The walk stops below the home dir and the system temp dir (review
+    2026-11-23): from a scratch dir under ``$TMPDIR`` it reached a
+    ``$TMPDIR/.r4`` (or one in any other ancestor), so spills, and the hermetic
+    tests that expect them under their own ``tmp_path``, went to a shared
+    directory another user could own. A ``.r4`` that is a symlink or belongs
+    to someone else is skipped.
 
     Args:
         start: The directory the tool ran in (normally cwd).
@@ -129,19 +162,57 @@ def workspace_root(start: Path) -> Path:
         The directory whose ``.r4/outputs`` receives spills.
     """
     start = start.resolve()
-    home = _home_dir()
+    stops = _walk_stops()
     for parent in (start, *start.parents):
-        if parent == home:
+        if parent in stops:
             break
-        if (parent / ".r4").is_dir():
+        if _own_dot_r4(parent):
             return parent
     return start
 
 
+def _user_tag() -> str:
+    """The uid (or, where there is none, the login name) for per-user names."""
+    if hasattr(os, "getuid"):
+        return str(os.getuid())
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", os.environ.get("USERNAME", "user"))
+
+
+def private_spill_dir() -> Path:
+    """This user's temp spill dir, ``$TMPDIR/r4-outputs-<uid>`` (not created)."""
+    return Path(tempfile.gettempdir()) / f"{TERMINAL_PROFILE_SPILL_DIR}-{_user_tag()}"
+
+
+def _ensure_private_dir(directory: Path) -> None:
+    """Create (or check) a 0700 directory owned by this user; refuse anything else."""
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(directory, 0o700)
+    info = os.lstat(directory)
+    owned = not hasattr(os, "getuid") or info.st_uid == os.getuid()
+    if not stat.S_ISDIR(info.st_mode) or not owned:
+        raise PermissionError(f"{directory} is not a private directory of this user")
+    if info.st_mode & 0o077:
+        os.chmod(directory, 0o700)
+
+
+def _write_private(content: str, path: Path) -> None:
+    """Write *content* to a fresh 0600 file (an existing one is replaced)."""
+    with contextlib.suppress(FileNotFoundError):
+        path.unlink()
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(path, flags, 0o600), "w", encoding="utf-8") as handle:
+        handle.write(content)
+
+
 def _write_spill(content: str, directory: Path, fname: str) -> Path:
-    """Write *content* to ``directory / fname`` (directories created)."""
-    directory.mkdir(parents=True, exist_ok=True)
+    """Write *content* to ``directory / fname`` (directories created; the
+    private temp dir is checked and its files are 0600)."""
     path = directory / fname
+    if directory == private_spill_dir():
+        _ensure_private_dir(directory)
+        _write_private(content, path)
+        return path
+    directory.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     return path
 
@@ -167,15 +238,14 @@ def _spill_candidates(
     if scratch_dir is not None:
         return [(scratch_dir, tmp_name, False)]
     if _terminal_profile_active():
-        profile_dir = Path(tempfile.gettempdir()) / TERMINAL_PROFILE_SPILL_DIR
-        return [(profile_dir, f"{slug}_{digest}.txt", False)]
+        return [(private_spill_dir(), f"{slug}_{digest}.txt", False)]
     candidates: list[tuple[Path, str, bool]] = []
     try:
         root = workspace_root(workspace or Path.cwd())
         candidates.append((root / WORKSPACE_SPILL_DIR, f"{slug}_{digest}.txt", True))
     except OSError as exc:  # cwd deleted under us
         logger.warning("No workspace for large %s response: %s", slug, exc)
-    candidates.append((Path(tempfile.gettempdir()), tmp_name, False))
+    candidates.append((private_spill_dir(), tmp_name, False))
     return candidates
 
 

@@ -16,7 +16,9 @@ passes on exactly the failures it exists to catch.
 
 The stores are reached with ``standalone.sh exec`` (``compose exec -T``), the
 only vocabulary valid in both profiles. The loop plane needs uploaded step code,
-which only the dev profile runs (ADR-074); hardened skips it by name.
+which runs in the staged podman lane (ADR-091, S-D64-3, 2026-11-27): the loop
+test runs on dev where that lane is on (the podman engine) and skips by name
+otherwise; hardened's uploaded-code receipt is tests/test_standalone_step_lane.py.
 """
 
 from __future__ import annotations
@@ -264,11 +266,20 @@ def test_the_ledger_refuses_an_anonymous_caller():
 # ── the research loop ───────────────────────────────────────────────────────
 
 
+def _step_lane_on() -> bool:
+    """The umrs container's view: compose.steplane-off.yaml sets the opt-in
+    to '' where the staged podman lane cannot work (the Docker engine)."""
+    probe = 'printf %s "${UMRS_STEP_UPLOADED_CODE_LANE-site}"'
+    return _standalone("exec", "umrs", "sh", "-c", probe) == "site"
+
+
 @pytest.mark.skipif(
     PROFILE != "dev",
-    reason="uploaded step code runs only in the dev profile (ADR-074; hardened waits on ADR-091)",
+    reason="the loop plane runs on the dev nightly (hardened: tests/test_standalone_step_lane.py)",
 )
 def test_a_loop_publishes_a_finding_evidenced_by_the_note(r4, note):
+    if not _step_lane_on():
+        pytest.skip("uploaded step code is refused by name here: no staged podman lane (ADR-091)")
     r4("workflow", "upload", str(WORKFLOW))
     out = r4(
         "project",

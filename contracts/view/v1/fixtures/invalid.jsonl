@@ -1,0 +1,21 @@
+{"why":"an op name outside v1 (a consumer ignores it; an emitter must not send it)","op":{"v":1,"sid":"s1","seq":2,"at":1795478400100,"op":"turn.patch","turnId":"t1"}}
+{"why":"another contract version","op":{"v":2,"sid":"s1","seq":2,"at":1795478400100,"op":"turn.open","turn":{"id":"t1"}}}
+{"why":"seq starts at 1","op":{"v":1,"sid":"s1","seq":0,"at":1795478400100,"op":"turn.open","turn":{"id":"t1"}}}
+{"why":"at is whole milliseconds, not seconds with a fraction","op":{"v":1,"sid":"s1","seq":2,"at":1795478400.1,"op":"turn.open","turn":{"id":"t1"}}}
+{"why":"no session id","op":{"v":1,"seq":2,"at":1795478400100,"op":"turn.open","turn":{"id":"t1"}}}
+{"why":"an empty id","op":{"v":1,"sid":"s1","seq":2,"at":1795478400100,"op":"turn.open","turn":{"id":""}}}
+{"why":"a key the envelope does not have","op":{"v":1,"sid":"s1","seq":2,"at":1795478400100,"op":"turn.open","turn":{"id":"t1"},"epoch":3}}
+{"why":"a turn closes done, failed or stopped","op":{"v":1,"sid":"s1","seq":3,"at":1795478400200,"op":"turn.close","turnId":"t1","status":"running"}}
+{"why":"usage needs tokIn and tokOut","op":{"v":1,"sid":"s1","seq":3,"at":1795478400200,"op":"turn.close","turnId":"t1","status":"done","usage":{"tokIn":10}}}
+{"why":"a round needs tokIn and tokOut","op":{"v":1,"sid":"s1","seq":3,"at":1795478400200,"op":"turn.close","turnId":"t1","status":"done","usage":{"tokIn":10,"tokOut":2,"rounds":[{"ttftMs":300}]}}}
+{"why":"a block needs a kind","op":{"v":1,"sid":"s1","seq":3,"at":1795478400200,"op":"block.add","block":{"id":"b1","turnId":"t1"}}}
+{"why":"an error kind outside the closed list","op":{"v":1,"sid":"s1","seq":3,"at":1795478400200,"op":"block.add","block":{"id":"b1","turnId":"t1","kind":"error","error":{"kind":"quota"}}}}
+{"why":"a block does not close waiting","op":{"v":1,"sid":"s1","seq":4,"at":1795478400300,"op":"block.close","blockId":"b1","state":"waiting"}}
+{"why":"runAt is a time, not a flag","op":{"v":1,"sid":"s1","seq":4,"at":1795478400300,"op":"block.patch","blockId":"b1","patch":{"runAt":true}}}
+{"why":"session.patch cannot move a session to another project","op":{"v":1,"sid":"s1","seq":4,"at":1795478400300,"op":"session.patch","patch":{"project":"other"}}}
+{"why":"a token count is not negative","op":{"v":1,"sid":"s1","seq":4,"at":1795478400300,"op":"session.patch","patch":{"liveTok":-1}}}
+{"why":"an Ask needs its options, even an empty list","op":{"v":1,"sid":"s1","seq":4,"at":1795478400300,"op":"ask.open","ask":{"id":"a1","kind":"question","prompt":"Which run?","allowNote":false}}}
+{"why":"ask.open carries no openedAt: the op's at is the opening time","op":{"v":1,"sid":"s1","seq":4,"at":1795478400300,"op":"ask.open","ask":{"id":"a1","kind":"question","prompt":"Which run?","options":[],"allowNote":false,"openedAt":1795478400300}}}
+{"why":"an Ask does not resolve to open","op":{"v":1,"sid":"s1","seq":5,"at":1795478400400,"op":"ask.resolve","askId":"a1","state":"open"}}
+{"why":"null clears an optional Task field only: a title cannot be removed","op":{"v":1,"sid":"s1","seq":5,"at":1795478400400,"op":"task.upsert","task":{"id":"k1","title":null}}}
+{"why":"a snapshot carries all five lists","op":{"v":1,"sid":"s1","seq":1,"at":1795478400000,"op":"session.snapshot","session":{"id":"s1","project":"","title":"","venue":"local","model":"","mode":"chat","state":"idle","ctxPct":0,"detail":"full"},"turns":[],"tasks":[],"asks":[]}}

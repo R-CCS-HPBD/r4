@@ -21,9 +21,12 @@ Hard rules (ADR-037):
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any
+
+from .control_schema import _SELECTION_STRATEGIES
 
 # Record budget: samples stay tiny, selected lists stay bounded. These
 # constants are load-bearing — the design promise is "the record costs a
@@ -31,7 +34,32 @@ from typing import Any
 MAX_SAMPLE = 5
 MAX_SELECTED = 50
 
-_STRATEGIES = frozenset({"passthrough", "family", "policy_filter", "ranked"})
+# One allow-set with the canonical envelope (re-verification 2026-11-23: the
+# two copies drifted, ``family`` was missing from the envelope's).
+_STRATEGIES = _SELECTION_STRATEGIES
+
+STRATEGY_ENV = "R4_TOOL_SELECTION_STRATEGY"
+
+#: Windows at or below this many tokens default to the ``family`` strategy
+#: (tutorial dry run 2026-11-23): on a 32k window the full ~125-schema
+#: catalog (~19k tokens) left no room for the conversation history.
+SMALL_WINDOW_TOKENS = 32_768
+
+
+def resolve_strategy(window: int | None) -> str:
+    """The selection strategy for a model with ``window`` tokens.
+
+    An explicit ``R4_TOOL_SELECTION_STRATEGY`` always wins. Unset, a known
+    window of at most :data:`SMALL_WINDOW_TOKENS` selects ``family`` (core +
+    matched verb families + the utility floor), so history fits; larger or
+    unknown windows keep ``passthrough``.
+    """
+    explicit = (os.environ.get(STRATEGY_ENV) or "").strip()
+    if explicit:
+        return explicit
+    small = isinstance(window, int) and 0 < window <= SMALL_WINDOW_TOKENS
+    return "family" if small else "passthrough"
+
 
 # Family grouping (ADR-037, bench row 3): verb-cluster prefixes measured live
 # (project 14, workflow 12, knowledge 7, file 6, research 6, mcp 6, endpoint
@@ -186,6 +214,11 @@ class SelectionContext:
     mode_readonly_names: tuple[str, ...] = ()
     extra_filtered_out: dict[str, dict[str, Any]] = field(default_factory=dict)
     utility_offered: dict[str, Any] | None = None
+    #: Schemas the request carries (the wire tools array) and their estimate;
+    #: ``offered_names`` are the tools callable this turn (2026-11-23).
+    wire_count: int | None = None
+    wire_schema_tokens: int | None = None
+    callable_count: int | None = None
 
     def step_record(self, *, step_index: int, turn_id: str) -> dict[str, Any]:
         """One ToolSelectionRecord payload for one model call."""
@@ -216,12 +249,29 @@ class SelectionContext:
                 "skill_bodies": self.skill_body_tokens,
             },
         }
+        _add_wire_fields(record, self)
         # Latency measured AROUND the record build only — the selection
         # decision for passthrough is the deny-prune already applied in
         # send(); timing it here keeps the number honest (it is the
         # phase's observable cost, not the prune's, which is pre-existing).
         record["selection_latency_ms"] = max(0, round((time.perf_counter() - start) * 1000))
         return record
+
+
+def _add_wire_fields(record: dict[str, Any], ctx: SelectionContext) -> None:
+    """Wire vs callable (tutorial dry run 2026-11-23): ``wire_tools`` schemas
+    ride the request (``wire_schema_tokens`` tokens), of which
+    ``callable_tools`` may run this turn. Absent when no wire set was given.
+
+    Top-level keys, never ``schema_tokens_estimate`` keys: the canonical
+    ``ToolSelection`` envelope accepts only before/after/skill_bodies there
+    and raised on any other, which dropped every tool_selection line from the
+    bridge (review 2026-11-23). The legacy event line carries these keys."""
+    if ctx.wire_count is None:
+        return
+    record["wire_tools"] = ctx.wire_count
+    record["callable_tools"] = ctx.callable_count
+    record["wire_schema_tokens"] = int(ctx.wire_schema_tokens or 0)
 
 
 def _discovered_breakdown(ctx: SelectionContext) -> dict[str, Any]:
@@ -359,6 +409,8 @@ def build_selection_context(
     extra_filtered_out: dict[str, dict[str, Any]] | None = None,
     utility_offered: dict[str, Any] | None = None,
     user_denied_names: tuple[str, ...] | None = None,
+    wire: list[dict[str, Any]] | None = None,
+    refused_names: frozenset[str] = frozenset(),
 ) -> SelectionContext:
     """Compute the per-turn selection inputs.
 
@@ -367,12 +419,16 @@ def build_selection_context(
     overrides the set-difference fallback: with the availability gate
     (round-3 task-1 fix) not every removal is a user denial — only names the
     permission layer actually hid must land in the `disabled` bucket.
+    ``wire`` is the tools array the request carries (schemas sent, callable
+    or not); given, the record reports it beside the callable count (its
+    tools outside ``refused_names``, the turn's refused calls).
     """
     if strategy not in _STRATEGIES:
         raise ValueError(f"unknown selection strategy: {strategy!r}")
     denied_names, mode_readonly_names = _removal_attribution(tools, offered, offer_only_names)
     if user_denied_names is not None:
         denied_names = tuple(user_denied_names)
+    wire_count, wire_tokens, callable_count = _wire_measures(wire, refused_names)
     return SelectionContext(
         available_names=tuple(str(tool.get("name", "")) for tool in tools),
         offered_names=tuple(str(tool.get("name", "")) for tool in offered),
@@ -387,7 +443,21 @@ def build_selection_context(
         mode_readonly_names=mode_readonly_names,
         extra_filtered_out=extra_filtered_out or {},
         utility_offered=utility_offered,
+        wire_count=wire_count,
+        wire_schema_tokens=wire_tokens,
+        callable_count=callable_count,
     )
+
+
+def _wire_measures(
+    wire: list[dict[str, Any]] | None, refused: frozenset[str]
+) -> tuple[int | None, int | None, int | None]:
+    """``(schemas, schema tokens, callable)`` of the wire set; all ``None``
+    without one."""
+    if wire is None:
+        return None, None, None
+    callable_count = sum(1 for tool in wire if str(tool.get("name", "")) not in refused)
+    return len(wire), estimate_schema_tokens(wire), callable_count
 
 
 def _unavailable_suffix(record: dict[str, Any]) -> str:
@@ -406,8 +476,28 @@ def selection_summary_line(record: dict[str, Any]) -> str:
     available = int(record.get("available_tools") or 0)
     candidate = int(record.get("candidate_tools") or 0)
     strategy = str(record.get("strategy") or "passthrough")
+    if record.get("wire_tools") is not None:
+        return _wire_summary(record, strategy) + _unavailable_suffix(record)
     if strategy == "passthrough" and candidate == available:
         line = f"all {available} tools offered (no selection)"
     else:
         line = f"{candidate} of {available} tools offered ({strategy})"
     return line + _unavailable_suffix(record)
+
+
+def format_tokens(value: int) -> str:
+    """``18,906`` → ``18.9k``; below 1,000 the plain number."""
+    return f"{value / 1000:.1f}k" if value >= 1000 else str(value)
+
+
+def _wire_summary(record: dict[str, Any], strategy: str) -> str:
+    """'125 tool schemas in request (~18.9k tokens), 30 callable' — what the
+    window pays for vs what may run this turn (tutorial dry run 2026-11-23)."""
+    wire = int(record.get("wire_tools") or 0)
+    callable_count = int(record.get("callable_tools") or 0)
+    tokens = int(record.get("wire_schema_tokens") or 0)
+    line = (
+        f"{wire} tool schemas in request (~{format_tokens(tokens)} tokens), "
+        f"{callable_count} callable"
+    )
+    return line if strategy == "passthrough" else f"{line} ({strategy})"

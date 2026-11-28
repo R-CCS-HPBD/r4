@@ -411,3 +411,34 @@ def test_presign_shaped_stream_paths_are_gone():
     assert "location /internal/s3/" not in config
     assert "$upstream_http_x_upstream_url" not in config
     assert "proxy_pass $arg_url" not in config
+
+
+def test_auth_validation_forwards_the_client_address():
+    """ADR-088 W0: auth.failed rows fingerprint the client, so both validate
+    locations forward X-Real-IP (their own proxy_set_header lines drop any
+    inherited one)."""
+    config = _nginx_server_config_text()
+    for name in ("= /auth/validate", "= /auth/validate-optional"):
+        block = _named_location(config, name)
+        assert "proxy_set_header X-Real-IP $remote_addr;" in block, name
+
+
+def _entrypoint_text() -> str:
+    repo_root = Path(__file__).resolve().parents[2]
+    return (repo_root / "gateway" / "nginx" / "docker-entrypoint.sh").read_text()
+
+
+def test_infer_relay_default_upstream_is_no_tcp_port():
+    """S-D37-3 review: /gw/infer/ has no auth_request, so its default upstream
+    (no umrs-infer in the graph) must be unreachable by construction. A
+    loopback TCP port is not: a host-networked gateway shares the host's
+    loopback, where another process may listen and would receive the lease
+    tokens and prompts. The default is a unix socket path nothing creates."""
+    config = _nginx_config_text()
+    upstream = re.search(r"upstream umrs_infer \{(.*?)\n    \}", config, re.S)
+    assert upstream is not None
+    assert "server ${UMRS_INFER_UPSTREAM};" in upstream.group(1)
+    entrypoint = _entrypoint_text()
+    assert "${UMRS_INFER_UPSTREAM}" in entrypoint
+    assert re.search(r'UMRS_INFER_UPSTREAM="unix:/[^"]+"', entrypoint)
+    assert not re.search(r"UMRS_INFER_HOST:-[^}]", entrypoint), "a default TCP host"

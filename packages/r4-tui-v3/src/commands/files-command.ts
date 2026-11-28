@@ -32,7 +32,18 @@ function _parseSub(args: string): { verb: string; rest: string[] } {
   return { verb, rest: tokens };
 }
 
+/** Tutorial W2 F7: `--bucket B [-r]` uploads into a bucket you own through
+ * `r4 files upload` (the bridge verb writes the project namespace only). */
 async function _upload(rest: string[]): Promise<void> {
+  const { namesBucket, parseBucketUpload, uploadToBucket } = await import("./cli-verbs");
+  if (namesBucket(rest)) {
+    await uploadToBucket(parseBucketUpload(rest));
+    return;
+  }
+  await _uploadToProject(rest);
+}
+
+async function _uploadToProject(rest: string[]): Promise<void> {
   const path = rest[0];
   if (!path) {
     actions.sendSystemNotice("files upload: give a local path — /files upload <path> [key]");
@@ -79,6 +90,14 @@ async function _download(rest: string[]): Promise<void> {
   }
 }
 
+export const FILES_USAGE =
+  "files — gateway file transfer:\n" +
+  "  /files upload <path> [key]                      upload into the project namespace\n" +
+  "  /files upload <path> [key] --bucket <bucket> [-r]  upload into your bucket (-r: a folder)\n" +
+  "  /files list --bucket <bucket> [--prefix P]      list your bucket\n" +
+  "  /files download <key> <dest>                    download an object to a local path\n" +
+  "  /bucket list · /bucket create <project> <alias> your buckets";
+
 export async function handleFilesCommand(args: string): Promise<FilesDispatchResult> {
   if (isOfflineBackend()) {
     actions.sendSystemNotice("files: requires a live backend");
@@ -93,9 +112,11 @@ export async function handleFilesCommand(args: string): Promise<FilesDispatchRes
     await _download(rest);
     return { kind: "handled" };
   }
-  actions.sendSystemNotice(
-    `files — gateway file transfer:\n  /files upload <path> [key]   upload into the project namespace\n  /files download <key> <dest> download an object to a local path`,
-  );
+  if (verb === "list" || verb === "ls") {
+    await (await import("./cli-verbs")).listBucket(rest);
+    return { kind: "handled" };
+  }
+  actions.sendSystemNotice(FILES_USAGE);
   return { kind: "handled" };
 }
 

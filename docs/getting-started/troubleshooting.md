@@ -1,7 +1,7 @@
 # R4 Platform — Troubleshooting Guide
 
 > **Audience:** End users, operators, administrators
-> **Status:** Current as of 2026-06-07
+> **Status:** Command examples refreshed 2026-11-20; deployment/topology notes remain dated 2026-06-07 and require site verification
 
 This guide covers common problems, their causes, and solutions. For operational
 error codes and diagnostics, see Operations: Errors and
@@ -36,16 +36,14 @@ Operations: Diagnostics.
 
 **Solutions:**
 ```bash
-# 1. Check configured gateway URL
-r4 config show | grep gateway_url
+# 1. Check the saved profile and authenticated health
+r4 config show
+r4 health
 
-# 2. Test connectivity
-curl -v https://<gateway-host>:8080/health
+# 2. Try a different gateway without editing the saved profile
+R4_GATEWAY_URL="https://<gateway-host>/<site>" r4 health
 
-# 3. Try with explicit gateway URL
-r4 --gateway-url https://<gateway-host>:8080 chat "test"
-
-# 4. Check if VPN is required and connected
+# 3. Check if VPN is required and connected
 ```
 
 ### "SSL certificate verify failed"
@@ -54,12 +52,11 @@ r4 --gateway-url https://<gateway-host>:8080 chat "test"
 
 **Solutions:**
 ```bash
-# For self-signed certs in development:
-r4 config set ssl_verify false
+# Only for a deliberate development endpoint with a self-signed cert:
+R4_VERIFY_SSL=0 r4 health
 
-# For production: install the CA certificate
-# Or set the CA bundle path:
-export REQUESTS_CA_BUNDLE=/path/to/ca-bundle.crt
+# For production: install the private CA into the system/Python trust store.
+# Keep certificate verification enabled; do not use R4_VERIFY_SSL=0 as a fix.
 ```
 
 ### "Command not found: r4"
@@ -68,15 +65,13 @@ export REQUESTS_CA_BUNDLE=/path/to/ca-bundle.crt
 
 **Solutions:**
 ```bash
-# Check installation
-pip show r4
+# Locate the installed command
+command -v r4 || true
+export PATH="$HOME/.local/bin:$PATH"
 
-# Reinstall
-pip install --upgrade r4
-
-# Check PATH
-which r4
-echo $PATH
+# Re-run the release installer (do not use the unrelated PyPI package named r4)
+curl -fsSL https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/scripts/install-r4.sh | bash
+r4 --version
 ```
 
 ---
@@ -98,12 +93,13 @@ echo $PATH
 # 1. Re-authenticate
 r4 auth login --gateway-url <correct-url>
 
-# 2. Check who you're authenticated as
-r4 auth whoami
+# 2. Inspect token/account and project status
+r4 auth status
+r4 project current
 
-# 3. List profiles and switch
-r4 auth profiles
-r4 auth switch <profile-name>
+# 3. Inspect saved contexts; choose one explicitly for a command
+r4 config context list
+R4_PROFILE=<profile-name> r4 auth status
 
 # 4. Clear and re-authenticate
 r4 auth logout
@@ -162,10 +158,10 @@ r4 auth login --api-key sk-xxxx
 squeue -p gpu
 
 # 2. Check specific endpoint status
-r4 endpoint show <endpoint-id>
+r4 endpoint status <endpoint-id>
 
 # 3. Check UMRS job status
-r4 job status <job-id>
+r4 job describe <job-id>
 
 # 4. Cancel and retry with different model
 r4 endpoint down <endpoint-id>
@@ -189,7 +185,7 @@ sacct -j <slurm-job-id>
 ```bash
 # Wait — large models can take 5-15 minutes to load
 # Check endpoint details for errors
-r4 endpoint show <endpoint-id>
+r4 endpoint status <endpoint-id>
 
 # Admin: check Slurm job output
 scontrol show job <slurm-job-id>
@@ -232,11 +228,10 @@ r4 endpoint list
 # 2. Try with explicit model
 r4 chat "test" --model <model-name>
 
-# 3. Increase timeout
-r4 config set request_timeout 120
+# 3. Increase the request timeout for this invocation
+R4_TIMEOUT=120 r4 chat "test" --model <model-name>
 
-# 4. Check streaming vs non-streaming
-r4 chat "test" --no-stream
+# Non-streaming is already the default. Add --stream only to test the streaming path.
 ```
 
 ### RAG returns no results
@@ -246,10 +241,10 @@ r4 chat "test" --no-stream
 **Solutions:**
 ```bash
 # 1. Verify documents were uploaded
-r4 rag index list --project <project>
+r4 rag docs list --project <project>
 
-# 2. Re-upload documents
-r4 rag upload ./docs/ --project <project>
+# 2. Recursively upload a directory when needed
+r4 rag bulk-upload ./docs/ --project <project> --recursive
 
 # 3. Try broader query
 r4 rag query "broader search terms" --project <project>
@@ -284,11 +279,9 @@ r4 model register <model-name> --path /shared/models/<model-name>
 
 **Solutions:**
 ```bash
-# Check job details for error
-r4 job show <job-id>
-
-# Check job logs
-r4 job logs <job-id>
+# Check job details, attempts and status detail
+r4 job describe <job-id>
+r4 job describe <job-id> --json
 
 # Common causes:
 # - Invalid workflow YAML syntax
@@ -304,7 +297,7 @@ r4 job logs <job-id>
 **Solutions:**
 ```bash
 # Check for long-running steps
-r4 job show <job-id> --verbose
+r4 job describe <job-id> --json
 
 # Cancel and retry
 r4 job cancel <job-id>
@@ -326,8 +319,8 @@ r4 workflow run <workflow> --params '{"input": "data.csv"}'
 # Check environment
 echo $GATEWAY_ENVIRONMENT
 
-# Check JWT secret is configured
-echo $JWT_SECRET | wc -c  # Should be > 32
+# Check JWT secret presence without printing its value
+test -n "${JWT_SECRET:-}" || echo "JWT_SECRET is unset"
 
 # Check NGINX config
 nginx -t
@@ -366,14 +359,11 @@ psql -h <host> -U umrs -d umrs -c "SELECT * FROM pg_extension WHERE extname='vec
 # Check MinIO health
 curl http://<s3-host>:9000/status            # SeaweedFS; MinIO profiles: /minio/health/live
 
-# Test with mc client
-mc alias set s3 http://<s3-host>:9000 <access-key> <secret-key>
-mc ls minio/
+# List buckets visible to your account through UMRS (no workstation S3 keys)
+r4 bucket list
 
-# Check bucket exists
-mc ls minio/rivault/
-
-# Check S3 credentials in .env match
+# Operators: check the deployed store's protected configuration and logs on the host.
+# Do not put S3 credentials into shared diagnostics or shell history.
 ```
 
 ---
@@ -406,10 +396,10 @@ r4 endpoint up --model <smaller-model>
 
 **Mitigations:**
 ```bash
-# Use namespace filtering
-r4 rag query "..." --project <project> --namespace <dataset>
+# Inspect corpus size before changing query or indexing policy
+r4 rag stats --project <project>
 
-# Rebuild index with optimized settings (admin)
+# Keep projects separated by corpus; operators can inspect parser/index timings.
 ```
 
 ### Endpoint provisioning is slow
@@ -445,8 +435,8 @@ r4 project list
 r4 model list
 r4 job list --limit 10
 
-# Gateway health
-curl https://<gateway>:8080/health
+# Gateway + authenticated platform health
+r4 health
 
 # Verbose mode for any command
 r4 --verbose chat "test"
@@ -459,7 +449,7 @@ r4 --verbose chat "test"
 | Gateway NGINX | `/var/log/r4-gateway/access.log`, `error.log` |
 | Auth Sidecar | `journalctl -u r4-gateway-sidecar` |
 | UMRS | `journalctl -u umrs-server` |
-| Mini-RiVault | Via `r4 endpoint show <id> --logs` |
+| Mini-RiVault | `r4 endpoint logs <id> --tail 100` (no follow mode; the response identifies job attempts and log objects) |
 | Slurm jobs | `/var/log/slurm/` or `sacct` |
 
 ### Escalation

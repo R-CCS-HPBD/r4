@@ -6,7 +6,7 @@
  * what died with the process was the tab LAYOUT (order, titles, session
  * bindings). This file is that layout:
  *
- *   ${R4_CONFIG_HOME or ~/.config/r4}/tui-session-state.json
+ *   <config home>/tui-session-state.json   (config-home.ts)
  *   { "tabs": [{"title","sessionId"}], "activeIndex": 1 }
  *
  * Rules: absent/corrupt → null (fresh start, no crash); writes are
@@ -17,9 +17,10 @@
  * never duplicates content).
  */
 
-import { homedir } from "os";
 import { join } from "path";
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from "fs";
+
+import { configHome } from "./config-home";
 
 export interface PersistedTab {
   title: string;
@@ -32,8 +33,7 @@ export interface TabsState {
 }
 
 function statePath(): string {
-  const base = process.env.R4_CONFIG_HOME ?? join(homedir(), ".config", "r4");
-  return join(base, "tui-session-state.json");
+  return join(configHome(), "tui-session-state.json");
 }
 
 /** Read the persisted layout; null when absent or malformed. */

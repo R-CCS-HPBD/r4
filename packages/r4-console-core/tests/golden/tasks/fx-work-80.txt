@@ -1,0 +1,8 @@
+ RUNNING (1)
+   ▶ teamup fx-residual-t… ⠋ 1/3                        this session         14m
+     ⤷ pm                  ◦ plan the residual study
+     ⤷ se                  ◦ watch the fit job
+     ⤷ pg                  ◦ write the per-station fit
+ DONE (2)
+     ⤷ cd                  ✗ failed: lint timed out after 60s
+   ▶ wf fx-residuals       ✓ 4/4 (+4)                   this session         14m

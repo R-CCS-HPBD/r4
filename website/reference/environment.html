@@ -1,0 +1,1403 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Appendix B — Environment Variables · R4 + UMRS documentation manual"><title>Appendix B — Environment Variables · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html" aria-current="page">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" aria-current="page" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../reference/index.html" data-i18n-section="reference">CLI, SDK &amp; API reference</a><span>›</span><span lang="en">Appendix B — Environment Variables</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/appendix-b-env-vars.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/appendix-b-env-vars.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>Appendix B — Environment Variables</h1><p>Complete reference of environment variables by component.</p>
+<h2 id="r4-client">R4 Client</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>R4_GATEWAY_URL</code></td>
+<td>—</td>
+<td>Gateway endpoint URL</td>
+</tr>
+<tr>
+<td><code>R4_API_KEY</code></td>
+<td>—</td>
+<td>Authentication token</td>
+</tr>
+<tr>
+<td><code>R4_PROJECT_ID</code></td>
+<td>—</td>
+<td>Default project ID</td>
+</tr>
+<tr>
+<td><code>R4_MODEL</code></td>
+<td>—</td>
+<td>Default model name</td>
+</tr>
+<tr>
+<td><code>R4_DECISION_MODEL</code></td>
+<td><code>Bespoke-Nimble-9B</code> (since 2026-10-03; used only where the platform serves it)</td>
+<td>Decision model for <code>decision_evaluate</code> and the harness gates (<code>off</code> disables). Overrides <code>/decision-model</code></td>
+</tr>
+<tr>
+<td><code>R4_TIMEOUT</code></td>
+<td><code>300</code></td>
+<td>Request timeout (seconds). For agent rounds, which are streamed, this is the idle limit between chunks</td>
+</tr>
+<tr>
+<td><code>R4_STREAM_BLOCKING</code></td>
+<td><code>1</code></td>
+<td>Agent-loop model calls are streamed from the server and assembled; <code>0</code> sends them as plain non-streaming POSTs</td>
+</tr>
+<tr>
+<td><code>R4_MAX_OUTPUT_TOKENS</code></td>
+<td>(unset)</td>
+<td>Output limit sent with every agent round. Unset: the model's published limit, else 131,072 for reasoning models (glm-5, kimi-k2/k3, deepseek-r1, qwen3, gpt-oss…), else the server default; <code>0</code> never sends one. Clamped to the context window left after the prompt</td>
+</tr>
+<tr>
+<td><code>R4_MODEL_CONTEXT_WINDOW</code></td>
+<td>(unset)</td>
+<td>Override the model's context window in tokens; it sets the compaction budget (window × 0.90 − 4,096) and the tool-history budget. Default: the endpoint's published window; for a model reached directly on an Ollama server, min(trained, served) from <code>/api/ps</code> and <code>/api/show</code>, else 32,768; else R4's model table. <code>/context</code> shows the window in use (2026-10-30)</td>
+</tr>
+<tr>
+<td><code>R4_MEMORY_DIR</code></td>
+<td><code>~/.config/r4/memory</code></td>
+<td>Where saved memory lives (<code>user/</code> and <code>projects/&lt;key&gt;/</code>, one file per note); read at each call (2026-11-07)</td>
+</tr>
+<tr>
+<td><code>R4_MEMORY_INDEX_CHARS</code></td>
+<td><code>6000</code></td>
+<td>Characters of the saved-memory index one turn carries; longer indexes end with a marker that says more exists (2026-11-07)</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_MEMORY_DIR</code></td>
+<td><code>~/.config/r4/companion</code></td>
+<td>Folder of the old <code>memory.json</code>; since 2026-11-07 only read once, to copy its notes into the user scope of <code>R4_MEMORY_DIR</code></td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_LENGTH_RECOVERIES</code></td>
+<td><code>4</code> (<code>12</code> with <code>R4_AUTONOMOUS=1</code>)</td>
+<td>How many times per turn the agent continues after a reply is cut at the output limit before it stops</td>
+</tr>
+<tr>
+<td><code>R4_AUTONOMOUS</code></td>
+<td>(unset)</td>
+<td><code>1</code> marks an unattended run (the Terminal-Bench driver sets it): stuck-loop guards send a &quot;change approach&quot; nudge instead of ending on the checkpoint digest, and the output-limit and empty-reply recoveries are raised</td>
+</tr>
+<tr>
+<td><code>R4_AUTOPILOT_SERVER_POLICY</code></td>
+<td>(unset = off)</td>
+<td><code>1</code> consults the organisation allowlist at the session's project scope and shows <code>autopilot(policy)</code>. Since the 2026-11-09 autopilot policy update, a local policy prompt is auto-answered with an audit note rather than blocking autopilot; backend authorization still applies. Off, no local organisation-policy consult is made</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_REASONING_KEEP</code></td>
+<td><code>2</code></td>
+<td>Earlier assistant rounds whose reasoning is replayed in full; older rounds get a short placeholder (<code>-1</code> = replay all)</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_REASONING_MAX_CHARS</code></td>
+<td><code>24000</code></td>
+<td>Kept rounds replay only the last N chars of their reasoning, behind an &quot;earlier reasoning omitted&quot; marker (<code>0</code> = whole). A 116k-token reasoning replayed in full grew a TB 4.0 prompt from 15k to 131k tokens</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_THINK_BUDGET</code></td>
+<td><code>16000</code></td>
+<td>Reasoning tokens (counted as 4 chars each) a model round may spend before any answer or tool call. Past it, the round is stopped and the agent closes the deliberation so the model acts on its plan. <code>0</code> = no budget. Turned off for the session if the model server refuses the closing request</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_THINK_BUDGET_SEC</code></td>
+<td><code>600</code></td>
+<td>Seconds (from the request) a model round may deliberate before any answer or tool call; past it the deliberation is closed as with <code>R4_COMPANION_THINK_BUDGET</code>, whichever comes first. <code>0</code> = no time limit</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_TEXT_BUDGET</code></td>
+<td><code>64000</code> with <code>R4_AUTONOMOUS=1</code>, else <code>0</code></td>
+<td>Chars of reply text a round may write before any tool call. Past it, the round stops and the agent asks for the next step's tool call. In tool mode, a text reply cut at the output limit is never taken as the final answer</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_TOOL_ARGS_BUDGET</code></td>
+<td><code>100000</code></td>
+<td>Chars of tool-call arguments one model round may stream. Past it, or past a quarter of it when at least 80% of the lines are comments (planning written into code), the round is stopped before the call runs and the agent asks for a runnable step. <code>0</code> = no limit</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_HISTORY_FULL_ROUNDS</code></td>
+<td><code>40</code></td>
+<td>Tool rounds kept at the normal trim; older rounds keep only <code>R4_COMPANION_OLD_ROUND_CHARS</code> of each result and argument string. The boundary moves in blocks of 10 rounds; <code>tool_result_fetch</code> re-reads a shortened result; <code>0</code> = off</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_OLD_ROUND_CHARS</code></td>
+<td><code>400</code></td>
+<td>Chars kept per result and per argument string in rounds older than <code>R4_COMPANION_HISTORY_FULL_ROUNDS</code></td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_ARG_MAX_CHARS</code></td>
+<td><code>2000</code></td>
+<td>Tool calls of earlier rounds (all but the latest) are replayed with each long argument string clipped to about this many chars, head and tail kept (<code>0</code> = replay in full). Whole files written through <code>shell_exec</code> heredocs or <code>file_write</code> were replayed verbatim on every request: 390k of a 510k-char TB 4.0 prompt</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_LENGTH_TAIL_CHARS</code></td>
+<td><code>12000</code></td>
+<td>Chars of a cut-off reply's reasoning carried into the continuation nudge after <code>finish_reason=length</code></td>
+</tr>
+<tr>
+<td><code>R4_TRANSCRIPT_PATH</code></td>
+<td>(unset)</td>
+<td>Write a JSONL transcript of the session (tool calls, results, model rounds, nudges) to this file</td>
+</tr>
+<tr>
+<td><code>R4_TRANSCRIPT_DIR</code></td>
+<td>(unset)</td>
+<td>As above, one <code>&lt;session_id&gt;.jsonl</code> per session in this directory</td>
+</tr>
+<tr>
+<td><code>R4_OIDC_ISSUER</code></td>
+<td>—</td>
+<td>OIDC issuer URL</td>
+</tr>
+<tr>
+<td><code>R4_OIDC_CLIENT_ID</code></td>
+<td>—</td>
+<td>OIDC client ID</td>
+</tr>
+</tbody>
+</table>
+<h3 id="r4-local-tool-sandbox">R4 local tool sandbox</h3>
+<p><em>Added 2026-10-30</em> (what the
+sandbox does: <a href="../../docs/user-manual/appendix-d-security.md#local-tool-sandbox-on-your-workstation">Appendix D</a>).</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>R4_SANDBOX</code></td>
+<td>(unset = off)</td>
+<td><code>on</code> / <code>off</code> (also <code>true</code>/<code>false</code>, <code>1</code>/<code>0</code>, <code>yes</code>/<code>no</code>): the local tool sandbox for a local session with no choice of its own. Order: <code>r4 --sandbox</code>, the session's own choice, this variable, the profile default (<code>r4 config sandbox</code>), off; a launch <code>off</code> never loosens a session that is already on. An <code>on</code> from here is saved on the session, so a later resume stays on</td>
+</tr>
+<tr>
+<td><code>R4_LAUNCH_SANDBOX</code></td>
+<td>(unset)</td>
+<td>Set by <code>r4 --sandbox on|off</code> for the console bridge, <code>r4 -p</code> and the REPL; the first reader takes it out of the environment, so nothing the agent starts inherits it. Not meant to be set by hand</td>
+</tr>
+<tr>
+<td><code>R4_WORKTREE</code></td>
+<td>(unset = the profile default, else <code>off</code>)</td>
+<td><code>auto</code> / <code>off</code>: in <code>auto</code> the agent moves the session into a git worktree (<code>.r4/worktrees/auto-&lt;session&gt;</code>) before its first write, and every later write stays inside it. Order: the session's <code>/worktree mode</code>, this variable, the profile default (<code>r4 config worktree</code>), off</td>
+</tr>
+<tr>
+<td><code>R4_SANDBOXED</code></td>
+<td>(unset)</td>
+<td>Set inside every sandboxed process to the backend (<code>bwrap</code> or <code>seatbelt</code>). An <code>r4</code> started inside one reports the sandbox as <code>on (inherited)</code> and does not wrap again. Read-only for users: setting it by hand only makes that <code>r4</code> believe it is already sandboxed</td>
+</tr>
+</tbody>
+</table>
+<p>Inside the sandbox, names containing <code>TOKEN</code>, <code>SECRET</code> or <code>PASSWORD</code>, names
+ending in <code>_API_KEY</code>, the AWS key names, <code>SSH_AUTH_SOCK</code>, <code>GPG_AGENT_INFO</code>,
+<code>DISPLAY</code>, <code>XAUTHORITY</code> and the host's <code>HTTP(S)_PROXY</code>/<code>ALL_PROXY</code>/<code>NO_PROXY</code>
+are removed; <code>R4_GATEWAY_URL</code> and <code>R4_GATEWAY_TOKEN</code> stay. To keep another
+name, add it to <code>sandbox_policy.env_keep</code> under the profile in <code>config.json</code>
+(<code>profiles.&lt;name&gt;.sandbox_policy</code>; see Appendix D).</p>
+<h3 id="web-search-backend">Web search backend</h3>
+<p><em>Added 2026-10-30.</em>
+The agent's <code>web_search</code> tool runs only in sessions whose web access is
+Public, and needs a SearXNG instance. <code>r4 search-server up</code> starts one on
+this machine (podman, else docker); <code>r4 search-server status</code> and <code>down</code>
+check and remove it. Without an instance <code>web_search</code> is not offered, and
+choosing Public with <code>/web</code> offers to start one (2026-11-01; <code>/search-server</code>
+in the console does the same at any time). <code>web_fetch</code> needs none.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>R4_WEB_SEARCH_URL</code></td>
+<td>(unset)</td>
+<td>A SearXNG base URL with the JSON format enabled (<code>search.formats: [html, json]</code>); it wins over the local instance</td>
+</tr>
+<tr>
+<td><code>R4_SEARXNG_PORT</code></td>
+<td><code>8888</code></td>
+<td>Loopback port of the local instance (<code>127.0.0.1</code> only)</td>
+</tr>
+<tr>
+<td><code>R4_SEARXNG_IMAGE</code></td>
+<td><code>docker.io/searxng/searxng:2026.10.15-b00212a83</code></td>
+<td>Image of the local instance</td>
+</tr>
+<tr>
+<td><code>R4_CONTAINER_ENGINE</code></td>
+<td>(unset: podman, else docker)</td>
+<td>Engine <code>r4 search-server</code> drives</td>
+</tr>
+</tbody>
+</table>
+<h3 id="r4-agent-behaviour-switches-tb-4-0-harness-fixes">R4 agent behaviour switches (TB 4.0 harness fixes)</h3>
+<p><em>Added 2026-10-24, revised the same day after review</em> (<a href="../../docs/development/tb4-harness-efficiency-2026-10-24.md">plan</a> items H1–H20).
+Each harness fix has a switch, so a benchmark arm can measure it against the
+build before the fix. The defaults are the product behaviour: leave them unset.
+<code>R4_AUTONOMOUS=1</code> (above) turns on the unattended behaviours marked so below; it
+never removes tools or skills. <code>R4_AGENT_PROFILE=terminal</code> is a benchmark
+ablation, not a product mode. Every on/off switch reads <code>1</code>/<code>true</code>/<code>yes</code>/<code>on</code> as
+on and <code>0</code>/<code>false</code>/<code>no</code>/<code>off</code> as off; any other value keeps the default. With
+<code>R4_COMPANION_PROMPT_HYGIENE=0</code> and <code>R4_AUTONOMOUS</code> unset, the system prompt and
+tool descriptions are the ones R4 sent before these fixes.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>R4_COMPANION_PROMPT_HYGIENE</code></td>
+<td>on</td>
+<td>Prompt fixes (H19, H15): the skill catalog is listed once (the <code>&lt;project_state&gt;</code> block and <code>project_status</code> leave out &quot;Companion Skills&quot; during a turn), bodies of platform skills stay out while no R4 platform is reachable (named on one &quot;Skills not loaded&quot; line), the <code>code</code> skill names the project's own build and test commands for verification, and <code>apply_patch</code> names the Codex envelope it accepts. Unattended runs (<code>R4_AUTONOMOUS=1</code>) also get &quot;stay inside this root unless the task names another path&quot; instead of &quot;ask the user&quot; on the workspace line, and are not offered <code>web_fetch</code> / <code>web_search</code> while the session's web access refuses them (<code>web_fetch</code> needs allowlist or public access, <code>web_search</code> public); interactive sessions keep both, so the tool's refusal still names <code>/web</code>. <code>0</code> restores the old prompt and tool descriptions (<code>apply_patch</code> still accepts the envelope)</td>
+</tr>
+<tr>
+<td><code>R4_AGENT_PROFILE</code></td>
+<td>(unset)</td>
+<td><code>terminal</code>: the lean benchmark profile (H2). A short core prompt instead of the companion prompt, only the tools <code>shell_exec</code>, <code>python_exec</code>, <code>file_read</code>, <code>file_write</code>, <code>file_edit</code>, <code>apply_patch</code>, <code>list_dir</code>, <code>grep_search</code>, <code>glob_search</code>, <code>todo_write</code> and <code>tool_result_fetch</code>, only the <code>code</code> and <code>polyglot_coding</code> skills, and no skill catalog, research spine, project state or workflow templates. It also caps shell output at 16,000 chars (head and tail, H11), keeps 24k tokens of tool history and clips earlier tool-call arguments to 600 chars after 3 rounds, and spills large results to <code>$TMPDIR/r4-outputs</code> (H16). Any other value: no change</td>
+</tr>
+<tr>
+<td><code>R4_TOOL_PYTHON</code></td>
+<td>(unset)</td>
+<td>Interpreter for <code>python_exec</code>, <code>compile_code</code>, <code>run_code</code> and <code>test_code</code> (H1). Unset: when R4 runs from its own venv that the user did not activate (pipx, <code>uv tool</code>), the first usable (runs, Python 3.8 or newer) of the user's active environment (<code>VIRTUAL_ENV</code>, then <code>CONDA_PREFIX</code>), the workspace's <code>.venv</code> / <code>venv</code>, then <code>python3</code>/<code>python</code> on <code>PATH</code> outside R4's venv; else R4's interpreter. A path uses that interpreter; <code>sys</code> restores the old behaviour (R4's own interpreter)</td>
+</tr>
+<tr>
+<td><code>R4_SHELL_DETACH_ON_TIMEOUT</code></td>
+<td>on with <code>R4_AUTONOMOUS=1</code>, else off</td>
+<td><code>1</code>: a <code>shell_exec</code> command that outlives its timeout keeps running; the result names its pid and the files its output goes to (a private <code>$TMPDIR/r4-shell-*</code> directory), for a later <code>tail</code> or <code>kill</code> (H18). A <code>find</code> that hits its 25 s cap is still killed. Detached commands get SIGTERM when R4 exits (the TUI bridge also on SIGTERM/SIGHUP), and the directory is removed then unless one of them outlived it. The TUI honours the opt-in; the streamed shell of ACP clients never detaches. <code>0</code>: the timeout kills the process group, as before</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_COMPLETION_REVIEW</code></td>
+<td>on with <code>R4_AUTONOMOUS=1</code></td>
+<td>Unattended runs only: the first final answer of a task gets one review request that restates the task and asks to check each requirement against the actual files before finishing (H4). <code>0</code> turns it off; interactive sessions never get it</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_TIME_BUDGET_SEC</code></td>
+<td>(unset)</td>
+<td>The task's time budget in seconds, quoted in the completion review with the elapsed time</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_SAME_CALL_GUARD</code></td>
+<td>on with <code>R4_AUTONOMOUS=1</code>, else off</td>
+<td>The stuck-loop guard also fires when the same tool call (or an A/B pair) repeats 6 times in a row, whatever its results (H5); in an unattended run it asks the model to change approach. Polling commands (<code>sleep</code>, <code>tail</code>, <code>watch</code>, <code>wait</code>), scheduler and monitoring probes (<code>squeue</code>, <code>sacct</code>, <code>pjstat</code>, <code>qstat</code>, <code>nvidia-smi</code>, <code>git status</code>, <code>curl</code>/<code>wget</code> to localhost …), read-only probes and status-like tools are exempt. <code>0</code> turns it off; <code>1</code> turns it on in interactive sessions too, where a trip switches to answer mode</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_NUDGES_AS_USER</code></td>
+<td>on with <code>R4_AUTONOMOUS=1</code>, else off</td>
+<td>Harness notes sent mid-turn (checkpoints, loop nudges) stay at their place in the conversation as user messages that start with <code>[harness note]</code>, merged into an adjacent user message so no two user messages follow each other, instead of being merged into the system prompt (H8). <code>0</code> restores the merge; <code>1</code> turns it on in interactive sessions too</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_TEMPERATURE</code></td>
+<td><code>0.4</code></td>
+<td>Sampling temperature of agent rounds (H14), 0–2; an invalid value is ignored</td>
+</tr>
+<tr>
+<td><code>R4_COMPANION_TOP_P</code></td>
+<td>(unset: not sent)</td>
+<td><code>top_p</code> sent with agent rounds (H14), 0–1; an invalid value is ignored</td>
+</tr>
+<tr>
+<td><code>R4_ASK_USER_MODE</code></td>
+<td><code>ask</code></td>
+<td><code>auto</code>: <code>ask_user</code> returns an &quot;auto-answered&quot; note instead of waiting (the model picks the most reasonable option and says so). In the TUI bridge and remote sessions the r4 config's <code>ask_user_mode</code> wins over this variable; with no UI attached to answer (a headless run, the benchmark driver) only this variable counts (H12)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="session-messaging">Session messaging</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>R4_SESSION_BUS</code></td>
+<td>on</td>
+<td>Interactive console tabs and Rich REPL sessions register presence and can use the three lead-session messaging tools. <code>0</code> / <code>off</code> / <code>false</code> / <code>no</code> skips local registration, durable binding and polling. One-shot <code>r4 -p</code> runs are always off: they do not advertise and direct messaging calls refuse by name</td>
+</tr>
+<tr>
+<td><code>R4_SESSION_BUS_DIR</code></td>
+<td><code>~/.config/r4/session-bus</code></td>
+<td>Private per-user presence/inbox directory (0700; files 0600). No daemon or second job store</td>
+</tr>
+<tr>
+<td><code>R4_SESSION_BUS_WAKE</code></td>
+<td>on</td>
+<td>Console only: an idle active tab may start a turn containing R4's fixed read-your-inbox instruction; <code>0</code> leaves unread notices but disables that turn. Busy/background tabs never auto-start. Rich REPL and one-shot headless runs never auto-start a message turn</td>
+</tr>
+</tbody>
+</table>
+<p>Message bodies never appear in unread notices or the wake instruction. In the
+REPL, only the next explicit user turn carries the count/name reminder; text is
+read through <code>session_inbox</code> and treated as untrusted tool output.</p>
+<h3 id="r4-retrieval">R4 retrieval</h3>
+<p><em>Added 2026-10-10.</em> These variables control how R4 asks UMRS for passages and
+what the console does with them. UMRS still decides relevance, the cut and
+sufficiency; nothing here re-ranks or re-cuts passages.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>R4_RAG_ROUTER</code></td>
+<td><code>off</code></td>
+<td>Search before the model's first round and put UMRS's passages into the user turn. <code>off</code>: never. <code>auto</code>: only for the size classes in <code>R4_RAG_ROUTER_AUTO</code>. <code>on</code>: every model. Slash commands, acknowledgements, short messages, messages about files (code fences, paths, tracebacks) and turns without a project are never routed. Any other value means <code>off</code></td>
+</tr>
+<tr>
+<td><code>R4_RAG_ROUTER_AUTO</code></td>
+<td><code>small</code></td>
+<td>Comma list of the size classes <code>auto</code> routes: <code>small</code>, <code>medium</code>, <code>large</code>, <code>unknown</code>. Empty or no known class means <code>small</code></td>
+</tr>
+<tr>
+<td><code>R4_RAG_PROFILE</code></td>
+<td>(unset)</td>
+<td>Use the <code>small</code>, <code>medium</code> or <code>large</code> profile for every model, instead of the one picked from the detected scale. The profile sets the console's passage count and token cap (small 3 / 1,200, medium 4 / 2,000, large 10 / 8,000, never more than 12% of the context budget). It also sets the <code>profile</code> sent to UMRS. It does not change which classes <code>auto</code> routes</td>
+</tr>
+<tr>
+<td><code>R4_RAG_VERIFY</code></td>
+<td><code>annotate</code></td>
+<td>Citation check of the answer when the router has shown passages: this turn received some, or the answer cites an <code>[S#]</code> label from an earlier turn. No model call is made. <code>annotate</code>: add a footer of at most 400 characters naming the sources and the check. <code>strict</code>: as <code>annotate</code>, and an answer whose cited sentences are all unsupported is downgraded to NOT ENOUGH INFO (a trailing note when streamed). <code>off</code>: no check</td>
+</tr>
+<tr>
+<td><code>R4_RAG_EXPAND</code></td>
+<td>(unset)</td>
+<td>Query expansion before the routed search: <code>multi</code> (two extra queries, fused by UMRS), <code>hyde</code> and <code>llm_rewrite</code> (evaluation only), or <code>off</code>. Unset: <code>multi</code> for a large reader, none otherwise. One call to the session's model; if it fails, the search uses the question alone</td>
+</tr>
+<tr>
+<td><code>R4_RAG_RETRIEVE_TIMEOUT</code></td>
+<td><code>10</code></td>
+<td>Seconds one <code>rag.retrieve()</code> or <code>rag.fetch_passage()</code> call may wait; never above <code>R4_TIMEOUT</code></td>
+</tr>
+<tr>
+<td><code>R4_MODEL_SCALE</code></td>
+<td>(unset)</td>
+<td><code>small</code>, <code>medium</code> or <code>large</code>: treat every model in this process as this size class, before any <code>r4 model scale set</code> pin or probe</td>
+</tr>
+<tr>
+<td><code>R4_KNOWLEDGE_BUNDLE</code></td>
+<td>(unset)</td>
+<td>Path to a <code>.kb</code> bundle, <code>.kb.tar.gz</code> archive or bundle directory. <code>client.rag</code> searches it offline instead of the platform. <code>r4 chat --knowledge</code> sets it for the console it launches</td>
+</tr>
+</tbody>
+</table>
+<h2 id="knowledge-ocr">Knowledge / OCR</h2>
+<p>Read by <code>ResearchProject.__init__()</code> on the <strong>client machine</strong> at the start of
+each <code>r4 project init</code> (or any direct <code>ResearchProject</code> instantiation).
+All four must be set together; the feature stays off if any is missing.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>KNOWLEDGE_OCR_ENABLED</code></td>
+<td><code>&quot;&quot;</code> (off)</td>
+<td>Set to <code>1</code> / <code>true</code> / <code>yes</code> / <code>on</code> to enable OCR fallback for scanned PDFs</td>
+</tr>
+<tr>
+<td><code>KNOWLEDGE_OCR_BASE_URL</code></td>
+<td>—</td>
+<td>OpenAI-compatible base URL for the vision model (e.g. <code>https://gw.example.com/gw/llm/v1</code>). Point at the Gateway <code>/gw/llm/v1</code> route — never at LiteLLM directly.</td>
+</tr>
+<tr>
+<td><code>KNOWLEDGE_OCR_MODEL</code></td>
+<td>—</td>
+<td>Served model name exactly as shown in <code>r4 model list</code> (must accept image input).</td>
+</tr>
+<tr>
+<td><code>KNOWLEDGE_OCR_API_KEY</code></td>
+<td>—</td>
+<td>Bearer token forwarded as <code>Authorization: Bearer &lt;key&gt;</code>. Usually the same key as <code>R4_API_KEY</code>.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="vllm">vLLM</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>VLLM_MODEL_PATH</code></td>
+<td>—</td>
+<td>Pre-staged model path</td>
+</tr>
+<tr>
+<td><code>VLLM_MAX_MODEL_LEN</code></td>
+<td><code>4096</code></td>
+<td>Fixed max context length</td>
+</tr>
+<tr>
+<td><code>VLLM_MAX_NUM_SEQS</code></td>
+<td><code>4</code></td>
+<td>Max concurrent sequences</td>
+</tr>
+<tr>
+<td><code>VLLM_ENABLE_TOOL_CALLING</code></td>
+<td><code>true</code></td>
+<td>Enable function calling</td>
+</tr>
+<tr>
+<td><code>VLLM_TENSOR_PARALLEL_SIZE</code></td>
+<td><code>1</code></td>
+<td>GPU tensor parallelism</td>
+</tr>
+<tr>
+<td><code>VLLM_PIPELINE_PARALLEL_SIZE</code></td>
+<td><code>1</code></td>
+<td>Pipeline parallelism</td>
+</tr>
+<tr>
+<td><code>VLLM_PORT</code></td>
+<td><code>8000</code></td>
+<td>Service port</td>
+</tr>
+<tr>
+<td><code>TRANSFORMERS_OFFLINE</code></td>
+<td><code>1</code></td>
+<td>Mandatory: no internet access</td>
+</tr>
+<tr>
+<td><code>HF_HUB_OFFLINE</code></td>
+<td><code>1</code></td>
+<td>Mandatory: no HF Hub access</td>
+</tr>
+</tbody>
+</table>
+<h2 id="litellm">LiteLLM</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>LITELLM_MASTER_KEY</code></td>
+<td>—</td>
+<td>Authentication key</td>
+</tr>
+<tr>
+<td><code>LITELLM_PORT</code></td>
+<td><code>11434</code></td>
+<td>API port</td>
+</tr>
+</tbody>
+</table>
+<h2 id="umrs-llm-and-chat-proxies">UMRS LLM and chat proxies</h2>
+<p>Upstream limits of the OpenAI-compatible proxies <code>/umrs/llm/v1/*</code> (<code>LLM_PROXY_*</code>)
+and <code>/umrs/chat/v1/*</code> (<code>CHAT_PROXY_*</code>), in seconds. Split on 2026-10-05 (W5)
+so long reasoning turns are not cut:</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>LLM_PROXY_CONNECT_TIMEOUT</code> / <code>CHAT_PROXY_CONNECT_TIMEOUT</code></td>
+<td><code>10</code></td>
+<td>TCP connect to the upstream</td>
+</tr>
+<tr>
+<td><code>LLM_PROXY_IDLE_TIMEOUT</code> / <code>CHAT_PROXY_IDLE_TIMEOUT</code></td>
+<td><code>600</code></td>
+<td>Longest silence between two chunks of a <strong>streaming</strong> reply. A stream that keeps producing chunks has no total limit</td>
+</tr>
+<tr>
+<td><code>LLM_PROXY_TOTAL_TIMEOUT</code> / <code>CHAT_PROXY_TOTAL_TIMEOUT</code></td>
+<td><code>7200</code></td>
+<td>Overall deadline of one <strong>non-streaming</strong> request. When it is exceeded, the LLM proxy returns 504 <code>llm.gateway_timeout</code> and the chat proxy returns 502 <code>chatapi.bad_gateway</code></td>
+</tr>
+<tr>
+<td><code>LLM_PROXY_READ_TIMEOUT</code> / <code>CHAT_PROXY_READ_TIMEOUT</code></td>
+<td>—</td>
+<td><strong>Deprecated</strong> (2026-10-05). Alias for the idle limit, used only when the <code>*_IDLE_TIMEOUT</code> name is unset. It no longer limits non-streaming requests</td>
+</tr>
+<tr>
+<td><code>LLM_PROXY_LIST_TIMEOUT</code></td>
+<td><code>120</code></td>
+<td>Read limit for each endpoint while <code>GET /v1/models</code> builds the aggregate list</td>
+</tr>
+</tbody>
+</table>
+<h2 id="gateway">Gateway</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GENAI_BASE_URL</code></td>
+<td>—</td>
+<td>Backend LiteLLM URL (<strong>legacy Python Gateway only</strong> — not read by NGINX + auth-sidecar edge)</td>
+</tr>
+<tr>
+<td><code>UMRS_BASE_URL</code></td>
+<td>—</td>
+<td>UMRS service URL</td>
+</tr>
+<tr>
+<td><code>RATE_LIMIT_RPS</code></td>
+<td><code>5</code></td>
+<td>Requests per second limit</td>
+</tr>
+<tr>
+<td><code>AUDIT_LOG_DB</code></td>
+<td>—</td>
+<td>Audit log database URL (<strong>legacy Python Gateway only</strong>)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="nginx">NGINX</h2>
+<p>NGINX limits are set in the deployed <code>nginx.conf</code> (client_max_body_size,
+proxy timeouts) — not via environment variables. Edit the config in
+<code>deploy/</code> and redeploy via Ansible to change them.</p>
+<p>On the gateway edge, these are set in <code>gateway/nginx/conf.d/server.conf</code>.
+Rebuild the gateway image after changing this file.
+Since 2026-10-05, <code>/gw/llm/</code> and <code>/gw/companion/</code> allow upstream reads of up
+to <code>7200s</code>, matching the proxies' total limit; the other routes keep their own
+limits (for example, <code>/gw/chat/</code> stays at <code>600s</code>). The Apache TLS front on 443
+has its own <code>ProxyTimeout 600</code>, which is managed by the privileged play.</p>
+<h2 id="slurm">Slurm</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SLURM_PARTITION</code></td>
+<td><code>gpu</code></td>
+<td>Slurm partition</td>
+</tr>
+<tr>
+<td><code>SLURM_TIME</code></td>
+<td><code>02:00:00</code></td>
+<td>Job time limit</td>
+</tr>
+<tr>
+<td><code>SLURM_GPUS</code></td>
+<td><code>1</code></td>
+<td>GPU count per job</td>
+</tr>
+<tr>
+<td><code>SLURM_CPUS</code></td>
+<td><code>8</code></td>
+<td>CPU count per job</td>
+</tr>
+</tbody>
+</table>
+<h2 id="egressguard">EgressGuard</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>EGRESS_GUARD_ENABLED</code></td>
+<td><code>true</code></td>
+<td>Enable/disable guard</td>
+</tr>
+<tr>
+<td><code>EGRESS_PROXY_PORT</code></td>
+<td><code>8888</code></td>
+<td>Proxy listen port</td>
+</tr>
+<tr>
+<td><code>EGRESS_DOMAIN_ALLOWLIST</code></td>
+<td>—</td>
+<td>Comma-separated domains</td>
+</tr>
+<tr>
+<td><code>EGRESS_BLOCK_PATTERNS</code></td>
+<td>—</td>
+<td>Regex patterns to block</td>
+</tr>
+<tr>
+<td><code>EGRESS_MAX_RESPONSE_MB</code></td>
+<td><code>100</code></td>
+<td>Max response size</td>
+</tr>
+<tr>
+<td><code>EGRESS_RATE_LIMIT_RPM</code></td>
+<td><code>60</code></td>
+<td>Rate limit (requests/min)</td>
+</tr>
+<tr>
+<td><code>EGRESS_AUDIT_LOG_PATH</code></td>
+<td>—</td>
+<td>Audit log directory</td>
+</tr>
+<tr>
+<td><code>EGRESS_LOG_BODIES</code></td>
+<td><code>false</code></td>
+<td>Log request/response bodies</td>
+</tr>
+</tbody>
+</table>
+<h2 id="minio-s3">MinIO / S3</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MINIO_ROOT_USER</code></td>
+<td>—</td>
+<td>MinIO root username</td>
+</tr>
+<tr>
+<td><code>MINIO_ROOT_PASSWORD</code></td>
+<td>—</td>
+<td>MinIO root password</td>
+</tr>
+<tr>
+<td><code>S3_ENDPOINT</code></td>
+<td>—</td>
+<td>S3/MinIO endpoint URL</td>
+</tr>
+<tr>
+<td><code>S3_ACCESS_KEY</code></td>
+<td>—</td>
+<td>S3 access key</td>
+</tr>
+<tr>
+<td><code>S3_SECRET_KEY</code></td>
+<td>—</td>
+<td>S3 secret key</td>
+</tr>
+</tbody>
+</table>
+<h2 id="postgresql">PostgreSQL</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POSTGRES_PASSWORD</code></td>
+<td>—</td>
+<td>Database password</td>
+</tr>
+<tr>
+<td><code>POSTGRES_DB</code></td>
+<td><code>umrs</code></td>
+<td>Database name</td>
+</tr>
+<tr>
+<td><code>POSTGRES_USER</code></td>
+<td><code>umrs</code></td>
+<td>Database user</td>
+</tr>
+<tr>
+<td><code>DATABASE_URL</code></td>
+<td>—</td>
+<td>Full connection URL</td>
+</tr>
+</tbody>
+</table>
+<h2 id="vision">Vision</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>VISION_REQUIRE_PRESIGNED_URLS</code></td>
+<td><code>true</code></td>
+<td>Enforce presigned URL access</td>
+</tr>
+<tr>
+<td><code>VISION_ADAPTERS</code></td>
+<td>—</td>
+<td>Comma-separated adapter names to enable</td>
+</tr>
+<tr>
+<td><code>VISION_ADAPTERS_DIR</code></td>
+<td>—</td>
+<td>Directory containing adapter definitions</td>
+</tr>
+<tr>
+<td><code>VISION_PRESIGNED_URL_TTL_SEC</code></td>
+<td>—</td>
+<td>TTL for presigned URLs</td>
+</tr>
+<tr>
+<td><code>VISION_S3_PRESIGN_ENDPOINT</code></td>
+<td>—</td>
+<td>S3 endpoint used for presigned URLs</td>
+</tr>
+<tr>
+<td><code>VISION_STACK</code></td>
+<td>—</td>
+<td>Vision stack type</td>
+</tr>
+</tbody>
+</table>
+<h2 id="umrs-server">UMRS Server</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_SITE_CONFIG</code></td>
+<td>—</td>
+<td>Path to <code>site.yaml</code> (primary config file)</td>
+</tr>
+<tr>
+<td><code>UMRS_HTTP_HOST</code></td>
+<td><code>0.0.0.0</code></td>
+<td>UMRS HTTP bind address</td>
+</tr>
+<tr>
+<td><code>UMRS_HTTP_PORT</code></td>
+<td><code>8000</code></td>
+<td>UMRS HTTP port</td>
+</tr>
+<tr>
+<td><code>UMRS_DB_URL</code></td>
+<td>—</td>
+<td>PostgreSQL connection URL</td>
+</tr>
+<tr>
+<td><code>UMRS_LOG_LEVEL</code></td>
+<td><code>INFO</code></td>
+<td>Logging verbosity</td>
+</tr>
+<tr>
+<td><code>UMRS_LOG_FORMAT</code></td>
+<td>—</td>
+<td>Log output format</td>
+</tr>
+<tr>
+<td><code>UMRS_AUTH_MODE</code></td>
+<td>—</td>
+<td>Authentication mode</td>
+</tr>
+<tr>
+<td><code>UMRS_ADMIN_TOKEN</code></td>
+<td>—</td>
+<td>Admin bearer token</td>
+</tr>
+<tr>
+<td><code>UMRS_PUBLIC_GATEWAY_URL</code></td>
+<td>unset</td>
+<td>2026-10-03: this server's public gateway base URL (e.g. <code>https://data0.ai.r-ccs.riken.jp/rccs</code>). <code>umrs-server admin token generate-jwt</code> and <code>user add --issue-token</code> embed it as the token's <code>gateway_url</code> claim, so <code>r4 auth login --api-key TOKEN</code> needs no other flag; <code>--gateway-url URL</code> overrides it, <code>--no-gateway-url</code> leaves it out. One rule for every source: <code>http(s)://HOST[:PORT][/PATH]</code> from letters, digits and <code>. _ ~ / -</code> only, trailing slash dropped; an env value outside it is ignored with a warning, an explicit <code>--gateway-url</code> outside it exits 2. On umrs-front the converge writes one <code>.env</code> line per site, <code>UMRS_&lt;C&gt;_PUBLIC_GATEWAY_URL</code> (from <code>umrs_front_&lt;c&gt;_gateway_url</code>), and compose maps each site's line into its own <code>umrs-server-&lt;c&gt;</code> under this name. The URL is per venue: the shared hub must pick it by the user's venue</td>
+</tr>
+<tr>
+<td><code>UMRS_TRANSPORT</code></td>
+<td>—</td>
+<td>Transport backend (<code>zmq</code> or <code>http</code>)</td>
+</tr>
+<tr>
+<td><code>UMRS_TUNNEL_MODE</code></td>
+<td>—</td>
+<td>When <code>true</code>, bind ZMQ to <code>127.0.0.1</code> only</td>
+</tr>
+<tr>
+<td><code>UMRS_MAX_CONCURRENT_JOBS</code></td>
+<td>—</td>
+<td>Maximum simultaneous jobs</td>
+</tr>
+<tr>
+<td><code>UMRS_MAX_GPUS_PER_JOB</code></td>
+<td>—</td>
+<td>GPU cap per job</td>
+</tr>
+<tr>
+<td><code>UMRS_MAX_WALLTIME_SEC</code></td>
+<td>—</td>
+<td>Maximum job wall-time</td>
+</tr>
+<tr>
+<td><code>UMRS_REQUIRE_PROJECT</code></td>
+<td>—</td>
+<td>Require project context for API calls</td>
+</tr>
+<tr>
+<td><code>UMRS_SCHEDULER_ENABLED</code></td>
+<td>—</td>
+<td>Enable cron-based scheduler (<code>false</code> disables the background tick thread entirely)</td>
+</tr>
+<tr>
+<td><code>UMRS_SCHEDULER_TICK_SECONDS</code></td>
+<td><code>60</code></td>
+<td>Interval between scheduler executor ticks (floor 1s)</td>
+</tr>
+<tr>
+<td><code>UMRS_SERVICE_LIFECYCLE</code></td>
+<td>—</td>
+<td>Service lifecycle management mode</td>
+</tr>
+<tr>
+<td><code>UMRS_ALLOWED_PARTITIONS</code></td>
+<td>—</td>
+<td>Comma-separated Slurm partition allowlist</td>
+</tr>
+</tbody>
+</table>
+<h3 id="umrs-project-data-classes-2026-10-16">UMRS Project data classes (2026-10-16)</h3>
+<p>What a project's data class allows, and the class a new project starts as.
+For users, see
+<a href="../guide/projects-models.html#data-class-what-may-leave-your-machine">Chapter 5</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_INSTITUTIONAL_PROVIDER_HOSTS</code></td>
+<td>unset: the packaged list, <code>api.rikyu.r-ccs.riken.jp</code> (RIKEN's Rikyu)</td>
+<td>Host names of the inference services your institution runs, separated by commas or spaces. A <code>sensitive</code> project may use a provider on one of these hosts; every other public or commercial provider is refused for it. <strong>Unset</strong>, the packaged list applies, and it names RIKEN's Rikyu service: <strong>a site outside RIKEN should set this variable explicitly.</strong> <strong>Set but empty</strong>, the site has no institutional provider. Write bare host names (<code>llm.example.ac.jp</code>). A scheme, port, path or trailing dot is dropped and the bare host is used. An entry that is not a host (<code>user:password@…</code>, a query, a wildcard, a scheme other than http or https) is ignored, and a warning is logged; the warning shows the host, never a user name, password or query. Matching is exact and ignores letter case; any port on a listed host matches. The value must reach <strong>both</strong> the UMRS server, which checks remote-session starts and gives r4 the list at login, <strong>and</strong> the inference proxy (<code>umrs-infer</code> on umrs-front), which checks every proxied request. A process that does not receive it uses the packaged list, so the checks disagree. On umrs-front, set the inventory variable <code>umrs_front_institutional_provider_hosts</code>: the converge writes the one <code>.env</code> line that the servers and <code>umrs-infer</code> both read. Do not edit that line by hand there: the next converge rewrites it, and while the inventory variable is undefined, a converge that finds the line stops rather than delete it (a deleted list would fall back to the packaged one). Move the value into the variable (an empty string keeps &quot;no institutional provider&quot;), or delete the line on purpose. r4 picks up a change at each user's next login. On a stand-alone stack the packaged list applies (RIKEN's Rikyu) and cannot be changed yet.</td>
+</tr>
+<tr>
+<td><code>UMRS_PROJECT_DEFAULT_DATA_CLASS</code></td>
+<td><code>sensitive</code> (stand-alone stack: <code>non_sensitive</code>)</td>
+<td>The data class a project takes <strong>when it is created</strong>: <code>sensitive</code> or <code>non_sensitive</code>. Any other value counts as <code>sensitive</code>, and a warning is logged. A change never alters existing projects; their owners change those with <code>r4 project data-class set</code>. Read by the UMRS server, which creates the project rows</td>
+</tr>
+</tbody>
+</table>
+<h3 id="umrs-store-backends-durability-2026-08">UMRS Store Backends (durability, 2026-08)</h3>
+<p>Research satellites, workflow execution, and connector sync state are
+Postgres-backed by default. All follow the same contract: <code>pg</code> = force
+PostgreSQL (error if unavailable), <code>memory</code> = in-memory reference, <code>auto</code>
+(default) = PostgreSQL when a pool resolvable via <code>DB_*</code>/DATABASE_URL,
+else in-memory.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Feature</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_SCIENTIFIC_MEMORY_STORE_BACKEND</code></td>
+<td><code>auto</code></td>
+<td><code>/umrs/scientific-memory/*</code> persistence</td>
+</tr>
+<tr>
+<td><code>UMRS_EVIDENCE_STORE_BACKEND</code></td>
+<td><code>auto</code></td>
+<td>Evidence store durability</td>
+</tr>
+<tr>
+<td><code>UMRS_EXPERIMENT_REGISTRY_STORE_BACKEND</code></td>
+<td><code>auto</code></td>
+<td>Experiment registry durability</td>
+</tr>
+<tr>
+<td><code>UMRS_EMBEDDINGS_STORE_BACKEND</code></td>
+<td><code>auto</code></td>
+<td>Embeddings (pgvector cosine)</td>
+</tr>
+<tr>
+<td><code>UMRS_KNOWLEDGE_GRAPH_STORE_BACKEND</code></td>
+<td><code>auto</code></td>
+<td>Knowledge graph nodes/edges</td>
+</tr>
+<tr>
+<td><code>UMRS_KNOWLEDGE_MODEL_STORE_BACKEND</code></td>
+<td><code>auto</code></td>
+<td>Knowledge objects (versions+tombstones)</td>
+</tr>
+<tr>
+<td><code>UMRS_HYPOTHESIS_LIFECYCLE_STORE_BACKEND</code></td>
+<td><code>auto</code></td>
+<td>Hypothesis lifecycle + history</td>
+</tr>
+<tr>
+<td><code>UMRS_TENANTS_STORE_BACKEND</code></td>
+<td><code>auto</code></td>
+<td>Tenants catalogue</td>
+</tr>
+<tr>
+<td><code>UMRS_CONNECTOR_SYNC_STATE_BACKEND</code></td>
+<td><code>auto</code></td>
+<td>Connector cursors/DLQ/dedup</td>
+</tr>
+<tr>
+<td><code>UMRS_WORKFLOW_EXECUTION_REGISTRY</code></td>
+<td><code>auto</code></td>
+<td>Workflow execution records</td>
+</tr>
+</tbody>
+</table>
+<h3 id="umrs-storage-s3">UMRS Storage / S3</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_STORAGE_PATH</code></td>
+<td>—</td>
+<td>Local filesystem storage path</td>
+</tr>
+<tr>
+<td><code>UMRS_MINIO_HOST</code></td>
+<td>—</td>
+<td>MinIO hostname</td>
+</tr>
+<tr>
+<td><code>UMRS_MINIO_PORT</code></td>
+<td>—</td>
+<td>MinIO port</td>
+</tr>
+<tr>
+<td><code>UMRS_S3_URL</code></td>
+<td>—</td>
+<td>Full S3 object-store URL advertised via connect-info (<code>UMRS_MINIO_URL</code> is the legacy name, still read)</td>
+</tr>
+<tr>
+<td><code>UMRS_S3_BUCKET</code></td>
+<td>—</td>
+<td>Default S3 bucket name</td>
+</tr>
+<tr>
+<td><code>UMRS_PRESIGNED_URL_TTL_SEC</code></td>
+<td>—</td>
+<td>Default presigned URL TTL</td>
+</tr>
+<tr>
+<td><code>UMRS_PRESIGNED_URL_MAX_TTL_SEC</code></td>
+<td>—</td>
+<td>Maximum presigned URL TTL</td>
+</tr>
+</tbody>
+</table>
+<h3 id="umrs-model-registry">UMRS Model Registry</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_REGISTRY_BACKEND</code></td>
+<td>—</td>
+<td>Registry storage backend</td>
+</tr>
+<tr>
+<td><code>UMRS_REGISTRY_POSTGRES_DSN</code></td>
+<td>—</td>
+<td>Postgres DSN for model registry</td>
+</tr>
+<tr>
+<td><code>UMRS_ENDPOINT_REGISTRY_SHARED</code></td>
+<td>unset</td>
+<td>(2026-10-03): when <code>1/true/yes</code>, the endpoint registry lives in the shared <code>umrs_db</code> (hub table, migration 0117) venue-scoped by the site's <code>site.yaml</code> name; unset keeps the per-cluster <code>UMRS_REGISTRY_POSTGRES_DSN</code> split (rollback path). <strong>Lossy rollback (2026-10-03):</strong> each <code>front_*</code> table is frozen at the U-1 flip, so unsetting the flag loads the flip-time snapshot: endpoints registered since are missing and their jobs get reaped as orphans, removed ones come back with stale host/port/status. No reverse-copy tool exists yet</td>
+</tr>
+<tr>
+<td><code>UMRS_REGISTRY_READ_ONLY</code></td>
+<td>unset (<code>1</code> in the standalone RAG service)</td>
+<td>2026-10-03: when <code>1/true/yes</code>, this process only reads an endpoint registry that other processes own. It runs no DDL, uses a read-only session, never inserts, updates or deletes (<code>mark_used</code> stays in memory), and re-reads the table on each <code>list_all</code>. <code>python -m umrs.api.rag_service</code> sets it by default. <strong>Never set it in the umrs-front <code>.env</code>:</strong> <code>env_file</code> feeds all four servers. <code>start.sh</code> passes it to <code>umrs-rag</code> only, and a <code>umrs-server</code> that finds it drops it with an error log</td>
+</tr>
+<tr>
+<td><code>UMRS_REGISTRY_VENUE</code></td>
+<td>site.yaml <code>name</code></td>
+<td>2026-10-03: the venue a read-only reader sees in the shared registry. On umrs-front, <code>start.sh</code> sets <code>rccs-front</code> for <code>umrs-rag</code>; <code>UMRS_RAG_REGISTRY_VENUE</code> in <code>.env</code> changes that venue, and an empty value falls back to <code>rccs-front</code>: an all-venue read is not offered there (a hub design decision). Elsewhere, empty with no site.yaml means every venue, and a warning is logged. Writers ignore it: a server always uses its site.yaml name</td>
+</tr>
+<tr>
+<td><code>UMRS_MODEL_STAGING_ROOT</code></td>
+<td>—</td>
+<td>Root directory for staged models</td>
+</tr>
+</tbody>
+</table>
+<h3 id="umrs-rag">UMRS RAG</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_RAG_DATABASE_URL</code></td>
+<td>—</td>
+<td>RAG-specific Postgres URL</td>
+</tr>
+<tr>
+<td><code>UMRS_RAG_BIND_HOST</code></td>
+<td>—</td>
+<td>RAG service bind address</td>
+</tr>
+<tr>
+<td><code>UMRS_RAG_PORT</code></td>
+<td>—</td>
+<td>RAG service port</td>
+</tr>
+<tr>
+<td><code>UMRS_RAG_EMBEDDING_MODEL</code></td>
+<td>—</td>
+<td>Default embedding model</td>
+</tr>
+<tr>
+<td><code>UMRS_RAG_EMBEDDING_DIM</code></td>
+<td>—</td>
+<td>Embedding dimension</td>
+</tr>
+<tr>
+<td><code>UMRS_RAG_CHUNK_MAX_TOKENS</code></td>
+<td>—</td>
+<td>Max tokens per chunk</td>
+</tr>
+<tr>
+<td><code>UMRS_RAG_RERANKER_DEVICE</code></td>
+<td>—</td>
+<td>Device for reranker (<code>cpu</code> or <code>cuda</code>)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="umrs-zmq-transport">UMRS ZMQ Transport</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_CONTROL_PORT</code></td>
+<td>—</td>
+<td>ZMQ control channel port</td>
+</tr>
+<tr>
+<td><code>UMRS_DATA_PORT</code></td>
+<td>—</td>
+<td>ZMQ data channel port</td>
+</tr>
+<tr>
+<td><code>UMRS_ZMQ_AUTH_TYPE</code></td>
+<td>—</td>
+<td>Auth type (<code>curve</code> or <code>null</code>)</td>
+</tr>
+<tr>
+<td><code>UMRS_ZMQ_CURVE_SERVER_PUBLIC_KEY</code></td>
+<td>—</td>
+<td>CURVE server public key</td>
+</tr>
+<tr>
+<td><code>UMRS_ZMQ_CURVE_CLIENT_PUBLIC_KEY</code></td>
+<td>—</td>
+<td>CURVE client public key</td>
+</tr>
+<tr>
+<td><code>UMRS_ZMQ_CURVE_CLIENT_SECRET_KEY</code></td>
+<td>—</td>
+<td>CURVE client secret key</td>
+</tr>
+<tr>
+<td><code>UMRS_ZMQ_MAX_PAYLOAD_BYTES</code></td>
+<td>—</td>
+<td>Max ZMQ message size</td>
+</tr>
+</tbody>
+</table>
+<h3 id="umrs-step-execution">UMRS Step Execution</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_STEP_EXECUTOR</code></td>
+<td>—</td>
+<td>Step executor backend (<code>slurm</code>, <code>podman</code>, <code>compose</code>)</td>
+</tr>
+<tr>
+<td><code>UMRS_STEP_EXECUTOR_TIMEOUT</code></td>
+<td>—</td>
+<td>Timeout per step</td>
+</tr>
+<tr>
+<td><code>UMRS_STEP_IMAGE</code></td>
+<td>—</td>
+<td>Default container image for steps</td>
+</tr>
+<tr>
+<td><code>UMRS_STEP_GPU</code></td>
+<td>—</td>
+<td>GPU allocation for steps</td>
+</tr>
+<tr>
+<td><code>UMRS_STEP_PODMAN_BIN</code></td>
+<td>—</td>
+<td>Path to Podman binary</td>
+</tr>
+<tr>
+<td><code>UMRS_STEP_PODMAN_NETWORK</code></td>
+<td>—</td>
+<td>Podman network name</td>
+</tr>
+<tr>
+<td><code>UMRS_STEP_PODMAN_EXTRA_ARGS</code></td>
+<td>—</td>
+<td>Extra Podman arguments</td>
+</tr>
+<tr>
+<td><code>UMRS_STEP_PAYLOAD_MAX_BYTES</code></td>
+<td>—</td>
+<td>Max step payload size</td>
+</tr>
+<tr>
+<td><code>UMRS_STEP_PAYLOAD_THRESHOLD_BYTES</code></td>
+<td>—</td>
+<td>Threshold for S3 offload</td>
+</tr>
+</tbody>
+</table>
+<h3 id="umrs-janitor-auto-cleanup">UMRS Janitor (Auto-Cleanup)</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>JANITOR_INTERVAL_SEC</code></td>
+<td>—</td>
+<td>Sweep interval (seconds)</td>
+</tr>
+<tr>
+<td><code>JANITOR_BATCH_SIZE</code></td>
+<td>—</td>
+<td>Jobs processed per sweep</td>
+</tr>
+<tr>
+<td><code>JANITOR_ENABLE_TTL</code></td>
+<td>—</td>
+<td>Enable TTL-based cleanup</td>
+</tr>
+<tr>
+<td><code>JANITOR_ENABLE_LIVENESS</code></td>
+<td>—</td>
+<td>Enable liveness checks</td>
+</tr>
+<tr>
+<td><code>JANITOR_ENABLE_ORPHAN</code></td>
+<td>—</td>
+<td>Enable orphan detection</td>
+</tr>
+<tr>
+<td><code>JANITOR_ENABLE_STUCK</code></td>
+<td>—</td>
+<td>Enable stuck-job recovery</td>
+</tr>
+<tr>
+<td><code>JANITOR_STUCK_TIMEOUT_SEC</code></td>
+<td>—</td>
+<td>Stuck job threshold</td>
+</tr>
+<tr>
+<td><code>JANITOR_TTL_GRACE_SEC</code></td>
+<td>—</td>
+<td>Grace period before TTL expiry</td>
+</tr>
+<tr>
+<td><code>JANITOR_ENABLE_FAILED_RETENTION</code></td>
+<td><code>true</code></td>
+<td>Remove FAILED / TERMINATED / EXPIRED endpoint rows after the retention (a FAILED first replica of a new service recipe stays: it pauses that service's upgrade)</td>
+</tr>
+<tr>
+<td><code>JANITOR_FAILED_RETENTION_SEC</code></td>
+<td><code>21600</code></td>
+<td>How long an ended endpoint row stays in the registry</td>
+</tr>
+<tr>
+<td><code>JANITOR_ENABLE_PARTITION_MOVE</code></td>
+<td><code>true</code></td>
+<td>Move a queued model job to another of its listed partitions once that one is blank (Slurm sites that choose per submit)</td>
+</tr>
+<tr>
+<td><code>JANITOR_PARTITION_MOVE_AFTER_SEC</code></td>
+<td><code>120</code></td>
+<td>How long a model job must have been queued before a move is tried</td>
+</tr>
+<tr>
+<td><code>JANITOR_PARTITION_MOVE_COOLDOWN_SEC</code></td>
+<td><code>300</code></td>
+<td>The shortest time between two move attempts for the same job</td>
+</tr>
+<tr>
+<td><code>JANITOR_ENABLE_TTL_AUTO_EXTEND</code></td>
+<td>—</td>
+<td>Auto-extend TTL for active jobs</td>
+</tr>
+<tr>
+<td><code>JANITOR_TTL_AUTO_EXTEND_SEC</code></td>
+<td>—</td>
+<td>TTL extension duration</td>
+</tr>
+<tr>
+<td><code>JANITOR_TTL_AUTO_EXTEND_THRESHOLD_SEC</code></td>
+<td>—</td>
+<td>Trigger auto-extend threshold</td>
+</tr>
+</tbody>
+</table>
+<h2 id="a2l-artifact-agent-lineage">A2L (Artifact &amp; Agent Lineage)</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>A2L_PORT</code></td>
+<td><code>8002</code></td>
+<td>A2L service port</td>
+</tr>
+<tr>
+<td><code>A2L_HOST</code></td>
+<td><code>0.0.0.0</code></td>
+<td>A2L bind address</td>
+</tr>
+<tr>
+<td><code>LOG_LEVEL</code></td>
+<td><code>INFO</code></td>
+<td>A2L log level</td>
+</tr>
+<tr>
+<td><code>DB_HOST</code></td>
+<td><code>postgres</code></td>
+<td>PostgreSQL host for A2L</td>
+</tr>
+<tr>
+<td><code>DB_PORT</code></td>
+<td><code>5432</code></td>
+<td>PostgreSQL port</td>
+</tr>
+<tr>
+<td><code>DB_USER</code></td>
+<td><code>postgres</code></td>
+<td>Database user</td>
+</tr>
+<tr>
+<td><code>DB_PASSWORD</code></td>
+<td><code>postgres</code></td>
+<td>Database password</td>
+</tr>
+<tr>
+<td><code>DB_NAME</code></td>
+<td><code>e2e_test</code></td>
+<td>Database name</td>
+</tr>
+<tr>
+<td><code>UMRS_BASE_URL</code></td>
+<td><code>http://umrs:8000</code></td>
+<td>UMRS URL (for A2L poller)</td>
+</tr>
+<tr>
+<td><code>POLLER_INTERVAL_SEC</code></td>
+<td><code>10</code></td>
+<td>A2L execution-status polling interval</td>
+</tr>
+<tr>
+<td><code>REDIS_URL</code></td>
+<td>—</td>
+<td>Redis/KeyDB URL for event bus (optional)</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../reference/protocol.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">R4 ↔ UMRS Wire Protocol — v1.0</strong></a>
+      <a class="next" href="../functions.html"><span data-i18n="source.next">Next →</span><strong lang="en">Function catalogue</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#r4-client">R4 Client</a><a class="toc-h3" href="#r4-local-tool-sandbox">R4 local tool sandbox</a><a class="toc-h3" href="#web-search-backend">Web search backend</a><a class="toc-h3" href="#r4-agent-behaviour-switches-tb-4-0-harness-fixes">R4 agent behaviour switches (TB 4.0 harness fixes)</a><a class="toc-h3" href="#session-messaging">Session messaging</a><a class="toc-h3" href="#r4-retrieval">R4 retrieval</a><a class="toc-h2" href="#knowledge-ocr">Knowledge / OCR</a><a class="toc-h2" href="#vllm">vLLM</a><a class="toc-h2" href="#litellm">LiteLLM</a><a class="toc-h2" href="#umrs-llm-and-chat-proxies">UMRS LLM and chat proxies</a><a class="toc-h2" href="#gateway">Gateway</a><a class="toc-h2" href="#nginx">NGINX</a><a class="toc-h2" href="#slurm">Slurm</a><a class="toc-h2" href="#egressguard">EgressGuard</a><a class="toc-h2" href="#minio-s3">MinIO / S3</a><a class="toc-h2" href="#postgresql">PostgreSQL</a><a class="toc-h2" href="#vision">Vision</a><a class="toc-h2" href="#umrs-server">UMRS Server</a><a class="toc-h3" href="#umrs-project-data-classes-2026-10-16">UMRS Project data classes (2026-10-16)</a><a class="toc-h3" href="#umrs-store-backends-durability-2026-08">UMRS Store Backends (durability, 2026-08)</a><a class="toc-h3" href="#umrs-storage-s3">UMRS Storage / S3</a><a class="toc-h3" href="#umrs-model-registry">UMRS Model Registry</a><a class="toc-h3" href="#umrs-rag">UMRS RAG</a><a class="toc-h3" href="#umrs-zmq-transport">UMRS ZMQ Transport</a><a class="toc-h3" href="#umrs-step-execution">UMRS Step Execution</a><a class="toc-h3" href="#umrs-janitor-auto-cleanup">UMRS Janitor (Auto-Cleanup)</a><a class="toc-h2" href="#a2l-artifact-agent-lineage">A2L (Artifact &amp; Agent Lineage)</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · CLI, SDK &amp; API reference</footer></body></html>

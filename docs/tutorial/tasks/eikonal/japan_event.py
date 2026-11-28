@@ -1,15 +1,25 @@
 """Simulate a real Japanese earthquake and compare with observed P arrivals.
 
     python japan_event.py --data data/kii-channel-2021-12-03 --impl answer_key.eikonal_numba
+    python japan_event.py --data data/synthetic-kii --out my-results    # choose the output folder
 
 Reads ``event.json`` + ``p_picks.csv`` (from fetch_isc_picks.py, or the
 pre-downloaded copy), builds a 3-D grid around the epicentre with a velocity
 model (default: the ak135 crust, which the ISC also uses), solves the eikonal
 equation from the ISC hypocentre, reads the predicted travel time at every
-station and writes:
+station and writes, into ``--out`` (default:
+``local-run/<data folder name>-<model>/`` next to this script, which git
+ignores — so the tracked ``data/synthetic-kii`` files are never overwritten
+and a second ``--model`` does not overwrite the first):
 
-- ``<data>/residuals.csv`` — observed − predicted, next to ISC's own ak135 residual
-- ``<data>/comparison.png`` — travel time vs distance, and a residual map
+- ``residuals.csv`` — observed − predicted, next to ISC's own ak135 residual
+- ``comparison.png`` — travel time vs distance, and a residual map
+
+It also prints the mean residual per phase (``per phase: Pg +0.09 s (3) ·
+Pb -1.00 s (6) · Pn -1.39 s (16)``), the line a small model can explain
+without grouping the CSV rows itself (2026-11-23).
+
+``--out <data>`` writes next to the input, as before 2026-11-23.
 
 Coordinates: azimuthal-equidistant around the epicentre (x east, y north,
 km), flat Earth — adequate within ~300 km for a first look.
@@ -30,6 +40,7 @@ import models
 import numpy as np
 
 KM_PER_DEG = 111.195
+HERE = Path(__file__).resolve().parent
 
 
 def load(data: Path) -> tuple[dict, list[dict]]:
@@ -85,7 +96,7 @@ def simulate(event, picks, impl, h, depth_km, margin, layers=models.AK135_CRUST)
     return T, shape, (lo_x, lo_y), elapsed
 
 
-def write_residuals(data: Path, picks: list[dict]) -> None:
+def write_residuals(out: Path, picks: list[dict]) -> None:
     cols = [
         "network",
         "station",
@@ -98,7 +109,7 @@ def write_residuals(data: Path, picks: list[dict]) -> None:
         "latitude",
         "longitude",
     ]
-    with (data / "residuals.csv").open("w", newline="", encoding="utf-8") as fh:
+    with (out / "residuals.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(cols)
         for p in picks:
@@ -157,7 +168,7 @@ def _plot_map(fig, ax, event: dict, picks: list[dict]) -> None:
     fig.colorbar(sc, ax=ax, label="late (red) / early (blue), s")
 
 
-def plot(data: Path, event: dict, picks: list[dict], T, origin_xy, h) -> None:
+def plot(out: Path, event: dict, picks: list[dict], T, origin_xy, h) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -172,12 +183,38 @@ def plot(data: Path, event: dict, picks: list[dict], T, origin_xy, h) -> None:
         fontsize=10,
     )
     fig.tight_layout()
-    fig.savefig(data / "comparison.png", dpi=150)
+    fig.savefig(out / "comparison.png", dpi=150)
+
+
+PHASE_ORDER = ("Pg", "Pb", "Pn", "P")
+
+
+def phase_means(picks: list[dict]) -> str:
+    """One line: the mean residual and the pick count of each phase present."""
+    parts = []
+    for phase in PHASE_ORDER:
+        res = [p["residual_s"] for p in picks if p["phase"] == phase]
+        if res:
+            parts.append(f"{phase} {sum(res) / len(res):+.2f} s ({len(res)})")
+    return "per phase: " + " · ".join(parts)
+
+
+def output_dir(out: Path | None, data: Path, model: str) -> Path:
+    """Where the results go: ``--out`` if given, else a git-ignored scratch folder."""
+    folder = out if out is not None else HERE / "local-run" / f"{data.resolve().name}-{model}"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, default=Path("data/kii-channel-2021-12-03"))
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="output folder (default: local-run/<data name>-<model>/ next to this script)",
+    )
     parser.add_argument("--model", choices=sorted(models.MODELS), default="ak135")
     parser.add_argument("--impl", default="eikonal_slow")
     parser.add_argument("--h", type=float, default=2.0, help="grid spacing, km")
@@ -189,8 +226,9 @@ def main() -> None:
     T, shape, origin_xy, elapsed = simulate(
         event, picks, impl, args.h, args.depth, args.margin, models.MODELS[args.model]
     )
-    write_residuals(args.data, picks)
-    plot(args.data, event, picks, T, origin_xy, args.h)
+    out = output_dir(args.out, args.data, args.model)
+    write_residuals(out, picks)
+    plot(out, event, picks, T, origin_xy, args.h)
     res = np.array([p["residual_s"] for p in picks])
     isc = np.array([float(p["isc_residual_s"] or "nan") for p in picks])
     print(
@@ -199,11 +237,13 @@ def main() -> None:
     print(
         f"{len(picks)} stations: residual mean {res.mean():+.2f} s, RMS {np.sqrt((res**2).mean()):.2f} s"
     )
+    print(phase_means(picks))
     if np.isfinite(isc).all():
         print(
             f"ours − ISC's ak135 residual: mean {np.mean(res - isc):+.2f} s, "
             f"std {np.std(res - isc):.2f} s"
         )
+    print(f"wrote residuals.csv and comparison.png to {out}")
 
 
 if __name__ == "__main__":

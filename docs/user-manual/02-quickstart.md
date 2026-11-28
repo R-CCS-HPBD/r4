@@ -178,22 +178,28 @@ r4 chat "Count from 1 to 10." --stream
 r4 chat -i
 ```
 
-### Interactive Companion TUI
+### Interactive Console v3
 
 ```bash
-r4
-r4 companion
+r4 tui install   # once per machine or client update
+r4 console
 ```
 
-Requires Node.js ≥ 18 and the JS bundle in `r4/companion-tui-js/dist/`.
+The installed Console v3 binary does not require Node.js. Inside the console, use `/models` to select a model, `/mode` to change interaction mode, `/trust` to adjust tool approval, and `/quit` (or Ctrl+Q twice) to exit.
 
-### RAG
+### Create a project and ask a cited question
 
 ```bash
-r4 rag upload paper.pdf --project mylab
+r4 project create mylab        # local project record
+r4 project register mylab      # durable UMRS project
+r4 project switch mylab        # make subsequent commands target mylab
+r4 project import ./papers     # durable ingest → understand → embed → verify
+r4 knowledge ls
 r4 rag docs list --project mylab
 r4 rag query "What are the key findings?" --project mylab
 ```
+
+`r4 project import` already runs the durable ingestion chain; do not run the deprecated local-manifest `r4 project init` afterward.
 
 ### Python SDK
 
@@ -205,11 +211,12 @@ response = client.chat("What is quantum computing?")
 print(response.content)
 ```
 
-## Step 5: Run the Demo Suite
+## Step 5: Run the Demo Suite (repository checkout only)
+
+If you cloned the R4 repository, run this from its root. This step is not needed after the release installer.
 
 ```bash
-cd demos
-bash ./run_all.sh --auto
+bash demos/run_all.sh --auto
 ```
 
 ## Quick Troubleshooting

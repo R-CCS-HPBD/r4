@@ -95,15 +95,37 @@ def mcp_result_text(result: Any) -> str:
     return str(result.to_message()["content"])
 
 
+def bare_mcp_tool_name(name: str) -> str:
+    """UMRS invokes MCP tools by their bare name; the companion registers them
+    as ``mcp.<server>.<tool>``. A model calling the generic ``mcp_invoke``
+    with the qualified name it saw got "404 Tool not found" (tutorial dry
+    run 2026-11-23). Strip the ``mcp.<server>.`` prefix; a bare name passes."""
+    parts = name.split(".", 2)
+    if len(parts) == 3 and parts[0] == "mcp" and parts[1] and parts[2]:
+        return parts[2]
+    return name
+
+
 def _make_handler(
-    client: "Client", mcpserver_tool_name: str, schema: dict[str, Any]
+    client: "Client",
+    mcpserver_tool_name: str,
+    schema: dict[str, Any],
+    server: str | None = None,
 ) -> Callable[..., str]:
+    """Handler for ``mcp.<server>.<tool>``: invokes the tool on ``server``.
+
+    Without the server, every same-named tool ran on whichever server UMRS
+    picked, so ``mcp.A.search`` and ``mcp.B.search`` were one tool (2026-11-23
+    hunt #27). An empty server (descriptor without one) lets UMRS pick.
+    """
+    pin = {"_server": server} if server else {}
+
     def _call(**kwargs: Any) -> str:
         err = _validate_args(schema, kwargs)
         if err:
             return f"Error: {err}"
         try:
-            return mcp_result_text(client.mcp.invoke(mcpserver_tool_name, **kwargs))
+            return mcp_result_text(client.mcp.invoke(mcpserver_tool_name, **pin, **kwargs))
         except Exception as e:  # noqa: BLE001 — model gets a readable error
             return f"Error invoking {mcpserver_tool_name}: {e}"
 
@@ -150,7 +172,7 @@ def build_first_class_mcp_tools(client: "Client") -> list[dict[str, Any]]:
                 "name": f"mcp.{server}.{t.name}",
                 "description": f"[first-class MCP] {description}",
                 "parameters": schema,
-                "execute": _make_handler(client, t.name, schema),
+                "execute": _make_handler(client, t.name, schema, t.server),
             }
         )
     _cache[key] = (now, rebuilt)

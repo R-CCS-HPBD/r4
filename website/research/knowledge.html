@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="27. Knowledge Management · R4 + UMRS documentation manual"><title>27. Knowledge Management · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html" aria-current="page">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" aria-current="page" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../research/index.html" data-i18n-section="research">Research &amp; knowledge</a><span>›</span><span lang="en">27. Knowledge Management</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/27-knowledge-management.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/27-knowledge-management.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Refresh scope is section-specific: export/import sections were revised 2026-09-24 and ingest-model notes added 2026-11-12/13. Earlier sections keep their original verification date.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>27. Knowledge Management</h1><p>R4 projects accumulate a durable research layer — documents, embeddings,
+knowledge graph, catalog, scientific memory, evidence — all owned by
+UMRS and scoped per project. This chapter covers how that layer is
+explored, searched, verified, and moved between deployments.</p>
+<blockquote>
+<p><strong>Refreshed 2026-09-24</strong> (sections 27.3–27.5: the export/import transport,
+canonical document identity, admin-only restore). 27.1–27.2 still describe
+the implementation as of their own date.</p>
+<p><strong>2026-11-12:</strong> 27.1 gains &quot;Ontologies (LinkML)&quot; (ADR-116: registering
+ontologies, binding graphs, whole-document extraction, <code>same_as</code> review).</p>
+<p><strong>2026-11-13:</strong> 27.1 gains &quot;How documents are read (Docling and GLiNER)&quot;:
+both models on by default, how to check them and how to turn them off.</p>
+</blockquote>
+<p>The four surfaces:</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Where</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Unified query</strong></td>
+<td>Backend-aware search</td>
+<td>One entry to search across the project's knowledge backends</td>
+</tr>
+<tr>
+<td><strong>Explorer TUI</strong></td>
+<td>Interactive cockpit</td>
+<td>Three-pane polish to <em>see</em> the research layer, with evidence and lineage</td>
+</tr>
+<tr>
+<td><strong>Bundle export</strong></td>
+<td><code>r4 project export</code> → <code>r4 knowledge export-download</code></td>
+<td>Signed <code>.kb.tar.gz</code> of a project's knowledge, for sharing or DR</td>
+</tr>
+<tr>
+<td><strong>Bundle import</strong></td>
+<td><code>r4 knowledge import &lt;archive&gt;</code></td>
+<td>Bring a bundle into your project — including one from another installation</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="27-1-unified-knowledge-query">27.1 Unified Knowledge Query</h2>
+<p>Air-gate everything you would otherwise fetch in five routes:</p>
+<pre><code class="language-bash">r4 knowledge query &quot;transformer optimization&quot; \
+  --scope all --limit 20
+</code></pre>
+<p>Output renders results ranked by score with a coverage receipt — which
+backends answered and which ones honestly reported <em>unavailable</em> (plus
+the reason — e.g. embeddings without a deployed service):</p>
+<pre><code>3 result(s) for &quot;transformer optimization&quot; [catalog; 12ms]
+  catalog_hit         0.74  attention_survey.txt
+      This paper surveys attention mechanisms in transformer models...
+Unwired backends:
+  - embeddings: query-embedding generation requires the embedding service
+  - rag: RAG search requires a deployed mini-rivault instance
+</code></pre>
+<p>Scope the search with <code>--scope catalog|knowledge_graph|embeddings|rag</code> and
+limit with <code>--limit N</code> (max 100). <code>--json</code> prints raw payloads.</p>
+<h3 id="multigraph-named-knowledge-graphs">Multigraph — named knowledge graphs</h3>
+<p>Projects can host multiple named knowledge graphs (multigraph). Query selects
+graphs explicitly, distinct from <code>--scope</code> (backend type):</p>
+<pre><code class="language-bash">r4 knowledge graphs                          # List registered graphs
+r4 knowledge graphs --query proteins         # Discovery search by name/description
+r4 knowledge graph &lt;id-or-name&gt;              # Show one graph
+r4 knowledge graph-create &quot;proteins-lit&quot; --project-id mylab [--kind KIND]
+r4 knowledge graph-ingest proteins-lit --file ./papers/ --url https://example.org/p1   # files only with --file (2026-11-14: was shown as a bare path)
+r4 knowledge graph-archive proteins-lit      # Soft delete (archive is the only delete)
+
+# Share reads beyond the tier ladder (2026-10-03):
+r4 knowledge graph-access proteins-lit --set circle:proj-a/lab --set user:bob
+r4 knowledge graph-access proteins-lit          # show the list
+r4 knowledge graph-access proteins-lit --private
+
+# Query specific graphs / exclude graphs (exclude wins):
+r4 knowledge query &quot;binding sites&quot; --graphs proteins-lit,materials
+r4 knowledge query &quot;binding sites&quot; --exclude-graphs scratch
+</code></pre>
+<p>Hits carry per-graph provenance. From the Companion tools, graph extension is
+permission-gated: <code>knowledge_graph_propose</code> → user approval →
+<code>knowledge_graph_decide</code> → <code>knowledge_ingest</code> (never silently).</p>
+<p>Sharing semantics: the <code>access</code> list governs <strong>reads</strong> of the graph
+(detail, content, listing) for several named users/circles/projects at once —
+every active circle membership of a caller counts; <code>system</code> entries are
+admin-granted only. Writes (metadata, archive, ingest) stay on the tier
+ladder (owner / project / admin), and an <em>unset</em> list means the historical
+behavior exactly.</p>
+<h3 id="what-the-project-knows-r4-knowledge-ls">What the project knows (<code>r4 knowledge ls</code>)</h3>
+<p>Added 2026-10-24 (knowledge plan K1.3). One list of the project's knowledge,
+newest first, with who added each item:</p>
+<pre><code class="language-bash">r4 knowledge ls                    # ADDED · WHO · KIND · SIZE · INDEXED · GRAPH · ID · TITLE
+r4 knowledge ls --mine             # what you added (--by USER: what a member added)
+r4 knowledge ls --since 7d --kind document --graph methods --json
+</code></pre>
+<p><code>WHO</code> marks how each person added the item: <code>mika</code> (an upload, or their own
+text), <code>mika (kept)</code> (an assistant answer they kept: proposed until a
+teammate establishes it), <code>mika (vouched)</code> or <code>mika (agent)</code> (written by
+their agent: proposed). <code>INDEXED</code> says whether retrieval can find the item
+yet: <code>yes</code>, <code>pending</code> (the embed job has not finished) or <code>stale</code>. A bad
+<code>--since</code> or a <code>--mine</code> with no user id exits 2; with <code>--json</code> an error is
+printed as <code>{&quot;error&quot;: …, &quot;exit_code&quot;: …}</code>. <code>--graph</code> takes a name of one of
+the project's graphs (or your personal ones) or a graph id. The same server list backs
+<code>r4 knowledge docs list</code>, <code>r4 knowledge stats</code> and the console's Knowledge
+pane, so after an upload all four show the same item with its contributor.
+Another member's personal-graph item is never listed. <code>r4 knowledge bundles</code> (formerly <code>list</code>, still an alias) lists local <code>.kb</code> bundles.</p>
+<h3 id="keeping-a-chat-turn-save">Keeping a chat turn (<code>/save</code>)</h3>
+<p>Added 2026-10-24 (knowledge plan K1.6). In the console or the chat REPL:</p>
+<pre><code>/save                    the last answer
+/save 2                  turn 2's answer (t2 works too)
+/save 2 mine             your own message of turn 2
+/save 2 --vouch          turn 2's answer, and you vouch for it
+/save 2 --title &quot;MOF-5 uptake&quot; --tag mof --graph methods
+/save notes.md           (unchanged) write the transcript to a file
+</code></pre>
+<p>With the transcript cursor on a message, <code>s</code> saves that message (the focused
+row's footer reads <code>s save tN</code>, the turn number <code>/save</code> takes; on an answer,
+<code>s</code> works on the turn's final reply). A save while the agent is still
+answering is refused: wait for the answer, then save. A save publishes to
+the project's shared graph, so the first one in a console session asks once:
+press <code>s</code> again (or repeat the same <code>/save</code>) within 8 s to save; later saves
+in that session do not ask (2026-10-25). The text
+is taken from the session as it was shown, never re-typed by the model, and
+the item records the session and turn it came from. The tier follows K-1:
+your own message lands <strong>established</strong>; an assistant answer lands
+<strong>proposed</strong> (origin <code>agent_authored_user_kept</code>), so a teammate establishes
+it in <code>r4 knowledge review</code>, unless you vouch for it: then it lands
+established with you as its establisher (origin
+<code>agent_authored_user_vouched</code>). Vouch when you save: a <code>--vouch</code> on an
+answer already kept is refused by name (the stored item would not change);
+establish it with <code>r4 knowledge review</code> instead. The receipt prints the tier
+UMRS decided, for example <code>saved t3 (answer) → example-project-b · proposed (kept) · job … — r4 knowledge ls</code>. Text, a title or a tag holding a credential is
+refused by name, and nothing is saved: a token shape (JWT, GitHub, GitLab,
+OpenAI-style, Stripe, Google, Hugging Face, Slack, AWS key id, private key,
+<code>user:password@</code> in a URL, <code>Bearer …</code>), or a credential key with a
+secret-looking value (<code>password: …</code>, <code>&quot;api_key&quot;: &quot;…&quot;</code>); a key alone, as in
+<code>pwd = os.getcwd()</code>, is not refused. The session's <code>/acquisition</code> mode
+applies (<code>disabled</code> refuses, <code>pinned</code> saves into the pinned graph). The
+saved item shows in <code>r4 knowledge ls</code> with your name and <code>(kept)</code> or
+<code>(vouched)</code>.</p>
+<p>The agent's <code>knowledge_build_from_context</code> tool is an agent write since
+2026-10-24 (review of K1 part B): the model types its excerpt, so it needs
+an approved proposal and lands proposed, like <code>knowledge_ingest</code>. To keep a
+turn verbatim, use <code>/save</code>.</p>
+<h3 id="corpus-verbs-same-surface-as-r4-rag">Corpus verbs (same surface as <code>r4 rag</code>)</h3>
+<pre><code class="language-bash">r4 knowledge upload paper.pdf [--project ID]
+r4 knowledge bulk-upload ./papers/ [--project ID]
+r4 knowledge docs list [--project ID]
+r4 knowledge docs delete DOC_ID [--project ID] [--yes]   # same delete as below
+r4 knowledge stats [--project ID]
+r4 knowledge inventory [--project ID]   # Catalogue rows with canonical badges
+r4 knowledge health                     # Plane reconciliation health per asset
+</code></pre>
+<h3 id="which-web-sites-can-be-ingested">Which web sites can be ingested</h3>
+<p>Added 2026-10-25. When you ingest a URL or a git repository (<code>r4 knowledge graph-ingest … --url URL</code>, or a URL handed to the assistant), the UMRS server
+fetches it, not your workstation. It fetches only from the web sites on the
+site's <strong>ingest allowlist</strong>. To see that list:</p>
+<pre><code class="language-bash">r4 knowledge allowlist                               # the sites, grouped
+r4 knowledge allowlist --check https://doi.org/10.1038/s41586-020-2649-2
+r4 knowledge allowlist --json                        # the server's answer
+</code></pre>
+<p>The RIKEN fronts allow every public web site, and <code>r4 knowledge allowlist</code>
+says so. A stricter front lists its sites instead; <code>[*.]nature.com</code> means
+<code>nature.com</code> and its subdomains. Many stricter fronts use the recommended list: DOI and index services (doi.org, Crossref, OpenAlex,
+ORCID), preprint servers and data repositories (arXiv, bioRxiv, Zenodo,
+figshare, OSF, Dryad), life-science and materials databases (NCBI/PubMed,
+Europe PMC, RCSB PDB, UniProt, EMBL-EBI, Materials Project, NIST), the large
+publishers (a DOI link redirects to the publisher, and every redirect is
+checked against the list too), RIKEN's public web sites, J-STAGE and CiNii, GitHub, GitLab,
+Hugging Face, Read the Docs, PyPI and Wikipedia.</p>
+<p><code>--check</code> tells you whether a URL's host (and port) is on the list. It exits
+0 when it is and 1 when it is not. The other checks run only when the fetch
+happens: the site must have a public address outside the front's own network
+(private addresses and the RIKEN intranet are refused whatever the list
+says), only ports 80 and 443 are used unless
+the list names another, the download is capped in size and time, and the
+content is scanned for credentials and personal data before it is stored.</p>
+<p>A few DOI links fail although <code>--check</code> says allowed: IEEE and Springer
+books redirect an https DOI to plain http, which is never followed, and RSC
+takes more than five redirects. Ingest the publisher's https article URL
+instead (for example <code>https://ieeexplore.ieee.org/document/771073</code>).</p>
+<p>A refused URL fails with a message that names the host, for example
+<code>domain &quot;blog.example.net&quot; is not on this site's ingest allowlist</code>. To have
+a site added, ask your UMRS operator: the list is the front's <code>site.yaml</code>
+setting <code>extra.knowledge_ingest.allowed_domains</code>, and a change takes effect
+at the next deployment of the front.
+Files on your own disk need no allowlist: <code>r4 knowledge upload FILE</code>.</p>
+<p>Since 2026-10-25 your project's web policy applies too: the same setting
+that bounds the agent's web access in that project (off, allowlist or
+public), set by an admin and narrowed by the project owner
+(<a href="../../docs/adr/099-session-policy-and-quotas.md#amendment-5-2026-10-25-knowledge-url-ingest-follows-the-web-policy">ADR-099</a>).
+<code>r4 knowledge allowlist</code> prints it for the current project (<code>-p ID</code> for
+another) and the rule that set it. With <strong>off</strong>, URL and repo ingest are
+refused. With an <strong>allowlist</strong>, only its sites are fetched (<code>.arxiv.org</code>
+means arXiv and its subdomains), and a DOI that redirects to a publisher off
+the list is refused at the redirect. With <strong>public</strong>, the site list above
+applies. <code>--check</code> applies both. To change it, ask the project owner or an
+admin.</p>
+<h3 id="deleting-an-artifact">Deleting an artifact</h3>
+<pre><code class="language-bash">r4 knowledge delete art-0123abcd [--project ID]   # asks to confirm
+r4 knowledge delete art-0123abcd --yes --json     # scripted
+</code></pre>
+<p>One transaction on the server deletes the artifact row and everything derived
+from it: file, chunk and semantic nodes (and the chunks a rag upload minted),
+their vectors and edges, its IR rows and its verification findings. Its
+<code>knowledge_events</code> rows stay, with the artifact link cleared, so the audit
+trail survives. A failure part-way deletes nothing.</p>
+<p>After the commit the stored bytes are deleted, best-effort. Bytes another
+artifact row still references (same content hash) are kept (<code>kept_shared</code>).
+A failed object delete is shown as <code>failed</code> with its reason; the rows stay
+deleted.</p>
+<p>The delete acts on your project only. An id of another project, an unknown
+id, or an id already deleted answers 404 and deletes nothing. It is a user
+verb: agents and Companion tools cannot delete.</p>
+<p>From the SDK: <code>Client().knowledge.delete_artifact(artifact_id, project_id=...)</code>
+returns the counts per row kind and the object outcomes.</p>
+<h3 id="reviewing-proposed-knowledge-r4-knowledge-review">Reviewing proposed knowledge (<code>r4 knowledge review</code>)</h3>
+<p>Added 2026-10-24 (knowledge plan K1.5). Agents and research loops write
+knowledge as <strong>proposed</strong>; a person establishes it. So do the entities and
+relations a model extracts from <strong>your own</strong> uploads (decision K-1, ADR-084
+D-2): the document and its structure land established, the model's reading
+of it lands proposed. Expect most inbox rows to come from that.</p>
+<p>The review inbox lists, for the project's graphs and your personal graphs,
+the pending graph-extension proposals (with who made them) and the proposed
+nodes and edges, one line per run with its row count and origin (<code>agent</code>,
+<code>loop</code>, or <code>extracted</code> for a model's extraction from an upload):</p>
+<pre><code class="language-bash">r4 knowledge review [-p PROJECT] [--graph G] [--json]   # the inbox, by run
+r4 knowledge review --rows                              # every row, with its id
+r4 knowledge review approve gp-1234                     # approve a proposal
+r4 knowledge review reject gp-1234                      # decline it
+r4 knowledge review establish art-5678                  # promote one row
+r4 knowledge review establish --run loop-42             # every row of one run
+</code></pre>
+<p>The inbox shows the newest rows of each graph and says when a graph has
+more. <code>establish --run</code> and <code>establish &lt;row-id&gt;</code> reach a row however old it
+is. The run is the loop id for loop findings and the artifact id for a
+model's extraction from an upload. <code>establish --run</code> promotes the run's
+nodes and the edges that leave them in one action (ADR-084 D-2 &quot;establish
+run&quot;). <code>approve</code> and <code>reject</code> need no current project.</p>
+<p>Decisions and promotions are always sent as your act, never as the agent's:
+the server refuses an agent decision or promotion by name, and the command
+refuses to decide when the assistant runs it in its shell. Rows show their
+origin and run; <code>r4 knowledge ls</code> shows who added each item (K1.3).</p>
+<p>From the SDK: <code>Client().knowledge.graph_proposed(graph_id, run_id=...)</code> and
+<code>Client().knowledge.establish(graph_id, row_id, kind=&quot;node&quot;|&quot;edge&quot;)</code>.</p>
+<h3 id="ontologies-linkml">Ontologies (LinkML)</h3>
+<blockquote>
+<p>Added 2026-11-12 (ADR-116). Needs a UMRS server with the ontology routes;
+an older server answers &quot;This server has no ontology routes&quot;.</p>
+</blockquote>
+<p>An ontology lists the classes (kinds of things) and relations that a model
+should use when it extracts entities from documents into a graph. You write
+it in <a href="https://linkml.io">LinkML</a> YAML, register it, and bind a graph to it.
+Graphs without an ontology use the built-in <code>r4-science@1</code> vocabulary.</p>
+<p>R4 reads a subset of LinkML:</p>
+<ul>
+<li>schema <code>name</code> (the ontology id), <code>id</code> and <code>version</code>, all three required;
+<code>description</code> and <code>prefixes</code> optional;</li>
+<li><code>classes</code> with <code>is_a</code>, <code>aliases</code>, <code>description</code>, <code>abstract</code>, and
+<code>annotations.r4_bucket</code> (one of <code>class</code>, <code>function</code>, <code>file</code>, <code>module</code>,
+<code>concept</code>, <code>entity</code>, <code>relationship</code>; default <code>entity</code>);</li>
+<li><code>slots</code> (or class <code>attributes</code>) whose <code>range</code> is a class: these are the
+relations, with <code>domain</code>, <code>range</code>, <code>transitive</code>, <code>aliases</code> and
+<code>description</code>.</li>
+</ul>
+<p><code>imports</code> may name only <code>linkml:types</code>; the server never fetches a remote
+schema. YAML anchors and aliases (<code>&amp;name</code>, <code>*name</code>) are refused. Class and
+relation names are stored in lowercase snake_case (<code>Sample</code> becomes
+<code>sample</code>). Limits: a source of at most 256 KiB, at most 2000 classes and
+relations, at most 50 aliases per term.</p>
+<p>A small example with three classes, <code>lab.yaml</code>:</p>
+<pre><code class="language-yaml">id: https://example.org/lab
+name: lab
+version: &quot;1&quot;
+description: Samples, instruments and measurements in our lab.
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+classes:
+  Sample:
+    description: A physical specimen prepared for study.
+    aliases: [specimen]
+  Instrument:
+    description: A device that takes measurements.
+    aliases: [apparatus]
+  Measurement:
+    description: One recorded observation of a sample.
+    annotations:
+      r4_bucket: concept
+slots:
+  measured_by:
+    description: The instrument that took the measurement.
+    domain: Measurement
+    range: Instrument
+  of_sample:
+    domain: Measurement
+    range: Sample
+</code></pre>
+<p>Register, list, show and retire:</p>
+<pre><code class="language-bash">r4 knowledge ontology register lab.yaml        # for the current project
+r4 knowledge ontology register lab.yaml --global   # every project (admins only)
+r4 knowledge ontology list                     # live versions, built-ins included
+r4 knowledge ontology list --all               # retired versions too
+r4 knowledge ontology show lab                 # newest live version
+r4 knowledge ontology show lab@1 --json
+r4 knowledge ontology retire lab@1             # asks to confirm; --yes skips it
+</code></pre>
+<p>The format comes from the file extension: <code>.yaml</code> and <code>.yml</code> are LinkML,
+<code>.json</code> is the plain ontology JSON. <code>--format linkml|json</code> overrides it.
+A project ontology needs write access to the project. Only people register
+or retire ontologies: the server refuses an agent. To change an ontology,
+raise <code>version</code> in the file and register it again; a registered version is
+never edited.</p>
+<p>Each project has its own ontology ids, and so does the global scope: two
+projects can both register <code>lab@1</code> without seeing each other. When you show
+or bind <code>lab@1</code>, your project's own record comes before a global one;
+another project's ontology is never shown, bound or used. Registering a
+version that your project (or, with <code>--global</code>, the global scope) already
+has live is refused: raise <code>version</code> in the file.</p>
+<p>Retiring a version keeps its record. No graph can bind it afterwards, but
+graphs already bound to it keep extracting with it; to move them, bind them
+to another version (<code>r4 knowledge graph-bind GRAPH ID@VERSION</code>). <code>show ID</code>
+and <code>graph-bind GRAPH ID</code> without a version both take the highest live
+version.</p>
+<p>Bind a graph:</p>
+<pre><code class="language-bash">r4 knowledge graph-create lab-notes --ontology lab@1   # new graph
+r4 knowledge graph-bind lab-notes lab                  # existing graph (id or name), newest live version
+</code></pre>
+<p>Without <code>@VERSION</code> the server pins the newest live version at the time you
+bind. A later version is not picked up until you bind again.</p>
+<p><strong>Warn mode.</strong> Extraction never rejects a document because of the
+ontology. The prompt lists the classes (with descriptions) and the
+relations (with domain and range). A type the model names is matched to a
+class by name or alias, ignoring case, spaces, hyphens and plurals. A type
+that matches no class is stored as <code>unclassified</code>, and the model's own word
+is kept in the node's <code>content.type_raw</code>. A relation that matches none is
+stored as <code>related_to</code>, with the model's word in <code>content.rel_raw</code>. Look
+for these to see where the ontology needs a new class or relation.</p>
+<p><strong>What extraction writes.</strong> Extraction reads the whole document in windows
+(up to 24 windows of about 8 000 characters by default). Files you upload
+are read in full; outputs a workflow stores automatically are read in one
+window. Each entity becomes one node per document. The node carries
+<code>aliases</code> (the other spellings found) and up to five <code>evidence</code> quotes
+(each at most 200 characters, with the window it came from), so you can
+see where the entity was found. Extracted nodes and edges land
+<strong>proposed</strong>, as before.</p>
+<p><strong>Same entity in two documents.</strong> After an upload is read, its entities are
+compared with the other entities of the same graph. A match by name or
+alias (ignoring case, punctuation and plural endings) becomes a proposed
+<code>same_as</code> edge. Matching by name embeddings is off by default because it
+mostly paired related but different things (GPT-3 and GPT-3.5); the
+operator can turn it on with <code>UMRS_KNOWLEDGE_ER_EMBEDDING=1</code>. Nodes are never merged or rewritten. Review them like any
+other proposed row:</p>
+<pre><code class="language-bash">r4 knowledge review --rows                     # same_as edges are listed with the other rows
+r4 knowledge review establish edge-sameas-...  # confirm one
+</code></pre>
+<p>Establishing a <code>same_as</code> edge adds each node's label to the other's
+reviewed aliases, which the graph search matches along with the extracted
+aliases. Leave a wrong match proposed.</p>
+<p>From the SDK: <code>Client().knowledge.ontology_register(text, fmt=&quot;linkml&quot;, scope=&quot;project&quot;)</code>, <code>ontology_list()</code>, <code>ontology_show(id, version)</code>,
+<code>ontology_retire(id, version)</code> and <code>graph_bind(graph_id, id, version)</code>.</p>
+<h3 id="how-documents-are-read-docling-and-gliner">How documents are read (Docling and GLiNER)</h3>
+<blockquote>
+<p>Added 2026-11-13 (ADR-116 amendment). Needs a UMRS server image built on
+or after that date; an older one reads PDFs with pypdf and gives no hints.</p>
+</blockquote>
+<p>When the platform extracts entities from an uploaded document, two models
+help, both on by default:</p>
+<ul>
+<li><strong>Docling</strong> reads a PDF's layout: headings, tables and reading order.
+Without it the text comes from pypdf, which flattens tables and columns.</li>
+<li><strong>GLiNER</strong> marks likely entity names in each window before the language
+model reads it, using the class names of the graph's ontology. The marks
+are only hints for the model; they never become nodes on their own.</li>
+</ul>
+<p>Both models ship inside the platform's server image and run on the
+platform, offline. Nothing is sent anywhere else. The platform normally runs
+them in a separate <code>umrs-docmodels</code> service that keeps them loaded. When
+that service does not answer, the server runs them only in its isolated
+ingest sandbox where it has one, and otherwise reads the document with
+pypdf and no hints; it never parses again a document the service refused.</p>
+<p>What to expect:</p>
+<ul>
+<li>More entities per document (GLiNER raised them by about a quarter in
+ADR-116's measurement), but also more relations of the generic kind
+<code>related_to</code>.</li>
+<li>Tables and headings come through, but text inside figures can be lost.</li>
+<li>A PDF over 80 pages, a document over 64 MiB, or one that takes over 2
+minutes to parse, is read with pypdf instead.</li>
+<li>Nothing ever fails because of these models. When one cannot run, the
+document is read without it, and the job's notes say why:
+<code>doc_parser_fallback:&lt;reason&gt;</code> for Docling, <code>pretag_unavailable:&lt;reason&gt;</code>
+for GLiNER. Read them with <code>r4 job describe &lt;understand-job-id&gt;</code> (<code>r4 job list</code> names the job): each attempt prints its <code>Note:</code> lines, for example
+<code>extract_window_unparsed:&lt;n&gt;</code> when the model's answers had no usable graph
+(2026-11-14).</li>
+</ul>
+<p><strong>Check what the platform uses.</strong> <code>r4 doctor</code> (or <code>r4 health full</code>) prints a
+<code>knowledge_models</code> line:</p>
+<pre><code class="language-text">  ✓ knowledge_models  (Docling 2.150.0 on, GLiNER on, umrs-docmodels ready)
+</code></pre>
+<p><code>r4 doctor --json</code> carries the same block under <code>knowledge_models</code>. A <code>–</code>
+on the line means a model that is switched on cannot run, so documents are
+read with a fallback: &quot;not staged&quot; (the weights are missing) or &quot;service not
+answering&quot; (the service is down and the server may not run the model
+itself, shown as &quot;no local fallback&quot;). Tell the operator. A <code>✓</code> with
+&quot;umrs-docmodels not answering (sandbox fallback)&quot; or &quot;(server fallback)&quot;
+means the service is down but the server runs the models itself, slower.
+&quot;not advertised by this platform&quot; means the server predates 2026-11-13.</p>
+<p><strong>Turn them off.</strong> The settings belong to the operator and apply to a whole
+platform, not to one project:</p>
+<table>
+<thead>
+<tr>
+<th>To</th>
+<th>Set on the UMRS server</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>read PDFs with pypdf</td>
+<td><code>UMRS_KNOWLEDGE_DOC_PARSER=pypdf</code></td>
+</tr>
+<tr>
+<td>stop the GLiNER hints</td>
+<td><code>UMRS_KNOWLEDGE_GLINER_MODEL=off</code></td>
+</tr>
+</tbody>
+</table>
+<p>On umrs-front these go in <code>umrs_front_knowledge_ingest_env</code> (for example
+<code>rccs: {DOC_PARSER: pypdf, GLINER_MODEL: &quot;off&quot;}</code>) and take effect with the
+next converge. On a stand-alone stack, see
+<a href="../operations/standalone-manual.html#document-models-docling-and-gliner">Chapter 29</a>.</p>
+<h3 id="sources-in-answers">Sources in answers</h3>
+<p>Since 2026-10-24 (knowledge plan K1.4), every answer that used a knowledge
+tool (<code>search_docs</code>, <code>rag_query</code>, <code>knowledge_query</code>) lists its sources with
+session labels (<code>[S3]</code>), and the assistant can read a passage with its
+context through <code>open_passage</code>. The answer ends with a short footer naming
+the sources and the citation check.</p>
+<p>In the console, an answer's citation block is headed <strong>Citations:</strong> when the
+answer cites passages, and <strong>Retrieved (not cited):</strong> when it cites none of
+the passages its turn retrieved; the reply header says <code>cited N</code> or
+<code>retrieved N</code> accordingly. Put the transcript cursor on the reply and press
+<code>o</code> to open a preview of the passage. <code>←</code>/<code>→</code> or <code>[</code>/<code>]</code> step through the
+sources, <code>↑</code>/<code>↓</code> and PgUp/PgDn scroll a long passage, and Esc closes the
+preview. The preview fetches the passage under the server's access check: a
+passage you may not read is not shown.</p>
+<hr />
+<h2 id="27-2-explorer-tui-r4-knowledge-explore">27.2 Explorer TUI (<code>r4 knowledge explore</code>)</h2>
+<p>The interactive cockpit — three panes in one frame:</p>
+<pre><code>┌ Sections ──────────┬ Documents ────────────────┬ Detail ───────────────┐
+│ ◐ artifacts     42 │ ◐ paper_on_mofs.pdf    │ Title: paper_on_mofs    │
+│ ◑ findings      3  │ ◑ attention_notes.md   │ Lineage: derived from   │
+│ ✓ memory        12 │ ✓ kb_query_notes.md    │ artifact 'a2l-src-01'…  │
+│ ◐ plans         2  │                        │ Ancestors: 1 nodes      │
+└────────────────────┴────────────────────────────────────────────────────┘
+</code></pre>
+<ul>
+<li><strong>Sections</strong> — the four knowledge surfaces of the project: artifacts,
+findings, memory, plans, each with a readiness badge (✓ ready,
+◐ partial, ✗ insufficient).</li>
+<li><strong>Documents</strong> — rows for the selected section, again with badges.</li>
+<li><strong>Detail</strong> — the selected row's story. For artifacts this includes the
+<strong>A2L lineage</strong> (which source/artifact the content derived from).</li>
+<li>Keys: arrows/Tab to pan across panes, <code>e</code> to <strong>export</strong> the project's
+<code>.kb</code> bundle, <code>r</code> to refresh, <code>q</code> to quit.</li>
+</ul>
+<p>Launch:</p>
+<pre><code class="language-bash">r4 knowledge explore            # current project
+r4 knowledge explore proteomics # explicit project
+</code></pre>
+<p>Healthy use: check coverage <em>after</em> ingest, before kicking off an
+autonomous research loop (Section 26) — fix the 3 findings first.</p>
+<hr />
+<h2 id="27-3-bundle-export-signed-kb-tar-gz">27.3 Bundle Export (signed <code>.kb.tar.gz</code>)</h2>
+<p>A bundle is the portable snapshot of what a project knows: artifacts
+(metadata), documents, knowledge-graph nodes and edges with their node
+vectors, embeddings, catalog rows and A2L links. It also carries the
+project's Scientific Catalog record (name, version, contributors, licence)
+and an integrity manifest (content hash + HMAC signature). The export is a
+durable UMRS job:</p>
+<pre><code class="language-bash">r4 project export proteomics            # starts the job; prints the archive key
+r4 project export proteomics --with-raw # + original files (owner; licence; see below)
+r4 knowledge export-download &lt;job-id&gt;   # when done: fetches &lt;job-id&gt;.kb.tar.gz
+r4 knowledge info &lt;job-id&gt;.kb.tar.gz    # per-table counts + format version
+</code></pre>
+<ul>
+<li>The archive lands under your project's own storage prefix
+(<code>&lt;project&gt;/knowledge-exports/&lt;job&gt;.kb.tar.gz</code>); only members of the project
+can download it.</li>
+<li>Only rows the reconciliation check calls complete are exported. The
+manifest records what was left out and why.</li>
+<li><code>--strict</code> exits non-zero when the export is partial.</li>
+<li><strong>Raw materials (opt-in):</strong> <code>r4 project export --with-raw</code> also carries
+the original files (papers, code, data), so the receiving installation
+can re-extract and re-embed from source.
+<ul>
+<li>Only the project owner or an admin can do this, and the project's
+Scientific Catalog must state a licence (<code>r4 catalog patch … --licence</code>).</li>
+<li>A sensitive project (or one with no data class set) also needs
+<code>--acknowledge-sensitive</code>. The release is audited and recorded in the
+bundle.</li>
+<li>Caps are 64 MiB per file and 1.5 GiB in total. Files skipped by the
+caps, unreadable ones and ones excluded by a catalog <code>raw</code> redaction
+rule are counted in the manifest's <code>raw</code> block.</li>
+</ul>
+</li>
+<li>Every artifact row carries a <strong>canonical document identity</strong>
+(<code>document_id = kdoc-…</code>), computed from the content, not the file name.
+Text that differs only in line endings, a BOM, Unicode form or trailing
+whitespace gets the same id.</li>
+</ul>
+<p><code>r4 knowledge export</code> (without <code>project</code>) still exists: it writes a
+<strong>client-side projection</strong> — graph and catalog only, unsigned — for quick
+local inspection. It is not a full bundle.</p>
+<hr />
+<h2 id="27-4-bundle-import-r4-knowledge-import">27.4 Bundle Import (<code>r4 knowledge import</code>)</h2>
+<pre><code class="language-bash">r4 knowledge import &lt;job-id&gt;.kb.tar.gz                      # into your current project
+r4 knowledge import other-site.kb.tar.gz --allow-unsigned   # a bundle this site cannot verify
+r4 knowledge import &lt;job-id&gt;.kb.tar.gz --no-raw             # knowledge only, decline raw files
+</code></pre>
+<p>The archive is uploaded and restored <strong>into your current project</strong> (every
+row is retargeted to it). Output:</p>
+<pre><code>✓ Imported (verified) into project proteomics-v2
+  node count      : 57
+  edge count      : 41
+  document count  : 38
+  embedding count : 198
+  Same document already present under another id: 1
+    art-3f2a = local art-91c0 (kdoc-5e1d…)
+</code></pre>
+<p>Properties you can rely on:</p>
+<ul>
+<li><strong>Verified or explicit.</strong> A signed bundle is checked against this site's
+key. The signature covers every table's contents, not only the manifest
+(bundles exported since 2026-09-24; older ones show &quot;manifest verified;
+table contents not pinned&quot;). An unsigned bundle, or one signed by another
+installation, needs <code>--allow-unsigned</code>.</li>
+<li><strong>Hostile-input safe.</strong> Only regular files and directories are extracted:
+no absolute or <code>..</code> paths, with member-count and size caps.</li>
+<li><strong>Idempotent.</strong> Re-importing skips what is already there (artifacts
+deduplicate on content per project; graph rows upsert). The same id with
+different content aborts with a deterministic diff instead of overwriting.</li>
+<li><strong>Same document, reported.</strong> An incoming document already present under a
+different id is listed; nothing is merged.</li>
+<li><strong>Vectors only under a trusted model.</strong> Node vectors import only when this
+site's knowledge embedder matches the bundle's model (name and dimension).
+The rest are counted for re-embedding.</li>
+<li><strong>Catalog travels.</strong> The Scientific Catalog record in the manifest is
+re-registered for your project.</li>
+<li><strong>Raw files, verified first.</strong> When the bundle carries raw files, every
+one is re-hashed before anything is written: one mismatched or unlisted
+file refuses the whole import. Each file is then stored in this
+installation's own storage and linked to its artifact. <code>--no-raw</code> takes
+the knowledge and declines the files.</li>
+</ul>
+<h3 id="admin-server-side-restore-r4-knowledge-restore">Admin: server-side restore (<code>r4 knowledge restore</code>)</h3>
+<p>Restoring a bundle <strong>directory that already sits on the server</strong>
+(<code>r4 knowledge restore /srv/kb/&lt;bundle&gt; [--retarget P] [--no-verify]</code>) is an
+operator/admin action. Users get <code>bundle.forbidden</code>; use
+<code>r4 knowledge import</code> instead.</p>
+<hr />
+<h2 id="27-5-recipes">27.5 Recipes</h2>
+<p><strong>Move a project to another installation:</strong></p>
+<pre><code class="language-bash">r4 project export proteomics &amp;&amp; r4 knowledge export-download &lt;job-id&gt;
+# on the other installation, in the destination project:
+r4 project switch proteomics &amp;&amp; r4 knowledge import &lt;job-id&gt;.kb.tar.gz --allow-unsigned
+r4 knowledge explore proteomics       # sanity-inspect
+</code></pre>
+<p><strong>Check whether the research layer is fit for autonomous operation:</strong></p>
+<pre><code class="language-bash">r4 knowledge explore            # visual pass (3 findings open?)
+r4 knowledge query &quot;baseline claim X&quot; --limit 5
+r4 knowledge query &quot;result&quot; --scope catalog --json | jq '.query.results | length'
+</code></pre>
+<p><strong>Audit what enters a project from a shared bundle:</strong>
+<code>r4 knowledge info bundle.kb.tar.gz</code> lists per-table counts and the declared
+format version — compare with the published counts before importing.</p>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../research/autonomous-loop.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">26. Autonomous Research — Project → Knowledge → Loop</strong></a>
+      <a class="next" href="../research/knowledge-visibility.html"><span data-i18n="source.next">Next →</span><strong lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#27-1-unified-knowledge-query">27.1 Unified Knowledge Query</a><a class="toc-h3" href="#multigraph-named-knowledge-graphs">Multigraph — named knowledge graphs</a><a class="toc-h3" href="#what-the-project-knows-r4-knowledge-ls">What the project knows ( r4 knowledge ls )</a><a class="toc-h3" href="#keeping-a-chat-turn-save">Keeping a chat turn ( /save )</a><a class="toc-h3" href="#corpus-verbs-same-surface-as-r4-rag">Corpus verbs (same surface as r4 rag )</a><a class="toc-h3" href="#which-web-sites-can-be-ingested">Which web sites can be ingested</a><a class="toc-h3" href="#deleting-an-artifact">Deleting an artifact</a><a class="toc-h3" href="#reviewing-proposed-knowledge-r4-knowledge-review">Reviewing proposed knowledge ( r4 knowledge review )</a><a class="toc-h3" href="#ontologies-linkml">Ontologies (LinkML)</a><a class="toc-h3" href="#how-documents-are-read-docling-and-gliner">How documents are read (Docling and GLiNER)</a><a class="toc-h3" href="#sources-in-answers">Sources in answers</a><a class="toc-h2" href="#27-2-explorer-tui-r4-knowledge-explore">27.2 Explorer TUI ( r4 knowledge explore )</a><a class="toc-h2" href="#27-3-bundle-export-signed-kb-tar-gz">27.3 Bundle Export (signed .kb.tar.gz )</a><a class="toc-h2" href="#27-4-bundle-import-r4-knowledge-import">27.4 Bundle Import ( r4 knowledge import )</a><a class="toc-h3" href="#admin-server-side-restore-r4-knowledge-restore">Admin: server-side restore ( r4 knowledge restore )</a><a class="toc-h2" href="#27-5-recipes">27.5 Recipes</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Research &amp; knowledge</footer></body></html>

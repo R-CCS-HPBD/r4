@@ -1,0 +1,50 @@
+ example · fit residuals                                                                                                                                     1 running · 1 needs you
+ › fit the residuals
+   ✓ read_file data/picks.csv · 40 lines · 0.9s
+   The file has 40 P picks. Now I run the fit.
+   ? shell_exec python fit.py --input data/picks.csv
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ? waiting for you · 12s
+ ┌ Run this command? ───────────────────────────────────────────────────────────────────────────────┐
+ │ $ python fit.py --input data/picks.csv                                                           │
+ │ cwd ~/proj/example · sandbox off · asked because: shell commands ask in chat                     │
+ │ ▸ 1 Yes, once                                                                                    │
+ │   2 Yes, always for shell_exec this session                                                      │
+ │   3 No, tell R4 what to do instead                                               tab adds a note │
+ └──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ › Message R4…
+ glm-5.3 · chat · ctx 11%                                                                                                                                   1-3 or ↑↓ enter · ? help

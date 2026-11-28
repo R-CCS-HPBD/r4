@@ -1303,10 +1303,8 @@ r4/src/r4/auth.py:type-arg:Missing type arguments for generic type "dict"
 r4/src/r4/auth.py:type-arg:Missing type arguments for generic type "dict"
 r4/src/r4/auth.py:type-arg:Missing type arguments for generic type "dict"
 r4/src/r4/auth.py:type-arg:Missing type arguments for generic type "dict"
-r4/src/r4/chat_core/__init__.py:no-untyped-def:Function is missing a return type annotation
 r4/src/r4/chat_core/fs_tools.py:assignment:Incompatible types in assignment (expression has type "str | None", variable has type "str")
 r4/src/r4/chat_core/fs_tools.py:no-untyped-def:Function is missing a type annotation for one or more parameters
-r4/src/r4/chat_core/session_store.py:type-arg:Missing type arguments for generic type "dict"
 r4/src/r4/chat_types.py:arg-type:Argument "response_body" to "APIError" has incompatible type "dict[str, Any]"; expected "str | None"
 r4/src/r4/chat_types.py:arg-type:Argument "response_body" to "APIError" has incompatible type "str | dict[str, Any]"; expected "str | None"
 r4/src/r4/chat_types.py:union-attr:Item "None" of "Any | None" has no attribute "value"

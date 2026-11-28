@@ -98,11 +98,71 @@ def test_live_answer_is_cached(monkeypatch):
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize(
+    ("age", "expected_alias", "expected_fetches"),
+    [
+        (sr.LIVE_TTL_SEC - 0.001, "svc-old", 1),
+        (sr.LIVE_TTL_SEC, "svc-new", 2),
+        (sr.LIVE_TTL_SEC + 0.001, "svc-new", 2),
+    ],
+    ids=["before-ttl", "at-ttl", "after-ttl"],
+)
+def test_live_answer_is_fresh_only_before_the_ttl(age, expected_alias, expected_fetches):
+    source = _src("rccs-cloud", "https://f/rccs")
+    clock = [10.0]
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        alias = "svc-old" if len(calls) == 1 else "svc-new"
+        return {"default_models": {"fast": alias}}
+
+    now = lambda: clock[0]  # noqa: E731 - injected immutable-time read per call
+    assert sr.live_default_models(source, fetch=fetch, now=now) == {"fast": "svc-old"}
+    clock[0] += age
+    assert sr.live_default_models(source, fetch=fetch, now=now) == {"fast": expected_alias}
+    assert len(calls) == expected_fetches
+
+
+def test_failed_refresh_at_the_ttl_uses_the_persisted_map():
+    source = _src("rccs-cloud", "https://f/rccs", roles={"fast": "svc-persisted"})
+    clock = [10.0]
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        if len(calls) > 1:
+            raise OSError("unreachable")
+        return {"default_models": {"fast": "svc-old-live"}}
+
+    now = lambda: clock[0]  # noqa: E731 - injected immutable-time read per call
+    assert sr.live_default_models(source, fetch=fetch, now=now) == {"fast": "svc-old-live"}
+    clock[0] += sr.LIVE_TTL_SEC
+    assert sr.live_default_models(source, fetch=fetch, now=now) == {"fast": "svc-persisted"}
+    assert len(calls) == 2
+
+
 def test_no_platform_source_means_no_roles(monkeypatch):
     _sources(monkeypatch, [_src("a", "https://a"), _src("b", "https://b")], None)
     fetch, calls = _fetch(LIVE)
     assert sr.resolve_role_model(SimpleNamespace(gateway_url=None), "fast", fetch=fetch) is None
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("source_names", "expected_name"),
+    [([], None), (["only"], "only"), (["one", "two"], None)],
+    ids=["zero-sources", "one-source", "many-sources"],
+)
+def test_only_unselected_platform_source_is_the_fallback(monkeypatch, source_names, expected_name):
+    sources = [_src(name, f"https://{name}.invalid") for name in source_names]
+    public = _src("public-chat", "https://public.invalid", kind="public")
+    _sources(monkeypatch, [*sources, public], active=public.name)
+    config = SimpleNamespace(gateway_url="https://unrelated.invalid")
+
+    selected = sr.platform_source(config)
+
+    assert (selected.name if selected is not None else None) == expected_name
 
 
 @pytest.mark.parametrize(

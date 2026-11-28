@@ -167,3 +167,7 @@ live-venue acceptance claim.
 - Tunnel back to laptop — kills disconnect resilience (rejected).
 - Broker-as-key-vault (hash-only reuse) — cannot return a user-provided key later (rejected; broker stays the session-token issuer).
 - Single-class egress (only inference) — breaks package/git tooling that agents need (rejected: two classes, D-4).
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.1 SH-D3):* Amendment 2's "the UMRS API drives podman" becomes the `inline` mode of [ADR-098](098-session-and-mcp-hosts.md) (Accepted 2026-11-24). It stays the default and is permanent for single-node fronts and the stand-alone stack. Sessions on other hosts run through the outbound-only `umrs-hostd` agent, and a lease is bound to host id + session instead of the egress IP. Status unchanged.

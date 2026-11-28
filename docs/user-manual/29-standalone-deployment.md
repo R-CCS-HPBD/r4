@@ -208,7 +208,7 @@ README, "Ports").
 | Authentication | strict (JWT) | strict (JWT) |
 | ZeroMQ authentication | `session` (CURVE keys minted at login) | `none`, loopback only |
 | Step executor | sibling podman containers | in-process |
-| Code | the image's | your checkout, mounted (edit, then `./standalone.sh restart umrs`) |
+| Code | the image's | your checkout, mounted (edit, then `./standalone.sh restart`: umrs, rag and umrs-docmodels; 2026-11-23, it said `restart umrs`) |
 
 Both profiles require a JWT for every `/gw/*` call. Dev relaxes the ZeroMQ
 credential, never the authentication gate.
@@ -295,9 +295,10 @@ A project's data class decides which model providers may receive its data
   providers on the institutional provider list only;
 - `non_sensitive`: public and commercial providers too.
 
-On a stand-alone stack the packaged list applies (RIKEN's Rikyu) and
-cannot be changed yet. The stack does not read a list of your own, so a
-provider your institution runs elsewhere counts as public here.
+On a stand-alone stack the compose file sets RIKEN's Rikyu; set the
+variable before `./r4-local up` to replace it. Set it to your institution's
+own hosts, or a provider your institution runs elsewhere counts as public
+here.
 
 On the stack, new projects start as `non_sensitive`: it runs on your
 machine, for you alone. A shared deployment starts them as `sensitive`.

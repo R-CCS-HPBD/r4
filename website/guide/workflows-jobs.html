@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="9. Workflows &amp; Jobs · R4 + UMRS documentation manual"><title>9. Workflows &amp; Jobs · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html" aria-current="page">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" aria-current="page" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../guide/index.html" data-i18n-section="guide">Researcher guide</a><span>›</span><span lang="en">9. Workflows &amp; Jobs</span></nav><div class="source-note"><a href="../../docs/user-manual/09-workflows-jobs.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/09-workflows-jobs.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>9. Workflows &amp; Jobs</h1><p>R4 supports declarative workflows and durable job tracking for complex, multi-step tasks.</p>
+<h2 id="workflows">Workflows</h2>
+<p>Workflows are reusable, multi-step task definitions stored in UMRS.</p>
+<h3 id="listing-workflows">Listing Workflows</h3>
+<pre><code class="language-bash">r4 workflow list
+r4 workflow list --scope system
+r4 workflow list --name &quot;my-pipeline&quot;
+r4 workflow list --all   # admin only: the whole catalog across owners
+r4 workflow list --all-versions   # one row per registered version
+</code></pre>
+<p>Each row shows the workflow's default <code>VERSION</code> and how many <code>VERSIONS</code> are
+registered (see <a href="#workflow-versions-2026-11-08-adr-113">Workflow versions</a>).</p>
+<p>The default view lists your own workflows, the platform's <code>system</code>
+workflows, and rows whose access list (below) admits you — on both the
+gateway and the direct-ZMQ transport, for admins too (2026-10-06). The
+full-catalog audit view is the explicit <code>--all</code>.</p>
+<h3 id="sharing-a-workflow-2026-10-03">Sharing a workflow (2026-10-03)</h3>
+<p>A workflow you uploaded is yours; <code>system</code>-scoped workflows (admin-uploaded)
+run for everyone. To let colleagues run and describe <em>your</em> workflow, set
+its access list — several users, circles or projects in one list, and every
+circle membership of a caller counts:</p>
+<pre><code class="language-bash">r4 workflow access my-pipeline --set circle:proj-a/lab --set user:bob
+r4 workflow access my-pipeline          # show
+r4 workflow access my-pipeline --private
+</code></pre>
+<p>Run resolution is: your own copy first, then a <code>system</code> one, then one
+shared with you. A colleague's run of your shared workflow executes as
+<em>their</em> run against buckets <strong>they</strong> may use — share the bucket too
+(<code>r4 bucket access</code>) if the run should read/write shared data. <code>system</code>
+entries are admin-only; re-scoping a <code>system</code>-scope workflow is admin-only.</p>
+<p>To share with everyone in a project, name the project; its members see the
+workflow while that project is their active one (<code>r4 project switch</code>):</p>
+<pre><code class="language-bash">r4 workflow access my-pipeline --set project:proj-a
+</code></pre>
+<h3 id="exporting-a-workflow-2026-11-07">Exporting a workflow (2026-11-07)</h3>
+<p>Anyone who can see a workflow can take its code home as a zip: the owner,
+everyone for a <code>system</code> workflow, colleagues its access list admits (a
+<code>project:</code> share counts for members whose active project is that project),
+and admins. For anyone else the workflow does not exist (the same 404 as an
+unknown name).</p>
+<pre><code class="language-bash">r4 workflow export my-pipeline                     # ./my-pipeline.zip
+r4 workflow export my-pipeline -o ~/exports/       # ~/exports/my-pipeline.zip
+r4 workflow export my-pipeline -o old.zip --force  # overwrite an existing file
+r4 workflow export my-pipeline --extract ./my-pipeline-src   # also unpack it
+</code></pre>
+<p>The zip holds:</p>
+<ul>
+<li>the workflow's <strong>registered source tree</strong>, with relative paths;</li>
+<li><code>workflow.json</code>, its <code>source.path</code> made relative, so the zip can be
+uploaded again (<code>r4 workflow upload my-pipeline.zip --name my-copy</code>);</li>
+<li><code>EXPORT.json</code>: workflow name, export time, UMRS version, a sha256 and
+size for every file, and the list of excluded paths.</li>
+</ul>
+<p>Left out, and listed under <code>excluded</code> in <code>EXPORT.json</code>: symlinks (never
+followed), anything under a <code>.env*</code>, <code>.git*</code> or <code>__pycache__</code> path, and
+key or credential files (<code>*.pem</code>, <code>*.key</code>, <code>*.p12</code>, <code>*.pfx</code>, <code>id_rsa*</code>,
+<code>id_ed25519*</code>, <code>credentials</code>, <code>credentials.json</code>, <code>.netrc</code>, <code>.pgpass</code>,
+<code>secrets.yaml</code>/<code>secrets.yml</code>). <strong>Container images are not included</strong>: the
+export is the code and its manifest, not the runtime. An export above the
+server's 200 MiB cap is refused (413). A registration whose source directory
+is gone exports <code>workflow.json</code> and <code>EXPORT.json</code> only.</p>
+<p>r4 never writes a half-checked file: the zip streams to a temporary file
+beside the target, every <code>EXPORT.json</code> checksum is verified, and only then
+is it renamed into place. An existing file is refused without <code>--force</code>.
+<code>--extract DIR</code> unpacks after the check and refuses any path that would
+land outside <code>DIR</code>. The command prints the path, the file count and the
+excluded count (<code>--json</code> for a machine-readable summary). From Python:
+<code>client.workflows.export(&quot;my-pipeline&quot;, &quot;exports/&quot;)</code> returns the path.</p>
+<h3 id="uploading-a-workflow">Uploading a Workflow</h3>
+<p>Upload takes a workflow <strong>directory or <code>.zip</code> bundle</strong> containing
+<code>workflow.json</code> plus the step source files:</p>
+<pre><code class="language-bash"># check it first: every problem the upload would be refused for, with its line
+r4 workflow lint ./my-workflow/
+r4 workflow upload ./my-workflow/ --name &quot;protein-analysis&quot;
+# one-shot upload + trigger:
+r4 workflow run ./my-workflow/ --param data_path=/projects/team/data.csv --wait
+</code></pre>
+<p><code>workflow.json</code> declares steps by <code>entrypoint</code> (<code>module:Class</code>), <code>config</code>, and
+<code>depends_on</code>, with top-level <code>description</code>, <code>source</code>, <code>parameter_schema</code>,
+<code>execution_mode</code>, and <code>resources</code>:</p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;protein-analysis&quot;,
+  &quot;version&quot;: &quot;1.0.0&quot;,
+  &quot;description&quot;: &quot;Cleans a protein table, keeps hits above a cutoff, and writes a report.&quot;,
+  &quot;source&quot;: {&quot;type&quot;: &quot;local_path&quot;, &quot;path&quot;: &quot;./steps/&quot;},
+  &quot;parameter_schema&quot;: {
+    &quot;type&quot;: &quot;object&quot;,
+    &quot;properties&quot;: {&quot;data_path&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;CSV of protein measurements.&quot;}},
+    &quot;required&quot;: [&quot;data_path&quot;]
+  },
+  &quot;execution_mode&quot;: &quot;in_process&quot;,
+  &quot;steps&quot;: [
+    {&quot;name&quot;: &quot;preprocess&quot;, &quot;entrypoint&quot;: &quot;preprocess:Preprocess&quot;, &quot;depends_on&quot;: []},
+    {&quot;name&quot;: &quot;analyze&quot;, &quot;entrypoint&quot;: &quot;analyze:Analyze&quot;,
+     &quot;depends_on&quot;: [&quot;preprocess&quot;], &quot;config&quot;: {&quot;cutoff&quot;: 0.7}},
+    {&quot;name&quot;: &quot;report&quot;, &quot;entrypoint&quot;: &quot;report:Report&quot;,
+     &quot;depends_on&quot;: [&quot;analyze&quot;]}
+  ]
+}
+</code></pre>
+<p><strong>What an upload must declare (since 2026-10-02).</strong> UMRS refuses a workflow
+that is missing either of these, and lists every problem at once:</p>
+<ol>
+<li><code>description</code>: what the workflow does, what it needs and what it
+produces. It is what other users and their agents read first.</li>
+<li>The flow graph: <strong>every</strong> step has a <code>depends_on</code> list, naming the steps it
+waits for, or <code>[]</code> for a step that starts the run. Step order in the file
+means nothing, so spell out every edge.</li>
+</ol>
+<p>Declare the run parameters in <code>parameter_schema</code> too (recommended). Its
+<code>required</code> list is enforced when the workflow is triggered, and the console's
+workflow card shows them as the line to trigger with. Enum values are
+lowercase (<code>local_path</code>, <code>in_process</code>, <code>slurm</code>, …). Workflows registered
+before this rule keep running unchanged.</p>
+<p>See <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/demos/06_complex_workflow/workflow.json">demos/06_complex_workflow/workflow.json</a>
+for a complete example.</p>
+<h3 id="workflow-versions-2026-11-08-adr-113">Workflow versions (2026-11-08, ADR-113)</h3>
+<p>The <code>version</code> in <code>workflow.json</code> is part of the definition: a semantic
+version <code>MAJOR.MINOR.PATCH</code> with an optional <code>-prerelease</code> (<code>1.2.0</code>,
+<code>2.0.0-rc.1</code>). UMRS keeps every version you upload, and a version never
+changes once registered. Keep the version out of the workflow <strong>name</strong>: name
+the workflow <code>example-cnn-track</code> and bump <code>version</code>, not
+<code>example-cnn-track-v0.2.9</code> (an upload with such a name gets a warning).
+This needs a UMRS with ADR-113 support; older servers ignore the version.</p>
+<ul>
+<li><strong>Upload</strong> prints the registered version and its code digest. Re-uploading
+the same version with the same files is a no-op (<code>status: unchanged</code>); the
+same version with other files is refused: bump <code>version</code>. An upload without
+a valid <code>version</code> is refused by name.</li>
+<li><strong>Choose a version</strong> with <code>NAME@VERSION</code> or <code>--version VERSION</code> on every
+command that names a workflow (<code>show</code>, <code>trigger</code>, <code>export</code>, <code>delete</code>,
+<code>definition save --workflow</code>). Without one, the highest registered version
+runs (pre-releases only when no release exists). Giving two versions that
+disagree is an error.</li>
+<li><strong><code>run</code></strong> uploads, then triggers exactly the version it just registered.</li>
+<li><strong>Runs record what they ran</strong>: <code>status</code>, <code>results</code> and <code>watch</code> show
+<code>workflow : NAME@VERSION</code> and the code digest; a saved run definition
+replays its recorded version.</li>
+</ul>
+<pre><code class="language-bash">r4 workflow versions protein-analysis          # every version; * marks the default
+r4 workflow show protein-analysis@1.1.0
+r4 workflow trigger protein-analysis --version 1.1.0 --param data_path=...
+r4 workflow delete protein-analysis@1.0.0      # one version; without @: every version
+r4 workflow triggers protein-analysis --pin 1.1.0   # ingest triggers run 1.1.0 (--unpin: default)
+# a workflow that kept its version in the name (owner or admin):
+r4 workflow adopt example-cnn-track-v0.2.9 --as example-cnn-track --version 0.2.9
+</code></pre>
+<p><code>adopt</code> registers the old workflow's files as <code>NAME@VERSION</code> and carries its
+access list and triggers; the old name's triggers are switched off, and you
+can delete the old name once nothing uses it. Access (<code>r4 workflow access</code>)
+belongs to the name and covers every version.</p>
+<p><strong>In the console (TUI v3, 2026-11-09).</strong></p>
+<ul>
+<li><code>/workflow list</code> and the Work pane show each workflow with its default
+version and how many others exist: <code>relax · v1.2.0 (+2)</code>.</li>
+<li>In the Work pane, <code>v</code> on a workflow row picks the next version (<code>V</code> the
+previous one); the row then reads <code>relax@1.1.0 · picked (+2)</code>. Enter opens
+the definition card of that version and <code>t</code> runs it.</li>
+<li>The definition card lists every version (the default marked), the code
+digest, and <code>code · unavailable</code> for a version whose files are gone. <code>v</code> /
+<code>V</code> step through the versions in the card; <code>r</code> puts
+<code>/workflow trigger NAME@VERSION …</code> in the composer, pinned to the version
+the card shows.</li>
+<li><code>/workflow show NAME@VERSION</code> describes that version. Runs (Work pane rows,
+the execution overlay, <code>/workflow status|results</code>) show <code>NAME@VERSION</code> and
+the first 12 characters of the code digest.</li>
+</ul>
+<p><strong>In VS Code (2026-11-09).</strong> The Workflows view labels each workflow with
+<code>v&lt;default&gt; (+N)</code>. A workflow with several versions expands to one row per
+version (the default marked); the trigger button on a version row runs that
+version. Triggering such a workflow's own row asks which version to run, the
+default first. A typed <code>NAME@VERSION</code> in the trigger prompt runs that version,
+and the confirmation names the version the run pinned.</p>
+<p>Against a server without ADR-113 support the console and VS Code show the
+workflow as one version and never ask for one.</p>
+<h3 id="triggering-a-workflow">Triggering a Workflow</h3>
+<pre><code class="language-bash"># Trigger with parameters
+r4 workflow trigger protein-analysis \
+  --param data_path=/projects/team/data.csv \
+  --project mylab
+
+# Trigger and wait for completion
+r4 workflow trigger protein-analysis \
+  --param data_path=/projects/team/data.csv \
+  --wait
+
+# Trigger with a params file (JSON object of run parameters)
+r4 workflow trigger protein-analysis \
+  --params-file params.json
+
+# Attach a registered input file (repeatable: file ID or S3 key)
+r4 workflow trigger protein-analysis \
+  --input-file s3://mylab/inputs/data.csv
+</code></pre>
+<h3 id="step-policy-retries-and-deadlines">Step Policy: retries and deadlines</h3>
+<p>Every step supports an optional execution policy, shared by both
+executors (<code>workflow.json</code> pipeline step→executor and <code>WorkflowPipeline</code>):</p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;analyze&quot;,
+  &quot;entrypoint&quot;: &quot;my_module:AnalyzeStep&quot;,
+  &quot;max_retries&quot;: 3,
+  &quot;retry_delay&quot;: 30.0,
+  &quot;timeout_seconds&quot;: 3600
+}
+</code></pre>
+<ul>
+<li><code>max_retries</code> (int, 0 = no retries) — re-run after a failure; each
+attempt is recorded.</li>
+<li><code>retry_delay</code> (seconds) — backoff between attempts; a cancelled
+execution interrupts the wait immediately.</li>
+<li><code>timeout_seconds</code> (soft deadline) — a step whose run exceeds the bound
+is failed at the deadline and counts as one attempt. The underlying
+worker's completion is discarded afterwards (soft, not a hard kill).</li>
+</ul>
+<p>Attempt history remains visible in execution detail:
+<code>steps[].extra.attempts</code> / <code>last_error</code> recorded via <code>r4 workflow status</code>.</p>
+<h3 id="human-in-the-loop-gates">Human-in-the-loop gates</h3>
+<p>A step can wait for a human decision instead of executing code. Declare
+a gate by setting <code>gate: true</code> (no <code>entrypoint</code> needed):</p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;human-review&quot;,
+  &quot;gate&quot;: true,
+  &quot;gate_timeout_seconds&quot;: 86400
+}
+</code></pre>
+<p>Life of a gate:</p>
+<ol>
+<li>
+<p>When the runner reaches the step it parks in <code>waiting_approval</code>
+(visible in <code>r4 workflow status</code> and on the dashboard).</p>
+</li>
+<li>
+<p>A person decides with the CLI:</p>
+<pre><code class="language-bash">r4 workflow approve &lt;execution-id&gt; human-review --comment &quot;analysis looks good&quot;
+r4 workflow reject  &lt;execution-id&gt; human-review --comment &quot;rerun with correct params&quot;
+</code></pre>
+</li>
+<li>
+<p>Approved → the workflow continues to dependents. Rejected → the run
+fails with the decision recorded.</p>
+</li>
+<li>
+<p>If nobody decides before <code>gate_timeout_seconds</code> (default 24 hours),
+the step fails on deadline expiry.</p>
+</li>
+<li>
+<p>Decisions are audit-recorded in the execution (<code>results.gate_audit</code>) —
+durable, visible post-completion.</p>
+</li>
+</ol>
+<p>Rules: a gate is approval-driven — retries never fire on it; cancellation
+wins over any parked wait.</p>
+<h3 id="event-triggers-upload-workflow">Event triggers (upload → workflow)</h3>
+<p>A workflow can fire automatically when files land in the catalog.
+Declare subscriptions at the top level of the workflow file:</p>
+<pre><code class="language-json">&quot;triggers&quot;: [
+  {&quot;on&quot;: &quot;ingest&quot;, &quot;bucket&quot;: &quot;uploads&quot;, &quot;prefix&quot;: &quot;images/&quot;, &quot;project&quot;: &quot;proj-a&quot;}
+]
+</code></pre>
+<p>Every post-upload ingestion then launches the workflow (params include
+<code>ingest_s3_key</code>, <code>bucket</code>, <code>project_id</code>). Empty fields match anything.
+Introspect the subscriptions any time:</p>
+<pre><code class="language-bash">r4 workflow triggers protein-analysis
+r4 workflow triggers protein-analysis --pin 1.1.0   # fire this version (ADR-113)
+</code></pre>
+<p>A workflow with several versions fires <strong>once</strong> per event: the pinned
+version, else the default (highest) one. <code>r4 workflow triggers NAME@VERSION</code>
+shows what that version declares; an adopted old name shows its triggers as
+disabled. A version error prints the next step (for example, a version that
+is not registered points to <code>r4 workflow versions NAME</code>).</p>
+<p>The separate <code>r4 schedule add</code> command saves a cron-shaped definition in a local file; it neither schedules nor runs this workflow. See <a href="#schedule-records-local-metadata-only">Schedule Records</a> for that non-executing record store.</p>
+<h3 id="monitoring-execution">Monitoring Execution</h3>
+<pre><code class="language-bash"># Check execution status
+r4 workflow status &lt;execution-id&gt;
+
+# Cancel a running workflow
+r4 workflow cancel &lt;execution-id&gt;
+</code></pre>
+<p>In the console (<code>r4</code>, 2026-10-24) you can watch a run as a live graph:</p>
+<ul>
+<li>While a workflow runs, the status bar shows a badge such as
+<code>▶ 1 workflow · ◐ 3/7</code>: how many executions are running, and how many
+steps of the most recent one are done out of its total (<code>3/7+</code> means the
+total is not known yet, only the steps started so far). It counts the
+runs of the current project, like <code>/work</code>; press <code>A</code> in <code>/work</code> to see
+every project. It is hidden when nothing runs and on terminals narrower
+than 100 columns.</li>
+<li><strong>Alt+W</strong> opens the live graph of that most recent running execution:
+each step is a box with its status (✔ done, ◐ running, ○ pending,
+✖ failed, ◌ waiting, ⚠ blocked or skipped), and the step list below gives
+wall time and measured GPU cost. <code>Shift+T</code> shows traces, <code>x</code> cancels, Esc
+closes. Close any open dialog (help, an approval prompt) first.</li>
+<li><code>/workflow graph</code> opens the same view for the most recent running
+execution (or the most recent one when none runs); <code>/workflow graph &lt;id&gt;</code>
+opens a given execution, and the first characters of the id are enough.
+With no executions yet, it points you to <code>/work</code>, where Enter on an
+execution row opens the same view.</li>
+</ul>
+<p>If the workflow's definition cannot be read, the graph links the reported
+steps in order and its header says <code>linear (no definition)</code>. Details:
+<a href="console.html">TUI reference</a>.</p>
+<h2 id="jobs">Jobs</h2>
+<p>Jobs are the individual units of work tracked by UMRS's durable job system. Workflows create jobs, but jobs can also be standalone.</p>
+<h3 id="job-types">Job Types</h3>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>endpoint_provision</code></td>
+<td>Provision a mini-RiVault instance</td>
+</tr>
+<tr>
+<td><code>index_build</code></td>
+<td>Build RAG embeddings</td>
+</tr>
+<tr>
+<td><code>embedding_batch</code></td>
+<td><strong>Registered name only:</strong> API submission is rejected because no durable dispatch backend exists</td>
+</tr>
+<tr>
+<td><code>pipeline_run</code></td>
+<td><strong>Registered name only:</strong> API submission is rejected because no durable dispatch backend exists</td>
+</tr>
+<tr>
+<td><code>fine_tune</code></td>
+<td><strong>Registered name only:</strong> API submission is rejected while its admission gate remains closed</td>
+</tr>
+<tr>
+<td><code>cleanup</code></td>
+<td>Resource teardown</td>
+</tr>
+</tbody>
+</table>
+<p>For implemented embedding work, use <code>KNOWLEDGE_EMBED</code> or RAG indexing; for implemented multi-step execution, use a UMRS workflow. The undispatchable names in this table are not available standalone job options.</p>
+<h3 id="job-commands">Job Commands</h3>
+<pre><code class="language-bash"># List jobs
+r4 job list
+r4 job list --status running
+r4 job list --type endpoint_provision
+r4 job list --project mylab --limit 20
+
+# Inspect a job
+r4 job describe &lt;job-id&gt;
+
+# Cancel a running job
+r4 job cancel &lt;job-id&gt;
+r4 job cancel &lt;job-id&gt; --force
+
+# Retry a failed job
+r4 job retry &lt;job-id&gt;
+</code></pre>
+<h3 id="job-states">Job States</h3>
+<pre><code>queued → running → completed
+                 → failed (→ retry → running)
+                 → cancelled
+</code></pre>
+<h3 id="durable-job-semantics">Durable Job Semantics</h3>
+<p>The platform uses crash-safe durable job tracking:</p>
+<ul>
+<li><strong>Job</strong> = user intent (immutable spec, one row per logical job)</li>
+<li><strong>Attempt</strong> = one execution try (multiple attempts per job on retries)</li>
+<li><strong>Commit Pointer</strong> = marks which attempt's outputs are &quot;current&quot;</li>
+</ul>
+<p>Key guarantees:</p>
+<ul>
+<li>All outputs are scoped to attempts (<code>s3://…/jobs/&lt;job_id&gt;/attempt_&lt;n&gt;/…</code>)</li>
+<li>No concurrent attempts per job (Postgres advisory lock)</li>
+<li>On crash recovery: in-flight attempts are marked <code>LOST</code>, jobs are requeued if retries remain</li>
+<li>Execution authority (slurm/k8s/compose) never changes after job creation</li>
+</ul>
+<h2 id="pipeline-sdk-local">Pipeline SDK (Local)</h2>
+<p>For local development and testing, the Pipeline SDK lets you define and validate pipelines before uploading:</p>
+<pre><code class="language-python">from umrs.pipeline_sdk.builder import PipelineBuilder
+
+workflow = (
+    PipelineBuilder(&quot;my-analysis&quot;)
+    .add_step(&quot;ingest&quot;, &quot;steps/ingest.py:Ingest&quot;)
+    .add_step(&quot;process&quot;, &quot;steps/process.py:Process&quot;, depends_on=[&quot;ingest&quot;])
+    .add_step(&quot;report&quot;, &quot;steps/report.py:Report&quot;, depends_on=[&quot;process&quot;])
+    .set_source(&quot;/path/to/steps/&quot;)
+    .set_execution_mode(&quot;IN_PROCESS&quot;)          # IN_PROCESS | SUBPROCESS | SLURM | K8S
+    .build()                                   # validates the DAG, returns a dict
+)
+
+import json
+json.dump(workflow, open(&quot;workflow.json&quot;, &quot;w&quot;))   # bundle it and `r4 workflow upload`
+</code></pre>
+<h2 id="recipe-management">Recipe Management</h2>
+<p>Recipes are reusable pipeline templates that bundle a workflow definition with default parameters.</p>
+<h3 id="listing-recipes">Listing Recipes</h3>
+<pre><code class="language-bash">r4 recipe list
+</code></pre>
+<h3 id="validating-a-recipe">Validating a Recipe</h3>
+<pre><code class="language-bash">r4 recipe validate ./my-recipe.yaml
+</code></pre>
+<h3 id="running-a-recipe">Running a Recipe</h3>
+<pre><code class="language-bash"># Run with default parameters
+r4 recipe run ./my-recipe.yaml
+
+# Override parameters
+r4 recipe run ./my-recipe.yaml --param data_path=/projects/data.csv --param epochs=10
+</code></pre>
+<h2 id="schedule-records-local-metadata-only">Schedule Records (local metadata only)</h2>
+<p><code>r4 schedule</code> edits cron-shaped definitions in a local JSON file. Add, pause,
+resume and remove change that metadata only: <strong>no worker executes these
+records, and they are not synchronized to UMRS</strong>. The names <code>connector_sync</code>,
+<code>recipe_run</code> and <code>maintenance</code> do not make those work types dispatchable.
+Execution ownership for any future scheduled lane remains an explicit design
+decision; R4 is not a second scheduler.</p>
+<h3 id="listing-local-schedule-records">Listing Local Schedule Records</h3>
+<pre><code class="language-bash">r4 schedule list
+</code></pre>
+<h3 id="saving-a-definition">Saving a Definition</h3>
+<pre><code class="language-bash"># Save a cron-shaped definition; this does not launch recurring work
+r4 schedule add --name &quot;nightly-sync&quot; \
+  --cron &quot;0 2 * * *&quot; \
+  --job-type recipe_run \
+  --param recipe=protein-analysis
+</code></pre>
+<h3 id="edit-local-metadata">Edit Local Metadata</h3>
+<pre><code class="language-bash">r4 schedule pause &lt;schedule-id&gt;
+r4 schedule resume &lt;schedule-id&gt;
+r4 schedule remove &lt;schedule-id&gt;
+</code></pre>
+<h2 id="python-sdk">Python SDK</h2>
+<pre><code class="language-python">from r4 import Client
+
+client = Client()
+
+# Workflows (2026-11-08: keyword names corrected to the SDK's
+# `parameters=` and `execution_id`; versions per ADR-113)
+workflows = client.workflows.list_workflows()          # .version, .versions per row
+execution = client.workflows.trigger(&quot;my-pipeline@1.2.0&quot;, parameters={&quot;key&quot;: &quot;value&quot;})
+status = client.workflows.status(execution.execution_id)
+print(status.workflow_version, status.source_sha256)
+
+# Jobs
+jobs = client.jobs.list(status=&quot;running&quot;)
+job = client.jobs.get(job_id)
+client.jobs.cancel(job_id)
+client.jobs.retry(job_id)
+</code></pre>
+<h2 id="umrs-monitor-tui">UMRS Monitor TUI</h2>
+<p>For real-time job monitoring (operator access):</p>
+<pre><code class="language-bash">umrs monitor
+</code></pre>
+<p>The TUI provides multi-tab views for jobs, server status, models, workflows, and connections.</p>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="vision.html">Chapter 10 — Vision</a></li>
+<li><a href="agent-search-teams.html">Chapter 12 — Ask: Agent, Search &amp; Teamup</a></li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../guide/mcp-tools.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">8. MCP Tools</strong></a>
+      <a class="next" href="../guide/vision.html"><span data-i18n="source.next">Next →</span><strong lang="en">10. Vision</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#workflows">Workflows</a><a class="toc-h3" href="#listing-workflows">Listing Workflows</a><a class="toc-h3" href="#sharing-a-workflow-2026-10-03">Sharing a workflow (2026-10-03)</a><a class="toc-h3" href="#exporting-a-workflow-2026-11-07">Exporting a workflow (2026-11-07)</a><a class="toc-h3" href="#uploading-a-workflow">Uploading a Workflow</a><a class="toc-h3" href="#workflow-versions-2026-11-08-adr-113">Workflow versions (2026-11-08, ADR-113)</a><a class="toc-h3" href="#triggering-a-workflow">Triggering a Workflow</a><a class="toc-h3" href="#step-policy-retries-and-deadlines">Step Policy: retries and deadlines</a><a class="toc-h3" href="#human-in-the-loop-gates">Human-in-the-loop gates</a><a class="toc-h3" href="#event-triggers-upload-workflow">Event triggers (upload → workflow)</a><a class="toc-h3" href="#monitoring-execution">Monitoring Execution</a><a class="toc-h2" href="#jobs">Jobs</a><a class="toc-h3" href="#job-types">Job Types</a><a class="toc-h3" href="#job-commands">Job Commands</a><a class="toc-h3" href="#job-states">Job States</a><a class="toc-h3" href="#durable-job-semantics">Durable Job Semantics</a><a class="toc-h2" href="#pipeline-sdk-local">Pipeline SDK (Local)</a><a class="toc-h2" href="#recipe-management">Recipe Management</a><a class="toc-h3" href="#listing-recipes">Listing Recipes</a><a class="toc-h3" href="#validating-a-recipe">Validating a Recipe</a><a class="toc-h3" href="#running-a-recipe">Running a Recipe</a><a class="toc-h2" href="#schedule-records-local-metadata-only">Schedule Records (local metadata only)</a><a class="toc-h3" href="#listing-local-schedule-records">Listing Local Schedule Records</a><a class="toc-h3" href="#saving-a-definition">Saving a Definition</a><a class="toc-h3" href="#edit-local-metadata">Edit Local Metadata</a><a class="toc-h2" href="#python-sdk">Python SDK</a><a class="toc-h2" href="#umrs-monitor-tui">UMRS Monitor TUI</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Researcher guide</footer></body></html>

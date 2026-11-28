@@ -7,6 +7,11 @@ from ResearchLoopState.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
+
+from .round_claims import evidence_linked, round_claims
+from .round_evidence import claim_evidence
+from .round_publication import build_round_publication
 
 
 def _render_evidence_pool(state) -> list[str]:
@@ -479,3 +484,43 @@ def store_publication_body(client, pub: dict, body_md: str, *, owner_id: str) ->
     stored["content_uri"] = uri
     stored["artifact_id"] = artifact.get("id") or artifact.get("artifact_id") or ""
     return stored
+
+
+# ── D-32: a published loop round's Publication (plan-run loops) ─────────────
+#
+# The plan-run loop (``r4.runtime.plan_executor``) publishes a round the
+# reviewers picked only when the pick rests on evidence: the claim, its
+# evidence and the Publication are built by the three pure modules below;
+# this module is their one entry (D-45: one place builds Publications).
+
+#: The loop's reason when a pick links to no evidence: the round does not
+#: publish, nothing is proposed, and the loop goes on.
+NO_EVIDENCE_REASON = (
+    "no_evidence: the reviewers' pick links to no scored judgement of a recorded run; "
+    "nothing published"
+)
+
+
+def publishable_claims(
+    *,
+    loop_id: str,
+    iteration: int,
+    doc: dict[str, Any],
+    review: dict[str, Any],
+    winner: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """The round's evidence-linked claims; ``[]`` means it does not publish."""
+    evidence = claim_evidence(doc, review)
+    claims = round_claims(loop_id=loop_id, iteration=iteration, winner=winner, evidence=evidence)
+    return claims if evidence_linked(claims) else []
+
+
+__all__ = [
+    "NO_EVIDENCE_REASON",
+    "build_publication",
+    "build_round_publication",
+    "generate_paper_draft",
+    "generate_report",
+    "publishable_claims",
+    "store_publication_body",
+]

@@ -84,7 +84,7 @@ def test_collector_stops_a_planning_tool_call() -> None:
 def _agent() -> ResearchCompanion:
     model = "glm-5.3@rikyu"
     agent = ResearchCompanion(SimpleNamespace(_config=SimpleNamespace(model=model)), model=model)
-    agent._output_token_limit = lambda _messages: None
+    agent._output_token_limit = lambda *_a, **_k: None
     return agent
 
 

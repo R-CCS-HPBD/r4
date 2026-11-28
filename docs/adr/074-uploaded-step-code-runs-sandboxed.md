@@ -443,3 +443,7 @@ not reachable from the cluster at all. So on HPC lanes:
 *(2026-11-06: internal addresses, paths and group ids replaced with placeholders for the public export (repo-rename plan P5b-2); the values live in r4-ops.)*
 
 *(2026-11-06: partner-demo specifics replaced with neutral wording; the originals are kept in the private r4-private-demo repository (repo-rename plan P5b-3).)*
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.3 DEC-091, §4):* A third admitted lane for uploaded step code: [ADR-091](091-local-podman-step-lane.md)'s staged podman executor on the same step contract (files only, no credential, `--network=none`, JSON reply ≤ 4 MiB), chosen only when a site sets `step_executor.uploaded_code_lane: podman` and no HPC lane is available. The stand-alone hardened site opts in; hosted fronts do not. The existing `PodmanExecutor` is not admitted for uploaded code. The stand-alone dev overlay stops setting `legacy_in_process` (slice S-D64-3); retiring the switch everywhere stays open. Status unchanged.

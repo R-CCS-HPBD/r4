@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="26. Autonomous Research — Project → Knowledge → Loop · R4 + UMRS documentation manual"><title>26. Autonomous Research — Project → Knowledge → Loop · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html" aria-current="page">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" aria-current="page" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../research/index.html" data-i18n-section="research">Research &amp; knowledge</a><span>›</span><span lang="en">26. Autonomous Research — Project → Knowledge → Loop</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/26-autonomous-research.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/26-autonomous-research.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Refreshed section-by-section on 2026-09-24, not wholly revalidated today. Publication delivery and several governed plan features remain open in the gap register.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>26. Autonomous Research — Project → Knowledge → Loop</h1><blockquote>
+<p><strong>Audience:</strong> End users (researchers)
+<strong>Goal:</strong> Create a project, seed it with your initial knowledge, and start the
+autonomous research loop — then watch it work in the Research Workspace.</p>
+</blockquote>
+<p>This tutorial walks the full path from an empty project to a running autonomous
+research loop. It covers the durable knowledge chain:</p>
+<ul>
+<li>ingest uploaded bytes and register artifacts;</li>
+<li>understand documents and build graph/vector knowledge;</li>
+<li>embed and verify the resulting evidence;</li>
+<li>review proposed compiled skills (continuous learning).</li>
+</ul>
+<blockquote>
+<p><strong>Refreshed 2026-09-24</strong> against the code (skill review, parallel tracks,
+ask-policy stages). <strong>Lifecycle corrected 2026-11-20:</strong> <code>project import</code>
+carries the durable ingest → understand → embed → verify chain; publication
+helpers have no production loop caller.</p>
+</blockquote>
+<p>It uses the <code>r4 project</code> command family and shows how to monitor progress live
+in the Research Workspace TUI.</p>
+<p>For the engineering-side validation matrix and the demo-to-workflow mapping, see
+<a href="../../docs/autonomous-science/FUNCTIONAL_VALIDATION_AND_DEMOS.md">../autonomous-science/FUNCTIONAL_VALIDATION_AND_DEMOS.md</a>.</p>
+<hr />
+<h2 id="mental-model">Mental model</h2>
+<p>R4 turns a pile of your material (papers, code, notebooks, data) into a
+knowledge graph, checks whether it understands enough to act, proposes a
+research plan, and — once you approve — runs an autonomous loop that generates
+hypotheses, designs and runs experiments, analyzes results, and updates its own
+knowledge.</p>
+<pre><code class="language-mermaid">flowchart LR
+    A[create project] --&gt; B[ingest&lt;br/&gt;initial knowledge]
+    B --&gt; C[understand&lt;br/&gt;build knowledge graph]
+    C --&gt; D[verify&lt;br/&gt;sanity-check evidence]
+    D --&gt; E[readiness&lt;br/&gt;gap report]
+    E --&gt; F[plan&lt;br/&gt;hypotheses + experiments]
+    F --&gt; G{approve?}
+    G -- yes --&gt; H[run&lt;br/&gt;autonomous loop]
+    H --&gt; I[findings update&lt;br/&gt;knowledge, repeat]
+    I --&gt; H
+</code></pre>
+<p>Each stage maps to one command:</p>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Create</td>
+<td><code>r4 project create</code> + <code>r4 project register</code> + <code>r4 project switch</code></td>
+<td>Create local and durable records, then explicitly select the project</td>
+</tr>
+<tr>
+<td>Seed + understand</td>
+<td><code>r4 project import</code></td>
+<td>Run durable ingest → understand → embed → verify for papers/code/notebooks/data</td>
+</tr>
+<tr>
+<td>Inspect</td>
+<td><code>r4 knowledge ls</code></td>
+<td>Inspect imported knowledge on UMRS</td>
+</tr>
+<tr>
+<td>Verify</td>
+<td><code>r4 project verify</code></td>
+<td>Answer a question with evidence + confidence</td>
+</tr>
+<tr>
+<td>Readiness</td>
+<td><code>r4 project readiness</code></td>
+<td>Report knowledge gaps and a go/no-go recommendation</td>
+</tr>
+<tr>
+<td>Plan</td>
+<td><code>r4 project plan</code></td>
+<td>Generate a graph-grounded research plan</td>
+</tr>
+<tr>
+<td>Skills</td>
+<td><code>r4 skill pending</code> / <code>approve</code> / <code>reject</code></td>
+<td>Review skills proposed by understanding (merge-on-green)</td>
+</tr>
+<tr>
+<td>Run</td>
+<td><code>r4 project loop start --approve [--workflow NAME]</code></td>
+<td>Start the server-hosted autonomous research loop (a durable UMRS job)</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>One spine (2026-09-07, WP-07):</strong> research runs are UMRS loops. The former
+local <code>r4 project run</code> (RC1, with its <code>--simulate</code> placeholder findings) is
+retired. A loop runs each experiment as a <strong>registered UMRS workflow</strong>:
+pass <code>--workflow NAME</code> (discover names with <code>r4 workflow list</code>), or omit it
+when exactly one workflow is registered — UMRS picks it automatically and
+records the choice on the loop. With none or several registered, the start
+fails closed and names the candidates instead of dying at the first
+iteration. The loop only starts after readiness approval (<code>--approve</code>, or a
+prior <code>r4 project readiness --approve</code>). In <code>--mode ask</code> the loop parks at
+each workflow trigger; answer with <code>r4 project loop approvals</code> /
+<code>r4 project loop decide</code>. Import's durable chain, verification, readiness and plan work
+end-to-end with real data; <code>plan</code> lists the registered workflows so you never
+have to know an internal identifier.</p>
+</blockquote>
+<hr />
+<h2 id="prerequisites">Prerequisites</h2>
+<ul>
+<li>The <code>r4</code> CLI is installed and you are authenticated (<code>r4 auth login</code>). See
+<a href="../start/authentication.html">3. Authentication</a>.</li>
+<li>At least one model endpoint is reachable for reasoning/analysis. See
+<a href="../guide/endpoints.html">6. Endpoints</a>. Check with <code>r4 model list</code>.</li>
+<li>Your source material is on disk (directories of PDFs, source code, notebooks,
+CSV/experimental data, a README, etc.).</li>
+<li>For figure-heavy or scanned PDFs, check the deployment's document-model
+support with <code>r4 doctor</code>; no client-side OCR installation is required.</li>
+</ul>
+<hr />
+<h2 id="step-1-create-a-project">Step 1 — Create a project</h2>
+<pre><code class="language-bash">r4 project create demo --name &quot;Demo Project&quot;
+# To set a default model at creation instead, add --model rivault-gpt-oss-static
+# Register the durable UMRS record, then explicitly select it:
+r4 project register demo
+r4 project switch demo
+r4 project current
+</code></pre>
+<ul>
+<li><code>project_id</code> (<code>demo</code>) is the stable identifier used by every later command.</li>
+<li><code>--model</code> sets the project's default reasoning model (optional).</li>
+<li><code>--security-level high</code> enforces secure mode for all chat sessions in the
+project (optional).</li>
+</ul>
+<hr />
+<h2 id="step-2-seed-and-understand-initial-knowledge">Step 2 — Seed and understand initial knowledge</h2>
+<p>Point <code>import</code> at one or more local directories after switching to <code>demo</code>:
+UMRS runs the durable ingest → understand → embed → verify chain and stores
+its outputs in the project's managed knowledge planes.</p>
+<pre><code class="language-bash">r4 project import ./papers ./code ./notebooks ./data
+r4 knowledge ls
+</code></pre>
+<p><code>r4 project import</code> already includes the understanding stage. Do not run the
+deprecated local-manifest <code>r4 project init</code> afterward; it is not the durable
+chain used by the research loop.</p>
+<p>Tips:</p>
+<ul>
+<li>You can run <code>import</code> multiple times to add more material later.</li>
+<li>For document-only RAG uploads you may also use <code>r4 rag bulk-upload &lt;dir&gt; --project demo</code>
+(see <a href="rag.html">7. RAG</a>); <code>project import</code> is the right entry point for the
+research loop because it registers artifacts in the knowledge store.</li>
+<li>Follow the &quot;blank project test&quot;: upload only your real material (papers,
+notebooks, git repo, experimental data, README) and then let R4 do the rest.</li>
+</ul>
+<hr />
+<h2 id="step-3-inspect-understanding-and-provenance">Step 3 — Inspect understanding and provenance</h2>
+<p>Use <code>r4 knowledge ls</code> and the console's Knowledge route to inspect UMRS-side
+nodes, edges, embeddings and processing results. Structured IR, graph data and
+artifact provenance are managed by UMRS; they are not files that this
+walkthrough creates under <code>~/.r4/projects/demo/</code>.</p>
+<p>Then sanity-check what UMRS learned with evidence-backed questions:</p>
+<pre><code class="language-bash">r4 project verify demo &quot;What is this project about?&quot;
+r4 project verify demo &quot;Which experiments have already been run?&quot;
+</code></pre>
+<p>Expected output:</p>
+<pre><code>Q: What is this project about?
+A: &lt;grounded answer&gt;
+Confidence: 0.82
+Evidence (3):
+  - [paper] smith2024.pdf: ...
+  - [code] train.py: ...
+  - [notebook] eda.ipynb: ...
+</code></pre>
+<p>If answers are weak or low-confidence, import more material; the durable chain
+runs understanding again for the new inputs.</p>
+<hr />
+<h2 id="step-3a-pdf-layout-and-scanned-content">Step 3a — PDF layout and scanned content</h2>
+<p>On a current UMRS deployment, Docling PDF layout parsing and GLiNER entity
+pre-tagging are <strong>enabled by default</strong>. They run offline on the platform,
+normally in the warm <code>umrs-docmodels</code> service; they are not optional client
+plug-ins and durable import does not inherit <code>KNOWLEDGE_OCR_*</code> variables from
+your workstation.</p>
+<p>Check <code>r4 doctor</code> (or <code>r4 health full</code>) for the <code>knowledge_models</code> line. A
+fallback is reported honestly when the server image or model service is too
+old or unavailable. Text inside figures can still be lost, so inspect any
+scanned or figure-heavy source that matters to the research question.</p>
+<p>Operator settings control these models platform-wide; a researcher should not
+provision a replacement model or place API keys in a project just to change
+PDF extraction. For behavior, fallback names and disable switches, see
+<a href="knowledge.html#how-documents-are-read-docling-and-gliner">Knowledge management</a>.</p>
+<hr />
+<h2 id="step-3b-review-proposed-skills-phase-3-optional">Step 3b — Review proposed skills (Phase 3, optional)</h2>
+<p>The understanding stage of <code>r4 project import</code> distills the knowledge graph into <em>compiled skills</em> —
+procedural units describing methods, algorithms and execution flows found in
+your artifacts. This is the <strong>continuous learning</strong> path: every proposal is
+registered on UMRS <strong>disabled, <code>pending_review</code></strong>, and only a human review
+can enable it.</p>
+<pre><code class="language-bash">r4 skill pending                      # proposals awaiting review (--json for scripts)
+r4 skill approve &lt;id-or-name&gt; --skill-dir ./my-skill --note &quot;method checked&quot;
+r4 skill reject  &lt;id-or-name&gt; --note &quot;duplicates skill X&quot;
+</code></pre>
+<p><strong>Merge-on-green.</strong> Approving <em>is</em> the merge, and it is refused unless the
+skill's test suite passes: <code>approve</code> runs <code>&lt;skill-dir&gt;/tests/run.sh</code>
+(exit 0 = green, <code>--timeout</code> seconds, default 120) and sends the result with
+the decision. No suite, a timeout or a red suite prints the reason and
+nothing merges (the server answers <code>skills.merge_not_green</code>). Compiled
+proposals do not ship tests — write the suite in a local skill directory and
+pass it with <code>--skill-dir</code>, or reject the proposal.</p>
+<ul>
+<li>Only people review: an agent caller is refused by name.</li>
+<li>Two reviewers deciding at once: one wins, the other gets <code>skills.conflict</code>.</li>
+<li>The pass/fail result is reported by your client today; running the suite on
+the server is a later sandbox leg.</li>
+</ul>
+<p>Recompiling the same understanding is <strong>idempotent</strong>: a skill id is a content
+hash of its source IR lineage, so a proposal is registered once.</p>
+<blockquote>
+<p><strong>Local-runtime note.</strong> Offline projects (<code>--runtime local</code>) keep the older
+Python API (<code>ResearchProject.compile_knowledge_skills()</code> /
+<code>review_compiled_skill()</code>), which records decisions in
+<code>~/.r4/projects/&lt;id&gt;/skill_reviews.json</code>. It is not the server review above.</p>
+</blockquote>
+<hr />
+<h2 id="step-4-readiness-and-plan">Step 4 — Readiness and plan</h2>
+<p>Ask R4 whether it knows enough to act, and what it would do:</p>
+<pre><code class="language-bash">r4 project readiness demo
+</code></pre>
+<p>Expected output:</p>
+<pre><code>Readiness: ready
+Confidence: high
+Critical issues: 0
+Recommendation: Proceed to planning.
+</code></pre>
+<p>Generate a graph-grounded research plan for a goal you care about:</p>
+<pre><code class="language-bash">r4 project plan demo &quot;What research should we perform next?&quot;
+</code></pre>
+<p>Expected output:</p>
+<pre><code>✓ Research plan for demo
+  Objectives: 3, hypotheses: 5, experiments: 4
+  Success probability: 0.68
+  Grounded in 27 knowledge artifact(s)
+</code></pre>
+<p>The plan and its goal are saved to the project workspace, so <code>run</code> can pick them
+up automatically.</p>
+<hr />
+<h2 id="step-5-start-the-autonomous-research-loop">Step 5 — Start the autonomous research loop</h2>
+<p>The loop is <strong>human-gated</strong>: it will not run until readiness is approved. On the
+first run, approve with <code>--approve</code>. The loop is a durable job on UMRS, so the
+command returns as soon as the loop exists; watch it afterwards:</p>
+<pre><code class="language-bash">r4 project loop start demo --approve --max-iterations 10   # add --workflow NAME when several are registered
+r4 project loop watch &lt;loop-id&gt;
+</code></pre>
+<p>Expected output (start, then watch):</p>
+<pre><code>✓ started: loop loop-3f2a… → running (workflow demo08_yield_eval)
+Loop loop-3f2a… — project demo
+  Status: stopped  phase: completed  iteration 10/10
+  Hypotheses: 10  experiments: 8  findings: 6  success: 75%
+</code></pre>
+<p>Findings of real iterations are minted into the project knowledge graph with
+lineage (<code>knowledge_show</code> / <code>knowledge_query</code> see them); simulated placeholder
+findings no longer exist.</p>
+<p>What happens each iteration: retrieve relevant knowledge → rank and select a
+hypothesis (evidence overlap with the retrieved knowledge) → pick an
+experiment → run it as the registered UMRS workflow → collect outputs →
+analyze → evaluate → mint findings into the knowledge graph. The loop stops
+when the goal is met, the iteration budget is exhausted, or a project budget
+cap (wall clock) is hit. (The 2026-07 note that execution was stubbed is
+superseded: experiments are real workflow runs since WP-07.)</p>
+<h3 id="parallel-hypothesis-tracks">Parallel hypothesis tracks</h3>
+<pre><code class="language-bash">r4 project loop start demo --approve --tracks 3
+</code></pre>
+<p><code>--tracks N</code> (1–4) pursues up to N hypotheses at once. Iterations serve the
+active tracks round-robin, each with its own experiment sequence. If there
+are more candidate hypotheses than tracks, the loop asks you once which to
+pursue (<code>competing_hypotheses</code>). A question pending on one track never idles
+the others, and rejecting a track's experiment closes that track without
+failing the loop. The loop stops when every track is closed.</p>
+<h3 id="when-the-loop-asks-you-ask-policy">When the loop asks you (ask policy)</h3>
+<p>The loop pauses for your decision according to the project's ask policy.
+Answer from the console inbox or with
+<code>r4 project loop approvals</code> / <code>r4 project loop decide &lt;approval-id&gt; --decision once|always|no</code>.
+Set the policy per project — the easiest way is a maturity stage:</p>
+<pre><code class="language-bash">r4 project ask_policy demo --stage learning
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Pauses on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bootstrapped</code></td>
+<td>every gated step</td>
+</tr>
+<tr>
+<td><code>learning</code></td>
+<td>cost, competing hypotheses, direction change, physical action</td>
+</tr>
+<tr>
+<td><code>competent</code></td>
+<td>competing hypotheses, direction change, physical action</td>
+</tr>
+<tr>
+<td><code>autonomous</code></td>
+<td>physical action only</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Cost:</strong> every workflow run.</li>
+<li><strong>Physical action:</strong> a run of an experiment that declares
+<code>metadata.physical_action: true</code> (it drives an instrument). It keeps asking
+at every stage above <code>bootstrapped</code>.</li>
+<li><strong>Direction change:</strong> the single-track loop is about to switch to a
+different hypothesis. Answering &quot;no&quot; keeps it on its previous branch.</li>
+</ul>
+<p>For finer control use <code>--mode profile --triggers A,B</code>; <code>--clear</code> removes the
+project default. A stage change applies to the next loop start.</p>
+<ul>
+<li>Omit <code>--approve</code> on later runs once readiness is already approved.</li>
+<li>Use <code>--max-iterations N</code> to bound the run.</li>
+<li>Add <code>--json</code> to any command for machine-readable output.</li>
+</ul>
+<hr />
+<h2 id="monitoring-in-the-research-workspace-tui">Monitoring in the Research Workspace (TUI)</h2>
+<p>The Research Workspace gives you a live, visual view of the loop: agents,
+knowledge graph, approvals, timeline, strategy, and explainability.</p>
+<h3 id="launch">Launch</h3>
+<p>From <code>packages/r4-tui-v3</code>:</p>
+<pre><code class="language-bash"># Live mode — drives the real r4/umrs CLI:
+R4_TUI_BACKEND=cli bun run start
+
+# Offline demo mode — seeded with sample data (no backend needed):
+R4_TUI_BACKEND=offline bun run start
+</code></pre>
+<blockquote>
+<p><strong>Note:</strong> In offline mode the workspace is pre-seeded with <strong>demo data</strong> so it
+is explorable without a backend. Those placeholder strings are expected. Use
+<code>R4_TUI_BACKEND=cli</code> to see your real project and loop.</p>
+</blockquote>
+<h3 id="navigate">Navigate</h3>
+<p>Select <strong>🔬 Research Workspace</strong> in the <strong>Command Center</strong> (left navigator).
+Press <code>Ctrl+P</code> for the command palette and <code>?</code> or <code>Ctrl+H</code> for help at any time.</p>
+<h3 id="layout-and-keys">Layout and keys</h3>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Purpose</th>
+<th>Keys</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Mission Control</strong> (top)</td>
+<td>Goal, budget, agent + approval counts, progress</td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>Agent Monitor</strong></td>
+<td>Running agents, tasks, confidence, reasoning</td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>Knowledge Graph</strong></td>
+<td>Live graph nodes/edges, current selection</td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>Verification Chat</strong></td>
+<td>Ask &quot;why?&quot; questions against the graph</td>
+<td>type + <code>Enter</code></td>
+</tr>
+<tr>
+<td><strong>Bottom Panel</strong></td>
+<td>Tabbed detail views</td>
+<td><code>1</code> Ops · <code>2</code> Strategy · <code>3</code> Explain</td>
+</tr>
+<tr>
+<td><strong>Autonomous Loop</strong> (Strategy tab)</td>
+<td>Drive the loop</td>
+<td><code>S</code> start · <code>T</code> stop · <code>R</code> run one iteration</td>
+</tr>
+<tr>
+<td><strong>Approval Gates</strong> (Ops tab)</td>
+<td>Human-in-the-loop decisions</td>
+<td><code>A</code> approve · <code>R</code> reject · <code>C</code> comment</td>
+</tr>
+</tbody>
+</table>
+<p>The loop pauses at approval gates; approve (<code>A</code>) to let it continue.</p>
+<hr />
+<h2 id="supported-loop-entry-point">Supported loop entry point</h2>
+<p>Use <code>r4 project loop start</code> for a loop grounded in ingested project knowledge,
+or the console's <code>/research</code> surface for interactive supervision.</p>
+<p>The separate standalone <code>r4 research</code> command family was removed on
+2026-09-11 (ADR-014); older <code>r4 research start|auto|export</code> examples are not
+valid alternatives. Publication construction/storage helpers exist, but no
+production loop or CLI currently calls them (D-45). Do not interpret a loop's
+finding or catalog candidate as a completed Publication.</p>
+<hr />
+<h2 id="command-summary">Command summary</h2>
+<pre><code class="language-bash"># 1. Project: local record, durable registration, explicit selection
+r4 project create demo --name &quot;Demo Project&quot;
+r4 project register demo
+r4 project switch demo
+
+# 2a. Optional: inspect platform document-model availability
+r4 doctor
+
+# 2. Knowledge: durable ingest → understand → embed → verify
+r4 project import ./papers ./code ./notebooks ./data
+r4 knowledge ls
+r4 project verify demo &quot;What is this project about?&quot;
+
+# 2b. Review skills proposed by ingestion (merge-on-green, see Step 3b)
+r4 skill pending
+r4 skill approve &lt;id&gt; --skill-dir ./my-skill
+
+# 3. Plan + readiness
+r4 project readiness demo
+r4 project plan demo &quot;What research should we perform next?&quot;
+
+# 4. Autonomous loop (durable UMRS job; --workflow when several are registered)
+r4 workflow list
+r4 project loop start demo --approve --max-iterations 10
+r4 project loop start demo --approve --tracks 3              # parallel hypothesis tracks
+r4 project ask_policy demo --stage learning                  # when the loop pauses for you
+r4 project loop approvals &amp;&amp; r4 project loop decide &lt;approval-id&gt; --decision once
+r4 project loop watch &lt;loop-id&gt;
+
+# 5. Loop under a durable session (survives client disconnect)
+r4 project sessions
+r4 project loop start demo --session latest --runtime hybrid --requires '{&quot;gpu&quot;: 1}'
+r4 project loop status &lt;loop-id&gt;
+r4 project loop stop &lt;loop-id&gt;
+
+# 6. Research Workspace TUI
+r4 console            # live backend; --demo for fixture data
+</code></pre>
+<p>Start loops only after the durable import chain produced a non-empty knowledge graph.
+<code>r4 project loop</code> also supports <code>list</code>, <code>iterations [--watch]</code>, <code>pause</code>, and
+<code>resume</code>; <code>--runtime {umrs|local|hybrid}</code> routes cluster-class requirements
+to UMRS in hybrid mode. Sessions (<code>r4 project sessions</code>) keep several loops
+resumable under one investigation across clients and restarts.</p>
+<hr />
+<h2 id="troubleshooting">Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>✗ No artifacts for &lt;id&gt;</code></td>
+<td>Nothing imported, or another project selected</td>
+<td><code>r4 project switch &lt;id&gt;</code>, then <code>r4 project import &lt;dirs...&gt;</code></td>
+</tr>
+<tr>
+<td><code>✗ No research goal</code></td>
+<td><code>loop start</code> before <code>plan</code></td>
+<td>Run <code>r4 project plan &lt;id&gt; &quot;&lt;goal&gt;&quot;</code> first (or pass the goal)</td>
+</tr>
+<tr>
+<td><code>Research readiness not approved</code> (403)</td>
+<td>First start without approval</td>
+<td>Re-run <code>r4 project loop start &lt;id&gt; --approve</code></td>
+</tr>
+<tr>
+<td><code>none is registered</code> / <code>Several workflows are registered</code> (400)</td>
+<td>Loop start could not pick the workflow</td>
+<td><code>r4 workflow list</code>, then <code>--workflow NAME</code> (register one with <code>r4 workflow upload</code>)</td>
+</tr>
+<tr>
+<td>Low <code>verify</code> confidence</td>
+<td>Sparse knowledge graph</td>
+<td>Import more material through the durable chain</td>
+</tr>
+<tr>
+<td>TUI shows placeholder data</td>
+<td>Offline demo mode</td>
+<td>Launch with <code>R4_TUI_BACKEND=cli</code></td>
+</tr>
+<tr>
+<td>Scanned or figure-heavy PDFs lose evidence</td>
+<td>Layout/figure extraction limits or document-model fallback</td>
+<td>See <a href="#step-3a--pdf-layout-and-scanned-content">Step 3a</a>; inspect <code>r4 doctor</code> and the source</td>
+</tr>
+<tr>
+<td><code>compile_knowledge_skills()</code> returns <code>[]</code></td>
+<td>Artifacts have no method/algorithm signal</td>
+<td>Ingest papers or code with documented methods</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="related-chapters">Related chapters</h2>
+<ul>
+<li><a href="../guide/projects-models.html">5. Projects &amp; Models</a> — project lifecycle and model discovery</li>
+<li><a href="rag.html">7. RAG</a> — document upload, embedding, and search</li>
+<li><a href="../guide/agent-search-teams.html">12. Ask: Agent, Search &amp; Teamup</a> — agentic workflows</li>
+<li><a href="../../docs/user-manual/15-tui-reference.md">15. TUI Reference</a> — interactive UI modes and commands</li>
+<li><a href="../reference/cli.html">13. CLI Reference</a> — complete command tree</li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../research/rag.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">7. RAG (Retrieval-Augmented Generation)</strong></a>
+      <a class="next" href="../research/knowledge.html"><span data-i18n="source.next">Next →</span><strong lang="en">27. Knowledge Management</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#mental-model">Mental model</a><a class="toc-h2" href="#prerequisites">Prerequisites</a><a class="toc-h2" href="#step-1-create-a-project">Step 1 — Create a project</a><a class="toc-h2" href="#step-2-seed-and-understand-initial-knowledge">Step 2 — Seed and understand initial knowledge</a><a class="toc-h2" href="#step-3-inspect-understanding-and-provenance">Step 3 — Inspect understanding and provenance</a><a class="toc-h2" href="#step-3a-pdf-layout-and-scanned-content">Step 3a — PDF layout and scanned content</a><a class="toc-h2" href="#step-3b-review-proposed-skills-phase-3-optional">Step 3b — Review proposed skills (Phase 3, optional)</a><a class="toc-h2" href="#step-4-readiness-and-plan">Step 4 — Readiness and plan</a><a class="toc-h2" href="#step-5-start-the-autonomous-research-loop">Step 5 — Start the autonomous research loop</a><a class="toc-h3" href="#parallel-hypothesis-tracks">Parallel hypothesis tracks</a><a class="toc-h3" href="#when-the-loop-asks-you-ask-policy">When the loop asks you (ask policy)</a><a class="toc-h2" href="#monitoring-in-the-research-workspace-tui">Monitoring in the Research Workspace (TUI)</a><a class="toc-h3" href="#launch">Launch</a><a class="toc-h3" href="#navigate">Navigate</a><a class="toc-h3" href="#layout-and-keys">Layout and keys</a><a class="toc-h2" href="#supported-loop-entry-point">Supported loop entry point</a><a class="toc-h2" href="#command-summary">Command summary</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h2" href="#related-chapters">Related chapters</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Research &amp; knowledge</footer></body></html>

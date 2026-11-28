@@ -1,0 +1,197 @@
+/* Layout of the web app (plan section 5). Theme values come from
+   packages/r4-design/tokens.css; component looks from console-ui's
+   console.css. No inline style anywhere (strict CSP). */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--r4-surface-base);
+  color: var(--r4-text-primary);
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-app {
+  display: grid;
+  grid-template-columns: 18rem minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "bar bar"
+    "side centre";
+  height: 100%;
+}
+
+.r4-app[data-panel="open"] {
+  grid-template-columns: 18rem minmax(0, 1fr) minmax(20rem, 32rem);
+  grid-template-areas:
+    "bar bar bar"
+    "side centre panel";
+}
+
+.r4-app-bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--r4-surface-border);
+  background: var(--r4-surface-raised);
+}
+
+.r4-app-menu {
+  display: none;
+}
+
+.r4-app-brand {
+  font-weight: bold;
+}
+
+.r4-app-project[data-enabled="false"] {
+  color: var(--r4-text-secondary);
+}
+
+.r4-app-spacer {
+  flex: 1;
+}
+
+.r4-app-expiry {
+  color: var(--r4-text-muted);
+}
+
+.r4-app-expiry.r4-expired {
+  color: var(--r4-error);
+}
+
+.r4-app-sidebar {
+  grid-area: side;
+  overflow-y: auto;
+  border-right: 1px solid var(--r4-surface-border);
+  padding: 0.5rem;
+}
+
+.r4-app-sidebar-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.r4-app-centre {
+  grid-area: centre;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.r4-app-conversation,
+.r4-app-home {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  min-height: 0;
+  flex: 1;
+}
+
+.r4-app-thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-family: var(--r4-font-mono, ui-monospace, monospace);
+}
+
+.r4-app-live {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--r4-surface-base);
+}
+
+.r4-app-notice {
+  color: var(--r4-warning);
+}
+
+.r4-app-composer {
+  border-top: 1px solid var(--r4-surface-border);
+  padding: 0.5rem 0;
+}
+
+.r4-app-chips {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.3rem;
+}
+
+.r4-app-chip {
+  font-size: 0.85em;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--r4-surface-border);
+  border-radius: 1rem;
+  color: var(--r4-text-secondary);
+  background: transparent;
+}
+
+.r4-app-panel {
+  grid-area: panel;
+  overflow-y: auto;
+  border-left: 1px solid var(--r4-surface-border);
+  padding: 0.5rem;
+  font-family: var(--r4-font-mono, ui-monospace, monospace);
+}
+
+.r4-app-crumbs ol {
+  display: flex;
+  gap: 0.3rem;
+  list-style: none;
+  padding: 0;
+}
+
+.r4-app-gate {
+  max-width: 30rem;
+  margin: 15vh auto;
+  text-align: center;
+}
+
+/* Narrow screens: the sidebar is a drawer; the panel takes the centre. */
+@media (max-width: 56rem) {
+  .r4-app,
+  .r4-app[data-panel="open"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "bar"
+      "centre";
+  }
+
+  .r4-app-menu {
+    display: inline-block;
+  }
+
+  .r4-app-sidebar {
+    display: none;
+  }
+
+  .r4-app-sidebar[data-open="true"] {
+    display: block;
+    position: fixed;
+    inset: 2.5rem auto 0 0;
+    width: min(20rem, 85vw);
+    z-index: 10;
+    background: var(--r4-surface-raised);
+  }
+
+  .r4-app[data-panel="open"] .r4-app-centre {
+    display: none;
+  }
+
+  .r4-app-panel {
+    grid-area: centre;
+    border-left: 0;
+  }
+}

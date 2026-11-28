@@ -1,0 +1,17 @@
+# Stand-alone — the staged podman step lane, switched OFF (S-D64-3).
+#
+# standalone.sh adds this overlay when the lane cannot work on this host
+# (lib/steplane.sh step_lane_env): the Docker engine, rootful podman, no
+# podman API socket, or a step root a podman volume cannot name. It says why
+# once, on every verb.
+#
+# site.yaml opts the site into the lane (step_executor.uploaded_code_lane:
+# podman). UMRS reads site values only for variables the environment does not
+# already set (ADR-008), so an EMPTY value here wins and means "no opt-in":
+# uploaded workflow steps are then refused by name (ADR-074), never run in the
+# UMRS process and never failed half-way inside a step that cannot start.
+# The socket mount is /dev/null in this case (STANDALONE_PODMAN_SOCKET).
+services:
+  umrs:
+    environment:
+      UMRS_STEP_UPLOADED_CODE_LANE: ""

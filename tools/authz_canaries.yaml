@@ -93,6 +93,23 @@ probes:
 - id: files-download-media  # ADR-115 S1 (2026-11-13): the ranged media read route
   path: /gw/files/download/canary-nonexistent.mp4?bucket=canary-nonexistent&disposition=inline
   expect_denied: true
+- id: files-metadata-raw-key  # ADR-115 D-4 (MB-S2b, 2026-11-27): raw-key metadata + provenance
+  path: /gw/files/metadata/canary-nonexistent.mp4?bucket=canary-nonexistent
+  expect_denied: true
+- id: files-metadata-non-member
+  # MB-S2b: a verified caller who neither owns the bucket nor is on its ADR-080
+  # access list gets 403 files.bucket_denied before any store call.
+  path: /gw/files/metadata/canary-nonexistent.mp4?bucket=canary-nonexistent
+  expect_denied: true
+  authenticated: true
+- id: files-tree-non-member
+  # MB-S2b: the delimiter (folder) listing keeps the owner/grantee rule.
+  path: /gw/files/list?bucket=canary-nonexistent&delimiter=/&fields=provenance
+  expect_denied: true
+  authenticated: true
+- id: workflow-outputs  # MB-S2b: a run's declared outputs joined to provenance
+  path: /gw/workflows/executions/canary-nonexistent/outputs
+  expect_denied: true
 - id: knowledge-read
   path: /gw/knowledge/readiness  # dashboard route retired 2026-10-18 (H-10.1)
   expect_denied: true

@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes · R4 + UMRS documentation manual"><title>28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html" aria-current="page">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" aria-current="page" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../research/index.html" data-i18n-section="research">Research &amp; knowledge</a><span>›</span><span lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/28-knowledge-catalogue-visibility.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/28-knowledge-catalogue-visibility.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</h1><blockquote>
+<p>Deep-dive chapter for the knowledge and catalogue experience as of
+<strong>WP-22 (2026-09-13)</strong>. Reading order for best context:
+<a href="knowledge.html">27. Knowledge Management</a>,
+<a href="rag.html">7. RAG</a>,
+<a href="../guide/endpoints.html">6. Endpoints</a>.
+Backbone: canonical graph, RAG umbrella, asset grants, ontology as a
+typed contract, <strong>visibility tiering + session-history build</strong>.</p>
+</blockquote>
+<p>A knowledge asset in R4 spans several data planes. This chapter
+describes every plane a normal user can see, who can see it, how writes
+move through the gates, and which operation mode the r4 client and the
+UMRS control plane are in at that moment.</p>
+<hr />
+<h2 id="1-the-planes-where-anything-knowledge-carrying-actually-lives">1. The planes (where anything knowledge-carrying actually lives)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Plane</th>
+<th>Physical home</th>
+<th>What it holds</th>
+<th>Read gate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Project graph + corpus</td>
+<td>PostgreSQL <code>knowledge_nodes</code> / <code>knowledge_edges</code> (umrs_db)</td>
+<td>ingested documents, findings, annotation nodes/edges per knowledge graph</td>
+<td>project owner + system tier</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Catalog</td>
+<td>PostgreSQL <code>catalog_objects</code> (migration 0054; <code>visibility</code> column from 0093, 2026-09-13)</td>
+<td>metadata rows over S3 objects (states, modalities, scope ACL)</td>
+<td>project owner + system tier</td>
+</tr>
+<tr>
+<td>2b</td>
+<td>Satellite catalog plane</td>
+<td>PostgreSQL <code>sat_knowledge_objects</code> (<code>visual_visibility</code> from 0092)</td>
+<td>satellite-side knowledge objects mirrored for the graph planes</td>
+<td>project owner + system tier</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Central corpus lane</td>
+<td>same <code>knowledge_nodes</code> queried by the K3 facade</td>
+<td>corpus subgraphs built by durable ingest</td>
+<td>family rule (below)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Embeddings lane</td>
+<td>pgvector <code>knowledge_node_embeddings</code> + semantic index models</td>
+<td>per-node vectors for the semantic lane</td>
+<td>same as owning plane</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Artifact bytes</td>
+<td>S3/MinIO <code>umrs-files</code> bucket (<code>staged/</code>, <code>work/</code>)</td>
+<td>originals; presigned URL access</td>
+<td>project-scoped URLs only</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Endpoint corpus</td>
+<td>vectors behind each mini-RiVault's <code>rag_service</code></td>
+<td>endpoint-scoped index, project/user lifetime</td>
+<td>per-endpoint, <strong>read-only while dual-corpus dwell is live</strong></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Registry: graphs</td>
+<td><code>knowledge_graphs</code> (migration 0069; <code>access</code> from 0116)</td>
+<td>graph ids, names, owner/project, kind/status, ontology binding, access list</td>
+<td>scope + access list</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Registry: ontologies</td>
+<td><code>knowledge_ontologies</code> (migration 0091)</td>
+<td>versioned vocab contracts with retire-tombstones</td>
+<td>any selected graph's binder</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Registry: grants</td>
+<td><code>asset_grants</code> (migration 0083)</td>
+<td>per-asset, per-grantee version-pinned read grants</td>
+<td>deny-by-default, tombstoned</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Session</td>
+<td><code>~/.config/r4/companion/sessions.db</code> (SQLite; override with <code>R4_COMPANION_DB</code>)</td>
+<td>chat history, messages, <code>/acquisition</code> mode, venue</td>
+<td>the owning user's machine only</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Nothing lives on the GPU node.</strong> vLLM + LiteLLM carry model weights
+and serve requests; all knowledge rows, graph edges, catalog rows, and
+bundles sit in UMRS (PostgreSQL) and S3. Inference consumes read
+planes; it owns none of them.</p>
+<hr />
+<h2 id="2-visibility-families-authoritative">2. Visibility families (authoritative)</h2>
+<p>Every catalog-grade row carries a <strong><code>visibility</code> column</strong> — migration 0092 for <code>knowledge_nodes</code> and <code>sat_knowledge_objects</code>, migration 0093 (2026-09-13) for <code>catalog_objects</code>:</p>
+<table>
+<thead>
+<tr>
+<th>tier</th>
+<th>meaning</th>
+<th>examples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>project</code></td>
+<td>owned by one project</td>
+<td>everything ingest/upload produces by default</td>
+</tr>
+<tr>
+<td><code>system</code></td>
+<td>marked platform-wide</td>
+<td>operator-approved platform handbooks, curated notes</td>
+</tr>
+<tr>
+<td><code>ambient</code></td>
+<td>read-gated everywhere</td>
+<td>seeded demo corpora, rows of discontinued projects</td>
+</tr>
+</tbody>
+</table>
+<p>The <strong>family rule</strong> every read lane applies:</p>
+<pre><code>visible  := (row.project_id == caller_project AND visibility in ('project','system'))
+         OR (visibility == 'system')
+excluded := visibility == 'ambient'  (always)
+</code></pre>
+<p><strong>Which lanes are gated today (2026-09-13):</strong> the rag lane, the
+knowledge-graph lane, the embeddings (semantic) lane, and catalog search —
+all through one tier predicate in <code>umrs.knowledge.access_scope</code>. <strong>Not yet
+gated:</strong> graph traversal (<code>walk</code>/closure reads) and bundle export; a
+traversal or export that starts from a row you can see may still reach
+rows the family rule would hide. Treat that as an open item, not a
+guarantee. <code>DEFAULT 'project'</code> means no existing user's content changed semantics</p>
+<p><strong>Sharing beyond the tier ladder (2026-10-03):</strong> every shareable
+family — knowledge graphs, scientific catalogs, RAG corpora, workflows,
+personal buckets, endpoints — carries one row-level access list
+(<code>user:&lt;id&gt; | project:&lt;id&gt; | circle:&lt;project&gt;/&lt;id&gt; | system</code>; several entries of each
+kind; every group membership of a caller counts; <code>system</code> is admin-granted).
+The tiers above remain the default: a row <em>without</em> an access list behaves
+exactly as before. The list governs <em>use</em> (reads and runs); lifecycle
+writes stay with the owner/owning project. Manage it per family with
+<code>r4 knowledge graph-access</code>, <code>r4 catalog access</code>, <code>r4 rag corpus-access</code>,
+<code>r4 workflow access</code>, <code>r4 bucket access</code> (§13).
+at migration time, and <strong>no ambient row is ever deleted</strong> — it is
+stopped at read time, reversible by unmarking unless re-marked.</p>
+<p>Non-goals: ambient hiding touches only CENTRAL planes; an endpoint
+corpus is its owner's venue (it dies with the endpoint or stays, never
+ambient).</p>
+<h3 id="ambient-system-marking-operator">Ambient/system marking (operator)</h3>
+<pre><code class="language-bash"># audit what's out there
+python umrs/tools/mark_ambient_corpus.py --dsn postgresql://... --audit
+
+# hide a seeded corpus
+python umrs/tools/mark_ambient_corpus.py --dsn postgresql://... \
+    --mark-ambient seed-demo-corpus
+
+# make a corpus visible to everyone (platform knowledge)
+python umrs/tools/mark_ambient_corpus.py --dsn postgresql://... \
+    --mark-system platform-handbook
+
+# undo: return a corpus to the project tier (2026-09-13)
+python umrs/tools/mark_ambient_corpus.py --dsn postgresql://... \
+    --mark-project seed-demo-corpus
+</code></pre>
+<p>Nothing marks anything without an <strong>explicit project list</strong>. Marks cover
+the graph, satellite and catalog planes (catalog plane since 2026-09-13).</p>
+<h3 id="imported-knowledge-counts-as-a-family">Imported knowledge counts as a family</h3>
+<p>Rows materialized by bundle import land in the caller's project with
+tier <code>project</code> <strong>plus</strong> their import provenance; they are visible per
+the family rule AND have the import link provable in registry rows
+(companion <code>knowledge_bundle.py</code> / CLI <code>r4 knowledge import</code>). Sharing
+beyond the family rule works through the <strong>access lists</strong> (the
+2026-10-03 update above): a row's <code>access</code> names <code>user:/project:/circle:/ system</code> readers, several entries of each kind, circles resolving through
+active membership (circles). Asset <strong>grants</strong> remain the <strong>model</strong>
+registry's tombstoned, version-pinned read-share mechanism — surfaces
+show <code>[shared]</code> chips on grant-derived model rows; grant rows creatable
+for graphs/workflows/endpoints are compatibility creases that never
+authorized reads (the access lists do).</p>
+<hr />
+<h2 id="3-connectivity-where-the-same-readers-run">3. Connectivity (where the same readers run)</h2>
+<p>All four surfaces read through the gated lanes named in §2 (rag, graph,
+embeddings, catalog search).</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Access</th>
+<th>Typical actions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>CLI (<code>r4</code>)</strong></td>
+<td>project + system + owner imports</td>
+<td><code>r4 knowledge query</code>/<code>search</code>, <code>graphs</code>, <code>upload</code>, <code>export</code>/<code>import</code>, <code>ingest</code>, <code>stats</code></td>
+</tr>
+<tr>
+<td><strong>Chat (companion)</strong></td>
+<td>same planes, plus session</td>
+<td>knowledge tools incl. <code>knowledge_build_from_context</code>; every call gated by <code>/acquisition</code> mode</td>
+</tr>
+<tr>
+<td><strong>TUI</strong></td>
+<td>same planes</td>
+<td><code>/knowledge</code>, <code>/acquisition</code>, slash hints for graph picks</td>
+</tr>
+<tr>
+<td><strong>Web console</strong></td>
+<td>same planes</td>
+<td>Models view (grant badges), Graph view</td>
+</tr>
+<tr>
+<td><strong>API</strong></td>
+<td>same planes</td>
+<td><code>/umrs/knowledge/*</code>, <code>/umrs/knowledge/graphs</code>, <code>/umrs/catalog/stats</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Sessions / chat history stay local</strong>: SQLite on the user's machine,
+not the corpus. Context is never read server-side until a knowledge flow
+materializes a part of it (see §4.3).</p>
+<hr />
+<h2 id="4-write-flows-how-rows-get-born">4. Write flows (how rows get born)</h2>
+<p>All writes pass two gates in order:</p>
+<ol>
+<li><strong>Acquisition write gate</strong> (<code>/acquisition open|off|extend &lt;graph&gt;</code>)
+— session-scoped; refuses when <code>disabled</code>, constricts to pinned
+graphs in <code>extend</code> mode, lets <code>open</code> write anywhere.</li>
+<li><strong>Approval / proposal chain</strong> — approvals are durable (companion
+inbox in Postgres); each write that matters is inspected and
+individually approved.</li>
+</ol>
+<h3 id="4-1-live-feed-enable-then-chat">4.1 Live feed (&quot;enable, then chat&quot;)</h3>
+<ol>
+<li>At session start: <code>/acquisition open</code> (or extend of a chosen graph).</li>
+<li>Chat as usual — <code>r4 knowledge_ingest</code> runs for named
+files/URLs/search terms; each queues a durable
+<code>KNOWLEDGE_INGEST</code> job on UMRS (Slurm/K8s/compose).</li>
+<li>Jobs extract knowledge and write <code>knowledge_nodes/edges</code>,
+embeddings, catalog rows with tier <code>project</code> owned by the current
+project. Physics: byte staging in S3 → extraction job → PG rows.</li>
+</ol>
+<p>Failure visibility is loud, typed, and named (<code>job list</code>,
+<code>/health</code>, the companion tool result) — never a silent zero.</p>
+<h3 id="4-2-loop-flow-iterate-research">4.2 Loop flow (&quot;iterate research&quot;)</h3>
+<p><code>research_loop_start</code> spawns a durable research loop that appends
+verified FINDING nodes with lineage (artifact → hypothesis), gated the
+same way; findings are materialized knowledge rows, not session
+messages.</p>
+<h3 id="4-3-history-build-talk-now-build-later">4.3 History build (&quot;talk now, build later&quot;)</h3>
+<p>New verb: <strong><code>knowledge_build_from_context</code></strong> (tool on the
+companion; not <code>/acquisition</code>-cleared ship-like) — for the case where
+the user chatted WITHOUT building first:</p>
+<ol>
+<li>The companion agent packages a <strong>verbatim</strong> excerpt of user-chosen
+turns into a <code>session-history</code> JSONL payload
+(<code>lane: session-history</code>, <code>built_by: agent</code> since 2026-10-24; it
+was <code>user-initiated</code>).</li>
+<li>The payload enters the SAME acquisition-gated central upload
+(<code>/knowledge/upload</code>); the write gate applies as always
+(<code>disabled</code>/<code>pinned</code> mismatches refuse loudly). <em>2026-10-24 (review of
+knowledge K1 part B):</em> the upload is marked as the agent's write: the
+model typed the excerpt, so it needs an approved proposal (<code>proposal_id</code>)
+and lands proposed. Unmarked, it landed established as the user's, which
+K-1 forbids. A verbatim keep read from the session store is the user's
+<code>/save</code> (manual 27).</li>
+<li>Meaning: nothing about the words is synthesized — user-chosen slices
+become durable project knowledge, and full provenance ties them to
+the session.</li>
+</ol>
+<p>Package invariants enforced by pins: empty content / no project /
+mismatched pins / &gt; 4 MiB slices / upload errors all stop loudly.</p>
+<h3 id="4-4-everywhere-consistency">4.4 Everywhere consistency</h3>
+<p>Same gate-chain backs <code>r4 knowledge upload/import/ingest</code>, the
+companion tool, and the <code>/umrs/knowledge/upload</code> route. There is no
+private path.</p>
+<hr />
+<h2 id="5-operation-modes-r4-client-and-umrs-server">5. Operation modes (r4 client and UMRS server)</h2>
+<h3 id="5-1-r4-client-modes">5.1 r4 client modes</h3>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Selector</th>
+<th>Impact</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>API key</td>
+<td><code>r4 auth login --api-key</code></td>
+<td>local profile; per-call headers</td>
+</tr>
+<tr>
+<td>Gateway (strict)</td>
+<td>default after login</td>
+<td>Gateway-verified identity headers; UMRS strict by default</td>
+</tr>
+<tr>
+<td>Transport selection</td>
+<td><code>R4_TRANSPORT_MODE=gateway | direct | auto</code> (default <code>auto</code>; <code>r4/src/r4/config.py</code>)</td>
+<td><code>gateway</code> = Gateway HTTP only; <code>direct</code> = talk to UMRS directly (admin/harness paths); <code>auto</code> = prefer gateway, fall back. <code>r4 health --direct-umrs</code> is a diagnostic flag, not a mode value</td>
+</tr>
+<tr>
+<td>Demo</td>
+<td><code>VITE_R4_WEB_DEMO=1</code></td>
+<td>mock views visible (never default)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="5-2-acquisition-per-session-knowledge-work">5.2 Acquisition (per session; knowledge work)</h3>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Value</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>open</strong></td>
+<td><code>/acquisition open</code></td>
+<td>writes allowed, approvals per call</td>
+</tr>
+<tr>
+<td><strong>disabled</strong></td>
+<td><code>/acquisition off</code></td>
+<td>every write refuses loudly</td>
+</tr>
+<tr>
+<td><strong>pinned (extend)</strong></td>
+<td><code>/acquisition extend &lt;graph(,g2)&gt;</code></td>
+<td>only the pinned graph(s) extend; pinning by name/id cross-resolves</td>
+</tr>
+</tbody>
+</table>
+<h3 id="5-3-umrs-server-modes">5.3 UMRS server modes</h3>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Trigger</th>
+<th>Impact on knowledge</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Strict auth + HMAC</td>
+<td>default</td>
+<td>gateway-verified callers only; 401 identities else</td>
+</tr>
+<tr>
+<td>MVP (dev only)</td>
+<td><code>UMRS_AUTH_MODE=mvp</code></td>
+<td>unverified legacy headers only in dev</td>
+</tr>
+<tr>
+<td>Dual-corpus dwell</td>
+<td>current</td>
+<td>writes route central; endpoint corpora kept read-only</td>
+</tr>
+<tr>
+<td>Offline inference</td>
+<td>default, <code>HTTP_PROXY=&quot;&quot;</code>, <code>TRANSFORMERS_OFFLINE=1</code></td>
+<td>no ambient downloads at inference</td>
+</tr>
+<tr>
+<td>Egress</td>
+<td>job-side EgressGuard profile</td>
+<td>out through EgressGuard only when the profile is activated; unrelated to <code>R4_TRANSPORT_MODE</code></td>
+</tr>
+<tr>
+<td>Knowledge lanes</td>
+<td>no flag needed</td>
+<td>rag / graph / embeddings / catalog search served per family rule; traversal + export not yet gated</td>
+</tr>
+<tr>
+<td>Worker venues</td>
+<td>Slurm/K8s/Compose via <code>RIVAULT_ORCHESTRATOR</code></td>
+<td>jobs still write the same PG + S3; venue only changes compute</td>
+</tr>
+</tbody>
+</table>
+<h3 id="5-4-lane-honesty-conventions">5.4 Lane honesty conventions</h3>
+<p>Every hit on read lanes names its venue (<code>corpus_venue</code>, <code>lane</code>,
+<code>corpus_*</code>) plus <code>wired_backends</code> / <code>unavailable_backends</code> in facade
+responses — empty is acceptable, fabricated is not.</p>
+<hr />
+<h2 id="6-ontology-as-a-typed-contract">6. Ontology as a typed contract</h2>
+<p>Graph rows also bind to an <strong>ontology</strong> (versioned; registry from
+migration 0091). Reads and writes evolve accordingly:</p>
+<table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Write validation</td>
+<td>compiler rejects payloads outside the vocabulary pre-write</td>
+</tr>
+<tr>
+<td>Extraction widening</td>
+<td><code>extraction_fields</code> map declared fields onto extra relations (additive only)</td>
+</tr>
+<tr>
+<td>Closure inference</td>
+<td><code>walk()</code> returns transitive dependencies with cycle-safe, depth-capped semantics; fails CLOSED on undeclared-transitive relations, on collapsed sat names, and on unknown ones</td>
+</tr>
+<tr>
+<td>Subtype lattice</td>
+<td><code>subtype_of</code> pairs declare a type hierarchy; parent-type queries expand to descendants transitively (never widened silently)</td>
+</tr>
+<tr>
+<td>Response visibility</td>
+<td>query + graph detail payloads include the resolved ontology (<code>ontology_error</code> names unknown references — never smudged)</td>
+</tr>
+<tr>
+<td>Traversal type filtering</td>
+<td>custom ontologies filter rows by their <code>entity_types</code>; the default ontology stays a no-op</td>
+</tr>
+</tbody>
+</table>
+<p>The read-time closure and write-time validation are additive to the
+existing lanes; they change nothing unless a graph binds a custom
+vocabulary.</p>
+<hr />
+<h2 id="7-failure-semantics-what-every-user-should-expect">7. Failure semantics (what every user should expect)</h2>
+<p>Every refusal is typed and NAMED:</p>
+<table>
+<thead>
+<tr>
+<th>Code family</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>knowledge_acquisition_blocked</code></td>
+<td>write gate off/mismatched at this moment</td>
+</tr>
+<tr>
+<td><code>project_missing</code></td>
+<td>no current project; verb cannot guess it</td>
+</tr>
+<tr>
+<td><code>ontology_error</code></td>
+<td>graph binds at an unknown/unregistered ontology</td>
+</tr>
+<tr>
+<td><code>wired/unavailable_backends</code></td>
+<td>backend plane down — reason named per lane</td>
+</tr>
+<tr>
+<td><code>*_blocked / *_failed</code></td>
+<td>all the rest; never a silent empty/zero</td>
+</tr>
+</tbody>
+</table>
+<p>Metrics carry only cardinality-safe labels (<code>lane</code>, <code>venue</code>, <code>kind</code>,
+<code>graph kind/status</code>, <code>model</code>, <code>site</code>).</p>
+<hr />
+<h2 id="8-cross-references">8. Cross-references</h2>
+<ul>
+<li><a href="../../docs/adr/050-visibility-and-session-history-build.md">Visibility tiering + session-history build (design note)</a></li>
+<li><a href="../../docs/adr/049-ontology-typed-contract.md">Ontology as typed contract (design note)</a></li>
+<li><a href="../../docs/adr/041-asset-grants-scope-grammar.md">Asset grants and scope ladders (design note)</a></li>
+<li><a href="../../docs/adr/027-unified-knowledge-spine.md">Unified knowledge spine (design note)</a></li>
+<li><a href="../../docs/adr/026-sat-kg-disposition.md">Canonical graph / sat migration (design note)</a></li>
+<li><a href="knowledge.html">27. Knowledge Management</a>,
+<a href="rag.html">7. RAG</a>,
+<a href="../guide/chat-companion.html">4. Chat &amp; Companion</a>,
+<a href="../operations/umrs.html">21. UMRS Operations</a>.</li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../research/knowledge.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">27. Knowledge Management</strong></a>
+      <a class="next" href="../research/remote-sessions.html"><span data-i18n="source.next">Next →</span><strong lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#1-the-planes-where-anything-knowledge-carrying-actually-lives">1. The planes (where anything knowledge-carrying actually lives)</a><a class="toc-h2" href="#2-visibility-families-authoritative">2. Visibility families (authoritative)</a><a class="toc-h3" href="#ambient-system-marking-operator">Ambient/system marking (operator)</a><a class="toc-h3" href="#imported-knowledge-counts-as-a-family">Imported knowledge counts as a family</a><a class="toc-h2" href="#3-connectivity-where-the-same-readers-run">3. Connectivity (where the same readers run)</a><a class="toc-h2" href="#4-write-flows-how-rows-get-born">4. Write flows (how rows get born)</a><a class="toc-h3" href="#4-1-live-feed-enable-then-chat">4.1 Live feed (&quot;enable, then chat&quot;)</a><a class="toc-h3" href="#4-2-loop-flow-iterate-research">4.2 Loop flow (&quot;iterate research&quot;)</a><a class="toc-h3" href="#4-3-history-build-talk-now-build-later">4.3 History build (&quot;talk now, build later&quot;)</a><a class="toc-h3" href="#4-4-everywhere-consistency">4.4 Everywhere consistency</a><a class="toc-h2" href="#5-operation-modes-r4-client-and-umrs-server">5. Operation modes (r4 client and UMRS server)</a><a class="toc-h3" href="#5-1-r4-client-modes">5.1 r4 client modes</a><a class="toc-h3" href="#5-2-acquisition-per-session-knowledge-work">5.2 Acquisition (per session; knowledge work)</a><a class="toc-h3" href="#5-3-umrs-server-modes">5.3 UMRS server modes</a><a class="toc-h3" href="#5-4-lane-honesty-conventions">5.4 Lane honesty conventions</a><a class="toc-h2" href="#6-ontology-as-a-typed-contract">6. Ontology as a typed contract</a><a class="toc-h2" href="#7-failure-semantics-what-every-user-should-expect">7. Failure semantics (what every user should expect)</a><a class="toc-h2" href="#8-cross-references">8. Cross-references</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Research &amp; knowledge</footer></body></html>

@@ -88,6 +88,22 @@ R4_TUI_BACKEND=cli     bun run start   # use the r4 CLI (chat, endpoints, jobs)
 - **offline** — no backend; chat uses a local canned responder and backend
   actions return `(offline) would …` results.
 
+### Shell selection (preview, 2026-11-26)
+
+The console has two shells. `classic` is the default. `next` is the rewrite
+of the console overhaul plan
+(decision UI-D1): one column, no panes, every row drawn by
+`@r4/console-core`. It is a preview that can chat and nothing else yet;
+[src/shell2/README.md](src/shell2/README.md) lists what it has.
+
+```bash
+r4 console --shell next            # or: R4_TUI_SHELL=next r4 console
+bun run start -- --shell next
+```
+
+The argument wins over `R4_TUI_SHELL`. A name that is not a shell is refused
+with exit code 2.
+
 ## Features
 
 - **Streaming chat** with per-message model attribution, offline-fallback

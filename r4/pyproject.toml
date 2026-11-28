@@ -75,6 +75,8 @@ test = [
     "prompt_toolkit>=3.0",
     "textual>=1.0",
     "pyyaml>=6.0",
+    # The view_op line tests validate against contracts/ (brings `referencing`).
+    "jsonschema>=4.18",
 ]
 
 # Optional framework integrations (MIT-licensed only)

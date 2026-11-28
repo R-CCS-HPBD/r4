@@ -20,7 +20,6 @@ export function Layout({ children }: { children: ReactNode }) {
     { path: "/endpoints", label: "Endpoints" },
     { path: "/assets", label: "Assets" },
     { path: "/timeline", label: tillLive("Timeline") },
-    { path: "/companion", label: "Companion" },
   ];
 
   return (

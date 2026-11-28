@@ -220,9 +220,9 @@ def _teamup_session_id(args) -> str:
 def _session_id_by_id_or_name(session_id: str) -> str:
     import sys
 
-    from ..teamup.session import TEAMUP_SESSIONS_DIR, TeamupSession
+    from ..teamup.session import TeamupSession, teamup_sessions_dir
 
-    if (TEAMUP_SESSIONS_DIR / session_id).exists():
+    if (teamup_sessions_dir() / session_id).exists():
         return session_id
     matches = [s for s in TeamupSession.list_sessions() if s.get("name") == session_id]
     if len(matches) == 1:

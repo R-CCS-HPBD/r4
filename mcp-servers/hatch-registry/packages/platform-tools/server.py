@@ -84,6 +84,44 @@ def _gateway_get(path: str, params: dict[str, Any] | None = None) -> Any:
         return {"error": f"HTTP {exc.code}", "detail": detail}
 
 
+#: The models the platform serves (the LLM proxy's OpenAI-style list), as
+#: r4 itself lists them (r4 ``Client.model_entries``: ``<gateway>/gw/llm``).
+_SERVED_MODELS_PATH = "/gw/llm/v1/models"
+
+
+def _registry_models(data: Any) -> list[Any]:
+    """The rows of a ``/gw/models`` answer ([] for an error or an empty registry)."""
+    if not isinstance(data, dict) or data.get("error"):
+        return []
+    models = data.get("models")
+    return models if isinstance(models, list) else []
+
+
+def _served_models() -> dict[str, Any]:
+    """The served models as ``{"models": [...], "total": n, "source": ...}``."""
+    data = _gateway_get(_SERVED_MODELS_PATH)
+    entries = data.get("data") if isinstance(data, dict) else None
+    models = [
+        {"id": str(entry.get("id")), "served": True}
+        for entry in entries or []
+        if isinstance(entry, dict) and entry.get("id")
+    ]
+    return {"models": models, "total": len(models), "source": f"served ({_SERVED_MODELS_PATH})"}
+
+
+def list_models() -> Any:
+    """The model registry, else the models the platform serves.
+
+    A stand-alone stack has an empty registry (``/gw/models``) while its
+    chat model is served through the LLM proxy, so list_models answered []
+    and the agent said no models exist (tutorial dry run 2026-11-23)."""
+    registry = _gateway_get("/gw/models")
+    if _registry_models(registry):
+        return registry
+    served = _served_models()
+    return served if served["models"] else registry
+
+
 class PlatformToolsServer:
     """Read-only platform resource queries via the Gateway."""
 
@@ -91,7 +129,10 @@ class PlatformToolsServer:
         return [
             {
                 "name": "list_models",
-                "description": "List models available on the platform",
+                "description": (
+                    "List models available on the platform: the model registry, "
+                    "else the models the platform serves for chat"
+                ),
                 "parameters": {"type": "object", "properties": {}},
             },
             {
@@ -122,7 +163,7 @@ class PlatformToolsServer:
 
     def invoke(self, tool_name: str, args: dict[str, Any]) -> Any:
         if tool_name == "list_models":
-            return _gateway_get("/gw/models")
+            return list_models()
         if tool_name == "list_endpoints":
             return _gateway_get("/gw/endpoints")
         if tool_name == "list_jobs":

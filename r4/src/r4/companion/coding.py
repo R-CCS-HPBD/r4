@@ -228,14 +228,36 @@ def test_code(
     target: str | None = None,
     timeout: int = 180,
 ) -> str:
-    """Run the most likely local test command for a codebase."""
+    """Run the most likely local test command for a codebase; a Python test
+    file, or a directory below the root holding tests, runs only those
+    (``pytest <relpath>`` from the root)."""
     subject = _resolve_existing_path(path)
     root = _find_project_root(subject)
+    selection = _pytest_selection(root, subject) if target is None else []
+    if selection:
+        argv = [tool_python(), "-m", "pytest", *selection]
+        return _execute_steps("test", [CodeCommand(argv, root, "pytest", timeout)])
     selected_language = _normalize_language(language) or _dominant_language(
         _language_counts(_collect_source_files(root, max_files=120))
     )
     steps = _test_steps(root=root, language=selected_language, target=target, timeout=timeout)
     return _execute_steps("test", steps)
+
+
+def _pytest_selection(root: Path, subject: Path) -> list[str]:
+    """``[relpath]`` when *subject* names part of the tests: a ``test_*.py``
+    or ``*_test.py`` file, or a directory below *root* holding one."""
+    if subject == root or root not in subject.parents:
+        return []
+    if subject.is_file():
+        found = _is_python_test_file(subject)
+    else:
+        found = any(_is_python_test_file(p) for p in subject.rglob("*.py"))
+    return [subject.relative_to(root).as_posix()] if found else []
+
+
+def _is_python_test_file(path: Path) -> bool:
+    return path.suffix == ".py" and (path.name.startswith("test_") or path.stem.endswith("_test"))
 
 
 def code_plan(path: str = ".") -> str:

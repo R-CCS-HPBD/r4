@@ -64,13 +64,17 @@ class BridgeReport:
 def _detect_dto_reexports(repo_root: Path) -> list[BridgeEntry]:
     """Detect DTO convergence re-exports (r4_contracts → UMRS)."""
     entries = []
+    # The shared DTOs moved from r4_contracts to umrs_protocol in U2.x family 6
+    # (2026-11-21); r4_contracts re-exports umrs_protocol, so either source is
+    # the same converged bridge.
     targets = [
-        ("umrs/src/umrs/skills/__init__.py", "r4_contracts.skills", "DTO re-export: Skills"),
-        ("umrs/src/umrs/recipes/__init__.py", "r4_contracts.recipes", "DTO re-export: Recipes"),
-        ("umrs/src/umrs/security/scanner.py", "r4_contracts.security", "DTO re-export: Security"),
+        ("umrs/src/umrs/skills/__init__.py", "skills", "DTO re-export: Skills"),
+        ("umrs/src/umrs/recipes/__init__.py", "recipes", "DTO re-export: Recipes"),
+        ("umrs/src/umrs/security/scanner.py", "security", "DTO re-export: Security"),
     ]
 
-    for rel_path, import_source, desc in targets:
+    for rel_path, module, desc in targets:
+        sources = (f"umrs_protocol.{module}", f"r4_contracts.{module}")
         filepath = repo_root / rel_path
         if not filepath.exists():
             continue
@@ -79,10 +83,10 @@ def _detect_dto_reexports(repo_root: Path) -> list[BridgeEntry]:
         except (OSError, UnicodeDecodeError):
             continue
 
-        if import_source in content:
+        if any(src in content for src in sources):
             # Find the line
             for lineno, line in enumerate(content.splitlines(), 1):
-                if import_source in line:
+                if any(src in line for src in sources):
                     entries.append(
                         BridgeEntry(
                             file=rel_path,

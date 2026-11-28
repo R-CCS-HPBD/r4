@@ -92,6 +92,26 @@ from .web_access import WebAccess, session_web_access
 logger = logging.getLogger(__name__)
 
 
+#: The refusal a call outside the active skills gets: it names the skill
+#: limit as the cause and the way out (tutorial dry run 2026-11-23: agents
+#: read the generic "current mode" wording and gave up). Kept short: the
+#: reason also rides the per-turn "[Tool limit]" line of the prompt.
+SKILL_LIMIT_REFUSAL = (
+    f"{SKILL_REFUSAL} (a skill limit, not a permission; /skills on <skill> widens it)"
+)
+
+#: First-class MCP tools (``mcp.<server>.<tool>``, mcp_first_class) are the
+#: user's own installed servers; no skill lists them, so the skill limit
+#: refused every one and agents fell back to the generic mcp_invoke (dry run
+#: 2026-11-23). They stay under the permission ladder like any tool.
+FIRST_CLASS_MCP_PREFIX = "mcp."
+
+
+def _skill_permitted(names: list[str], permitted: frozenset[str]) -> frozenset[str]:
+    """*permitted* plus every first-class MCP tool among *names*."""
+    return permitted | {n for n in names if n.startswith(FIRST_CLASS_MCP_PREFIX)}
+
+
 def _now_marker(like: str = "") -> str:
     """Now as an offset-carrying ISO string (the snapshot LWW marker).
 
@@ -117,9 +137,10 @@ def _now_marker(like: str = "") -> str:
     return now.isoformat()
 
 
-DB_PATH = Path(
-    os.environ.get("R4_COMPANION_DB") or os.path.expanduser("~/.config/r4/companion/sessions.db")
-)
+# An override of the session database (tests, embedders). None: each store
+# resolves ``R4_COMPANION_DB``, else ``companion/sessions.db`` under r4's
+# config home (XDG_CONFIG_HOME aware), when it opens (config_paths).
+DB_PATH: Path | None = None
 
 
 # ADR-104 D-1: the plan card's accept verbs → (the mode the plan runs in,
@@ -427,6 +448,10 @@ class CompanionSession:
         self._conflict_copy_id = ""
         self._conflict_copy_revision: int | None = None
         self._conflict_copy_digest = ""
+        # The user-owned fields (name, state, archived_at, named_at) as this
+        # copy last read or wrote them: the base of save()'s 3-way merge with
+        # what another command stored since (hunt 16/17, 2026-11-23).
+        self._owned_base: dict[str, str] | None = None
 
     @staticmethod
     def _consume_budget_option(
@@ -1161,8 +1186,8 @@ class CompanionSession:
         stable_names = [str(tool.get("name", "")) for tool in stable_tools]
         # G18: tools discovered via tool_search leave the skill refusal set.
         permitted = frozenset(str(tool.get("name", "")) for tool in active_tools)
-        permitted = permitted | self._tool_search_opt_ins
-        self._turn_refusals = refusals_outside(stable_names, permitted, SKILL_REFUSAL)
+        permitted = _skill_permitted(stable_names, permitted | self._tool_search_opt_ins)
+        self._turn_refusals = refusals_outside(stable_names, permitted, SKILL_LIMIT_REFUSAL)
         reminder = turn_reminder_with_guard(
             reminder=join_parts(skills_prompt, turn_parts), endpoint_guard=endpoint_guard
         )

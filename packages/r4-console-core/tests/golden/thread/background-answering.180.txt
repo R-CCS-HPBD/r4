@@ -1,0 +1,17 @@
+ example · fit residuals                                                                                                                                     4 running · 1 needs you
+ › /teamup run paper-review "check the fit section"
+   ▶ teamup paper-review                                                                  ⠋ 1/4 · 3m12s
+     ⤷ literature  ✓ 9 tools — "3 prior fits, same ak135 model"                                   1m40s
+     ⤷ experiment  ⠋ job 468124 on rccs ng-dgx-m3 · array 3/8                                     2m58s
+     ⤷ reviewer    ? wants to write results/fit.md                                    ← needs you   21s
+     ⤷ writer      ◦ waiting on experiment, reviewer
+ ⠋ teamup paper-review · 2 running · 3m12s · esc esc stops this turn only
+ ┌ from reviewer › write_file results/fit.md ───────────────────────────────────────────────────────┐
+ │ + # Fit section review                                                                           │
+ │ + The fit of section 3 holds: rms = 0.213 s over 40 picks.                                       │
+ │ asked because: file writes ask for a role without write scope                                    │
+ │ ▸ 1 Yes, once                                                                                    │
+ │   2 No                                                                           tab adds a note │
+ └──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ › Message R4…
+ glm-5.3 · autopilot · ctx 22%                                                                                                                              1-2 or ↑↓ enter · ? help

@@ -202,6 +202,25 @@ function sessionFilterParams(filter: SessionFilter): Record<string, unknown> {
 
 const PLAN_ACTIONS = ["execute_auto", "execute_ask", "keep_planning"];
 
+/** ADR-114 D-6: the console's inbox notice key and wake text
+ * (packages/r4-tui-v3/src/commands/session-inbox.ts; that module imports the
+ * console's stores, so the two strings are kept in step here). */
+const SESSION_INBOX_NOTICE_KEY = "session-inbox";
+const SESSION_INBOX_WAKE_TEXT =
+  "New messages from other R4 sessions arrived. Read them with session_inbox and act on them as you judge fit.";
+
+function inboxNoticeText(unread: number, from: unknown): string {
+  const names = Array.isArray(from) ? from.filter((n): n is string => typeof n === "string" && n.length > 0) : [];
+  const senders = names.length ? ` from ${names.slice(0, 5).join(", ")}` : "";
+  return `✉ ${unread} unread message${unread === 1 ? "" : "s"}${senders} — the agent reads them with session_inbox`;
+}
+
+/** `R4_SESSION_BUS_WAKE=0` turns the wake off (the notice stays). */
+function inboxWakeEnabled(): boolean {
+  const raw = String(process.env.R4_SESSION_BUS_WAKE ?? "").trim().toLowerCase();
+  return !["0", "off", "false", "no"].includes(raw);
+}
+
 
 interface SessionRow {
   venue?: unknown;
@@ -300,6 +319,8 @@ export class BridgeAgentHost {
   private readonly pendingApprovals = new Map<string, string | number>();
   private readonly pendingQuestions = new Map<string, string | number>();
   private wired = false;
+  /** The inbox arrival (its latest message id) the session was last woken for. */
+  private inboxWokenFor = "";
   /** True from a turn's request until its end-of-turn work is done. */
   private turnActive = false;
   private readonly queue: QueuedTurn[] = [];
@@ -444,6 +465,29 @@ export class BridgeAgentHost {
     this.bridge.on("search_server_event", (event: Record<string, unknown>) => this.tools.onSearchServerEvent(event));
     this.bridge.on("team_event", (event: unknown) => this.teamLive.ingest(event));
     this.bridge.on("worktree_event", (event: Record<string, unknown>) => this.tools.onWorktreeEvent(event));
+    this.bridge.on("session_inbox", (payload: unknown) => void this.onSessionInbox(record(payload)).catch(() => undefined));
+  }
+
+  /** ADR-114 D-6, as the console does (v3 commands/session-inbox): messages
+   * from another R4 session reached this session's inbox. One live notice,
+   * and, when idle, a turn in R4's own words so the agent reads them with
+   * its `session_inbox` tool (no sender text reaches the prompt). A busy
+   * session is not woken: its next turn carries the unread reminder. A row
+   * for another session (a stale bridge line) is dropped (hunt 45). */
+  private async onSessionInbox(row: Record<string, unknown>): Promise<void> {
+    const unread = typeof row.unread === "number" ? row.unread : 0;
+    if (!this.sessionId || str(row.session_id) !== this.sessionId || unread <= 0) return;
+    this.post({ type: "notice", sessionId: this.sessionId, key: SESSION_INBOX_NOTICE_KEY, text: inboxNoticeText(unread, row.from) });
+    const latest = str(row.latest);
+    if (!this.shouldWakeForInbox(latest)) return;
+    this.inboxWokenFor = latest;
+    await this.runTurn("send_message", { text: SESSION_INBOX_WAKE_TEXT }, undefined);
+  }
+
+  private shouldWakeForInbox(latest: string): boolean {
+    if (!latest || !inboxWakeEnabled() || this.busy) return false;
+    if (needsWebChoice(this.webAccess, this.venue.current?.state)) return false;
+    return this.inboxWokenFor !== latest;
   }
 
   async initialize(): Promise<void> {
@@ -472,8 +516,7 @@ export class BridgeAgentHost {
       fresh,
       messages: messages.map(toViewMessage),
     });
-    const mode = MODE_TO_VIEW[str(session.interaction_mode)];
-    if (mode) this.post({ type: "modeChanged", sessionId: this.sessionId, mode });
+    this.followMode(this.sessionId, session);
     this.adoptPolicy(session);
   }
 
@@ -962,6 +1005,7 @@ export class BridgeAgentHost {
     try {
       const result = record(await this.bridge.request("dispatch_slash_command", { command: line }, Number.POSITIVE_INFINITY));
       if (result.cleared) this.selectFromSnapshot(record(record(result.state).session), [], true);
+      else this.followMode(sessionId, record(record(result.state).session));
       const lines = Array.isArray(result.output)
         ? result.output.map((o) => ({ kind: str(record(o).kind) || "info", text: str(record(o).text) })).filter((l) => l.text)
         : [];
@@ -1141,7 +1185,16 @@ export class BridgeAgentHost {
     if (citations.length) this.post({ type: "citations", sessionId, turnId: str(result.turn_id), citations });
     this.post({ type: "sessionState", sessionId, state: "idle" });
     const session = record(record(result.state).session);
+    this.followMode(sessionId, session);
     if (session.plan_awaiting_confirmation) this.post({ type: "planConfirm", sessionId, request: str(session.plan_pending_request) });
+  }
+
+  /** A turn or a verb can change the session's mode on the server (a plan
+   * accepted with `execute_auto` runs in autopilot): the picker follows the
+   * snapshot's `interaction_mode` (hunt 44). */
+  private followMode(sessionId: string, session: Record<string, unknown>): void {
+    const mode = MODE_TO_VIEW[str(session.interaction_mode)];
+    if (mode) this.post({ type: "modeChanged", sessionId, mode });
   }
 
   /** A typed `session_conflict` says whether the turn ran (TUI_REFERENCE §12):
@@ -1250,6 +1303,11 @@ function toolCallStart(sessionId: string, payload: Record<string, unknown>): Rec
   };
 }
 
+/** The canonical rail's end status → the webview card's: "done" is
+ * "completed"; a call a Stop cut short stays "cancelled" (a "Stopped" card,
+ * never a green "Done"). */
+const TOOL_END_STATUS: Record<string, string> = { done: "completed", error: "error", cancelled: "cancelled" };
+
 function toolCallEnd(sessionId: string, payload: Record<string, unknown>): Record<string, unknown> {
   const raw = str(payload.status) || "completed";
   return {
@@ -1257,8 +1315,7 @@ function toolCallEnd(sessionId: string, payload: Record<string, unknown>): Recor
     sessionId,
     toolCallId: str(payload.tool_call_id),
     name: str(payload.name),
-    // The canonical rail reports "done"; webview cards speak "completed".
-    status: raw === "done" ? "completed" : raw,
+    status: TOOL_END_STATUS[raw] ?? raw,
     resultPreview: payload.result_preview,
     resultTruncated: Boolean(payload.result_truncated),
     durationMs: payload.duration_ms,

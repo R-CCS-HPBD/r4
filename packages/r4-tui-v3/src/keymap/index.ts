@@ -760,7 +760,7 @@ function codeviewHandlers(renderer: CliRenderer): Handlers {
   };
 }
 
-/** space.goto.* (no default bindings) and the Activity tray digits. */
+/** space.goto.* (F1..F7, spaceBindings) and the Activity tray digits. */
 function spaceAndActivityHandlers(): Handlers {
   const handlers: Handlers = {};
   for (const space of SPACE_SHORTCUTS) {
@@ -972,14 +972,25 @@ function tabBindings(): R4Binding[] {
 }
 
 /**
- * The default binding table, in dispatch order. S2 keymap prune: no default
+ * F1..F7 open the space panes (tutorial W2 F9, 2026-11-23): the docs and the
+ * Settings pane say "Settings (F7)", but the S2 prune had left SPACE_FN_KEYS
+ * unbound. Function keys type nothing, so they need no idle gate; a focused
+ * terminal pane still gets them first (terminal/interceptor.ts).
+ */
+function spaceBindings(): R4Binding[] {
+  return SPACE_SHORTCUTS.map((space, idx) => ({ key: SPACE_FN_KEYS[idx]!, cmd: `space.goto.${space}` }));
+}
+
+/**
+ * The default binding table, in dispatch order. S2 keymap prune: no chord
  * space bindings — the command surface (palette or `/research` etc.) is the
- * canonical navigation; power users re-add F-keys/chords via
- * ~/.config/r4/v3-keymap.json (D1 additive overrides).
+ * canonical navigation; F1..F7 jump to the spaces; power users re-add
+ * chords via ~/.config/r4/v3-keymap.json (D1 additive overrides).
  */
 export function defaultBindings(): R4Binding[] {
   return [
     ...chromeBindings(),
+    ...spaceBindings(),
     ...overlayBindings(),
     ...researchBindings(),
     ...paneBindings(),

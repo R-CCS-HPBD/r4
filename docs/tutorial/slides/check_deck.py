@@ -9,7 +9,11 @@
    alone (times, URLs, doi:, ``run(ctx)``, English), and mono runs untouched.
 3. kii_story_data.isochron_radius_km within 0.5 km of 26.9 / 69.8 / 124.1 /
    203.1 km.
-4. Slide count of both built decks (skipped with --no-pptx).
+4. Code anchors in speaker notes (2026-11-23): no ``file.py:123`` line
+   numbers (they drift); every ``file.py::symbol`` anchor names a tracked
+   file that defines that symbol (skipped where the file is not checked out,
+   e.g. umrs without its submodule).
+5. Slide count of both built decks (skipped with --no-pptx).
 
 Exit status 1 when any check fails.
 """
@@ -19,6 +23,7 @@ from __future__ import annotations
 import argparse
 import ast
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -121,6 +126,81 @@ def check_isochrons() -> list[str]:
     return errors
 
 
+REPO = HERE.parents[2]
+_CODE_EXT = r"(?:py|sh|env|ts|tsx|yaml|yml|conf|md)"
+_LINE_REF = re.compile(r"[\w./-]+\." + _CODE_EXT + r":\d")
+_ANCHOR = re.compile(r"([\w./-]+\." + _CODE_EXT + r")::(\w[\w.]*(?:(?:, |、)(?![\w.]*/)\w[\w.]*)*)")
+
+
+def _tracked_files() -> list[str]:
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(REPO), "ls-files", "--recurse-submodules"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return out.splitlines()
+
+
+def _anchor_candidates(path: str, tracked: list[str]) -> list[Path]:
+    if (REPO / path).is_file():
+        return [REPO / path]
+    return [REPO / f for f in tracked if f.endswith("/" + path) and (REPO / f).is_file()]
+
+
+def _defines(text: str, symbol: str) -> bool:
+    for part in symbol.split("."):
+        name = re.escape(part)
+        pattern = (
+            rf"(def|class|function|const|let)\s+{name}\b|^\s*(#\s*)?{name}\s*[:=(]"
+            rf"|^\s*{name}\(\)\s*\{{|[\"']{name}[\"']"
+        )
+        if not re.search(pattern, text, re.M):
+            return False
+    return True
+
+
+def _anchor_errors(path: str, symbols: str, tracked: list[str]) -> list[str]:
+    files = _anchor_candidates(path, tracked)
+    if not files:
+        return [] if path.startswith("umrs") or not tracked else [f"anchor file not found: {path}"]
+    texts = [f.read_text(encoding="utf-8", errors="replace") for f in files]
+    names = _anchor_names(symbols)
+    return [f"{path}::{s} not defined" for s in names if not any(_defines(t, s) for t in texts)]
+
+
+_SYMBOL_LIKE = re.compile(r"_?[A-Za-z]\w*[_.]\w+|[a-z]+[A-Z]\w*|[A-Z][a-z]+[A-Z]\w*")
+
+
+def _anchor_names(symbols: str) -> list[str]:
+    """The first name, then each following one while it still looks like code
+    (an anchor list ends where the prose resumes: 'a, b, optional ...')."""
+    first, *rest = re.split(r", |、", symbols)
+    names = [first]
+    for name in rest:
+        if not _SYMBOL_LIKE.fullmatch(name) or re.search(r"\." + _CODE_EXT + "$", name):
+            break
+        names.append(name)
+    return names
+
+
+def check_code_anchors() -> list[str]:
+    tracked = _tracked_files()
+    errors, seen = [], set()
+    for path in sorted(HERE.glob("slides_*.py")):
+        for text in _string_constants(path):
+            errors += [
+                f"{path.name}: line-number ref {m.group(0)!r}" for m in _LINE_REF.finditer(text)
+            ]
+            seen.update(_ANCHOR.findall(text))
+    for file_path, symbols in sorted(seen):
+        errors += _anchor_errors(file_path, symbols, tracked)
+    return errors
+
+
 def check_slides(expect: int) -> list[str]:
     from pptx import Presentation
 
@@ -139,7 +219,7 @@ def main() -> int:
     parser.add_argument("--no-pptx", action="store_true")
     args = parser.parse_args()
     sys.path.insert(0, str(HERE))
-    checks = [check_comments, check_punct, check_isochrons]
+    checks = [check_comments, check_punct, check_isochrons, check_code_anchors]
     if not args.no_pptx:
         checks.append(lambda: check_slides(args.slides))
     errors = [err for check in checks for err in check()]

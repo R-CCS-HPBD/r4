@@ -21,7 +21,7 @@ from r4.workflows import WorkflowClient
 
 _GOOD = {
     "name": "seg",
-    "version": "1.0",
+    "version": "1.0.0",
     "description": "Segments an image, then measures each region.",
     "source": {"type": "local_path", "path": "."},
     "steps": [
@@ -157,3 +157,43 @@ def test_the_workflow_ops_reference_example_meets_the_contract():
     )
     assert block, "annotated workflow.json block missing"
     assert workflow_package_problems(json.loads(block.group(1))) == []
+    # 2026-11-23: also what r4 lint and the upload pre-check refuse (the
+    # reference carried "version": "1.0", which ADR-113 servers refuse).
+    from r4.workflow_lint import lint_bundle_manifest
+    from r4.workflows import _check_upload_contract
+
+    assert lint_bundle_manifest(block.group(1), file_path="workflow.json") == []
+    _check_upload_contract(block.group(1).encode(), "workflow-bundle.md")
+
+
+def test_the_upload_zip_leaves_out_caches_and_finder_litter(tmp_path):
+    """A dry run (run_local.py) leaves __pycache__/*.pyc in the bundle; packed,
+    they changed the version's digest with no source edit (ADR-113 D-4)."""
+    from r4.workflows import _zip_directory
+
+    bundle = _bundle(tmp_path, _GOOD)
+    (bundle / "__pycache__").mkdir()
+    (bundle / "__pycache__" / "steps.cpython-311.pyc").write_bytes(b"\0")
+    (bundle / "stale.pyc").write_bytes(b"\0")
+    (bundle / ".DS_Store").write_bytes(b"\0")
+    (bundle / "data").mkdir()
+    (bundle / "data" / "picks.csv").write_text("a,b\n", encoding="utf-8")
+    (bundle / "data" / "__pycache__").mkdir()
+    (bundle / "data" / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    archive = Path(_zip_directory(bundle))
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            names = sorted(zf.namelist())
+    finally:
+        archive.unlink()
+    assert names == ["data/picks.csv", "steps.py", "workflow.json"]
+
+
+def test_an_upload_with_a_two_part_version_is_refused_before_anything_is_sent(tmp_path):
+    client, transport = _client()
+    wf = json.loads(json.dumps(_GOOD))
+    wf["version"] = "1.0"
+    with pytest.raises(R4Error) as exc:
+        client.upload(str(_bundle(tmp_path, wf)))
+    assert "ADR-113" in str(exc.value) and '"1.0.0"' in str(exc.value)
+    transport.request_workflow_upload.assert_not_called()

@@ -9,9 +9,9 @@ Missing ceiling: **57** (only goes down).
 | Kind | done | partial | native | n/a | missing | total |
 |---|---:|---:|---:|---:|---:|---:|
 | pane | 1 | 4 | 2 | 1 | 5 | 13 |
-| slash | 62 | 20 | 1 | 3 | 19 | 105 |
+| slash | 62 | 20 | 1 | 3 | 20 | 106 |
 | interaction | 33 | 7 | 5 | 4 | 9 | 58 |
-| **all** | 96 | 31 | 8 | 8 | 33 | 176 |
+| **all** | 96 | 31 | 8 | 8 | 34 | 177 |
 
 ## pane
 
@@ -43,6 +43,7 @@ Missing ceiling: **57** (only goes down).
 | `slash:/audit` | bridge | done |  | `vscode-extension/src/bridge/bridge-agent-host.ts` — rides dispatch_slash_command like the console's generic path: output card, dropped turns, follow-up turns, 'not handled'; with r4.agent.backend=bridge |
 | `slash:/bg` | console | done |  | `vscode-extension/src/bridge/chat-verbs.ts` — the background `!` commands with status, time and exit (the console's lines); turns in other chat tabs run side by side instead of Ctrl+B; with r4.agent.backend=bridge |
 | `slash:/btw` | console | done |  | `vscode-extension/src/bridge/chat-verbs.ts` — session.side_question as an output card: no tools, not in the history, answered while a turn runs; with r4.agent.backend=bridge |
+| `slash:/bucket` | console | missing | VP-6 | console bucket verbs (tutorial W2 F7, ledger 363); VS Code follows /files (VP-6) |
 | `slash:/catalog` | console | missing | VP-5 |  |
 | `slash:/changes` | console | done |  | `vscode-extension/src/bridge/bridge-agent-host.ts` — opens the dock's files panel (diff editor, revert); with r4.agent.backend=bridge |
 | `slash:/checkpoint` | both | partial | VP-4 | `vscode-extension/src/bridge/bridge-agent-host.ts` — rides dispatch_slash_command with r4.agent.backend=bridge (VP-2; default flips in VP-3); output lines as plain text, follow-up turns run; console cards not yet |

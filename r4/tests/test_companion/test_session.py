@@ -821,7 +821,8 @@ def test_send_does_not_block_when_expensive_tool_is_unavailable(store, mock_clie
 
     session.agent.send = fake_send
 
-    response = session.send("submit this batch job")
+    # "slurm" switches hpc on ("job" alone is a generic word since 2026-11-23).
+    response = session.send("submit this slurm batch job")
 
     assert response == "Safe to continue"
     assert "[Endpoint expiry guard]" not in str(captured["extra_system"])

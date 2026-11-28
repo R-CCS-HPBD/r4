@@ -55,7 +55,7 @@ CHECK_FIELDS = {
 ACCEPTED_SUPPORT_LEVELS = {"supported", "site_dependent", "development", "ci"}
 
 ALLOWED_VALUES = {
-    "envelope": {"hpc", "k8s", "dev-server"},
+    "envelope": {"hpc", "k8s", "dev-server", "standalone"},
     "profile": {
         "hpc-full",
         "hpc-minimal",
@@ -63,6 +63,7 @@ ALLOWED_VALUES = {
         "server",
         "development",
         "ci-testing",
+        "standalone-hardened",
     },
     "gateway": {"nginx-sidecar", "none", "included", "python-gateway"},
     "transport": {"http+zmq-tunnel", "http+zmq", "zmq-only"},
@@ -81,6 +82,7 @@ ALLOWED_VALUES = {
         "postgres+minio+pvc",
         "postgres+minio-local",
         "ephemeral-compose",
+        "postgres+seaweedfs-local",
     },
     "egress": {
         "egressguard+site-firewall",
@@ -89,6 +91,7 @@ ALLOWED_VALUES = {
         "offline",
         "dev-only",
         "ci-only",
+        "local-with-internet",
     },
     "support_level": {
         "supported",

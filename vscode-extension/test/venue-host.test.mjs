@@ -217,6 +217,49 @@ test("/venue stop: the chip dims and the poller stops; a Sessions row stops anot
   assert.equal(host.venue.current, chips, "another session's stop leaves this chip alone");
 });
 
+// SH-V1 (decisions 2026-11-24 SH-D7; ADR-065): pause is a venue verb.
+test("/venue pause → chip paused (warn, still polled) → /venue resume; a conflict in the server's words", async () => {
+  const session = { ...LOCAL, venue: "frontend", venue_runtime: { state: "running", phase: "idle" } };
+  let row = "running";
+  const { host, bridge, last, clock } = makeHost(session, {
+    "session.venue_pause": () => {
+      row = "paused";
+      return { venue: { state: row }, lease_remaining_sec: 1800 };
+    },
+    "session.venue_resume": () => {
+      if (row !== "paused") throw new Error(`venue.conflict: cannot resume from state '${row}'`);
+      row = "running";
+      return { venue: { state: row }, lease_remaining_sec: 1800 };
+    },
+  });
+  await host.initialize();
+  await host.send("/venue pause");
+  assert.deepEqual(bridge.calls.at(-1), ["session.venue_pause", {}]);
+  assert.deepEqual(
+    { chip: last("venueState").chip, state: last("venueState").chipState },
+    { chip: "remote:paused · lease 30m", state: "warn" },
+  );
+  assert.equal(clock.stopped, 0, "a paused runtime stays polled");
+  assert.match(last("notice").text, /^remote session paused/);
+  await host.send("/venue resume");
+  assert.equal(last("venueState").chip, "remote:running · lease 30m");
+  assert.match(last("notice").text, /^remote session resumed/);
+  await host.send("/venue resume");
+  assert.equal(last("slashOutput").lines[0].text, "venue resume refused: cannot resume from state 'running'");
+  await host.send("/venue pause s-9abcdef12");
+  assert.deepEqual(bridge.calls.at(-1), ["session.venue_pause", { session_id: "s-9abcdef12" }]);
+  assert.equal(last("venueState").chip, "remote:running · lease 30m", "another session's pause leaves this chip alone");
+});
+
+test("/venue pause on a local session is refused by name and calls nothing", async () => {
+  const { host, bridge, last } = makeHost(LOCAL, {});
+  await host.initialize();
+  const before = bridge.calls.length;
+  await host.send("/venue pause");
+  assert.match(last("slashOutput").lines[0].text, /a local chat has no pause \(ADR-065\)/);
+  assert.equal(bridge.calls.slice(before).filter(([m]) => m.startsWith("session.venue_")).length, 0);
+});
+
 test("/venue sources: a pushed row unpushes after a confirm; a declined confirm sends nothing", async () => {
   const handlers = {
     "source.list_remote": () => ({ remote_available: true, rows: [{ name: "rikyu", kind: "public", has_api_key: true, remote: "pushed (40m)" }] }),

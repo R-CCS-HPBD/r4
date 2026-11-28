@@ -15,7 +15,11 @@
  */
 
 import { appendFileSync } from "node:fs";
+import { emitCost, runRichStep, type StepHost } from "./rich-steps";
 import { scriptFor, slashReply, type SlashLine, type TurnScript, type TurnStep } from "./turns";
+import { emit, emitEvent, noteInbound, nowIso, SESSION_ID, sleep, WORKSPACE_ROOT } from "./wire-out";
+import { pageHandlers } from "./pages";
+import { richDetail, richPackage, WORK_HANDLERS } from "./work";
 import type {
   RpcResult,
   SandboxState,
@@ -80,6 +84,13 @@ const SANDBOX_NOTICE_OFF =
  * session.venue_questions lists it and session.venue_answer closes it.
  */
 const REMOTE_ASK = FRONTEND && process.env.R4_PTY_FIXTURE_ASK === "remote";
+
+/**
+ * The frontend venue row's state (SH-V1, D-09): session.venue_pause /
+ * session.venue_resume move it as FrontendVenueService.pause / resume do —
+ * pause is idempotent, resume only from paused (else a typed conflict).
+ */
+let venueRowState: "running" | "paused" = "running";
 const remoteQuestion = {
   question_id: "q-fx-1",
   session_id: "",
@@ -91,8 +102,11 @@ const remoteQuestion = {
 const UNCHOSEN: WebAccessChoice = { mode: "", domains: [], chosen_at: "", source: "" };
 
 const PROTOCOL = 1;
+const BOOT_NAME = "fixture session";
+
 const session = {
-  id: `fx-${process.pid}`,
+  id: SESSION_ID,
+  name: BOOT_NAME,
   messages: [] as Message[],
   turnSeq: 0,
   mode: "chat" as "chat" | "plan" | "autopilot",
@@ -156,34 +170,49 @@ function setWeb(params: Json): WebAccessChoice {
 function initialize(params: Json): unknown {
   const web = params.web_access as Json | undefined;
   if (WEB && web && web.mode) setWeb(web);
-  return { ...snapshot(), bridge_protocol: PROTOCOL, source: null, workspace_root: process.cwd() };
+  return { ...snapshot(), bridge_protocol: PROTOCOL, source: null, workspace_root: WORKSPACE_ROOT };
 }
 
 /** Pending server-initiated questions (approval_request id → resolver). */
 const approvals = new Map<string, (decision: string) => void>();
 let cancelTurn: (() => void) | null = null;
 
-function emit(line: Json): void {
-  process.stdout.write(`${JSON.stringify(line)}\n`);
-}
-
-function emitEvent(type: string, message = "", data: Json = {}): void {
-  emit({ event: { type, message, data } });
-}
+/** Pending ask_user questions (ask_user_request id → resolver). */
+const questions = new Map<string, (answer: string) => void>();
+let askUserSeq = 0;
 
 /** _venue_runtime_projection of a running runtime (frontend sessions only). */
 function venueRuntime(): VenueRuntime | null {
   if (!FRONTEND) return null;
   const waiting = remoteQuestion.status === "pending";
   const phase = waiting ? "awaiting_user" : session.remote ? "running" : "idle";
-  return { state: "running", reason: "", lease_expires_at: null, source_names: [], default_source: "", web_policy: "", phase };
+  return { state: venueRowState, reason: "", lease_expires_at: null, source_names: [], default_source: "", web_policy: "", phase };
+}
+
+/** bridge_server's session.venue_status / _venue_pause_verb answer. */
+function venueRowAnswer(): RpcResult<"session.venue_status"> {
+  if (!FRONTEND) throw new Error("venue.not_found: no venue runtime for this session");
+  return { venue: { state: venueRowState, source_names: [], web_policy: "public", reason: "" }, lease_remaining_sec: 3600 };
+}
+
+function venuePause(): RpcResult<"session.venue_pause"> {
+  if (FRONTEND) venueRowState = "paused";
+  return venueRowAnswer();
+}
+
+function venueResume(): RpcResult<"session.venue_resume"> {
+  if (FRONTEND && venueRowState !== "paused") {
+    throw new Error("venue.conflict: cannot resume from state '" + venueRowState + "'");
+  }
+  if (FRONTEND) venueRowState = "running";
+  return venueRowAnswer();
 }
 
 /** The snapshot's session block, typed by the bridge contract (rpc-types.gen.ts). */
 function sessionBlock(): SnapshotSession {
   return {
     id: session.id,
-    name: "fixture session",
+    name: session.name,
     created_at: FIXTURE_STARTED,
     updated_at: FIXTURE_STARTED,
     model: "fixture-model",
@@ -206,7 +235,7 @@ function sessionBlock(): SnapshotSession {
   };
 }
 
-const FIXTURE_STARTED = new Date().toISOString();
+const FIXTURE_STARTED = nowIso();
 
 /** _message_to_dict: the ADR-057 turn id rides metadata, as on the real bridge.
  * No timestamp is recorded here; "" makes the TUI stamp the row on arrival. */
@@ -249,8 +278,6 @@ function snapshot(): RpcResult<"get_state"> {
   };
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /** Wait for the TUI's approval_response line for `id` (or a cancel). */
 function awaitApproval(id: string): Promise<string> {
   return new Promise((resolve) => approvals.set(id, resolve));
@@ -278,12 +305,26 @@ async function runApprovalStep(step: Extract<TurnStep, { approval: unknown }>): 
   emitEvent("response_chunk", rejected ? "Understood — the tool call was rejected. " : "Tool ran. ");
 }
 
+/** The pending-answer queues the rich step runners wait on (rich-steps.ts). */
+const stepHost: StepHost = {
+  askApproval: () => {
+    approvalSeq += 1;
+    return { id: approvalSeq, decision: awaitApproval(String(approvalSeq)) };
+  },
+  askUser: () => {
+    askUserSeq += 1;
+    const id = askUserSeq;
+    return { id, answer: new Promise((resolve) => questions.set(String(id), resolve)) };
+  },
+};
+
 async function runStep(step: TurnStep): Promise<void> {
   if ("wait" in step) return sleep(step.wait);
   if ("chunk" in step) return emitEvent("response_chunk", step.chunk);
   if ("round" in step) return emitEvent("response_start");
   if ("thinking" in step) return emitThinking(step.thinking);
   if ("approval" in step) return runApprovalStep(step);
+  await runRichStep(step, stepHost, `t${session.turnSeq}`);
 }
 
 let thinkingSeq = 0;
@@ -342,24 +383,52 @@ function notePlan(script: TurnScript, text: string): void {
   if (script.plan && session.mode === "plan") session.plan = { pending: text, revising: false };
 }
 
-async function sendMessage(params: Json): Promise<RpcResult<"send_message">> {
-  const text = String(params.text ?? "").trim();
-  if (!text) throw new Error("message text is required");
-  if (session.plan) session.plan.revising = false;
-  const script = scriptFor(text);
-  const prior = priorUserTurns();
-  if (FRONTEND) return queueRemote(replyText(script, prior), text);
-  const turnId = openTurn(text);
+/** A turn the model endpoint failed: the RPC answers `ok: false` with the
+ * exception's class name, message and recovery hint. */
+class TurnFailure extends Error {
+  readonly errorType: string;
+  readonly hint?: string;
+
+  constructor(fail: NonNullable<TurnScript["fail"]>) {
+    super(fail.message);
+    this.errorType = fail.type;
+    this.hint = fail.hint;
+  }
+}
+
+/** Play a script up to its reply; resolves false when the TUI cancelled it. */
+async function playTurn(script: TurnScript): Promise<boolean> {
+  for (const step of script.preamble ?? []) await runStep(step);
   emitEvent("response_start");
   const finished = await runSteps(script.steps);
-  if (!finished) return { response: "", cancelled: true, turn_id: turnId, state: snapshot() };
-  const reply = replyText(script, prior);
+  // The model call raised: bridge_server.send_message never reaches its
+  // closing cost report, the RPC answers with the error.
+  if (finished && script.fail) throw new TurnFailure(script.fail);
+  emitCost();
+  return finished;
+}
+
+/** The closing reply of a turn that ran to its end. */
+function closeTurn(script: TurnScript, text: string, reply: string, turnId: string): RpcResult<"send_message"> {
   emitEvent("response_chunk", reply);
   session.messages.push({ role: "assistant", content: reply });
   notePlan(script, text);
   const result: RpcResult<"send_message"> = { response: reply, turn_id: turnId, state: snapshot() };
   if (script.citations) result.citations = script.citations;
   return result;
+}
+
+async function sendMessage(params: Json): Promise<RpcResult<"send_message">> {
+  const text = String(params.text ?? "").trim();
+  if (!text) throw new Error("message text is required");
+  if (session.plan) session.plan.revising = false;
+  const script = scriptFor(text);
+  const reply = replyText(script, priorUserTurns());
+  if (FRONTEND) return queueRemote(reply, text);
+  const turnId = openTurn(text);
+  const finished = await playTurn(script);
+  if (!finished) return { response: "", cancelled: true, turn_id: turnId, state: snapshot() };
+  return closeTurn(script, text, reply, turnId);
 }
 
 /** bridge_server._send_remote: the turn rides the server queue to the worker. */
@@ -371,7 +440,7 @@ function queueRemote(reply: string, text: string): RpcResult<"send_message"> {
 /** session_venue_sync: runtime (phase, partial, turn_seq, tool_activity) + snapshot. */
 function venueSync(): RpcResult<"session.venue_sync"> {
   const remote = session.remote;
-  const base = { adopted: false, venue_state: "running", lease_remaining_sec: 3600, turn_seq: session.remoteSeq };
+  const base = { adopted: false, venue_state: venueRowState, lease_remaining_sec: 3600, turn_seq: session.remoteSeq };
   if (!remote) return { ...base, runtime: { phase: "idle", turn_seq: session.remoteSeq }, state: snapshot() };
   remote.polls += 1;
   if (remote.polls < 3) {
@@ -520,16 +589,59 @@ const noServer = (verb: string) => () => {
   throw new Error(`${verb}: UMRS journal unreachable (pty fixture has no backend)`);
 };
 
+const listedId = (i: number): string => `fxsess${String(i).padStart(2, "0")}-0000-0000-0000-000000000000`;
+
+/** Names given by session.rename, by session id. */
+const renamed = new Map<string, string>();
+
+/** The sessions this bridge left by load_session: name and messages, by id. */
+const parked = new Map<string, { name: string; messages: Message[] }>();
+
+/** A listed session never opened here: its name and one canned exchange. */
+function listedSession(id: string): { name: string; messages: Message[] } | undefined {
+  const row = fixtureSessions().find((one) => one.id === id);
+  if (!row) return undefined;
+  const history = `FIXTURE-HISTORY of ${id.slice(0, 8)}`;
+  return { name: String(row.name), messages: [{ role: "user", content: "what was this about?" }, { role: "assistant", content: history }] };
+}
+
+/** load_session (bridge_server.load_session): the session on screen is
+ * parked, the asked one becomes the session; the reply is its snapshot. A
+ * session that is neither parked nor listed is not found. */
+function loadSession(params: Json): RpcResult<"load_session"> {
+  const id = String(params.session_id ?? "");
+  const next = parked.get(id) ?? listedSession(id);
+  if (!next) throw new Error(`session not found: ${id}`);
+  parked.set(session.id, { name: session.name, messages: session.messages });
+  session.id = id;
+  session.name = renamed.get(id) ?? next.name;
+  session.messages = next.messages;
+  return { ...snapshot(), notice: null };
+}
+
+/** session.rename {session_id, name} → the stored name. */
+function renameSession(params: Json): RpcResult<"session.rename"> {
+  const id = String(params.session_id ?? "");
+  const name = String(params.name ?? "").trim();
+  if (name === "") throw new Error("session.rename: the name is empty");
+  renamed.set(id, name);
+  if (id === session.id) session.name = name;
+  const kept = parked.get(id);
+  if (kept) kept.name = name;
+  return { session_id: id, name };
+}
+
 /** R4_PTY_FIXTURE_SESSIONS=<n>: the /sessions listing holds n canned rows
  * (bridge_server list_sessions row shape: store row + sync badge). */
 function fixtureSessions(): Json[] {
   const n = Number(process.env.R4_PTY_FIXTURE_SESSIONS ?? 0);
   return Array.from({ length: Number.isFinite(n) ? n : 0 }, (_, i) => ({
-    id: `fxsess${String(i).padStart(2, "0")}-0000-0000-0000-000000000000`,
-    name: `fixture session ${i} with a deliberately long descriptive name for the pane`,
+    id: listedId(i),
+    name: renamed.get(listedId(i)) ?? `fixture session ${i} with a deliberately long descriptive name for the pane`,
     model: "fixture-model",
     created_at: "2026-10-21T10:00:00",
-    updated_at: `2026-10-21T1${i % 10}:0${i % 6}:00`,
+    // Relative to now, half an hour off the hour: `3h ago` holds still in a golden.
+    updated_at: new Date(Date.now() - (i + 1) * 3 * 3_600_000 - 1_800_000).toISOString(),
     venue: i % 2 ? "frontend" : "local",
     state: i % 3 ? "completed" : "ongoing",
     sync: i % 2 ? "mirrored" : "local-only",
@@ -543,6 +655,8 @@ const FX_EXECUTION_ID = "fxwf-run-0001";
 const FX_WORKFLOW = "fx-pipeline";
 
 function workflowDetail(params: Json): RpcResult<"workflow.detail"> {
+  const rich = richDetail(params);
+  if (rich) return rich;
   const id = String(params.execution_id ?? "");
   if (id !== FX_EXECUTION_ID) throw new Error(`workflow.not_found: execution ${id} not found`);
   return {
@@ -564,6 +678,8 @@ function workflowDetail(params: Json): RpcResult<"workflow.detail"> {
 /** `workflow.package` (UMRS GET /workflows/{name}/package, relayed): a
  * five-step definition with a branch, so the overlay draws a real DAG. */
 function workflowPackage(params: Json): RpcResult<"workflow.package"> {
+  const rich = richPackage(params);
+  if (rich) return rich;
   if (String(params.workflow_name ?? "") !== FX_WORKFLOW) throw new Error("workflow.not_found");
   return {
     workflow_name: FX_WORKFLOW,
@@ -590,7 +706,6 @@ const EMPTY_READS: Record<string, (params: Json) => unknown> = {
   get_session_changes: () => ({ changes: [] }),
   get_session_plan: () => ({ steps: [] }),
   trust_list: (): RpcResult<"trust_list"> => ({ rows: [], count: 0 }),
-  "workflow.list": (): RpcResult<"workflow.list"> => ({ workflows: [], count: 0 }),
   list_sessions: () => ({ sessions: fixtureSessions(), remote_available: false, remote_reason: "", sync_mode: "" }),
   list_skills: () => ({ skills: [] }),
   list_models: () => ({ models: [], current: "fixture-model" }),
@@ -615,6 +730,7 @@ function venueAnswer(params: Json): RpcResult<"session.venue_answer"> {
 
 const HANDLERS: Record<string, (params: Json) => unknown> = {
   ...EMPTY_READS,
+  ...WORK_HANDLERS,
   initialize,
   "session.web_access_get": (): RpcResult<"session.web_access_get"> => ({
     web_access: { ...session.web },
@@ -629,6 +745,8 @@ const HANDLERS: Record<string, (params: Json) => unknown> = {
       }
     : {}),
   send_message: sendMessage,
+  load_session: loadSession,
+  "session.rename": renameSession,
   confirm_plan: confirmPlan,
   dispatch_slash_command: dispatchSlash,
   set_interaction_mode: setInteractionMode,
@@ -638,11 +756,16 @@ const HANDLERS: Record<string, (params: Json) => unknown> = {
   "session.truncate": truncate,
   "session.venue_sync": venueSync,
   "session.venue_answer": venueAnswer,
+  "session.venue_status": venueRowAnswer,
+  "session.venue_pause": venuePause,
+  "session.venue_resume": venueResume,
   "session.queue_remote": noServer("session.queue_remote"),
   "session.queue_append": queueAppend,
   "session.queue_pop": queuePop,
   "session.queue_clear": queueClear,
   set_model: () => snapshot(),
+  // Lane UX-S6a: the pages' reads, only with R4_PTY_FIXTURE_PAGES=1.
+  ...pageHandlers(snapshot),
   shutdown: () => {
     setTimeout(() => process.exit(0), 20);
     return {};
@@ -658,9 +781,16 @@ async function answer(request: Json): Promise<void> {
     const result = await handler((request.params as Json) ?? {});
     emit({ id, ok: true, result });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    emit({ id, ok: false, error: { type: "ValueError", message } });
+    emit({ id, ok: false, error: errorBody(err) });
   }
+}
+
+/** bridge_server._error_response's error object. */
+function errorBody(err: unknown): Json {
+  if (!(err instanceof TurnFailure)) return { type: "ValueError", message: err instanceof Error ? err.message : String(err) };
+  const body: Json = { type: err.errorType, message: err.message };
+  if (err.hint) body.hint = err.hint;
+  return body;
 }
 
 /** Out-of-band lines (no id): approval / ask_user answers and cancels. */
@@ -672,7 +802,15 @@ function handleControl(line: Json): void {
     approvals.delete(key);
     return;
   }
+  const answer = line.ask_user_response as { id?: unknown; answer?: unknown } | undefined;
+  if (answer) return answerQuestion(String(answer.id), answer.answer);
   if (line.cancel_turn) cancelTurn?.();
+}
+
+/** An ask_user answer; a dismissed card sends null, read as an empty answer. */
+function answerQuestion(key: string, answer: unknown): void {
+  questions.get(key)?.(typeof answer === "string" ? answer : "");
+  questions.delete(key);
 }
 
 /** R4_PTY_FIXTURE_LOG=<file>: append every line the TUI sends (debugging aid). */
@@ -690,6 +828,7 @@ function onLine(raw: string): void {
   } catch {
     return;
   }
+  noteInbound(line);
   if (line.id !== undefined && line.method) void answer(line);
   else handleControl(line);
 }

@@ -1,0 +1,24 @@
+ fixture session                                                            idle
+ RUNNING (1)
+ ▌ ▶ teamup fx-residual-t… ◦ 0/3 queued                 this session          #s
+     ⤷ pm                  ◦ plan the residual study
+     ⤷ se                  ◦ watch the fit job
+     ⤷ pg                  ◦ write the per-station fit
+     ⤷ cd                  ◦ lint the fit module
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ › type to filter
+ fixture-model · chat · ctx 0%       enter open · . actions · esc close · ? help

@@ -25,6 +25,7 @@ from r4_contracts.context_pack import render_pack
 from r4_contracts.models import RETRIEVAL_PROFILES
 from r4_contracts.retrieval import RetrievalSufficiency, RetrievedPassage, RetrieveResult
 
+from r4.companion import context as context_module
 from r4.companion import context_budget
 from r4.companion.agent import COMPANION_SYSTEM_PROMPT
 from r4.companion.context_budget import RAG_BUDGET_SHARE, retrieval_profile
@@ -193,9 +194,14 @@ def test_the_pack_is_counted_as_user_tokens(session):
     assert counted[0] > session.context.estimate_tokens(QUESTION) * 10
 
 
-def test_an_oversized_pack_shrinks_until_the_payload_fits(session):
+def test_an_oversized_pack_shrinks_until_the_payload_fits(session, monkeypatch):
     one, _ = render_pack(QUESTION, _passages()[:1], label="S", start=1, max_tokens=None)
     estimate = session.context.estimate_tokens
+    # The reserve scales with the budget (hunt #23, 2026-11-23); this scenario
+    # keeps the fixed 4,096 reserve it was written for.
+    monkeypatch.setattr(
+        context_module, "reply_reserve_tokens", lambda _budget, configured: configured
+    )
     reserve = session.context.response_reserve_tokens
     # Room for the system prompt, the reserve and a one-passage pack only.
     session.context.max_context_tokens = (

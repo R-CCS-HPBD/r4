@@ -46,6 +46,11 @@ GW_AUTH_EXCEPTIONS: dict[str, str] = {
     # this exemption cannot silently grow into an unauthenticated proxy.
     "= /gw/knowledge/k2": "none",
     "= /gw/knowledge/ingest": "none",
+    # Workstation inference relay (ADR-062 amendment 2, S-D37-3, 2026-11-27):
+    # the credential is the kind=workstation lease token, which umrs-infer
+    # checks on every request; minting one (/gw/infer/leases) needs
+    # auth_request like every other family.
+    "/gw/infer/": "none",
 }
 
 # a71d2ed4: the legacy /gw/knowledge/k2/* 308 needs a REGEX location because
@@ -96,6 +101,9 @@ GW_PREFIX_EXCEPTIONS: dict[str, dict[str, str | None]] = {
         "rewrite_target": "/umrs/workflows/$1",
         "proxy_pass": "http://umrs",
     },
+    # S-D37-3: the relay lands on umrs-infer's workstation route /w/ only;
+    # its sandbox route /s/ is never reachable from the edge.
+    "/gw/infer/": {"rewrite_target": "/w/$1", "proxy_pass": "http://umrs_infer"},
 }
 
 # S6 lane publication: one regex allowlist block per lane, sourced from
@@ -112,7 +120,7 @@ LANE_GUARDS: set[str] = {"/gw/v1/", "/gw/v1beta/"}
 DYNAMIC_PROXY_PASS: dict[str, str] = {}
 
 # SSE lanes (long-lived streams; buffering + cache must stay off).
-SSE_LANES: set[str] = {"/gw/llm/", "/gw/chat/", "/gw/companion/"}
+SSE_LANES: set[str] = {"/gw/llm/", "/gw/chat/", "/gw/companion/", "/gw/infer/"}
 
 # Internal locations must never answer external requests or run the auth
 # sidecar (they exist only as X-Accel/presigned targets).
@@ -306,6 +314,21 @@ def test_sse_lanes_unbuffered_and_uncached():
 
 
 # ── premise: the m1 companion fold-in is live on the edge ──────────────────
+
+
+def test_infer_relay_reaches_only_the_workstation_route():
+    """S-D37-3: /gw/infer/ is lease-authenticated by umrs-infer, so the edge
+    must pin it to the workstation route (/w/), carry no caller identity,
+    and keep lease minting behind auth_request."""
+    blocks = _gw_blocks()
+    relay = blocks["/gw/infer/"]
+    assert _rewrite_target(relay) == "/w/$1"
+    assert _proxy_pass_values(relay) == ["http://umrs_infer"]
+    for header in ("X-Forwarded-For", "X-Real-IP", "X-User-ID", "X-Verified-HMAC", "Cookie"):
+        assert f'proxy_set_header {header} "";' in relay, f"relay forwards {header}"
+    assert "error_page 502 504 = @infer_relay_unavailable;" in relay
+    for name in ("= /gw/infer/leases", "/gw/infer/leases/"):
+        assert _auth_mode_of(blocks[name]) == "required", f"{name} lost auth_request"
 
 
 def test_companion_fold_in_present():

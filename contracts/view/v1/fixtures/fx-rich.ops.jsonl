@@ -1,0 +1,66 @@
+{"v":1,"sid":"fx-frozen","seq":1,"at":1795478400000,"op":"session.snapshot","session":{"id":"fx-frozen","project":"","venue":"local","title":"fixture session","model":"fixture-model","mode":"chat","ctxPct":0,"state":"idle","detail":"full"},"turns":[],"tasks":[],"asks":[],"artifacts":[]}
+{"v":1,"sid":"fx-frozen","seq":2,"at":1795478400000,"op":"turn.open","turn":{"id":"t1","user":"fx rich"}}
+{"v":1,"sid":"fx-frozen","seq":3,"at":1795478400000,"op":"session.patch","patch":{"state":"working"}}
+{"v":1,"sid":"fx-frozen","seq":4,"at":1795478400000,"op":"block.add","block":{"id":"t1:b1","turnId":"t1","kind":"context","state":"ok","summary":"3 passages"}}
+{"v":1,"sid":"fx-frozen","seq":5,"at":1795478400000,"op":"block.patch","blockId":"t1:b1","patch":{"summary":"3 passages · skills code, residual-report · 31/125 tools","body":"125 tool schemas in request (~18.9k tokens), 31 callable (family)"}}
+{"v":1,"sid":"fx-frozen","seq":6,"at":1795478400000,"op":"block.add","block":{"id":"t1:b2","turnId":"t1","kind":"thinking","body":"The picks come first; "}}
+{"v":1,"sid":"fx-frozen","seq":7,"at":1795478400150,"op":"block.patch","blockId":"t1:b2","append":"then one fit per station. "}
+{"v":1,"sid":"fx-frozen","seq":8,"at":1795478400150,"op":"block.close","blockId":"t1:b2","state":"ok"}
+{"v":1,"sid":"fx-frozen","seq":9,"at":1795478400150,"op":"block.add","block":{"id":"t1:b3","turnId":"t1","kind":"text","body":"I will read the picks, then fit per station. "}}
+{"v":1,"sid":"fx-frozen","seq":10,"at":1795478400150,"op":"block.close","blockId":"t1:b3","state":"ok"}
+{"v":1,"sid":"fx-frozen","seq":11,"at":1795478400150,"op":"block.add","block":{"id":"t1:tool:call_fx_01","turnId":"t1","kind":"tool","tool":{"name":"file_read","primaryArg":"data/picks.csv"}}}
+{"v":1,"sid":"fx-frozen","seq":12,"at":1795478400150,"op":"session.patch","patch":{"ctxPct":7}}
+{"v":1,"sid":"fx-frozen","seq":13,"at":1795478400270,"op":"block.close","blockId":"t1:tool:call_fx_01","state":"ok","patch":{"tool":{"name":"file_read","primaryArg":"data/picks.csv","resultSize":"40 lines"},"body":"station,phase,residual_s\nST01,P,-0.3\nST02,P,-0.2\nST03,P,-0.1\nST04,P,0\nST05,P,0.1\nST06,P,0.2\nST07,P,0.3\nST08,P,-0.3\nST09,P,-0.2\nST10,P,-0.1\nST11,P,0\nST12,P,0.1\nST13,P,0.2\nST14,P,0.3\nST15,P,-0.3\nST16,P,-0.2\nST17,P,-0.1\nST18,P,0\nST19,P,0.1\nST20,P,0.2\nST21,P,0.3\nST22,P,-0.3\nST23,P,-0.2\nST24,P,-0.1\nST25,P,0\nST26,P,0.1\nST27,P,0.2\nST28,P,0.3\nST29,P,-0.3\nST30,P,-0.2\nST31,P,-0.1\nST32,P,0\nST33,P,0.1\nST34,P,0.2\nST35,P,0.3\nST36,P,-0.3\nST37,P,-0.2\nST38,P,-0.1\nST39,P,0"}}
+{"v":1,"sid":"fx-frozen","seq":14,"at":1795478400270,"op":"block.add","block":{"id":"t1:tool:call_fx_02","turnId":"t1","kind":"tool","tool":{"name":"file_read","primaryArg":"data/stations.csv"}}}
+{"v":1,"sid":"fx-frozen","seq":15,"at":1795478400350,"op":"block.close","blockId":"t1:tool:call_fx_02","state":"ok","patch":{"tool":{"name":"file_read","primaryArg":"data/stations.csv","resultSize":"3 lines"},"body":"station,lat,lon\nST01,35.1,139.2\nST02,35.4,139.9"}}
+{"v":1,"sid":"fx-frozen","seq":16,"at":1795478400350,"op":"block.add","block":{"id":"t1:tool:call_fx_03","turnId":"t1","kind":"tool","tool":{"name":"grep_search","primaryArg":""}}}
+{"v":1,"sid":"fx-frozen","seq":17,"at":1795478400350,"op":"block.patch","blockId":"t1:tool:call_fx_03","patch":{"tool":{"name":"grep_search","primaryArg":"residual"}}}
+{"v":1,"sid":"fx-frozen","seq":18,"at":1795478400440,"op":"block.close","blockId":"t1:tool:call_fx_03","state":"ok","patch":{"tool":{"name":"grep_search","primaryArg":"residual","resultSize":"2 lines"},"body":"src/fit.py:12:def residuals(picks):\nsrc/fit.py:31:    return residuals(picks)"}}
+{"v":1,"sid":"fx-frozen","seq":19,"at":1795478400440,"op":"block.add","block":{"id":"t1:tool:call_fx_04","turnId":"t1","kind":"tool","tool":{"name":"list_dir","primaryArg":"fit_out"}}}
+{"v":1,"sid":"fx-frozen","seq":20,"at":1795478400480,"op":"block.close","blockId":"t1:tool:call_fx_04","state":"ok","patch":{"tool":{"name":"list_dir","primaryArg":"fit_out","resultSize":"2 lines"},"body":"residuals.png\nreport.md"}}
+{"v":1,"sid":"fx-frozen","seq":21,"at":1795478400480,"op":"block.add","block":{"id":"t1:tool:call_fx_05","turnId":"t1","kind":"tool","tool":{"name":"glob_search","primaryArg":""}}}
+{"v":1,"sid":"fx-frozen","seq":22,"at":1795478400480,"op":"block.patch","blockId":"t1:tool:call_fx_05","patch":{"tool":{"name":"glob_search","primaryArg":"**/*.py"}}}
+{"v":1,"sid":"fx-frozen","seq":23,"at":1795478400540,"op":"block.close","blockId":"t1:tool:call_fx_05","state":"ok","patch":{"tool":{"name":"glob_search","primaryArg":"**/*.py","resultSize":"3 lines"},"body":"src/fit.py\nsrc/io.py\ntests/test_fit.py"}}
+{"v":1,"sid":"fx-frozen","seq":24,"at":1795478400540,"op":"block.add","block":{"id":"t1:b4","turnId":"t1","kind":"text","body":"The reads are in. Fetching the reference model. "}}
+{"v":1,"sid":"fx-frozen","seq":25,"at":1795478400540,"op":"block.close","blockId":"t1:b4","state":"ok"}
+{"v":1,"sid":"fx-frozen","seq":26,"at":1795478400540,"op":"block.add","block":{"id":"t1:tool:call_fx_06","turnId":"t1","kind":"tool","tool":{"name":"web_fetch","primaryArg":""}}}
+{"v":1,"sid":"fx-frozen","seq":27,"at":1795478400540,"op":"session.patch","patch":{"ctxPct":8}}
+{"v":1,"sid":"fx-frozen","seq":28,"at":1795478400540,"op":"block.patch","blockId":"t1:tool:call_fx_06","patch":{"tool":{"name":"web_fetch","primaryArg":"https://example.org/ak135.json"}}}
+{"v":1,"sid":"fx-frozen","seq":29,"at":1795478400540,"op":"block.close","blockId":"t1:tool:call_fx_06","state":"blocked","patch":{"summary":"blocked by policy","error":{"kind":"policy"}}}
+{"v":1,"sid":"fx-frozen","seq":30,"at":1795478400540,"op":"block.add","block":{"id":"t1:tool:call_fx_07","turnId":"t1","kind":"tool","tool":{"name":"python_exec","primaryArg":"import fit"}}}
+{"v":1,"sid":"fx-frozen","seq":31,"at":1795478400740,"op":"block.close","blockId":"t1:tool:call_fx_07","state":"failed","patch":{"summary":"timeout after 120s","body":"Error executing python_exec: timeout after 120s\n[tool_contract:execution_error for 'python_exec' case] Tool execution failed. Do not loop on the exact same call — vary the arguments once if the error suggests a fix, otherwise continue from the information you already have.","error":{"kind":"tool"}}}
+{"v":1,"sid":"fx-frozen","seq":32,"at":1795478400740,"op":"block.add","block":{"id":"t1:tool:call_fx_08","turnId":"t1","kind":"tool","tool":{"name":"shell_exec","primaryArg":"python src/fit.py --station all"}}}
+{"v":1,"sid":"fx-frozen","seq":33,"at":1795478400740,"op":"ask.open","ask":{"id":"approval:1","kind":"approval","prompt":"Run shell command: python src/fit.py --station all","options":[{"id":"once","label":"Yes, once"},{"id":"always","label":"Yes, always for shell_exec this session"},{"id":"reject","label":"No"}],"allowNote":false,"preview":"python src/fit.py --station all","blockId":"t1:tool:call_fx_08"}}
+{"v":1,"sid":"fx-frozen","seq":34,"at":1795478400740,"op":"block.patch","blockId":"t1:tool:call_fx_08","patch":{"state":"waiting","ref":{"askId":"approval:1"}}}
+{"v":1,"sid":"fx-frozen","seq":35,"at":1795478400740,"op":"session.patch","patch":{"state":"needs_you"}}
+{"v":1,"sid":"fx-frozen","seq":36,"at":1795478400740,"op":"ask.resolve","askId":"approval:1","answer":"once"}
+{"v":1,"sid":"fx-frozen","seq":37,"at":1795478400740,"op":"block.patch","blockId":"t1:tool:call_fx_08","patch":{"state":"running"}}
+{"v":1,"sid":"fx-frozen","seq":38,"at":1795478400740,"op":"session.patch","patch":{"state":"working"}}
+{"v":1,"sid":"fx-frozen","seq":39,"at":1795478401540,"op":"block.close","blockId":"t1:tool:call_fx_08","state":"ok","patch":{"tool":{"name":"shell_exec","primaryArg":"python src/fit.py --station all","resultSize":"2 lines"},"body":"fit ok: 39 stations, rms 0.21 s\nwrote fit_out/residuals.png"}}
+{"v":1,"sid":"fx-frozen","seq":40,"at":1795478401540,"op":"block.add","block":{"id":"t1:ask5","turnId":"t1","kind":"ask","state":"waiting","summary":"Which velocity model?","ref":{"askId":"question:1"}}}
+{"v":1,"sid":"fx-frozen","seq":41,"at":1795478401540,"op":"ask.open","ask":{"id":"question:1","kind":"question","prompt":"Which velocity model?","options":[{"id":"1-D ak135","label":"1-D ak135"},{"id":"3-D local","label":"3-D local"}],"allowNote":false,"blockId":"t1:ask5"}}
+{"v":1,"sid":"fx-frozen","seq":42,"at":1795478401540,"op":"session.patch","patch":{"state":"needs_you"}}
+{"v":1,"sid":"fx-frozen","seq":43,"at":1795478401540,"op":"ask.resolve","askId":"question:1","answer":"1-D ak135"}
+{"v":1,"sid":"fx-frozen","seq":44,"at":1795478401540,"op":"block.close","blockId":"t1:ask5","state":"ok","patch":{"body":"1-D ak135"}}
+{"v":1,"sid":"fx-frozen","seq":45,"at":1795478401540,"op":"session.patch","patch":{"state":"working"}}
+{"v":1,"sid":"fx-frozen","seq":46,"at":1795478401540,"op":"block.add","block":{"id":"t1:b6","turnId":"t1","kind":"text","body":"A reviewer checks the residuals while I write the report. "}}
+{"v":1,"sid":"fx-frozen","seq":47,"at":1795478401540,"op":"block.close","blockId":"t1:b6","state":"ok"}
+{"v":1,"sid":"fx-frozen","seq":48,"at":1795478401540,"op":"session.patch","patch":{"ctxPct":9}}
+{"v":1,"sid":"fx-frozen","seq":49,"at":1795478401540,"op":"task.upsert","task":{"id":"fxagent00001","kind":"agent","title":"check the fit residuals","state":"running","startedAt":1795478401540,"steerable":false}}
+{"v":1,"sid":"fx-frozen","seq":50,"at":1795478401540,"op":"block.add","block":{"id":"t1:task:fxagent00001","turnId":"t1","kind":"task","summary":"check the fit residuals","ref":{"taskId":"fxagent00001"}}}
+{"v":1,"sid":"fx-frozen","seq":51,"at":1795478401570,"op":"block.add","block":{"id":"t1:tool:call_fx_11","turnId":"t1","kind":"tool","tool":{"name":"file_write","primaryArg":"fit_out/report.md"}}}
+{"v":1,"sid":"fx-frozen","seq":52,"at":1795478401640,"op":"block.close","blockId":"t1:tool:call_fx_11","state":"ok","patch":{"tool":{"name":"file_write","primaryArg":"fit_out/report.md","resultSize":"33 chars"},"body":"Wrote fit_out/report.md (3 lines)"}}
+{"v":1,"sid":"fx-frozen","seq":53,"at":1795478401640,"op":"artifact.add","artifact":{"id":"file:fit_out/report.md","kind":"file","title":"fit_out/report.md","ref":"fit_out/report.md","producedBy":{"turnId":"t1"}}}
+{"v":1,"sid":"fx-frozen","seq":54,"at":1795478401940,"op":"task.upsert","task":{"id":"fxagent00001","kind":"agent","state":"done","endedAt":1795478442540,"activity":"residuals look gaussian"}}
+{"v":1,"sid":"fx-frozen","seq":55,"at":1795478401940,"op":"block.close","blockId":"t1:task:fxagent00001","state":"ok","patch":{"body":"residuals look gaussian"}}
+{"v":1,"sid":"fx-frozen","seq":56,"at":1795478401940,"op":"session.patch","patch":{"ctxPct":10}}
+{"v":1,"sid":"fx-frozen","seq":57,"at":1795478401940,"op":"block.add","block":{"id":"t1:b7","turnId":"t1","kind":"text","body":"RICH-TURN-DONE\n\n## Residual fit\n\nThe fit ran on **39 stations** with the `ak135` model [S1].\n\n| station | rms (s) |\n|---|---|\n| ST01 | 0.18 |\n| ST02 | 0.24 |\n\n- figure: `fit_out/residuals.png`\n- report: `fit_out/report.md`"}}
+{"v":1,"sid":"fx-frozen","seq":58,"at":1795478401940,"op":"artifact.add","artifact":{"id":"cite:fx-artifact-ak135","kind":"citation","title":"ak135 travel-time tables","ref":"S1","producedBy":{"turnId":"t1"}}}
+{"v":1,"sid":"fx-frozen","seq":59,"at":1795478401940,"op":"turn.close","turnId":"t1","status":"done","usage":{"tokIn":45150,"tokOut":0,"cost":0.0169,"cited":1}}
+{"v":1,"sid":"fx-frozen","seq":60,"at":1795478401940,"op":"session.patch","patch":{"state":"idle"}}
+{"v":1,"sid":"fx-frozen","seq":61,"at":1795478401940,"op":"turn.open","turn":{"id":"fx-child-0001:t1","user":"check the fit residuals","taskId":"fxagent00001"}}
+{"v":1,"sid":"fx-frozen","seq":62,"at":1795478401940,"op":"block.add","block":{"id":"fx-child-0001:t1:tool:call_fxc_01","turnId":"fx-child-0001:t1","kind":"tool","tool":{"name":"file_read","primaryArg":"fit_out/residuals.csv"}}}
+{"v":1,"sid":"fx-frozen","seq":63,"at":1795478401940,"op":"block.close","blockId":"fx-child-0001:t1:tool:call_fxc_01","state":"ok","patch":{"tool":{"name":"file_read","primaryArg":"fit_out/residuals.csv","resultSize":"2 lines"},"body":"station,residual_s\nST01,0.18"}}
+{"v":1,"sid":"fx-frozen","seq":64,"at":1795478401940,"op":"block.add","block":{"id":"fx-child-0001:t1:b1","turnId":"fx-child-0001:t1","kind":"text","body":"residuals look gaussian"}}
+{"v":1,"sid":"fx-frozen","seq":65,"at":1795478401940,"op":"block.close","blockId":"fx-child-0001:t1:b1","state":"ok"}
+{"v":1,"sid":"fx-frozen","seq":66,"at":1795478401940,"op":"turn.close","turnId":"fx-child-0001:t1","status":"done"}

@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="20. User &amp; Access Management · R4 + UMRS documentation manual"><title>20. User &amp; Access Management · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" aria-current="page" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">20. User &amp; Access Management</span></nav><div class="source-note"><a href="../../docs/user-manual/20-user-management.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/20-user-management.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>20. User &amp; Access Management</h1><p>This chapter covers user enrollment, token management, Slurm account binding, and project membership.</p>
+<blockquote>
+<p><strong>New to user onboarding?</strong> See <a href="../start/onboarding.html">Chapter 0 — Account Creation &amp; Onboarding</a> for the step-by-step walkthrough that combines admin and user instructions in one place.</p>
+</blockquote>
+<h2 id="admin-cli">Admin CLI</h2>
+<p>All administrative tasks use <code>umrs-server admin</code> on the UMRS host:</p>
+<pre><code class="language-bash">umrs-server admin --help
+</code></pre>
+<h2 id="user-lifecycle">User Lifecycle</h2>
+<h3 id="add-a-user">Add a User</h3>
+<pre><code class="language-bash"># Basic user creation
+umrs-server admin user add alice --project team-alpha
+
+# Create user with immediate token
+umrs-server admin user add alice --project team-alpha --issue-token
+
+# Create with specific role
+umrs-server admin user add alice --project team-alpha --role admin
+</code></pre>
+<h3 id="list-users">List Users</h3>
+<pre><code class="language-bash">umrs-server admin user list
+umrs-server admin user show alice
+</code></pre>
+<h3 id="disable-enable-delete">Disable / Enable / Delete</h3>
+<pre><code class="language-bash">umrs-server admin user disable alice
+umrs-server admin user enable alice
+umrs-server admin user delete alice
+</code></pre>
+<p><strong>Disabling ends what the account holds (2026-10-22, RS-0 S-2).</strong>
+<code>disable</code>, <code>delete</code> (soft, <code>--purge</code>, <code>--deprovision</code>) end the account's work on
+this site, as one audited event (<code>audit_events.event = 'account.cascade'</code>):</p>
+<ul>
+<li>every lease the user holds on this site is revoked; the inference proxy and
+the venue rail refuse it at once;</li>
+<li>the user's remote sessions end at their next status check (about 5 s), through
+the revoked lease;</li>
+<li>the user's planned, queued and running jobs on this site are cancelled
+(durable cancel; a running Slurm job is not killed);</li>
+<li>the user's CURVE/ZMQ sessions end at the server's next keystore sweep (60 s);</li>
+<li>the user's tokens stop working at the gateway within 30 s
+(<code>GATEWAY_MEMBERSHIP_CACHE_TTL_SEC</code>), admin tokens included: every request
+gets 403 with the code <code>account_disabled</code>. This needs
+<code>GATEWAY_PROJECT_MEMBERSHIP=live</code> (the deploy default) or <code>enforce</code>; under
+<code>token</code> the gateway looks nothing up, and a token works until it expires.
+A disabled admin's JWT is also refused by the UMRS admin routes
+(<code>umrs-server admin endpoint|session</code>). <code>enable</code> restores both within the
+same 30 s. An account that signs in through the IdP is matched by its
+<code>oidc_subject</code>, and a disable holds while the <code>users</code> table is unreachable
+(the JSON record is read first). <em>(2026-10-23, ADR-097 Amendment D-8.)</em></li>
+</ul>
+<p>The command prints what it ended. It needs the site database (the same
+<code>DATABASE_URL</code> / <code>DB_*</code> / <code>POSTGRES_*</code> environment the server uses, so run it
+in the server container). Without one it says so, and the server's account
+sweep (below) does the same within a minute.</p>
+<p>The site's only enabled admin cannot be disabled or deleted: make another
+account admin first (<code>set-role &lt;name&gt; admin</code>).</p>
+<p><strong>Account sweep.</strong> Every UMRS server re-checks, every
+<code>UMRS_ACCOUNT_SWEEP_SEC</code> seconds (default 30, at most 60), the owners of the
+live leases on its site: a disabled account gets the cascade above. Under
+<code>UMRS_PROJECT_MEMBERSHIP=enforce</code> (set it together with the gateway's
+<code>GATEWAY_PROJECT_MEMBERSHIP=enforce</code>), a lease in a project the owner is no
+longer a member of gets the project-scoped cascade too; admin and service
+accounts are never swept out of a project. <code>UMRS_ACCOUNT_SWEEP_ENABLED=false</code>
+turns the sweep off.</p>
+<h3 id="set-roles">Set Roles</h3>
+<pre><code class="language-bash">umrs-server admin user set-role alice admin
+umrs-server admin user set-role alice user
+</code></pre>
+<h2 id="token-management">Token Management</h2>
+<h3 id="generate-admin-token">Generate Admin Token</h3>
+<p>For UMRS direct access (umrs):</p>
+<pre><code class="language-bash">umrs-server admin token generate
+</code></pre>
+<h3 id="generate-jwt">Generate JWT</h3>
+<p>For Gateway/r4 authentication:</p>
+<pre><code class="language-bash">umrs-server admin token generate-jwt \
+  --user alice \
+  --project team-alpha \
+  --days 30
+</code></pre>
+<p>Output shows <code>sub</code>, <code>project_id</code>, <code>roles</code>, <code>gateway</code> and <code>expires</code> — verify before distributing.</p>
+<p><strong>Gateway URL in the token (2026-10-03).</strong> Both <code>token generate-jwt</code> and
+<code>user add --issue-token</code> embed the public gateway URL as the <code>gateway_url</code>
+claim: <code>--gateway-url URL</code> when given, else <code>UMRS_PUBLIC_GATEWAY_URL</code>, which
+your deployment sets in each site's server container (e.g.
+<code>https://data0.ai.r-ccs.riken.jp/rccs</code>). Mint inside the site's container —
+<code>podman exec &lt;server-container&gt; umrs-server admin token generate-jwt ...</code> — and
+the user needs only <code>r4 auth login --api-key TOKEN</code>; the printed login line
+says so. <code>--no-gateway-url</code> leaves the claim out; the login line then carries
+<code>--gateway-url https://HOST/SITE</code> for you to fill in. One URL rule holds for
+<code>--gateway-url</code>, <code>UMRS_PUBLIC_GATEWAY_URL</code> and the deployment's <code>.env</code> line:
+<code>http(s)://HOST[:PORT][/PATH]</code> from letters, digits and <code>. _ ~ / -</code> only (no
+user:password, query, fragment, space or shell character), trailing slash
+dropped. An explicit <code>--gateway-url</code> outside it, or the literal example
+<code>https://HOST/SITE</code>, exits 2 before anything is created; an env value outside
+it is ignored with a warning. <code>user add</code> without <code>--issue-token</code> prints the
+<code>generate-jwt</code> command that mints the same token (<code>--projects P1 P2</code> for
+several projects, <code>--profile</code> forwarded), every value shell-quoted.</p>
+<h3 id="list-and-revoke-tokens">List and Revoke Tokens</h3>
+<pre><code class="language-bash">umrs-server admin token list
+umrs-server admin token revoke &lt;token-id&gt;
+</code></pre>
+<h2 id="slurm-account-binding">Slurm Account Binding</h2>
+<p>Every user who provisions endpoints needs a Slurm account:</p>
+<pre><code class="language-bash"># Set user's Slurm account
+umrs-server admin user set-slurm-account alice my-slurm-project
+
+# List available Slurm accounts
+umrs-server admin slurm accounts
+</code></pre>
+<blockquote>
+<p><strong>Important:</strong> Users cannot provision endpoints without a configured Slurm account. The Gateway forwards <code>X-User-ID</code> to UMRS, which resolves the user's account and passes <code>--account=</code> to sbatch.</p>
+</blockquote>
+<blockquote>
+<p><strong>Note (2026-11-08):</strong> the Slurm account is <em>attribution</em> (which allocation is charged). It does not choose the login a job runs under. That is now declared per site in <code>scheduler.hpc_access</code> (<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a> D-1, D-2), and the older per-user SSH delegation (<code>slurm_delegation: per_user_ssh</code>) is retired. There is no fallback from one login to another: work that cannot run under the site's declared identity is refused with an <code>hpcaccess.*</code> code. On a site whose login belongs to the operator, user work (staged steps, <code>hpc_script</code>, cluster loops) runs only for admins and listed projects:</p>
+<pre><code class="language-yaml">scheduler:
+  hpc_access:
+    modes_allowed: [service_account]
+    default_mode: service_account
+    service_account:
+      login: &lt;operator-account&gt;     # must equal extra.ssh_user
+      personal: true
+      consent_ref: &quot;&quot;               # empty = interim
+      allowed_projects: [&lt;project&gt;] # empty list = admins only
+</code></pre>
+<p>Registering your own HPC account, and what UMRS can and cannot do with it: <a href="../research/hpc-accounts.html">chapter 31</a>.</p>
+</blockquote>
+<h2 id="project-membership">Project Membership</h2>
+<pre><code class="language-bash"># Add user to a project
+umrs-server admin user add-to-project alice team-beta
+
+# Remove from project
+umrs-server admin user remove-from-project alice team-beta
+</code></pre>
+<p><strong>No new token needed (2026-10-22).</strong>
+The gateway checks the project of each request against the user's <em>live</em>
+memberships: the projects in this record plus the projects the user owns.
+A change takes effect within 30 s (<code>GATEWAY_MEMBERSHIP_CACHE_TTL_SEC</code>), with
+no new token. The user's next <code>r4 auth login</code> lists the new project, and
+<code>r4 project switch &lt;id&gt;</code> acts in it.</p>
+<p>The setting is <code>GATEWAY_PROJECT_MEMBERSHIP</code> on the gateway sidecar:</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>token</code></td>
+<td>The old behaviour: only the token's project. No lookup, so a disabled account's token works until it expires.</td>
+</tr>
+<tr>
+<td><code>live</code></td>
+<td>The deploy default. Any live membership may be selected.</td>
+</tr>
+<tr>
+<td><code>enforce</code></td>
+<td>The token's own project must also be a live membership.</td>
+</tr>
+</tbody>
+</table>
+<p>Under <code>live</code>, a removed user keeps only the token's own project until the
+token expires. Under <code>enforce</code>, removal takes effect at once.</p>
+<p><strong>Removal ends the user's work in that project (2026-10-22, RS-0 S-2).</strong>
+<code>remove-from-project</code> revokes the user's leases in that project, ends their
+remote sessions there and cancels their jobs there, as one audited event. The
+user's other projects are untouched. Nothing is ended when the user still has
+access to the project: an admin or service account, or the project's owner.</p>
+<p><em>Correction (2026-10-22):</em> before RS-0 the admin CLI wrote only the user's JSON
+file, while the server reads the <code>users</code> row first, so a disable or a
+membership change made with the CLI reached the server only at its next
+restart (not within 30 s). The CLI now writes the row too.
+<code>UMRS_ADMIN_CLI_DB=off</code> restores the JSON-only behaviour.</p>
+<p>Refusals reach the client as JSON 403s:</p>
+<ul>
+<li><code>project_not_member</code>: the requested project is not one of the user's memberships.</li>
+<li><code>project_membership_revoked</code>: <code>enforce</code> only; the token's own project is no longer a membership.</li>
+</ul>
+<p>When UMRS cannot be asked, the client gets a 503 <code>membership_unavailable</code>.</p>
+<p><strong>The ZMQ rail (2026-10-22, ADR-097 Amendment D-7).</strong> r4's DIRECT and
+HPC_LOCAL modes send commands over ZMQ, not through the gateway. UMRS
+applies the same rule there, at its command dispatcher. The setting is
+<code>UMRS_ZMQ_PROJECT_MEMBERSHIP</code> on the UMRS server, with the same three values.
+Its default is <code>live</code>. The session's token projects stand in for the
+token's project. The refusals are JSON error replies with the same codes.
+Admins act in any project.</p>
+<h2 id="circles-2026-10-05-supersedes-the-2026-10-03-groups">Circles (2026-10-05 — supersedes the 2026-10-03 groups)</h2>
+<p>Circles are <strong>project-scoped</strong> cells — the boundary that keeps the
+contexts of works apart inside one project and the smallest addressable
+sharing audience (<code>circle:&lt;project&gt;/&lt;id&gt;</code>) in the access lists of
+shareable resources (endpoints, knowledge graphs, scientific catalogs,
+workflows, buckets, RAG corpora — see §06, §09, §13). Superseded
+<code>group:&lt;id&gt;</code> entries admit no one and are rejected on writes.</p>
+<pre><code class="language-bash">r4 circle enter proj-a                      # join a project: your personal cell
+r4 circle mine                              # my circles + derived project list
+r4 circle list proj-a                       # circles of one project
+r4 circle create proj-a team-x              # named cell (needs affiliation)
+r4 circle members proj-a team-x
+r4 circle member-add proj-a team-x bob      # owner / circle-admin / project-owner / admin
+r4 circle member-add proj-a team-x cleo --role admin
+r4 circle member-remove proj-a team-x bob
+r4 circle retire proj-a team-x              # owner-or-admin tombstone
+</code></pre>
+<p>The same reads and roster writes ride the console: <code>/circles [project]</code>
+lists, <code>/circles &lt;project&gt; &lt;id&gt;</code> (or <code>/circles members &lt;p&gt; &lt;id&gt;</code>) shows a
+circle's accounts, and <code>/circles enter|create|add|remove …</code> mints cells and
+moves accounts in and out (2026-10-19; retire stays CLI-only).</p>
+<p>Rules of the model (enforced by UMRS at <code>/umrs/circles</code>):</p>
+<ul>
+<li><strong>Personal cell</strong>: <code>circle_id == your user id</code> is your private context
+in that project — creating it IS entering the project (casual, any
+verified user). It never gains other members.</li>
+<li><strong>Roster ladder</strong> (four-rung, ADR-086 amended 2026-10-19): the circle
+owner, any <code>role=admin</code> member, the containing <strong>project's owner</strong>, or a
+platform admin adds/removes members; retire stays
+circle-owner-or-platform-admin — the project-owner rung covers the
+roster only, never lifecycle. Membership is presence-only (no expiry,
+no nesting, no cap).</li>
+<li><strong>Multi-membership</strong>: a user joins any number of circles — every
+membership counts when an access entry <code>circle:&lt;proj&gt;/&lt;id&gt;</code> is checked.</li>
+<li><strong>Retire is a tombstone, not a delete</strong>: retired circles stop resolving
+immediately — every access list that named the circle silently stops
+admitting (the row is kept for audit). Retired circles cannot grow.</li>
+<li>Propagation is live: membership changes take effect at the next access
+decision (at worst a minute on the LLM routing cache); no converge.</li>
+<li>Only an <strong>admin</strong> creates a circle for another user (<code>--for-user</code>).</li>
+</ul>
+<h2 id="user-configuration-template">User Configuration Template</h2>
+<p>Generate a config template for new users:</p>
+<pre><code class="language-bash">umrs-server admin user config-template alice
+</code></pre>
+<p>This outputs the configuration the user needs to save.</p>
+<h2 id="user-onboarding-flow">User Onboarding Flow</h2>
+<h3 id="admin-side">Admin Side</h3>
+<pre><code class="language-bash"># USERNAME, PROJECT_ID, ACCOUNT: your values
+# 1. Create user
+umrs-server admin user add USERNAME --project PROJECT_ID
+
+# 2. Set Slurm account (HPC deployments)
+umrs-server admin user set-slurm-account USERNAME ACCOUNT
+
+# 3. Generate token (embeds the site's gateway URL when run in its container)
+umrs-server admin token generate-jwt \
+  --user USERNAME \
+  --project PROJECT_ID \
+  --days 90
+
+# 4. Give the user the token and the login line the command printed
+</code></pre>
+<h3 id="user-side">User Side</h3>
+<pre><code class="language-bash"># 1. Install client
+pip install r4
+
+# 2. Authenticate (the token carries the gateway URL and project)
+r4 auth login --api-key TOKEN
+# A token without a gateway URL needs it named:
+#   r4 auth login --gateway-url &quot;https://HOST/SITE&quot; --api-key TOKEN
+
+# 3. Verify
+r4 health
+r4 model list
+</code></pre>
+<h2 id="server-configuration">Server Configuration</h2>
+<h3 id="reload-config">Reload Config</h3>
+<pre><code class="language-bash">umrs-server admin config show
+umrs-server admin reload
+</code></pre>
+<h3 id="boot-one-time">Boot (One-Time)</h3>
+<pre><code class="language-bash">umrs-server admin boot
+</code></pre>
+<h2 id="multi-user-isolation">Multi-User Isolation</h2>
+<p>Each user gets:</p>
+<ul>
+<li><strong>Separate S3 buckets</strong> for file storage</li>
+<li><strong>Project-scoped access</strong> to shared resources</li>
+<li><strong>Per-user Slurm accounting</strong> for resource tracking</li>
+<li><strong>Endpoint tier isolation</strong> (system/project/user)</li>
+</ul>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="umrs.html">Chapter 21 — UMRS Operations</a></li>
+<li><a href="../../docs/user-manual/22-demos.md">Chapter 22 — Demo Suite</a></li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../operations/kubernetes.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">19. Kubernetes Deployment</strong></a>
+      <a class="next" href="../operations/umrs.html"><span data-i18n="source.next">Next →</span><strong lang="en">21. UMRS Operations</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#admin-cli">Admin CLI</a><a class="toc-h2" href="#user-lifecycle">User Lifecycle</a><a class="toc-h3" href="#add-a-user">Add a User</a><a class="toc-h3" href="#list-users">List Users</a><a class="toc-h3" href="#disable-enable-delete">Disable / Enable / Delete</a><a class="toc-h3" href="#set-roles">Set Roles</a><a class="toc-h2" href="#token-management">Token Management</a><a class="toc-h3" href="#generate-admin-token">Generate Admin Token</a><a class="toc-h3" href="#generate-jwt">Generate JWT</a><a class="toc-h3" href="#list-and-revoke-tokens">List and Revoke Tokens</a><a class="toc-h2" href="#slurm-account-binding">Slurm Account Binding</a><a class="toc-h2" href="#project-membership">Project Membership</a><a class="toc-h2" href="#circles-2026-10-05-supersedes-the-2026-10-03-groups">Circles (2026-10-05 — supersedes the 2026-10-03 groups)</a><a class="toc-h2" href="#user-configuration-template">User Configuration Template</a><a class="toc-h2" href="#user-onboarding-flow">User Onboarding Flow</a><a class="toc-h3" href="#admin-side">Admin Side</a><a class="toc-h3" href="#user-side">User Side</a><a class="toc-h2" href="#server-configuration">Server Configuration</a><a class="toc-h3" href="#reload-config">Reload Config</a><a class="toc-h3" href="#boot-one-time">Boot (One-Time)</a><a class="toc-h2" href="#multi-user-isolation">Multi-User Isolation</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>

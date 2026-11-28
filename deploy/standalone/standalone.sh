@@ -4,7 +4,7 @@
 # One host, one scientist. This script is the ONLY supported entry point: it
 # picks the container engine, layers the env overlays in ADR-008 order, selects
 # the compose profiles, and refuses by name rather than failing obscurely.
-# The repository root's ./r4-local forwards up|down|status|doctor|logs|register
+# The repository root's ./r4-local forwards up|down|status|doctor|check|logs|register
 # here (`./r4-local up` is `quickstart`).
 #
 #   ./standalone.sh quickstart [--yes] [--model NAME]  everything, in order, for
@@ -36,8 +36,14 @@
 #   ./standalone.sh orphan-repair [--apply] [--project P]...  knowledge orphan
 #                                    repair (ADR-093 MD-17); dry run by default
 #   ./standalone.sh doctor           post-up conformance probe
+#   ./standalone.sh check --tutorial is this machine ready for the tutorial?
+#                                    one read-only PASS/WARN/FAIL table
+#                                    (lib/tutorial_check.sh)
 #   ./standalone.sh token [user]     client login commands with a fresh JWT
 #   ./standalone.sh model register   (re)adopt the chat model; `up` does it
+#   ./standalone.sh model stub start|stop  CI only: a canned OpenAI-compatible
+#                                    model as `models` (STANDALONE_PROFILES=core),
+#                                    then `model register` adopts it
 #   ./standalone.sh reset --yes      DESTROY all volumes and start clean
 #
 # State: env/.state (gitignored) records the profile and engine `up` used, so
@@ -64,11 +70,21 @@ GPU_NVIDIA_OVERLAY="${HERE}/compose.gpu-nvidia.yaml"
 GPU_CDI_OVERLAY="${HERE}/compose.gpu-cdi.yaml"
 # STANDALONE_BUILD=1: build the UMRS image from this checkout (see load_env).
 BUILD_OVERLAY="${HERE}/compose.build.yaml"
+# STANDALONE_HPC=1: profile P2, your own Slurm cluster (see load_env and
+# lib/preflight.sh preflight_hpc_site; README "Profile P2").
+HPC_OVERLAY="${HERE}/compose.hpc.yaml"
+# The staged podman step lane (ADR-091, S-D64-3) switched off where it cannot
+# work, so uploaded code is refused by name (lib/steplane.sh step_lane_env).
+# shellcheck disable=SC2034  # read by lib/steplane.sh
+STEPLANE_OFF_OVERLAY="${HERE}/compose.steplane-off.yaml"
+# The step image on P1 only (P2's site.hpc.yaml names the cluster's).
+# shellcheck disable=SC2034  # read by lib/steplane.sh
+STEPLANE_IMAGE_OVERLAY="${HERE}/compose.steplane-image.yaml"
 # The published UMRS image (linux/amd64 + linux/arm64, CPU), pinned by digest;
 # the same default as compose.yaml. UMRS_IMAGE overrides it.
-UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:70332826aa110b284d44f795e520cd5ef79dfe2689563b1e4b650a41ffe0d04d"
+UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:257766764b1f51b1f9d31c1657dec58ab9459cd49a35a52b4f78586f70c63b52"
 
-for _lib in common state host model preflight client quickstart; do
+for _lib in common state host model preflight client quickstart tutorial_check steplane; do
   # shellcheck source=/dev/null
   . "${HERE}/lib/${_lib}.sh"
 done
@@ -283,8 +299,16 @@ load_env() {
   if build_wanted; then
     FILE_ARGS+=(-f "$BUILD_OVERLAY")
   fi
+  if hpc_wanted; then
+    FILE_ARGS+=(-f "$HPC_OVERLAY")
+  fi
   engine_overlays
+  step_lane_env
 }
+
+# STANDALONE_HPC=1 (exported or in env/local.env): profile P2 adds the user's
+# own Slurm cluster through site.hpc.yaml (compose.hpc.yaml).
+hpc_wanted() { [[ "$(cfg_get STANDALONE_HPC)" == 1 ]]; }
 
 # STANDALONE_BUILD=1 (exported or in env/local.env): build the UMRS image
 # from this checkout (compose.build.yaml) instead of pulling the published one.
@@ -309,6 +333,21 @@ ensure_umrs_image() {
      ${ENGINE_BIN} login ghcr.io -u <github-user>
   or build it from this checkout instead (needs ${MIN_BUILD_DISK_GB} GB free):
      STANDALONE_BUILD=1 ./standalone.sh up"
+}
+
+# STANDALONE_BUILD=1 builds the image on every `up` (layer cache keeps an
+# unchanged checkout quick). Compose alone reuses any existing local image of
+# that name, so a weeks-old build kept running against the dev profile's
+# newer mounted sources (2026-11-23: rag looped on `No module named
+# umrs_protocol` although the user had asked for a build). Once per process:
+# migrations build first (they must run the code that will serve), and the
+# `up` after them reuses that build.
+build_umrs_image() {
+  build_wanted || return 0
+  [[ "${UMRS_IMAGE_BUILT:-0}" == 1 ]] && return 0
+  info "building the UMRS image from this checkout (STANDALONE_BUILD=1)"
+  compose build umrs || die "the UMRS image build failed. See the build output above."
+  UMRS_IMAGE_BUILT=1
 }
 
 # Once per process (quickstart says it in one line instead).
@@ -419,6 +458,23 @@ docmodels_image_check() {
   done
   PROFILE_ARGS=(${kept[@]+"${kept[@]}"})
   [[ -n "$(cfg_get UMRS_KNOWLEDGE_DOCMODELS_URL)" ]] || export UMRS_KNOWLEDGE_DOCMODELS_URL=off
+}
+
+# The dev profile mounts this checkout's umrs/src over the image's (compose.dev.yaml),
+# but the R4 runtime is the umrs-r4 extension package (umrs/packages/umrs-r4,
+# 2026-11-21), found through its `umrs.extensions` entry point, which only an
+# image built after that has. On an older image no extension loads: the R4
+# routes (/umrs/companion/..., /umrs/admin/sessions) are missing and the
+# server runs new source on old dependencies. Say so loudly, with the rebuild
+# command; do not refuse, since the rest of the stack still works (2026-11-23).
+extensions_image_check() {
+  [[ "${ACTIVE_PROFILE:-}" == dev ]] || return 0
+  build_wanted && return 0
+  "$ENGINE_BIN" run --rm --entrypoint python "$(umrs_image_ref)" -c \
+    'import sys; from importlib.metadata import entry_points as e; sys.exit(0 if list(e(group="umrs.extensions")) else 1)' \
+    >/dev/null 2>&1 && return 0
+  warn "the umrs image $(umrs_image_ref) has no umrs.extensions entry points (no umrs-r4), but the dev profile mounts this checkout's umrs/src over it: the R4 extension routes (/umrs/companion/...) are missing and the server runs new source on the image's old dependencies."
+  warn "rebuild the image from this checkout (compose.build.yaml, needs ${MIN_BUILD_DISK_GB} GB free):  STANDALONE_BUILD=1 ./r4-local up   (or STANDALONE_BUILD=1 in env/local.env), or set UMRS_IMAGE to a newer image."
 }
 
 # NOTE: "${arr[@]:-}" yields ONE EMPTY ARGUMENT when arr is empty, which
@@ -586,7 +642,9 @@ cmd_up() {
   detect_engine; load_env; profile_args; require_for_profile
   info "profile=${ACTIVE_PROFILE} ($(profile_origin)) profiles=$(active_profiles) engine=${ENGINE} files=$(overlay_names)"
   ensure_umrs_image
+  build_umrs_image
   docmodels_image_check
+  extensions_image_check
   compose up -d --wait --remove-orphans || die "stack did not become healthy. See: ./standalone.sh logs umrs"
   # Later verbs (down, status, logs, doctor, register) read these.
   state_set profile "$ACTIVE_PROFILE"
@@ -610,12 +668,15 @@ overlay_names() {
 }
 
 cmd_down()   { detect_engine; load_env; profile_args; compose down; ok "stopped (volumes kept)"; }
-# Restart one service (default: umrs). With the dev overlay's live source
-# mounts this is the whole edit-run loop for UMRS code — no image rebuild.
+# Restart the named services (default: every service that runs UMRS code:
+# umrs, rag and, when its profile is on, umrs-docmodels). With the dev
+# overlay's live source mounts this is the whole edit-run loop for UMRS code,
+# no image rebuild. Before 2026-11-23 the default was umrs alone, which left
+# rag and umrs-docmodels serving the old modules.
 cmd_restart() {
   detect_engine; load_env; profile_args
   local svcs=("$@")
-  (( ${#svcs[@]} )) || svcs=(umrs)
+  (( ${#svcs[@]} )) || read -ra svcs <<<"$(umrs_code_services)"
   compose restart "${svcs[@]}"
   # nginx resolves its upstream hostnames (umrs, gateway-sidecar) once, at
   # config load. A restarted container can come back on a new address, and
@@ -630,6 +691,11 @@ cmd_restart() {
   fi
   ok "restarted ${svcs[*]}"
 }
+# The services compose.dev.yaml mounts umrs/src into. Needs profile_args.
+umrs_code_services() {
+  printf 'umrs rag'
+  if [[ " ${PROFILE_ARGS[*]:-} " == *" docmodels "* ]]; then printf ' umrs-docmodels'; fi
+}
 cmd_status() { detect_engine; load_env; profile_args; compose ps; }
 # No service: every service (an empty-string argument is 'no such service').
 cmd_logs()   { detect_engine; load_env; profile_args; compose logs -f "$@"; }
@@ -642,6 +708,7 @@ cmd_exec()   { detect_engine; load_env; profile_args; compose exec -T "$@"; }
 cmd_reset() {
   [[ "${1:-}" == "--yes" ]] || die "reset DESTROYS all local platform data (projects, knowledge, vectors, artifacts, S3 objects). Re-run with --yes if that is what you want."
   detect_engine; load_env; profile_args
+  warn_other_checkout
   compose down -v
   ok "all volumes removed"
   warn "NOT touched: ~/.config/r4/** (sources, profiles, companion stores) and ${SECRETS}."
@@ -651,7 +718,9 @@ cmd_reset() {
 # Weight staging. The models network is `internal: true`, so nothing can be
 # fetched at runtime — this is the one place that is allowed egress, and it is
 # an explicit operator action rather than a surprise at first chat.
-_ollama_vol() { echo "${COMPOSE_PROJECT_NAME:-ai4s-standalone}_umrs_models"; }
+# The project compose runs: COMPOSE_PROJECT_NAME, exported or in env/local.env
+# (stack_project), never the shell variable alone.
+_ollama_vol() { echo "$(stack_project)_umrs_models"; }
 
 # `ollama pull`/`list` are CLIENT commands: they talk to a running ollama
 # server over 127.0.0.1:11434 and fail with "could not connect to ollama
@@ -663,7 +732,7 @@ _ollama_run() {
   # The compose labels make the volume the stack's own: Docker Compose warns
   # about (and on some versions refuses) a same-named volume it did not create.
   "${ENGINE_BIN}" volume inspect "$vol" >/dev/null 2>&1 || "${ENGINE_BIN}" volume create \
-    --label "com.docker.compose.project=${COMPOSE_PROJECT_NAME:-ai4s-standalone}" \
+    --label "com.docker.compose.project=$(stack_project)" \
     --label com.docker.compose.volume=umrs_models "$vol" >/dev/null
   "${ENGINE_BIN}" run --rm -v "${vol}:/models" \
     -e OLLAMA_MODELS=/models/ollama \
@@ -696,7 +765,17 @@ cmd_model() {
       ;;
     list) if [[ "$(model_host)" == "native" ]]; then ollama list; else _ollama_run "ollama list"; fi ;;
     register) load_env; profile_args; register_model "${2:-}" || die "model registration failed" ;;
-    *) die "usage: standalone.sh model {pull <name>|list|register [name]}" ;;
+    stub) load_env; profile_args; cmd_model_stub "${2:-}" "${3:-}" ;;
+    *) die "usage: standalone.sh model {pull <name>|list|register [name]|stub start [name]|stub stop}" ;;
+  esac
+}
+
+# The canned CI model (lib/model.sh stub_model_start; S-D62-3). Args: verb name.
+cmd_model_stub() {
+  case "$1" in
+    start) stub_model_start "$2" ;;
+    stop) stub_model_stop ;;
+    *) die "usage: standalone.sh model stub {start [name]|stop}" ;;
   esac
 }
 
@@ -788,7 +867,20 @@ PYEOF
 # (the image already bundles e5-base-v2). Needs network — the runtime does not
 # have it. Both use the same staging code as the image build
 # (umrs.knowledge.text_embedder): weights, config and tokenizer only.
-_umrs_image() { echo "${COMPOSE_PROJECT_NAME:-ai4s-standalone}-umrs"; }
+# The image the stack runs: compose.build.yaml's local build under
+# STANDALONE_BUILD=1, else UMRS_IMAGE or the pinned published image.
+UMRS_BUILD_IMAGE="ai4s-standalone-umrs:latest"
+_umrs_image() {
+  if build_wanted; then echo "$UMRS_BUILD_IMAGE"; else umrs_image_ref; fi
+}
+# Staging runs that image, so it must be here: pulled the way `up` pulls it,
+# or already built from this checkout.
+_staging_image_ready() {
+  ensure_umrs_image
+  build_wanted || return 0
+  "${ENGINE_BIN}" image inspect "$UMRS_BUILD_IMAGE" >/dev/null 2>&1 \
+    || die "no ${UMRS_BUILD_IMAGE} yet (STANDALONE_BUILD=1). Build it first: STANDALONE_BUILD=1 ./standalone.sh up"
+}
 # Staged = what the model loaders accept offline: config.json AND
 # model.safetensors (text_embedder.is_staged, rag.search.reranker_staged).
 model_dir_is_staged() {
@@ -800,6 +892,7 @@ embedder_is_staged() { model_dir_is_staged "$1"; }
 _stage_hf_model() {
   local repo="$1" name="$2" what="$3"
   [[ "$name" != */* && "$name" != .* ]] || die "${what} dir-name '${name}' must be a plain directory name under /models"
+  _staging_image_ready
   info "staging ${repo} -> /models/${name} (this step needs network)"
   "${ENGINE_BIN}" run --rm -v "$(_ollama_vol):/models" -e HF_HOME=/tmp/hf \
     --entrypoint python "$(_umrs_image)" -m umrs.knowledge.text_embedder stage \
@@ -851,6 +944,7 @@ _stage_ingest_model() {
   local what="$1" name="$2"
   shift 2
   [[ "$name" != */* && "$name" != .* ]] || die "${what} dir-name '${name}' must be a plain directory name under /models"
+  _staging_image_ready
   # An image built before ADR-116 has no ingest_models module: say so by
   # name instead of a bare "pull failed" after a ModuleNotFoundError.
   "${ENGINE_BIN}" run --rm --entrypoint python "$(_umrs_image)" \
@@ -910,9 +1004,13 @@ cmd_migrate() {
 # `python -m umrs.migrations` in a one-off umrs container (bootstrap and
 # migrate); extra args pass through (--status). The URL is built by the
 # container's sh from its own DB_* environment, so the password never
-# reaches this host's process list.
+# reaches this host's process list. Under STANDALONE_BUILD=1 the image is
+# rebuilt first: an old local build would miss a migration `git pull` brought,
+# and the `up` that follows would start the new code on the old schema.
 run_migrations() {
   ensure_umrs_image
+  # --status only reads the schema version: no rebuild for a read.
+  [[ " $* " == *" --status "* ]] || build_umrs_image
   # shellcheck disable=SC2016
   compose run --rm --no-deps -T umrs sh -c \
     'exec python -m umrs.migrations --db-url "postgresql://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:5432/${DB_NAME}" "$@"' \
@@ -1001,6 +1099,8 @@ cmd_doctor() {
   if command -v nc >/dev/null 2>&1 && nc -z 127.0.0.1 5555 2>/dev/null; then ok "zmq control 5555 open"; else warn "zmq control 5555 not reachable"; fi
   doctor_reranker || fail=1
   doctor_ollama_parallel
+  # Informational: an off lane refuses uploaded code by name (lib/steplane.sh).
+  info "uploaded-step lane (staged podman, ADR-091): ${STEP_LANE_STATE:-unknown}"
   warn "plane conformance (knowledge graph, artifacts, teamup, research loop): R4_RUN_E2E=1 pytest tests/test_standalone_live_e2e.py (SL-CONF T2)"
   return $fail
 }
@@ -1105,6 +1205,7 @@ main() {
     migrate)   shift; cmd_migrate "$@" ;;
     orphan-repair) shift; cmd_orphan_repair "$@" ;;
     doctor)    shift; cmd_doctor "$@" ;;
+    check)     shift; cmd_check "$@" ;;
     token)     shift; cmd_token "$@" ;;
     reset)     shift; cmd_reset "$@" ;;
     ""|-h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "${BASH_SOURCE[0]}" ;;

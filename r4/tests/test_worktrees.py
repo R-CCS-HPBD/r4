@@ -212,7 +212,10 @@ def test_launch_flag_makes_and_enters_the_worktree(repo: Path, monkeypatch, caps
     from r4.cli import _apply_worktree_flag
 
     monkeypatch.chdir(repo)
-    monkeypatch.delenv("R4_TUI_WORKSPACE", raising=False)
+    # setenv first: a delenv of an absent name records nothing to restore,
+    # and the flag's own write then outlived the test.
+    monkeypatch.setenv("R4_TUI_WORKSPACE", "")
+    monkeypatch.delenv("R4_TUI_WORKSPACE")
     _apply_worktree_flag(Namespace(root_worktree="launch"))
     target = os.path.realpath(repo / ".r4" / "worktrees" / "launch")
     assert os.path.realpath(os.getcwd()) == target

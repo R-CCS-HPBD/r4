@@ -1,0 +1,214 @@
+# Stand-alone e2e: the public stack boots and passes SL-CONF T2 (S-D62-3).
+#
+# Decision DEC-090-CI (docs/development/decisions-2026-11-24.md, 2.3): the
+# stand-alone stack (deploy/standalone/, deploy profile P1) is proven on
+# GitHub-hosted runners, with docker and with podman, nightly and on a PR
+# that carries the `standalone` label. Never on a self-hosted runner: the
+# single CI runner is contended, and this lane holds a machine for an hour.
+#
+# The same file is exported to the public repository
+# (scripts/public_export/public-workflows/standalone-e2e.yaml, byte-identical;
+# tests/test_standalone_e2e_workflow_contract.py), so the public stack tests
+# itself. It therefore uses no secret: umrs comes from its public repository
+# at the recorded pin, and the UMRS image is built from this checkout
+# (STANDALONE_BUILD=1), so the run tests the commit, not a published image.
+#
+# The model. A 2-core runner has no room for ollama beside the stack, so the
+# default lane adopts a canned OpenAI-compatible stub (deploy/standalone/lib/
+# stub_model.py) through the real registry path: `model stub start` runs it as
+# `models`, then `model register` POSTs and PUTs its EndpointRegistry row,
+# exactly as `up` adopts ollama. A manual run can pick the real ollama
+# (llama3.2:3b); that needs a runner with 16 GB (the public repository's).
+#
+# Profiles: hardened (the supported envelope) on every run; the nightly also
+# runs dev (the loop plane). Uploaded step code runs in the staged podman lane
+# on both profiles (ADR-091, S-D64-3): tests/test_standalone_step_lane.py runs
+# an uploaded two-step workflow to `succeeded` on podman and asserts the
+# refusal by name on docker, where the lane is off.
+name: Standalone E2E
+
+on:
+  schedule:
+    - cron: "40 18 * * *"  # 03:40 JST, after the nightly builds
+  pull_request:
+    # `labeled` starts the lane when the label is added; the job's `if:`
+    # skips every other PR event.
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Stand-alone profile"
+        type: choice
+        default: hardened
+        options: [hardened, dev]
+      model:
+        description: "stub (canned, any runner) or ollama (llama3.2:3b, needs 16 GB)"
+        type: choice
+        default: stub
+        options: [stub, ollama]
+
+permissions:
+  contents: read
+
+# Workflow-level concurrency binds a run before the job's `if:`, so a run the
+# gate skips (another label added to a `standalone` PR) takes a group of its
+# own; in the PR's group it would cancel the lane in progress.
+concurrency:
+  group: standalone-e2e-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'standalone' && format('-skip-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: T2 (${{ matrix.engine }}, ${{ matrix.profile }})
+    if: >-
+      github.event_name != 'pull_request'
+      || (contains(github.event.pull_request.labels.*.name, 'standalone')
+          && (github.event.action != 'labeled' || github.event.label.name == 'standalone'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker, podman]
+        profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.profile) || github.event_name == 'schedule' && '["hardened","dev"]' || '["hardened"]') }}
+    env:
+      STANDALONE_ENGINE: ${{ matrix.engine }}
+      STANDALONE_PROFILE: ${{ matrix.profile }}
+      STANDALONE_BUILD: "1"
+      STANDALONE_GPU: "off"
+      MODEL_LANE: ${{ inputs.model || 'stub' }}
+      # The floors are an interactive user's (a model beside the stack); a
+      # stub lane needs the platform services only.
+      STANDALONE_MIN_RAM_GB: "6"
+      R4_RUN_E2E: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Public repository, anonymous HTTPS, by sha: no secret, fork PRs too.
+      - name: umrs at the pin
+        uses: ./.github/actions/umrs-pin-checkout
+        with:
+          tree: full
+
+      # A from-scratch UMRS image build needs ~30 GB; the runner starts with
+      # ~14 GB free. These toolchains are never used here.
+      - name: Free disk for the image build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker system prune -af >/dev/null 2>&1 || true
+          df -h / | tail -1
+
+      # `podman compose` delegates to Docker Compose v2 (standalone.sh refuses
+      # the Python podman-compose) and talks to the rootless podman socket.
+      - name: Rootless podman with its socket and compose provider
+        if: matrix.engine == 'podman'
+        run: |
+          podman --version
+          for p in /usr/libexec/docker/cli-plugins/docker-compose /usr/local/lib/docker/cli-plugins/docker-compose; do
+            if [ -x "$p" ]; then echo "PODMAN_COMPOSE_PROVIDER=$p" >> "$GITHUB_ENV"; break; fi
+          done
+          sock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock"
+          systemctl --user start podman.socket 2>/dev/null \
+            || { nohup podman system service --time=0 "unix://$sock" >/tmp/podman-service.log 2>&1 & }
+          for _ in $(seq 1 30); do [ -S "$sock" ] && break; sleep 1; done
+          test -S "$sock"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # The r4 client T2 drives, from this checkout.
+      - name: Install the r4 client
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./umrs/protocol -e ./r4-contracts -e ./packages/r4-teamengine-spi -e ./science \
+            -e "./r4[umrs]" -e "./umrs/src[client]" pytest
+          # umrs-protocol must be the checkout's, never a package index's.
+          python scripts/ci/assert_umrs_protocol.py
+          echo "R4_BIN=$(command -v r4)" >> "$GITHUB_ENV"
+
+      # The model lane decides which compose profiles run; a runner under 12 GB
+      # (a private repository's 2-core one) keeps Docling and GLiNER inside
+      # umrs instead of a second 6 GB container.
+      - name: Choose the model lane and the host fit
+        run: |
+          if [ "$MODEL_LANE" = stub ]; then
+            echo "STANDALONE_PROFILES=core" >> "$GITHUB_ENV"
+            echo "STANDALONE_CHAT_MODEL=stub-chat" >> "$GITHUB_ENV"
+          else
+            echo "STANDALONE_PROFILES=core,models-local" >> "$GITHUB_ENV"
+          fi
+          mem_gb=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1048576 ))
+          echo "runner memory ${mem_gb} GiB, $(nproc) CPUs"
+          if [ "$mem_gb" -lt 12 ]; then echo "STANDALONE_DOCMODELS=0" >> "$GITHUB_ENV"; fi
+
+      - name: Preflight
+        run: ./deploy/standalone/standalone.sh preflight
+
+      - name: Stage the ollama model
+        if: env.MODEL_LANE == 'ollama'
+        run: ./deploy/standalone/standalone.sh model pull llama3.2:3b
+
+      - name: Bootstrap (secrets, image build, migrations, bucket)
+        run: ./deploy/standalone/standalone.sh bootstrap
+
+      - name: Up
+        run: ./deploy/standalone/standalone.sh up
+
+      - name: Start the stub model
+        if: env.MODEL_LANE == 'stub'
+        run: ./deploy/standalone/standalone.sh model stub start stub-chat
+
+      # The real POST + PUT registry path (ADR-090 D-3); `up` already did it
+      # for ollama, and a second run is idempotent.
+      - name: Adopt the model
+        run: ./deploy/standalone/standalone.sh model register
+
+      - name: Doctor
+        run: ./deploy/standalone/standalone.sh doctor
+
+      # T2 skips its whole module when no stack answers, and skips the loop
+      # plane except on dev with the staged podman lane (podman engine). The
+      # step-lane receipt (S-D64-3) never skips here. A run must never pass
+      # by skipping.
+      - name: SL-CONF T2 (tests/test_standalone_live_e2e.py)
+        run: |
+          curl -sf -m 10 http://127.0.0.1:8080/health
+          mkdir -p reports
+          python -m pytest tests/test_standalone_live_e2e.py tests/test_standalone_step_lane.py \
+            -v -rs -p no:cacheprovider --junitxml=reports/standalone-e2e.xml
+          skipped=$(grep -o '<skipped' reports/standalone-e2e.xml | wc -l)
+          allowed=1
+          if [ "$STANDALONE_PROFILE" = dev ] && [ "$STANDALONE_ENGINE" = podman ]; then allowed=0; fi
+          if [ "$skipped" -gt "$allowed" ]; then
+            echo "::error title=T2 skipped::${skipped} skipped (allowed ${allowed} on ${STANDALONE_PROFILE})"
+            exit 1
+          fi
+
+      - name: Container logs
+        if: failure()
+        run: |
+          mkdir -p reports
+          ./deploy/standalone/standalone.sh status > reports/status.txt 2>&1 || true
+          for c in $("$STANDALONE_ENGINE" ps -a --format '{{.Names}}'); do
+            "$STANDALONE_ENGINE" logs --tail 400 "$c" > "reports/${c}.log" 2>&1 || true
+          done
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: standalone-e2e-${{ matrix.engine }}-${{ matrix.profile }}
+          path: reports/
+          retention-days: 3
+
+      # Always last: the stack and its volumes go (`reset --yes` is
+      # `compose down -v`); the stub is not a compose service, so it goes first.
+      - name: Tear down (down -v)
+        if: always()
+        run: |
+          ./deploy/standalone/standalone.sh model stub stop || true
+          ./deploy/standalone/standalone.sh reset --yes

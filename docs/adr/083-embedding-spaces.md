@@ -1,6 +1,6 @@
 # ADR-083: Embedding spaces — a registry, one partial HNSW per space on the untyped column, local query encoders, calibrated INSUFFICIENT
 
-**Status:** Proposed (2026-10-03)
+**Status:** Accepted (2026-11-24, maintainer delegation; see decisions-2026-11-24.md) with D-3/D-4 amendments below. Was: Proposed (2026-10-03)
 **Date:** 2026-10-03
 **Relates to:** ADR-031 (R6.1 boundary kept: generation owns model identity, vectors are derived state; this ADR makes that identity a table), ADR-027 (the spine read verb gains a working vector lane), [EMBEDDING-POLICY](../EMBEDDING-POLICY.md) (amended: its "HNSW gate" is replaced), ADR-068 (encoders behind the one inference API), ADR-062 (locality), ADR-076 (decision model as an optional sufficiency check), ADR-081/082, gap rows D-14, D-15, D-51, **D-60**
 
@@ -222,3 +222,23 @@ Partial — text only, without the registry (validation report §7):
 - **D-3** (a CJK lexical configuration and a Japanese gold set) is scheduled as the next retrieval wave (ADR-093 MD-8). Until then CJK queries get no lexical lift and fail closed.
 
 *(2026-11-06: partner-demo specifics replaced with neutral wording; the originals are kept in the private r4-private-demo repository (repo-rename plan P5b-3).)*
+
+## Acceptance note (2026-11-24)
+
+Accepted (KN-3) with amendments. **D-1:** the registry is seeded from the site file's `knowledge.embedding_spaces` and an admin CLI; the migration seeds only the bundled e5-base-v2 row with its legacy names, so stand-alone needs no admin step; writers refuse an unregistered `model_name`. **D-3 amendment:** e5-base-v2 stays the default text space (ADR-093's evidence was measured on it); me5b and svc-embed (ADR-106) are candidate spaces that become a project default only after winning the retrieval set; the image↔text space is picked by benchmark (slice KN-S11), SigLIP-base first; the reranker item is closed by ADR-093 MD-3. **D-4 amendment:** stand-alone's bundled in-process encoder counts as `site` locality at the same `/v1/embeddings` seam; encoder down means the lane reports `unavailable`, never a lexical stand-in. Every vector query carries a space filter (fence test, slice KN-S6).
+
+## Rollout-status (2026-11-27) — D-1 registry (slice KN-S5)
+
+- **Registry:** migration `0145_knowledge_embedding_spaces.sql` creates `knowledge_embedding_spaces` and seeds one row, the bundled `e5_base_v2` space (`/opt/umrs/models/e5-base-v2`, legacy names `intfloat/e5-base-v2`, `/models/e5-base-v2`, `e5-base-v2`). CHECK constraints restrict `space_id` and `model_name` to the characters KN-S6's index DDL can carry.
+- **Resolution** (`umrs/src/umrs/knowledge/embedding_spaces.py`): an exact name or legacy name wins; otherwise a bare registered name matches a path with that last segment. Two spaces matching is an error; a retired space never resolves.
+- **Writers:** the knowledge embed writer refuses an unregistered model inside the artifact transaction (`knowledge.embedding_space_unregistered`, not permanent: register and re-run the embed). A space declared in the site file's `knowledge.embedding_spaces` is seeded on its first write; a retired row is never brought back.
+- **Admin:** `umrs-server admin embedding-space list|register|retire|activate|seed-site`.
+- **Not yet:** the other vector writers (RAG upload mint, bundle import, node-embedding backfill) do not call the guard; the per-space HNSW index and the space filter are KN-S6; the `modality` column is KN-S11.
+
+## Rollout-status (2026-11-27) — D-2 per-space HNSW (slice KN-S6)
+
+- **Index:** one partial expression index per registered space, `hnsw_<space_id>` on `(embedding::vector(D)) vector_cosine_ops` with `WHERE model_name IN (<the space's names>)`. Each index carries a comment (`umrs-space:v1 space=… dim=… names=…`); a missing or stale comment (legacy names changed) or an invalid CONCURRENTLY build is dropped and rebuilt, and a retired space's index is dropped (`umrs/src/umrs/knowledge/embedding_space_index.py`).
+- **Build:** an operator step, never a migration: `umrs-server admin embedding-space index [--space ID ...] [--dry-run]` on an autocommit connection. It also warns when vectors are stored under a name of a space that its index predicate does not cover (register it as a legacy name and rerun). It refuses to build on pgvector older than 0.8.0 (`knowledge.embedding_space_index_pgvector_too_old`): without `hnsw.iterative_scan` a filtered index read returns fewer than `k` rows. Hosted fronts: owner-dispatched after the converge (decisions-2026-11-24 §4); until it runs, reads are exact scans.
+- **Reads:** the dense lane and the K3 similarity lane share one ANN read (`knowledge/retrieval/ann.py`): the query model's space from the registry, its index predicate, `SET LOCAL hnsw.iterative_scan = relaxed_order` (pgvector 0.8.0 or later), an over-fetch of `max(k, 100)` and an exact cosine re-sort. When the query model only basename-matches the space (a staged path), its own name joins the filter, so the vectors the writer stored under that path are read (exact scan until the name is registered as a legacy name). An unregistered model or a wrong dimension makes the lane `unavailable`. A fence test fails any vector read without a model filter.
+- **Planner:** migration `0152_knowledge_nodes_expression_stats.sql` adds expression statistics on `content->>'kind'` and `content->>'origin'`; without them the planner never picks the index. (2026-11-27 join: numbered 0152 after SH-H1b 0150 and S-W3a 0151.)
+- **Not yet:** `calibrate.py` and `graph_lane.py` still filter by a single model name, not the space predicate (S-W3b touches them next).

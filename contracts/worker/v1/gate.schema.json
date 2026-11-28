@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/worker/v1/gate.schema.json",
+  "title": "r4 worker gate file (ADR-120 D-4)",
+  "description": ".r4/worker.json, read from the task's base commit (never from the worktree).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "gate"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "gate": {
+      "type": "object",
+      "required": [
+        "command"
+      ],
+      "properties": {
+        "command": {
+          "type": "string",
+          "description": "Run with bash -c in the worktree; {files} is replaced by the shell-quoted modified files"
+        },
+        "timeout_sec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Default 1800"
+        }
+      }
+    }
+  }
+}

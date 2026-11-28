@@ -1,0 +1,1620 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/view/v1/view.schema.json",
+  "title": "view",
+  "description": "The R4 console view contract, v1: six nouns (Session, Turn, Block, Task, Ask, Artifact) and the seq-numbered ops that build them. One document on a stream is one ViewOp. Read side only. Times are epoch milliseconds.",
+  "x-view-version": 1,
+  "$ref": "#/$defs/ViewOp",
+  "$defs": {
+    "SessionMode": {
+      "description": "The permission mode of a session.",
+      "type": "string",
+      "enum": [
+        "chat",
+        "plan",
+        "autopilot"
+      ],
+      "x-const": "SESSION_MODES"
+    },
+    "SessionRunState": {
+      "description": "What a session is doing. `needs_you`: an Ask of the session is open.",
+      "type": "string",
+      "enum": [
+        "idle",
+        "working",
+        "needs_you",
+        "error"
+      ],
+      "x-const": "SESSION_RUN_STATES"
+    },
+    "SessionDetail": {
+      "description": "`limited`: a remote session that cannot deliver structured events yet.",
+      "type": "string",
+      "enum": [
+        "full",
+        "limited"
+      ],
+      "x-const": "SESSION_DETAILS"
+    },
+    "Session": {
+      "description": "One conversation with the agent.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "project": {
+          "type": "string",
+          "description": "Project id; empty when the session has none."
+        },
+        "title": {
+          "type": "string"
+        },
+        "venue": {
+          "type": "string",
+          "description": "Where the session runs, as the deployment names it (`local` for this machine)."
+        },
+        "model": {
+          "type": "string",
+          "description": "Model name, as the deployment names it."
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "state": {
+          "$ref": "#/$defs/SessionRunState"
+        },
+        "ctxPct": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Context window used, in percent."
+        },
+        "detail": {
+          "$ref": "#/$defs/SessionDetail"
+        },
+        "liveTok": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Tokens the session's running turn has used so far (added 2026-11-26). A client shows it only while a turn of the session runs."
+        }
+      },
+      "required": [
+        "id",
+        "project",
+        "title",
+        "venue",
+        "model",
+        "mode",
+        "state",
+        "ctxPct",
+        "detail"
+      ],
+      "additionalProperties": false
+    },
+    "TurnStatus": {
+      "description": "The status of a turn.",
+      "type": "string",
+      "enum": [
+        "running",
+        "done",
+        "failed",
+        "stopped"
+      ],
+      "x-const": "TURN_STATUSES"
+    },
+    "TurnEndStatus": {
+      "description": "The statuses a closed turn can end in.",
+      "type": "string",
+      "enum": [
+        "done",
+        "failed",
+        "stopped"
+      ],
+      "x-const": "TURN_END_STATUSES"
+    },
+    "TurnRound": {
+      "description": "Usage of one model round of a turn (added 2026-11-26).",
+      "type": "object",
+      "properties": {
+        "tokIn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tokOut": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ttftMs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Time to the round's first token, in milliseconds."
+        }
+      },
+      "required": [
+        "tokIn",
+        "tokOut"
+      ],
+      "additionalProperties": false
+    },
+    "TurnUsage": {
+      "description": "What a turn used. An emitter that knows only a total sends it as `tokIn` with `tokOut` 0.",
+      "type": "object",
+      "properties": {
+        "tokIn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tokOut": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "In the deployment's billing unit."
+        },
+        "cited": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Sources cited by the turn."
+        },
+        "ttftMs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Time to the turn's first token, in milliseconds (added 2026-11-26)."
+        },
+        "rounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TurnRound"
+          },
+          "description": "Per-round usage, in round order (added 2026-11-26)."
+        }
+      },
+      "required": [
+        "tokIn",
+        "tokOut"
+      ],
+      "additionalProperties": false
+    },
+    "BlockKind": {
+      "description": "The kind of a block. Open: a kind a client does not know draws as a dim notice row.",
+      "type": "string",
+      "minLength": 1,
+      "x-known": [
+        "context",
+        "thinking",
+        "text",
+        "tool",
+        "plan",
+        "task",
+        "ask",
+        "artifact",
+        "notice",
+        "error"
+      ],
+      "x-const": "BLOCK_KINDS"
+    },
+    "BlockState": {
+      "description": "The state of a block. `waiting`: it waits for an Ask.",
+      "type": "string",
+      "enum": [
+        "running",
+        "ok",
+        "failed",
+        "blocked",
+        "waiting",
+        "stopped"
+      ],
+      "x-const": "BLOCK_STATES"
+    },
+    "BlockEndState": {
+      "description": "The states a closed block can end in.",
+      "type": "string",
+      "enum": [
+        "ok",
+        "failed",
+        "blocked",
+        "stopped"
+      ],
+      "x-const": "BLOCK_END_STATES"
+    },
+    "BlockTool": {
+      "description": "The tool call a `tool` block shows.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "primaryArg": {
+          "type": "string",
+          "description": "The one argument that names the call (a path, a command)."
+        },
+        "resultSize": {
+          "type": "string",
+          "description": "Display text, e.g. `1.2 kB` or `40 lines`."
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "primaryArg"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorKind": {
+      "description": "The type of a failure. Closed in v1: a reducer drops an `error` of another kind.",
+      "type": "string",
+      "enum": [
+        "rate_limit",
+        "auth",
+        "model",
+        "timeout",
+        "tool",
+        "policy",
+        "bridge_exit"
+      ],
+      "x-const": "ERROR_KINDS"
+    },
+    "BlockError": {
+      "description": "The typed failure a block shows.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ErrorKind"
+        },
+        "retryAfterS": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds until a retry can work."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "BlockRef": {
+      "description": "The Task, Ask or Artifact a block stands for.",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "askId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifactId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "Block": {
+      "description": "One typed row of a turn, in arrival order.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/BlockKind"
+        },
+        "state": {
+          "$ref": "#/$defs/BlockState"
+        },
+        "startedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "summary": {
+          "type": "string",
+          "description": "The one line a folded block shows."
+        },
+        "endedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "body": {
+          "type": "string",
+          "description": "The expanded text: streamed text, a thought, a tool result."
+        },
+        "tool": {
+          "$ref": "#/$defs/BlockTool"
+        },
+        "error": {
+          "$ref": "#/$defs/BlockError"
+        },
+        "ref": {
+          "$ref": "#/$defs/BlockRef"
+        },
+        "runAt": {
+          "type": "integer",
+          "description": "When the work the block shows began to run, when that is later than `startedAt`: a tool that waited for an approval (added 2026-11-26). A client times the block from it."
+        }
+      },
+      "required": [
+        "id",
+        "turnId",
+        "kind",
+        "state",
+        "startedAt",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "Turn": {
+      "description": "One user message (or one run of a Task) and the blocks that answer it.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The seq of the op that opened the turn: its order in the session."
+        },
+        "user": {
+          "type": "string",
+          "description": "The user line; empty for a turn no user message started."
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Block"
+          }
+        },
+        "status": {
+          "$ref": "#/$defs/TurnStatus"
+        },
+        "startedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Set when the turn belongs to a Task: a child's stream has the same shape."
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Attachment names shown as chips on the user line (added 2026-11-26)."
+        },
+        "endedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "usage": {
+          "$ref": "#/$defs/TurnUsage"
+        }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "seq",
+        "user",
+        "blocks",
+        "status",
+        "startedAt"
+      ],
+      "additionalProperties": false
+    },
+    "TaskKind": {
+      "description": "The kind of a Task. Open: a kind a client does not know draws as a dim notice row.",
+      "type": "string",
+      "minLength": 1,
+      "x-known": [
+        "agent",
+        "teamup",
+        "role",
+        "loop",
+        "iteration",
+        "workflow",
+        "step",
+        "job"
+      ],
+      "x-const": "TASK_KINDS"
+    },
+    "TaskState": {
+      "description": "The state of a Task. `waiting`: an Ask is open; `sleeping`: it wakes at `wakeAt`.",
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "waiting",
+        "sleeping",
+        "done",
+        "failed",
+        "stopped"
+      ],
+      "x-const": "TASK_STATES"
+    },
+    "TaskProgress": {
+      "description": "`n` of `m` done.",
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "m": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "n",
+        "m"
+      ],
+      "additionalProperties": false
+    },
+    "TaskExternal": {
+      "description": "Where a Task runs outside the session, in the deployment's own names.",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string"
+        },
+        "venue": {
+          "type": "string"
+        },
+        "partition": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Task": {
+      "description": "A running thing: a sub-agent, a team-up and its roles, a loop, a workflow run, a job.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/TaskKind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "steerable": {
+          "type": "boolean",
+          "description": "The Task takes stop, pause and resume."
+        },
+        "parentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "activity": {
+          "type": "string",
+          "description": "What the Task is doing now, one line."
+        },
+        "progress": {
+          "$ref": "#/$defs/TaskProgress"
+        },
+        "startedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "endedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "wakeAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "askId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The open Ask the Task waits for."
+        },
+        "external": {
+          "$ref": "#/$defs/TaskExternal"
+        }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "kind",
+        "title",
+        "state",
+        "steerable"
+      ],
+      "additionalProperties": false
+    },
+    "AskKind": {
+      "description": "The kind of an Ask.",
+      "type": "string",
+      "enum": [
+        "approval",
+        "question",
+        "plan"
+      ],
+      "x-const": "ASK_KINDS"
+    },
+    "AskState": {
+      "description": "The state of an Ask.",
+      "type": "string",
+      "enum": [
+        "open",
+        "answered",
+        "expired"
+      ],
+      "x-const": "ASK_STATES"
+    },
+    "AskEndState": {
+      "description": "The states a resolved Ask can end in.",
+      "type": "string",
+      "enum": [
+        "answered",
+        "expired"
+      ],
+      "x-const": "ASK_END_STATES"
+    },
+    "AskOption": {
+      "description": "One choice of an Ask.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "Ask": {
+      "description": "A decision the user is asked for.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/AskKind"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskOption"
+          }
+        },
+        "allowNote": {
+          "type": "boolean",
+          "description": "The answer may carry a free-text note."
+        },
+        "state": {
+          "$ref": "#/$defs/AskState"
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blockId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The block the Ask is shown at."
+        },
+        "preview": {
+          "type": "string",
+          "description": "What is asked about: a command, a diff, a plan."
+        },
+        "reason": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string",
+          "description": "The id of the chosen option, or free text for a question without options."
+        },
+        "note": {
+          "type": "string"
+        },
+        "openedAt": {
+          "type": "integer",
+          "description": "When the Ask opened, epoch milliseconds (added 2026-11-26). Optional on the wire: a reducer uses the `at` of the op that carried the Ask."
+        }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "kind",
+        "prompt",
+        "options",
+        "allowNote",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactKind": {
+      "description": "The kind of an Artifact. Open, like block and task kinds.",
+      "type": "string",
+      "minLength": 1,
+      "x-known": [
+        "file",
+        "diff",
+        "table",
+        "figure",
+        "log",
+        "citation",
+        "dag",
+        "terminal"
+      ],
+      "x-const": "ARTIFACT_KINDS"
+    },
+    "ArtifactOrigin": {
+      "description": "The turn or Task that produced an Artifact.",
+      "type": "object",
+      "properties": {
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "Artifact": {
+      "description": "Something a session produced.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string",
+          "description": "Where the content is: a path, a URL, an id of the deployment's store."
+        },
+        "producedBy": {
+          "$ref": "#/$defs/ArtifactOrigin"
+        }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "kind",
+        "title",
+        "ref"
+      ],
+      "additionalProperties": false
+    },
+    "SessionPatch": {
+      "description": "The session fields a `session.patch` may change.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "state": {
+          "$ref": "#/$defs/SessionRunState"
+        },
+        "ctxPct": {
+          "type": "number",
+          "minimum": 0
+        },
+        "detail": {
+          "$ref": "#/$defs/SessionDetail"
+        },
+        "liveTok": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "x-keys-const": "SESSION_PATCH_KEYS"
+    },
+    "TurnOpen": {
+      "description": "The turn a `turn.open` starts. Its `seq` and `startedAt` come from the op.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "user": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "BlockFields": {
+      "description": "The block fields an emitter may set after `block.add`.",
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "description": "The one line a folded block shows."
+        },
+        "body": {
+          "type": "string",
+          "description": "The expanded text: streamed text, a thought, a tool result."
+        },
+        "tool": {
+          "$ref": "#/$defs/BlockTool"
+        },
+        "error": {
+          "$ref": "#/$defs/BlockError"
+        },
+        "ref": {
+          "$ref": "#/$defs/BlockRef"
+        },
+        "runAt": {
+          "type": "integer",
+          "description": "When the work the block shows began to run, when that is later than `startedAt`: a tool that waited for an approval (added 2026-11-26). A client times the block from it."
+        }
+      },
+      "additionalProperties": false
+    },
+    "BlockSet": {
+      "description": "The `patch` of a `block.patch`: the fields plus a state.",
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "description": "The one line a folded block shows."
+        },
+        "body": {
+          "type": "string",
+          "description": "The expanded text: streamed text, a thought, a tool result."
+        },
+        "tool": {
+          "$ref": "#/$defs/BlockTool"
+        },
+        "error": {
+          "$ref": "#/$defs/BlockError"
+        },
+        "ref": {
+          "$ref": "#/$defs/BlockRef"
+        },
+        "runAt": {
+          "type": "integer",
+          "description": "When the work the block shows began to run, when that is later than `startedAt`: a tool that waited for an approval (added 2026-11-26). A client times the block from it."
+        },
+        "state": {
+          "$ref": "#/$defs/BlockState"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BlockAdd": {
+      "description": "The block a `block.add` appends. Its `startedAt` comes from the op; `state` defaults to `running`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/BlockKind"
+        },
+        "summary": {
+          "type": "string",
+          "description": "The one line a folded block shows."
+        },
+        "body": {
+          "type": "string",
+          "description": "The expanded text: streamed text, a thought, a tool result."
+        },
+        "tool": {
+          "$ref": "#/$defs/BlockTool"
+        },
+        "error": {
+          "$ref": "#/$defs/BlockError"
+        },
+        "ref": {
+          "$ref": "#/$defs/BlockRef"
+        },
+        "runAt": {
+          "type": "integer",
+          "description": "When the work the block shows began to run, when that is later than `startedAt`: a tool that waited for an approval (added 2026-11-26). A client times the block from it."
+        },
+        "state": {
+          "$ref": "#/$defs/BlockState"
+        }
+      },
+      "required": [
+        "id",
+        "turnId",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "TaskUpsert": {
+      "description": "The Task a `task.upsert` creates or updates. A new id creates the Task (send `kind`, `title`, `state` and `steerable` with it: without `kind` it draws as a dim notice row); a known id merges the given fields. `null` removes an optional field.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/TaskKind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "steerable": {
+          "type": "boolean"
+        },
+        "parentId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activity": {
+          "description": "What the Task is doing now, one line.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startedAt": {
+          "description": "Epoch milliseconds.",
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "endedAt": {
+          "description": "Epoch milliseconds.",
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wakeAt": {
+          "description": "Epoch milliseconds.",
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "askId": {
+          "description": "The open Ask the Task waits for.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskExternal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "AskOpen": {
+      "description": "The Ask an `ask.open` opens. Its `openedAt` comes from the op.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/AskKind"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskOption"
+          }
+        },
+        "allowNote": {
+          "type": "boolean",
+          "description": "The answer may carry a free-text note."
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blockId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The block the Ask is shown at."
+        },
+        "preview": {
+          "type": "string",
+          "description": "What is asked about: a command, a diff, a plan."
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "prompt",
+        "options",
+        "allowNote"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactNew": {
+      "description": "The Artifact an `artifact.add` registers; the same id replaces it.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string",
+          "description": "Where the content is: a path, a URL, an id of the deployment's store."
+        },
+        "producedBy": {
+          "$ref": "#/$defs/ArtifactOrigin"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "ref"
+      ],
+      "additionalProperties": false
+    },
+    "OpBase": {
+      "description": "What every op carries, beside its name and its payload.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1,
+          "description": "Contract version."
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Session id."
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Counts up by one per session."
+        },
+        "at": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "op": {
+          "type": "string",
+          "description": "The op name. A consumer ignores a name it does not know."
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op"
+      ],
+      "additionalProperties": true
+    },
+    "SessionSnapshotOp": {
+      "description": "Full state of a session: the first message of a stream, and after a gap.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "session.snapshot"
+        },
+        "session": {
+          "$ref": "#/$defs/Session"
+        },
+        "turns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Turn"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Task"
+          }
+        },
+        "asks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ask"
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Artifact"
+          }
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "session",
+        "turns",
+        "tasks",
+        "asks",
+        "artifacts"
+      ],
+      "additionalProperties": false
+    },
+    "SessionPatchOp": {
+      "description": "Changes session fields.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "session.patch"
+        },
+        "patch": {
+          "$ref": "#/$defs/SessionPatch"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "patch"
+      ],
+      "additionalProperties": false
+    },
+    "TurnOpenOp": {
+      "description": "Starts a running turn.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "turn.open"
+        },
+        "turn": {
+          "$ref": "#/$defs/TurnOpen"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "turn"
+      ],
+      "additionalProperties": false
+    },
+    "TurnCloseOp": {
+      "description": "Closes a turn with its status and usage; blocks still running are settled.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "turn.close"
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/$defs/TurnEndStatus"
+        },
+        "usage": {
+          "$ref": "#/$defs/TurnUsage"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "turnId",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "BlockAddOp": {
+      "description": "Appends a block to a turn.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "block.add"
+        },
+        "block": {
+          "$ref": "#/$defs/BlockAdd"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "block"
+      ],
+      "additionalProperties": false
+    },
+    "BlockPatchOp": {
+      "description": "Streams text onto a block's body, or sets fields and state.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "block.patch"
+        },
+        "blockId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "append": {
+          "type": "string",
+          "description": "Streamed text: appended to the block's body."
+        },
+        "patch": {
+          "$ref": "#/$defs/BlockSet"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "blockId"
+      ],
+      "additionalProperties": false
+    },
+    "BlockCloseOp": {
+      "description": "Gives a block its final state; its `endedAt` comes from the op.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "block.close"
+        },
+        "blockId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "$ref": "#/$defs/BlockEndState"
+        },
+        "patch": {
+          "$ref": "#/$defs/BlockFields"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "blockId",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "TaskUpsertOp": {
+      "description": "Creates or updates a Task (idempotent by id).",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "task.upsert"
+        },
+        "task": {
+          "$ref": "#/$defs/TaskUpsert"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    "AskOpenOp": {
+      "description": "Opens an Ask.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "ask.open"
+        },
+        "ask": {
+          "$ref": "#/$defs/AskOpen"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "ask"
+      ],
+      "additionalProperties": false
+    },
+    "AskResolveOp": {
+      "description": "Records the answer to an Ask.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "ask.resolve"
+        },
+        "askId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "$ref": "#/$defs/AskEndState",
+          "description": "Default `answered`."
+        },
+        "answer": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "askId"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactAddOp": {
+      "description": "Registers an Artifact.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "artifact.add"
+        },
+        "artifact": {
+          "$ref": "#/$defs/ArtifactNew"
+        }
+      },
+      "required": [
+        "v",
+        "sid",
+        "seq",
+        "at",
+        "op",
+        "artifact"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOp": {
+      "description": "Any op of the view contract.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SessionSnapshotOp"
+        },
+        {
+          "$ref": "#/$defs/SessionPatchOp"
+        },
+        {
+          "$ref": "#/$defs/TurnOpenOp"
+        },
+        {
+          "$ref": "#/$defs/TurnCloseOp"
+        },
+        {
+          "$ref": "#/$defs/BlockAddOp"
+        },
+        {
+          "$ref": "#/$defs/BlockPatchOp"
+        },
+        {
+          "$ref": "#/$defs/BlockCloseOp"
+        },
+        {
+          "$ref": "#/$defs/TaskUpsertOp"
+        },
+        {
+          "$ref": "#/$defs/AskOpenOp"
+        },
+        {
+          "$ref": "#/$defs/AskResolveOp"
+        },
+        {
+          "$ref": "#/$defs/ArtifactAddOp"
+        }
+      ]
+    }
+  }
+}

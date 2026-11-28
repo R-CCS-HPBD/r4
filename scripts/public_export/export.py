@@ -200,7 +200,7 @@ def write_gitmodules(out: Path, pin: str | None) -> None:
     if pin is None:
         return
     (out / ".gitmodules").write_text(
-        f'[submodule "umrs"]\n\tpath = umrs\n\turl = {PUBLIC_UMRS_URL}\n\tbranch = ai4s-platform\n'
+        f'[submodule "umrs"]\n\tpath = umrs\n\turl = {PUBLIC_UMRS_URL}\n\tbranch = main\n'
     )
 
 

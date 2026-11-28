@@ -107,6 +107,21 @@ until the wave that enforces it adds it. No more "modeled, not enforced".
 | `budget.rpm_user` | int requests/min or null | inference proxy, per user | null |
 | `sessions.concurrent_user` | int or null | venue start | `UMRS_SESSION_CONCURRENT_PER_USER` (12) |
 | `sessions.concurrent_project` | int or null | venue start | null |
+| `placement.labels` | list of host labels, `key` or `key=value`, ≤ 16 | host placement at venue start (ADR-098 D-9) | null (no requirement) |
+| `mcp.max_instances` | int or null, live MCP server instances per project | the MCP executor (ADR-098 D-10, slice SH-M2) | null |
+
+*(2026-11-27 amendment, slice SH-H2: ADR-098 adds `placement.labels` and
+`mcp.max_instances`; this replaces the `placement` and `mcp` entries of the
+"refused by name" list above. Labels fold like the other limits, with
+union in place of the minimum: a project or user admin rule replaces the
+site admin rule (its `null` lifts the site's labels), the project and user
+admin rules add up when both are set, and an owner rule can only add labels
+and never counts as widening. (Corrected 2026-11-27, SH-H2 review: this
+note said every layer combined by union; a site admin's labels do not
+survive a project or user admin rule.) `mcp.max_instances` folds like the
+other counts. The MCP executor that enforces it lands with SH-M2; until then
+nothing launches MCP instances, so the field has nothing to cap yet. Readers:
+`umrs.session_policy.placement_labels` and `mcp_max_instances`.)*
 
 Only the web pair is chosen by the user at session open (D-2). The other
 fields are limits that admins and project owners set (D-3).
@@ -1548,3 +1563,7 @@ could still have the server fetch any public site.
 - `.github/instructions/*.instructions.md` matching the files each lane touches
 
 *(2026-11-06: partner-demo specifics replaced with neutral wording; the originals are kept in the private r4-private-demo repository (repo-rename plan P5b-3).)*
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.1 SH-D4…SH-D6):* The resolved session policy gains `placement.labels` and `mcp.max_instances` ([ADR-098](098-session-and-mcp-hosts.md)). Together with the project's `data_class` it sets a host's isolation floor: a sensitive project lands only on an `egress=nft` host or a site-declared front tier. Placement refusals are typed: `venue.host_unavailable` for a pin to an undeclared, draining or down host (never re-placed on the front) and 503 `venue.no_host` when no host is eligible. Slices SH-H2, SH-M2. Status unchanged.

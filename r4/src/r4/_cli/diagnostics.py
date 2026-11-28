@@ -319,13 +319,28 @@ def check_embedding(config) -> dict[str, Any]:
             params={"project_id": config.project_id or "default"},
             timeout=_PROBE_TIMEOUT_SEC,
         )
-        model = data.get("embedding_model", "")
-        dim = data.get("embedding_dim", 0)
-        if model:
-            return {"ok": True, "model": model, "dimensions": dim}
-        return {"ok": False, "error": "no embedding model reported"}
+        return _embedding_result(data)
     except Exception as exc:
         return {"ok": None, "message": f"not reachable ({exc})"}
+
+
+def _embedding_result(data: Any) -> dict[str, Any]:
+    """The embedding row from ``/rag/stats``.
+
+    The spine reports the model of the indexed documents, so an empty
+    corpus reports none although the embedder is loaded: a working fresh
+    stack failed ``r4 doctor`` with exit 1 (tutorial dry run 2026-11-23).
+    No documents yet is n/a, not a failure."""
+    data = data if isinstance(data, dict) else {}
+    model = data.get("embedding_model", "")
+    if model:
+        return {"ok": True, "model": model, "dimensions": data.get("embedding_dim", 0)}
+    if not data.get("documents"):
+        return {
+            "ok": None,
+            "message": "n/a (no documents indexed yet; the embedder is reported once one is)",
+        }
+    return {"ok": False, "error": "no embedding model reported"}
 
 
 def check_pgvector(config) -> dict[str, Any]:
@@ -609,6 +624,12 @@ def _print_config_paths(config_info: dict[str, Any]) -> None:
         print(f"  Repo root: {config_info['repo_root']}")
 
 
+#: A local provider is a model server on this machine (e.g. a host Ollama),
+#: not the platform's: "(local)" read as the stack's own model (dry run
+#: 2026-11-23, a host Ollama listed next to a stand-alone stack).
+_LOCAL_PROVIDER_TAG = " (this host, not the stack)"
+
+
 def _print_provider_models(providers: dict[str, Any]) -> None:
     provider_list = providers.get("providers", [])
     if not provider_list:
@@ -617,7 +638,7 @@ def _print_provider_models(providers: dict[str, Any]) -> None:
     for provider in provider_list:
         name = provider.get("name", "?")
         status = provider.get("status", "unknown")
-        local_tag = " (local)" if provider.get("local") else ""
+        local_tag = _LOCAL_PROVIDER_TAG if provider.get("local") else ""
         if provider.get("ok"):
             models = ", ".join(provider.get("models", []))
             latency = provider.get("latency_ms", "")
@@ -654,8 +675,16 @@ def _quick_start_hints(
     gw_ok = checks.get("gateway", {}).get("ok")
     hints = _umrs_quick_start_hints(umrs_info, gw_ok=gw_ok)
     if gw_ok and not umrs_info.get("ok"):
-        hints.append("r4 model list       — try listing models via gateway")
+        # `r4 model list` lists the UMRS model registry, empty on a stand-alone
+        # stack whose chat model is served through the LLM proxy ("No models
+        # found", dry run 2026-11-23); `r4 health` shows the services.
+        hints.append("r4 health          — the platform's services, through the gateway")
     return hints
+
+
+def _umrs_via_gateway(umrs_info: dict[str, Any]) -> bool:
+    """True when UMRS is not probed directly because the gateway fronts it."""
+    return str(umrs_info.get("message") or "").startswith("n/a (UMRS reached via gateway")
 
 
 def _umrs_quick_start_hints(umrs_info: dict[str, Any], *, gw_ok: Any) -> list[str]:
@@ -673,7 +702,7 @@ def _umrs_quick_start_hints(umrs_info: dict[str, Any], *, gw_ok: Any) -> list[st
         if gw_ok:
             hints.append("r4 chat 'hello'    — gateway is up, try chatting via HTTP")
         return hints
-    if umrs_info.get("ok") is None:
+    if umrs_info.get("ok") is None and not (gw_ok and _umrs_via_gateway(umrs_info)):
         return ["Set UMRS_SERVER_HOST or re-run bootstrap --configure-client to configure ZMQ"]
     return []
 

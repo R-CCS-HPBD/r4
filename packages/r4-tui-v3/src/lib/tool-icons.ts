@@ -1,18 +1,6 @@
 /**
- * Status icons for activity rows (ported from tui-js tool-icons.mjs).
- * Deterministic single-width glyphs only.
+ * Shim (UX-C1, 2026-11-24): this module moved to @r4/console-core
+ * (packages/r4-console-core/src/lib/tool-icons.ts). Import it from there in new code;
+ * the shim goes away with the classic shell (UI overhaul plan, UX-RM).
  */
-
-export type ActivityStatus = "ok" | "error" | "warn" | "info" | "running";
-
-const STATUS_ICONS: Record<ActivityStatus, string> = {
-  ok: "✓",
-  error: "✗",
-  warn: "⚠",
-  info: "ℹ",
-  running: "◐",
-};
-
-export function statusIcon(status: string): string {
-  return (STATUS_ICONS as Record<string, string>)[status] ?? STATUS_ICONS.info;
-}
+export * from "../../../r4-console-core/src/lib/tool-icons";

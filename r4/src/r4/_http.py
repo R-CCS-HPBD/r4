@@ -162,7 +162,10 @@ def raise_for_status(response: Any) -> None:
         return
     body = _error_body(response)
     if status in (401, 403, 429):
-        raise _auth_or_rate_error(status, response, _server_detail(body))
+        scope_code = _scope_code(response)
+        detail = _with_detail(scope_code, _server_detail(body)) if scope_code else None
+        error = _auth_or_rate_error(status, response, detail or _server_detail(body))
+        raise _scope_refusal(error, scope_code) if scope_code else error
     raise APIError(
         _api_error_message(status, body),
         status_code=status,
@@ -187,6 +190,32 @@ def _error_body(response: Any) -> Optional[str]:
 
 def _with_detail(base: str, detail: str) -> str:
     return f"{base}: {detail}" if detail else base
+
+
+SCOPE_REFUSAL_HINT = (
+    "The work level's scope refused this call (ADR-108): its grants were fixed "
+    "when the loop or teamup started, and a stopped level's scope is revoked. "
+    "Signing in again does not change either."
+)
+
+
+def _scope_code(response: Any) -> str:
+    """The ``scopes.*`` code of a scope refusal, else "" (ADR-108 W4).
+
+    UMRS sends the code only in ``x-platform-error-code``; its body is the
+    bare message ("scope s-1/loop-7 was revoked"), so a 401/403 built from
+    the body alone lost which refusal it was.
+    """
+    code = str(_platform_error_code(response) or "")
+    return code if code.startswith("scopes.") else ""
+
+
+def _scope_refusal(error: R4Error, code: str) -> R4Error:
+    """``error`` naming its scope code, without the sign-in remedy."""
+    error.details["code"] = code
+    error.details["hint"] = SCOPE_REFUSAL_HINT
+    error.details.pop("tui_hint", None)
+    return error
 
 
 def _auth_or_rate_error(status: int, response: Any, detail: str) -> R4Error:

@@ -28,9 +28,13 @@ typed success response ("type before expose").
 
 The OpenAPI text depends on the fastapi / pydantic versions that render it,
 so ``agent-openapi.json`` records them (``info.x-generated-with``). With the
-same versions the check is byte-exact; with others it compares the shape
-(the manifest exactly, plus the subset's paths, methods and schema names), so
-an unrelated library upgrade does not turn the drift test red.
+same versions the check is byte-exact; with others it compares the whole
+document except that stamp (D-66, 2026-11-20: the former shape-only fallback
+compared paths, methods and schema names and hid property-level drift).
+
+Request schemas lose the ADR-112 signing inputs ``grant_id``, ``intent`` and
+``signature`` (D-66): an intent is signed with the person's own key, never
+by an agent. Responses keep ``requires_intent`` and the run provenance.
 
 Modes (mirrors ``tools/rpc_schema_export.py``):
   --write    regenerate the artifacts in place
@@ -74,11 +78,17 @@ _IDENTITY_QUERY_RE = re.compile(r"^(caller_|verified_)|^is_admin$", re.IGNORECAS
 # purpose: ``job_list.project_id`` (an admin's project filter in strict mode),
 # ``rag_list_documents.project_id`` (names the corpus, checked against the
 # ADR-080 access list) and ``job_events.session_id`` (a real filter).
-_MVP_ONLY_QUERY = frozenset({("workflow_list", "user_id")})
+# ``workflow_executions.user_id`` is a real admin-only owner filter, but every
+# agent surface treats ``user_id`` as an identity name and an agent never picks
+# whose runs it reads (ADR-105 S6a, 2026-11-27): withheld like the MVP ones.
+_MVP_ONLY_QUERY = frozenset({("workflow_list", "user_id"), ("workflow_executions", "user_id")})
 _DB_ENV_RE = re.compile(r"^(PG[A-Z]*|DATABASE_URL|POSTGRES_[A-Z_]+|UMRS_DB_[A-Z_]+)$")
 _SUCCESS_CODES = ("200", "201", "202")
 _METHODS = ("get", "post", "put", "patch", "delete")
 _REF_PREFIX = "#/components/schemas/"
+#: ADR-112 signing inputs an agent must never set (D-66 decision 2026-11-20,
+#: docs/development/decisions-2026-11-20.md D1).
+_AGENT_INPUT_DENY = frozenset({"grant_id", "intent", "signature"})
 
 
 @contextmanager
@@ -161,6 +171,27 @@ def _strip_identity(op: dict[str, Any]) -> dict[str, Any]:
     return {**op, "parameters": params}
 
 
+def _filter_agent_inputs(schemas: dict[str, Any], request_names: set[str]) -> dict[str, Any]:
+    """Request schemas without the ADR-112 signing fields (D-66, 2026-11-20).
+
+    A signed intent is made with the person's own key in their terminal; an
+    agent must never see ``grant_id``/``intent``/``signature`` as settable
+    inputs. Response schemas keep their provenance fields.
+    """
+    out = dict(schemas)
+    for name in request_names & set(schemas):
+        schema = schemas[name]
+        props = {
+            k: v for k, v in schema.get("properties", {}).items() if k not in _AGENT_INPUT_DENY
+        }
+        required = [k for k in schema.get("required", []) if k not in _AGENT_INPUT_DENY]
+        cleaned = {**schema, "properties": props}
+        if "required" in schema:
+            cleaned["required"] = required
+        out[name] = cleaned
+    return out
+
+
 def _refs(node: Any) -> set[str]:
     if isinstance(node, dict):
         ref = node.get("$ref")
@@ -218,7 +249,8 @@ def build(spec: dict[str, Any], allowlist: dict[str, Any]) -> tuple[dict, dict, 
                 "summary": op.get("summary", ""),
             }
         )
-    schemas = spec.get("components", {}).get("schemas", {})
+    request_names = {r["request_schema"] for r in rows if r["request_schema"]}
+    schemas = _filter_agent_inputs(spec.get("components", {}).get("schemas", {}), request_names)
     subset = {
         "openapi": spec.get("openapi"),
         "info": {
@@ -238,19 +270,20 @@ def generator_versions() -> dict[str, str]:
     return {name: metadata.version(name) for name in ("fastapi", "pydantic")}
 
 
-def _shape(openapi_text: str) -> dict[str, Any]:
+def _normalized(openapi_text: str) -> dict[str, Any]:
+    """The document minus the renderer stamp (``info.x-generated-with``)."""
     doc = json.loads(openapi_text)
-    paths = {path: sorted(item) for path, item in doc.get("paths", {}).items()}
-    return {"paths": paths, "schemas": sorted(doc.get("components", {}).get("schemas", {}))}
+    info = {k: v for k, v in doc.get("info", {}).items() if k != "x-generated-with"}
+    return {**doc, "info": info}
 
 
 def _same(name: str, committed: str, fresh: str) -> bool:
+    # D-66 (2026-11-20): across library versions only the renderer stamp may
+    # differ. The old shape-only fallback (paths, methods, schema names) hid a
+    # stale artifact whose schema properties had changed.
     if committed == fresh or name != OPENAPI_NAME:
         return committed == fresh
-    recorded = json.loads(committed).get("info", {}).get("x-generated-with")
-    if recorded == generator_versions():
-        return False
-    return _shape(committed) == _shape(fresh)
+    return _normalized(committed) == _normalized(fresh)
 
 
 def _dump(data: Any) -> str:

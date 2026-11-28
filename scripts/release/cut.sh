@@ -71,7 +71,7 @@ run "sed -i -E 's/^version = \"[^\"]+\"/version = \"${py_version}\"/' umrs/src/p
 # too, in the same umrs commit (U2.0b review finding 2).
 run "sed -i -E 's/\"umrs-protocol>=[^\"]+\"/\"umrs-protocol>=${py_version}\"/' umrs/src/pyproject.toml"
 run "git -C umrs commit -qam 'release: ${tag}'"
-run "git -C umrs push -q upstream HEAD:ai4s-platform && git -C umrs push -q origin HEAD:ai4s-platform"
+run "git -C umrs push -q upstream HEAD:main && git -C umrs push -q origin HEAD:main"
 for f in "${py_files[@]}"; do
   run "sed -i -E 's/^version = \"[^\"]+\"/version = \"${py_version}\"/' ${f}"
 done

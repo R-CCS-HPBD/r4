@@ -27,7 +27,7 @@ console's RPC verbs (`BRIDGE_RPC_NAMES`) are listed in
 The **TUI slash catalog** (live slash completion — what users can type):
 
 ```
-/acquisition /admin /bg /btw /catalog /changes /checkpoint /circles /clear /code /codeview /connect /decision-model /endpoint /evidence /explain /files /fork /governance /grants /health /job /keybindings /login /loops /mcp /mode /models /palette /project /provenance /quit /quota /rag /rewind /sandbox /search-server /sessions /skills /source /statusline /sweep /tab /teamup /term /theme /tour /traces /usage /venue /web /worktree
+/acquisition /admin /bg /btw /bucket /catalog /changes /checkpoint /circles /clear /code /codeview /connect /decision-model /endpoint /evidence /explain /files /fork /governance /grants /health /job /keybindings /login /loops /mcp /mode /models /palette /project /provenance /quit /quota /rag /rewind /sandbox /search-server /sessions /skills /source /statusline /sweep /tab /teamup /term /theme /tour /traces /usage /venue /web /worktree
 ```
 <!-- INVENTORY:END -->
 

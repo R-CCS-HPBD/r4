@@ -1,0 +1,13 @@
+ NEEDS YOU (3)
+   ? train                 retry on m2?                 retrain              20s
+   ? train                 keep the checkpoint?         retrain              15s
+   ? bash rm -rf build     Run this command?            this session          8s
+ DONE (4)
+   ▶ wf retrain            ✗ 1/3 failed: step train… ?2 this session       2m50s
+     ✓ fetch                                                                 12s
+     ? train               failed: OOM on node m3 ← needs you              2m38s
+     ■ report              stopped
+   ▶ wf fit                ✓ 3/3 (+3)                   this session         10m
+   ▶ wf sweep              ■ 0/1 stopped: gone from th… this session
+     ■ shard               stopped
+   ↻ loop tune-lr          ✓ 6/6 done (+6)              this session          1h

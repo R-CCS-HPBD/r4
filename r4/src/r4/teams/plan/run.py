@@ -52,6 +52,16 @@ Cancel (D-3): a plan stops as a unit. ``cancel()`` and a cancelled run task
 (Ctrl-C ending ``asyncio.run`` cancels every task) both cancel the broker,
 whose own cancel reaches turns running in worker threads, and every started
 agent settles with exactly one AGENT_COMPLETED before the terminal event.
+
+Scope (ADR-108 W4, S-W4a): when the services carry the client's level
+scopes, a run that starts inside a level (a loop iteration) opens a child
+scope beneath it, and a top-level run that declares its grants
+(``spec.context["scope_grants"]``) opens its own; the grants are fixed at
+start (declared, else the parent level's). Opening happens after the
+workspace preflight and before any agent; a refusal fails the run by name.
+Every agent then acts in it (its platform requests carry the token), and
+the run revokes it, with anything beneath it, when it closes. A run without
+platform scopes, or an undeclared top-level run, is unscoped as before.
 """
 
 from __future__ import annotations
@@ -141,6 +151,8 @@ RUN_TAINT_KEY = "(run)"  # result.json taint_dropped key for the run-level cap
 # How long an engine error or a cancelled run task waits for the turns it
 # halted to settle; a broker that ignores cancellation cannot hold it longer.
 DRAIN_TIMEOUT_SEC = 5.0
+# ADR-108 D-7: a teamup's start-time grants ride in its spec's context.
+SCOPE_GRANTS_KEY = "scope_grants"
 
 _ENGINE_ACTOR = ("engine", ENGINE_NAME)
 _RUNNERS = {
@@ -364,6 +376,8 @@ class PlanRun(EngineRun):
         self._ws_lock: asyncio.Lock | None = None
         self._merged: set[str] = set()
         self._ws_report: dict[str, Any] = {}
+        # ADR-108 W4: the run's own level scope, when it opened one.
+        self._level: Any = None
 
     @property
     def run_id(self) -> str:
@@ -463,7 +477,7 @@ class PlanRun(EngineRun):
             if self._svc.agents is None:
                 self._fail("agent broker not wired")
                 return
-            refused = await asyncio.to_thread(self._workspace_preflight)
+            refused = await self._preflight()
             if refused is not None:
                 self._fail(refused)
                 return
@@ -1049,6 +1063,40 @@ class PlanRun(EngineRun):
 
     # ── workspaces (slice 5) ────────────────────────────────────────────────
 
+    async def _preflight(self) -> str | None:
+        """Why the run cannot start (its workspaces, then its scope), or None."""
+        refused = await asyncio.to_thread(self._workspace_preflight)
+        if refused is not None:
+            return refused
+        return await self._open_scope()
+
+    async def _open_scope(self) -> str | None:
+        """Open the run's level scope and act in it (ADR-108 W4); a refusal
+        names its ``scopes.*`` code. The issue call runs in a worker thread
+        (its context is this task's copy, so it sees the parent level)."""
+        scopes = getattr(self._svc, "scopes", None)
+        if scopes is None:
+            return None
+        declared = (self._plan.spec.context or {}).get(SCOPE_GRANTS_KEY)
+        attempt = str(self._svc.run.attempt_id).rsplit("-", 1)[-1]
+        try:
+            level = await asyncio.to_thread(
+                scopes.open_child, "team", f"{self.run_id}.{attempt}", declared
+            )
+        except Exception as exc:  # noqa: BLE001 — refused by name, nothing ran
+            return f"scope refused: {exc}"[:MAX_REASON_CHARS]
+        self._level = level
+        scopes.adopt(level)
+        return None
+
+    def _revoke_scope(self) -> None:
+        """Revoke the run's scope and its subtree at close (best effort: the
+        scopes broker logs a failure and never raises)."""
+        level, self._level = self._level, None
+        if level is not None:
+            with contextlib.suppress(Exception):  # the terminal event must not be lost
+                self._svc.scopes.revoke(level.path)
+
     def _workspace_preflight(self) -> str | None:
         """Refuse, by name and before any spend, an isolation mode this
         project cannot have (no git repository, a tree over the copy cap)."""
@@ -1450,6 +1498,7 @@ class PlanRun(EngineRun):
         """
         self._t1 = time.monotonic() if self._t0 is not None else None
         self._ws_report = self._cleanup_workspaces()
+        self._revoke_scope()
         self._journal.close(status, self._close_summary(status, error))
         doc = self._result_doc(status, error)
         write_error = _try_write(self._dir / "result.json", doc)

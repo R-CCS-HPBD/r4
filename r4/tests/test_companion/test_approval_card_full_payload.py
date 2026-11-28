@@ -17,7 +17,10 @@ def _card(tool: str, arguments: dict) -> str:
         return False
 
     PermissionManager(PermissionMode.ASK_ALWAYS, approval_callback=ask).check(tool, arguments)
-    return seen[0]
+    # The mode's own ask names itself on the first line (dry run 2026-11-23).
+    head, _, card = seen[0].partition("\n")
+    assert head == "[ask: ask-always mode: every tool asks]"
+    return card
 
 
 def test_python_exec_card_carries_every_line_of_the_code() -> None:

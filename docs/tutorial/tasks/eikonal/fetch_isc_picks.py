@@ -5,7 +5,9 @@
 Writes ``<out>/event.json`` (ISC hypocentre and origin time) and
 ``<out>/p_picks.csv`` (one row per station: network, station, phase, pick
 time, epicentral distance and azimuth, station latitude/longitude rebuilt from
-distance and azimuth, and ISC's own residual against ak135).
+distance and azimuth, and ISC's own residual against ak135), then prints one
+summary line, e.g. ``… 25 stations within 2.5°; farthest JHT at 268 km`` — the
+line a small model can relay as it is (2026-11-23).
 
 Standard library only. Data: International Seismological Centre (2026),
 On-line Bulletin, https://doi.org/10.31905/D808B830 — cite it whenever these
@@ -25,6 +27,7 @@ from pathlib import Path
 URL = "https://www.isc.ac.uk/fdsnws/event/1/query?eventid={event}&includearrivals=true"
 NS = {"q": "http://quakeml.org/xmlns/bed/1.2"}
 P_PHASES = {"P", "Pg", "Pn", "Pb"}
+KM_PER_DEG = 111.195
 
 
 def fetch(event: str) -> ET.Element:
@@ -90,6 +93,15 @@ def p_rows(event: ET.Element, origin: dict, max_deg: float) -> list[dict]:
     return sorted(rows.values(), key=lambda r: r["distance_deg"])
 
 
+def summary_line(origin: dict, rows: list[dict], max_deg: float) -> str:
+    """The line ``main`` prints: station count and the farthest station in km."""
+    head = f"{origin['region']} {origin['origin_time']}: {len(rows)} stations within {max_deg}°"
+    if not rows:
+        return head
+    far = max(rows, key=lambda r: float(r["distance_deg"]))
+    return f"{head}; farthest {far['station']} at {float(far['distance_deg']) * KM_PER_DEG:.0f} km"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--event", required=True, help="ISC event id")
@@ -106,9 +118,7 @@ def main() -> None:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    print(
-        f"{origin['region']} {origin['origin_time']}: {len(rows)} stations within {args.max_deg}°"
-    )
+    print(summary_line(origin, rows, args.max_deg))
 
 
 if __name__ == "__main__":

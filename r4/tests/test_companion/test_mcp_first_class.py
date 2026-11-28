@@ -83,7 +83,36 @@ def test_handler_invokes_client_mcp_with_original_name() -> None:
     first = next(t for t in built if t["name"] == "mcp.labdata.search_database")
     out = first["execute"](q="hello", limit=3)
     assert "ok" in out
-    assert client.mcp.invocations == [("search_database", {"q": "hello", "limit": 3})]
+    assert client.mcp.invocations == [
+        ("search_database", {"_server": "labdata", "q": "hello", "limit": 3})
+    ]
+
+
+def test_same_named_tools_each_run_on_their_own_server() -> None:
+    """2026-11-23 hunt #27: both handlers sent only ``search``, so
+    ``mcp.A.search`` and ``mcp.B.search`` ran on whichever server UMRS
+    picked."""
+    schema = {"type": "object", "properties": {}}
+    client = _client(
+        [
+            SimpleNamespace(name="search", description="", server=srv, parameters=schema)
+            for srv in ("alpha", "beta")
+        ]
+    )
+    built = {t["name"]: t for t in fc.build_first_class_mcp_tools(client)}
+    built["mcp.alpha.search"]["execute"]()
+    built["mcp.beta.search"]["execute"]()
+    assert client.mcp.invocations == [
+        ("search", {"_server": "alpha"}),
+        ("search", {"_server": "beta"}),
+    ]
+
+
+def test_tool_without_server_lets_umrs_pick() -> None:
+    client = _client([SimpleNamespace(name="naked", description="", server="", parameters={})])
+    built = {t["name"]: t for t in fc.build_first_class_mcp_tools(client)}
+    built["mcp.mcp.naked"]["execute"]()
+    assert client.mcp.invocations == [("naked", {})]
 
 
 def test_handler_prevalidation_missing_required_never_invokes_upstream() -> None:
@@ -192,3 +221,28 @@ def test_legacy_mcp_invoke_tool_uses_the_real_result_shape() -> None:
     out = tools["mcp_invoke"]["execute"](tool_name="search_database", arguments='{"q": "beryl"}')
     assert not out.startswith("Error") and '"name": "beryl"' in out
     assert client.mcp.invocations == [("search_database", {"q": "beryl"})]
+
+
+def test_legacy_mcp_invoke_accepts_the_qualified_first_class_name() -> None:
+    """Tutorial dry run 2026-11-23: a 7B called
+    ``mcp_invoke(tool_name="mcp.labdata.search_database")`` (the name it saw
+    in the tool list) and UMRS answered 404, because the qualified name went
+    through unchanged. It also passed ``arguments`` as an object."""
+    from unittest.mock import MagicMock
+
+    from r4.companion.tools import _client_tools
+
+    client = MagicMock()
+    client.mcp = StructuredMCP(TWO_TOOLS)
+    tools = {t["name"]: t for t in _client_tools(client)}
+    invoke = tools["mcp_invoke"]["execute"]
+    out = invoke(tool_name="mcp.labdata.search_database", arguments={"q": "beryl"})
+    assert not out.startswith("Error") and '"name": "beryl"' in out
+    assert client.mcp.invocations == [("search_database", {"q": "beryl"})]
+
+
+def test_bare_mcp_tool_name() -> None:
+    assert fc.bare_mcp_tool_name("mcp.hatch-platform-tools.list_models") == "list_models"
+    assert fc.bare_mcp_tool_name("list_models") == "list_models"
+    assert fc.bare_mcp_tool_name("mcp.x") == "mcp.x"
+    assert fc.bare_mcp_tool_name("mcp_list_tools") == "mcp_list_tools"

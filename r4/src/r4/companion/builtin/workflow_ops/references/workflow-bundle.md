@@ -48,7 +48,7 @@ Upload the directory or a .zip of it.
 ```json
 {
   "name": "my-workflow",
-  "version": "1.0",
+  "version": "1.0.0",
   "description": "Summarizes one input file, then reviews the summary; a person approves the result.",
   "source": { "type": "local_path", "path": "." },
   "parameter_schema": {
@@ -116,7 +116,8 @@ Top-level keys:
 | source | yes | `{"type": "local_path", "path": "."}` for code shipped in the bundle |
 | steps | yes | At least one step (below) |
 | parameter_schema | recommended | JSON Schema object for the run parameters (`properties`, `required`) |
-| execution_mode / requirements / resources / version | no | Where and how it runs |
+| execution_mode / requirements / resources | no | Where and how it runs |
+| version | **yes** | SemVer `MAJOR.MINOR.PATCH` (ADR-113), e.g. `"1.0.0"`; `"1.0"` is refused. A version is immutable: bump the patch (`1.0.1`) on every re-upload |
 
 Step fields (from StepSpec):
 

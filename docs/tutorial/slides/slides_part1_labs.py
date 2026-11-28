@@ -133,7 +133,7 @@ GUIDED_NOTES = (
     "10 min. Everything happens in the console. /web opens the web-access choice (off / "
     "allowlist / public). The agent should save raw data with python or curl (web_fetch strips "
     "pages to text). /web filters only web_fetch and web_search; python_exec, shell_exec and "
-    "MCP tools are not filtered (web_access.py:12), so the python or curl download works "
+    "MCP tools are not filtered (web_access.py), so the python or curl download works "
     "whatever /web says. /settings typed alone does NOT open the pane; use Ctrl+P. Expected: 25 "
     "stations, farthest JHT at ~268 km. The data are never committed.\n"
     "Approval keys (ADR-104, 2026-10-31): y = this call only; the next call of the same tool "
@@ -142,36 +142,51 @@ GUIDED_NOTES = (
     "2026-11-03): a standing rule goes in ~/.config/r4/permissions.json on purpose "
     "(/settings rules lists it). n = reject with feedback, "
     "r or Esc = reject. The companion decides which answers a card offers "
-    "(approval_answers.py:37-60); the console only shows the card and never answers by "
+    "(approval_answers.py::approval_options); the console only shows the card and never answers by "
     "itself. a is not offered for credential calls, calls that copy text from "
     "documents, MCP results or downloads (tainted), protected paths, ask rules and the "
     "always-ask tools: those count for that call only. n rejects the call; the agent is told "
     "it was your no and the tool stays available (only a deny that holds for the whole tool "
-    "hides it: agent.py:5299-5335). Shift+Tab cycles the mode chat → plan → autopilot.\n"
+    "hides it: agent.py::ResearchCompanion._denied_call). Shift+Tab cycles the mode chat → plan → autopilot. "
+    "The card's first line gives the reason, e.g. [ask: chat mode: tools that change files or run commands ask].\n"
+    "Small models (dry run 2026-11-23, qwen2.5:7b): this free-form prompt failed 5 of 5 (an invented "
+    "file id, then a confident '0 stations'). The handbook's 7B prompt names the script and the tool "
+    "(run fetch_isc_picks.py with shell_exec) and asks for the last line it prints, '… 25 stations "
+    "within 2.5°; farthest JHT at 268 km': on the re-check the 7B named the wrong farthest station in "
+    "2 of 2 runs when it had to find it in the CSV itself. Keep the !tail -3 self-check. On a 32k "
+    "window R4 sends only the tool families a message names (tool_selection.py::resolve_strategy), "
+    "so naming the tool also keeps it in the request.\n"
     "Scope: approval prompts are a general pattern (Claude Code: yes / yes, don't ask again / "
     "no; opencode: once / always / reject). !<command> is "
     "like Claude Code's ! bash mode. /term opens a shell pane; /term share [N] sends its last N "
-    "lines (default 40) to the agent once, as a turn (wave-intercepts.ts:55-83; never streamed). "
+    "lines (default 40) to the agent once, as a turn (wave-intercepts.ts::handleTermShare; never streamed). "
     "That is R4's addition. FDSN = the International Federation of Digital Seismograph "
     "Networks; its standard FDSN Web Services deliver seismic data. " + CITE[0],
     "10 分。すべてコンソールの中で行う。/web で Web アクセス(off / allowlist / public)を選ぶ。"
     "生データは python か curl で保存させる(web_fetch はページをテキストに変換してしまう)。"
     "/web が制限するのは web_fetch と web_search だけ。python_exec・shell_exec・MCP は対象外"
-    "(web_access.py:12)なので、python や curl での取得は /web の設定に関係なく動く。"
+    "(web_access.py)なので、python や curl での取得は /web の設定に関係なく動く。"
     "/settings と入力してもペインは開かないので Ctrl+P を使う。想定:25 観測点、最遠は JHT の"
     "約 268 km。データはリポジトリに保存しない。\n"
     "承認キー(ADR-104、2026-10-31):y はこの 1 回だけで、同じツールの次の呼び出しでも"
-    "また確認する。a はそのセッション中そのツールを許可(permissions.py:1019 の "
+    "また確認する。a はそのセッション中そのツールを許可(permissions.py::PermissionManager.approve_for_session の "
     "approve_for_session。コンパニオンが覚える)。プロジェクト全体の許可という答えはない"
     "(ADR-104 の改訂 1、2026-11-03)。常設のルールは ~/.config/r4/permissions.json に"
     "意図して書く(/settings rules で一覧できる)。n は理由つきで拒否、"
-    "r か Esc は拒否。カードに出す答えはコンパニオンが決め(approval_answers.py:37-60)、"
+    "r か Esc は拒否。カードに出す答えはコンパニオンが決め(approval_answers.py::approval_options)、"
     "コンソールはカードを表示するだけで自分では答えない。認証情報に関わる呼び出し、文書・"
     "MCP の結果・ダウンロードしたデータから写した文字列を含む呼び出し、保護パス、ask ルール、"
     "常に確認が必要なツールには a は出ず、その呼び出しだけに効く。n で拒否すると、"
     "利用者が拒否したことがエージェントに伝わり、ツールはそのまま使える(ツール全体を拒否"
-    "するときだけ隠す:agent.py:5299-5335)。Shift+Tab でモードを chat → plan → autopilot "
-    "と切り替える。\n"
+    "するときだけ隠す:agent.py::ResearchCompanion._denied_call)。Shift+Tab でモードを chat → plan → autopilot "
+    "と切り替える。カードの 1 行目に確認の理由が出る(例:[ask: chat mode: tools that change files or run commands ask])。\n"
+    "小さなモデル(2026-11-23 のドライラン、qwen2.5:7b):この自由形式の依頼は 5 回中 5 回失敗した"
+    "(ファイルの ID をでっち上げ、そのあと自信満々に「0 観測点」)。ハンドブックの 7B 向けの指示は"
+    "スクリプトとツールを名指しし(fetch_isc_picks.py を shell_exec で実行)、最後に表示される行"
+    "「… 25 stations within 2.5°; farthest JHT at 268 km」を伝えさせる。再確認では、CSV から最も遠い"
+    "観測点を自分で探させると 7B は 2 回中 2 回間違えた。!tail -3 での自己確認は残す。"
+    "32k のウィンドウでは R4 はメッセージが名指ししたツール群だけを送る"
+    "(tool_selection.py::resolve_strategy)ので、ツールを名指しすればそのツールがリクエストに残る。\n"
     "位置づけ:ツール実行前の承認は一般的な仕組み(Claude Code は「はい/今後は確認しない/いいえ」、"
     "opencode は once / always / reject)。!<command> は "
     "Claude Code の ! (bash モード)と同じ考え方。/term で開いたシェルの直近 N 行(既定 40)を "
@@ -238,7 +253,10 @@ def guided_slide(deck: Deck) -> None:
                 "No network? Use data/synthetic-kii, and say it is synthetic.",
                 "ネットワークにつながらない場合は data/synthetic-kii を使い、合成データだと明記する。",
             ),
-            ("Full console cheat sheet: handbook 01.", "コンソールの早見表:ハンドブック 01。"),
+            (
+                "3B/7B: use the handbook's 7B prompt · cheat sheet: handbook 01.",
+                "3B/7B:ハンドブックの 7B 向けの指示を使う · 早見表:ハンドブック 01。",
+            ),
         ],
     )
     notes(slide, GUIDED_NOTES)
@@ -286,13 +304,13 @@ TRACE_ROWS = [
 
 TRACE_NOTES = (
     "Illustrative trace of the real task. Ctrl+O starts every call expanded (Enter or a click "
-    "shows the full output; chat.tsx:347-354); F9 opens the Activity tray on its Agent tab, and 2 "
-    "switches to Tools (lib/activity-tabs.ts:9-16). Each round is one model call: it returns "
+    "shows the full output; chat.tsx::ToolCallRow); F9 opens the Activity tray on its Agent tab, and 2 "
+    "switches to Tools (lib/activity-tabs.ts::ACTIVITY_TABS). Each round is one model call: it returns "
     "text plus zero or more tool_calls (concurrency-safe ones, such as read-only commands, run "
-    "in parallel, up to 8 workers; agent.py:5097-5102). R4 runs them, appends one role:tool "
+    "in parallel, up to 8 workers; agent.py::ResearchCompanion._tool_parallel_max_workers). R4 runs them, appends one role:tool "
     "message per call (the 'observe' row), then calls the model again. "
     "python_exec runs `python -c` as your user: 180 s default timeout (max 1,800 s); output over "
-    "32,000 chars keeps the first 20,000 and the last 8,000 (tools.py:131-138, 599-616), so the "
+    "32,000 chars keeps the first 20,000 and the last 8,000 (tools.py::EXEC_OUTPUT_CAP_CHARS, _python_exec), so the "
     "agent must parse the QuakeML in code, not print it.\n"
     "Scope: the trace view is general (Claude Code Ctrl+O transcript, opencode's tool parts). "
     "Sandbox off by default: approved python_exec / shell_exec calls run with your rights, as in "
@@ -300,25 +318,25 @@ TRACE_NOTES = (
     "like Claude Code's optional sandbox (Codex sandboxes by default). The taint fence is "
     "R4-specific (ADR-039): results of search_docs, rag/knowledge, web_*, mcp_invoke and lab "
     "tools are registered, and a later call whose arguments copy ≥ 24 characters of them asks in "
-    "every mode (r4-contracts/src/r4_contracts/taint.py:28-75). Also registered (fixed "
+    "chat and plan; autopilot runs it and logs it (ADR-104 amendment 2) (r4-contracts/src/r4_contracts/taint.py::TOOL_TAINT_CLASSES, taint_class_for_tool). Also registered (fixed "
     "2026-10-30): mcp.<server>.<tool> results, and the output of a python_exec / "
     "shell_exec call that reads the network, plus the files it saved (companion/taint_exec.py).",
     "トレースは実際の課題の例。Ctrl+O ですべての呼び出しを展開して表示(全文は Enter か"
-    "クリック。chat.tsx:347-354)。F9 でアクティビティ表示が Agent タブで開き、2 で Tools タブへ"
-    "(lib/activity-tabs.ts:9-16)。1 ラウンド = モデル呼び出し 1 回:テキストと 0 個以上の "
+    "クリック。chat.tsx::ToolCallRow)。F9 でアクティビティ表示が Agent タブで開き、2 で Tools タブへ"
+    "(lib/activity-tabs.ts::ACTIVITY_TABS)。1 ラウンド = モデル呼び出し 1 回:テキストと 0 個以上の "
     "tool_calls を返す(読み取り専用のコマンドなど並行実行してよい呼び出しは最大 8 並列。"
-    "agent.py:5097-5102)。R4 がそれらを実行し、呼び出しごとに role:tool のメッセージ(「観察」の"
+    "agent.py::ResearchCompanion._tool_parallel_max_workers)。R4 がそれらを実行し、呼び出しごとに role:tool のメッセージ(「観察」の"
     "行)を足して、もう一度モデルを呼ぶ。"
     "python_exec は自分のユーザ権限で `python -c` を実行する。タイムアウトは既定 180 秒(最大 "
     "1,800 秒)。32,000 字を超える出力は先頭 20,000 字と末尾 8,000 字だけが残る"
-    "(tools.py:131-138, 599-616)。だから QuakeML はそのまま表示せず、コードで解析させる。\n"
+    "(tools.py::EXEC_OUTPUT_CAP_CHARS, _python_exec)。だから QuakeML はそのまま表示せず、コードで解析させる。\n"
     "位置づけ:トレース表示は一般的な仕組み(Claude Code の Ctrl+O、opencode のツール表示)。"
     "サンドボックスは既定でオフ:承認した python_exec / shell_exec は自分の権限で動く(opencode "
     "や LangChain も同じ)。/sandbox on(ADR-101)で bubblewrap か Seatbelt の中に閉じ込められる"
     "(Claude Code の選択式サンドボックスと同じ。Codex は既定で使う)。"
     "汚染フェンスは R4 独自(ADR-039):search_docs・RAG/ナレッジ・web_*・mcp_invoke・lab "
-    "ツールの結果を記録し、そこから 24 字以上を写した引数の呼び出しはどのモードでも確認を求める"
-    "(r4-contracts/src/r4_contracts/taint.py:28-75)。mcp.<server>.<tool> の結果と、"
+    "ツールの結果を記録し、そこから 24 字以上を写した引数の呼び出しは chat と plan で確認を求める(autopilot では実行して記録。ADR-104 の改訂 2)"
+    "(r4-contracts/src/r4_contracts/taint.py::TOOL_TAINT_CLASSES, taint_class_for_tool)。mcp.<server>.<tool> の結果と、"
     "ネットワークから取得する python_exec・shell_exec の出力、その呼び出しが保存したファイル"
     "も記録する(companion/taint_exec.py。2026-10-30 に修正)。",
 )
@@ -433,10 +451,10 @@ def _own_task_expect(slide, x, w) -> None:
         Inches(2.1),
         (
             "Expect the crossover distance (where Pn starts to arrive first) near **130 km** "
-            "(real event) — about **105 km** with the synthetic set. The inverse of the Pn slope "
+            "(real event) — about **106 km** with the synthetic set. The inverse of the Pn slope "
             "is the uppermost-mantle velocity, about 8 km/s.",
             "クロスオーバー距離(Pn が直接波より先に届き始める距離)は**約 130 km**(実際の地震)、"
-            "合成データでは**約 105 km**。Pn の傾きの逆数が最上部マントルの速度で、約 8 km/s。",
+            "合成データでは**約 106 km**。Pn の傾きの逆数が最上部マントルの速度で、約 8 km/s。",
         ),
         Style(14, INK),
     )
@@ -448,10 +466,10 @@ def _own_task_expect(slide, x, w) -> None:
         w,
         Inches(1.5),
         (
-            "Plotting needs matplotlib in your Python (pre-work). Read one point off the CSV "
-            "yourself and compare it with the plot.",
-            "作図には自分の Python に matplotlib が必要(事前準備)。1 点は CSV を自分で読んで図と"
-            "照合する。",
+            "Plotting needs matplotlib (pre-work). Read one point off the CSV yourself. "
+            "3B/7B: have the agent run plot_travel_times.py (handbook) — it prints the answer.",
+            "作図には matplotlib が必要(事前準備)。1 点は CSV を自分で読んで照合する。"
+            "3B/7B:plot_travel_times.py をエージェントに実行させる(ハンドブック)。答えを表示する。",
         ),
         Style(13, MUTED),
     )
@@ -472,10 +490,10 @@ def own_task_slide(deck: Deck) -> None:
         Inches(1.85),
         ("type this", "入力する"),
         (
-            "“Plot travel time against epicentral distance from p_picks.csv, one marker per "
+            "“With python_exec, plot travel time against epicentral distance from p_picks.csv, one marker per "
             "phase (Pg, Pb, Pn). From what epicentral distance does Pn arrive before Pg and Pb? "
             "Save travel_times.png.”",
-            "「p_picks.csv から震央距離に対する走時を、相(波の種類:Pg・Pb・Pn)ごとに記号を変えて"
+            "「python_exec で、p_picks.csv から震央距離に対する走時を、相(波の種類:Pg・Pb・Pn)ごとに記号を変えて"
             "描いて。Pn が Pg・Pb より先に届き始めるのは震央距離何 km から? travel_times.png に"
             "保存して。」",
         ),
@@ -502,8 +520,8 @@ def own_task_slide(deck: Deck) -> None:
         ("Then iterate", "続けて頼む"),
         items=[
             (
-                "“Fit a straight line to the Pn picks. What velocity does the slope give?”",
-                "「Pn の読み取りに直線を当てはめて。傾きから速度はいくつ?」",
+                "“With python_exec, fit a straight line to the Pn picks. What velocity does the slope give?”",
+                "「python_exec で、Pn の読み取りに直線を当てはめて。傾きから速度はいくつ?」",
             ),
             (
                 "“Use the crossover formula in the knowledge pack's primer (docs/tutorial/data/"
@@ -523,12 +541,26 @@ def own_task_slide(deck: Deck) -> None:
             "8 km/s is a good sanity check. No new harness mechanism here: the same loop as "
             "Lab 1.1, now with python_exec and matplotlib. The primer is file 05 of the knowledge "
             "pack; here the agent reads it as a plain file. Lab 1.4 A starts in a fresh session "
-            "(/quit, then r4), so the no-knowledge arm runs without it.",
+            "(/quit, then r4), so the no-knowledge arm runs without it. Each prompt names python_exec: "
+            "on a 32k window the tool filter looks at each new message on its own, and 'fit a line' "
+            "alone would go out without python_exec (tool_selection.py::resolve_strategy). On qwen2.5:7b "
+            "the plain prompt failed every time (the first pick taken as the origin time; on the re-check "
+            "a success claim with no PNG, then path and syntax loops). The handbook's 7B prompt runs the "
+            "reference script tasks/eikonal/plot_travel_times.py with shell_exec and relays what it "
+            "prints: 'largest Pb: JJS at 128 km · smallest Pn: JKS at 132 km · crossover ≈ 130 km' "
+            "(it writes travel_times.png under local-run/). Attendees can run the same line with !.",
             "10 分。実データ:Pg/Pb は 128 km まで、最初の Pn は 132 km。Pn(ヘッドウェーブ)の"
             "傾きから約 8 km/s が出れば妥当。ここで新しいハーネスの仕組みは出てこない。Lab 1.1 と"
             "同じループを、python_exec と matplotlib で回す。入門資料はナレッジパックのファイル 05 で、"
             "ここではエージェントが普通のファイルとして読む。Lab 1.4 A は新しいセッション(/quit → r4)"
-            "で始めるので、知識なしの条件にこの資料は残らない。",
+            "で始めるので、知識なしの条件にこの資料は残らない。どの依頼にも python_exec と書くのは、"
+            "32k のウィンドウではツールの絞り込みが新しいメッセージを 1 つずつ見て判断し、「直線を"
+            "当てはめて」だけでは python_exec なしで送られるため(tool_selection.py::resolve_strategy)。"
+            "qwen2.5:7b では、元の依頼は毎回失敗した(最初の読み取り値を発震時刻と取り違え、再確認では"
+            "PNG がないまま成功を報告し、そのあとパスと構文のエラーを繰り返した)。ハンドブックの 7B 向けの"
+            "指示は、参照用のスクリプト tasks/eikonal/plot_travel_times.py を shell_exec で実行させ、表示"
+            "された「largest Pb: JJS at 128 km · smallest Pn: JKS at 132 km · crossover ≈ 130 km」を"
+            "伝えさせる(travel_times.png は local-run/ の下に書く)。参加者も同じ行を ! で実行できる。",
         ),
     )
     deck.mark("lab_1_2")
@@ -540,46 +572,58 @@ CODING_NOTES = (
     "15 min. Measured on the real event's 2 km grid: pure Python 14.6 s, NumPy (one diagonal "
     "plane per array operation) "
     "1.4 s (~10×), Numba 0.24 s (~60×), identical residuals; on the 1 km grid pure Python 117 s "
-    "vs Numba 1.5 s (≈75×; tasks/eikonal/README.md:85). Answer keys in "
-    "tasks/eikonal/answer_key/. A 7B laptop model may struggle here; the larger site model is "
-    "the demo route.\n"
+    "vs Numba 1.5 s (≈75×; tasks/eikonal/README.md § Measured answer key). Answer keys in "
+    "tasks/eikonal/answer_key/. On qwen2.5:7b all five dry-run attempts failed (2026-11-23; under "
+    "autopilot one replaced test_eikonal.py and bench.py with stubs and reported success). On 3B/7B "
+    "hand out answer_key/eikonal_numpy_diag.py as my_fast.py and teach the cards: n to any write on "
+    "test_eikonal.py or bench.py, never a on file_write, then the guard "
+    "!git status --short docs/tutorial/tasks/eikonal must list only my_fast.py.\n"
     "Scope: edit → run the tests → repeat until the acceptance check passes is the general "
     "agentic-coding loop (the core use of Claude Code, opencode and Codex; file_edit, "
     "apply_patch and shell_exec in R4). The rule files are a general idea with R4's own "
     "settings (G14, ADR-104): ~/.config/r4/permissions.json and the per-project "
-    "~/.config/r4/projects/<id>/permissions.json (what p on a card writes) honour allow / ask "
+    "~/.config/r4/projects/<id>/permissions.json (edited on purpose, /settings rules) honour allow / ask "
     "/ deny; a project .r4/permissions.json only ask / deny, so a checked-in file can never "
-    "loosen your guardrails (permission_rules.py:1-27, 245-262). A deny or ask rule and a "
+    "loosen your guardrails (permission_rules.py::rule_sources, load_permission_rules). A deny or ask rule and a "
     "protected path are checked before any allow rule, so an allow never writes into .git/ "
     "without asking. Tool names may use wildcards (mcp.*). A prefix rule matches only the first "
     "characters of the command: shell_exec(prefix:EIKONAL_IMPL=my_fast pytest) runs the lab's "
     "acceptance command without asking, but a plain prefix:pytest never fires for it, because "
-    "that command starts with EIKONAL_IMPL= (permission_rules.py:94-100). Claude Code's "
+    "that command starts with EIKONAL_IMPL= (permission_rules.py::PermissionRule.matches). Claude Code's "
     "settings.json has the same allow / ask / deny with Bash(npm test:*), but there a project "
     "file may allow; Claude Code also splits && and ; so its prefix rule never approves "
-    "'npm test && rm …', while R4's prefix is a plain startswith, so 'pytest -q; rm -rf data' "
-    "passes a prefix:pytest rule.",
+    "'npm test && rm …'. Since 2026-11-23 R4's prefix allow also covers one simple command only: "
+    ";, &&, ||, pipes, &, $( ), backticks, redirections and newlines fall through to the mode's ask, "
+    "and the card names the rule that did not match (permission_rules.py::single_simple_command); "
+    "before, 'pytest -q; rm -rf data' passed a prefix:pytest rule.",
     "15 分。実際の地震の 2 km 格子で測定:Python のみ 14.6 秒、NumPy(対角平面ごとの一括更新)"
     "1.4 秒(約 10 倍)、Numba 0.24 秒(約 60 倍)、残差は同一。1 km 格子では Python のみ 117 秒、"
     "Numba 1.5 秒(約 75 倍。"
-    "tasks/eikonal/README.md:85)。解答例は tasks/eikonal/answer_key/。PC 上の 7B モデルでは"
-    "難しい場合があり、デモはサイトの大きなモデルで行う。\n"
+    "tasks/eikonal/README.md § Measured answer key)。解答例は tasks/eikonal/answer_key/。qwen2.5:7b では"
+    "ドライランの 5 回がすべて失敗した(2026-11-23。autopilot では 1 回、test_eikonal.py と bench.py を"
+    "中身のない仮のものに書き換えて成功を報告した)。3B/7B では answer_key/eikonal_numpy_diag.py を "
+    "my_fast.py として配り、カードの読み方を教える:test_eikonal.py や bench.py への書き込みには n、"
+    "file_write には決して a と答えない。そのあと見張りのコマンド "
+    "!git status --short docs/tutorial/tasks/eikonal が my_fast.py だけを表示することを確かめる。\n"
     "位置づけ:編集 → テスト実行 → 合格基準を満たすまで繰り返す、は一般的なエージェント"
     "コーディングのループ(Claude Code・opencode・Codex の中心的な使い方。R4 では file_edit・"
     "apply_patch・shell_exec)。規則ファイルは一般的な考え方に R4 独自の設定を加えたもの(G14):"
     "~/.config/r4/permissions.json と、プロジェクトごとの "
-    "~/.config/r4/projects/<id>/permissions.json(カードで p と答えると書かれる)は allow / "
+    "~/.config/r4/projects/<id>/permissions.json(/settings rules で意図して編集する)は allow / "
     "ask / deny をすべて使える。プロジェクトの .r4/permissions.json は ask と deny だけなので、"
-    "リポジトリに置いたファイルで制限を緩めることはできない(permission_rules.py:1-27, "
-    "245-262)。deny・ask のルールと保護パスは allow より先に判定するので、allow があっても "
+    "リポジトリに置いたファイルで制限を緩めることはできない(permission_rules.py::rule_sources、"
+    "load_permission_rules)。deny・ask のルールと保護パスは allow より先に判定するので、allow があっても "
     ".git/ への書き込みは必ず確認する。ツール名には mcp.* のようなワイルドカードも使える。"
     "prefix の規則はコマンドの先頭の文字列"
     "だけで判定する:shell_exec(prefix:EIKONAL_IMPL=my_fast pytest) なら課題の合格判定コマンドが"
     "確認なしで動くが、prefix:pytest ではこのコマンドは EIKONAL_IMPL= で始まるので一致しない"
-    "(permission_rules.py:94-100)。Claude Code の settings.json も allow / ask / deny と "
+    "(permission_rules.py::PermissionRule.matches)。Claude Code の settings.json も allow / ask / deny と "
     "Bash(npm test:*) の形を持つが、プロジェクトのファイルでも allow できる。また Claude Code は "
-    "&& や ; でコマンドを分けて判定するので「npm test && rm …」は許可されない。R4 の prefix は"
-    "単純な前方一致なので、prefix:pytest の規則で「pytest -q; rm -rf data」も通ってしまう。",
+    "&& や ; でコマンドを分けて判定するので「npm test && rm …」は許可されない。2026-11-23 以降は"
+    "R4 の prefix の allow も単純なコマンド 1 つだけが対象:;・&&・||・パイプ・&・$( )・バッククォート・"
+    "リダイレクト・改行を含むものはモードの確認に回り、カードには一致しなかったルールが出る"
+    "(permission_rules.py::single_simple_command)。以前は prefix:pytest の規則で"
+    "「pytest -q; rm -rf data」も通っていた。",
 )
 
 
@@ -633,11 +677,11 @@ def _coding_left(slide) -> None:
         Inches(1.1),
         (
             'Tired of approving the tests? In ~/.config/r4/permissions.json: "allow": '
-            '["shell_exec(prefix:EIKONAL_IMPL=my_fast pytest)"]. It matches only the first '
-            "characters of the command. A checked-in .r4/permissions.json can only ask or deny.",
+            '["shell_exec(prefix:EIKONAL_IMPL=my_fast pytest)"]. It matches one simple command '
+            "that starts with that text (no ;, && or pipes). A checked-in .r4/permissions.json can only ask or deny.",
             "テストの承認が面倒なら ~/.config/r4/permissions.json に "
-            '"allow": ["shell_exec(prefix:EIKONAL_IMPL=my_fast pytest)"]。コマンドの先頭の文字列'
-            "だけで判定する。リポジトリ内の .r4/permissions.json は ask と deny しか効かない。",
+            '"allow": ["shell_exec(prefix:EIKONAL_IMPL=my_fast pytest)"]。その文字列で始まる'
+            "単純なコマンド 1 つだけに一致する(; や && やパイプは不可)。リポジトリ内の .r4/permissions.json は ask と deny しか効かない。",
         ),
         size=12,
         fill=TINT_AMBER,
@@ -783,10 +827,10 @@ def speedup_why_slide(deck: Deck) -> None:
         (
             "Detrixhe, Gibou & Min (2013), parallel fast sweeping. The NumPy key is only ~10× on "
             "a CPU because Python still loops over planes; on a GPU thousands of threads update a "
-            "plane's nodes at once. Measured: tasks/eikonal/README.md:81-85.",
+            "plane's nodes at once. Measured: tasks/eikonal/README.md § Measured answer key.",
             "Detrixhe, Gibou & Min (2013) の並列 fast sweeping。CPU では Python が平面ごとにループ"
             "するため NumPy 版は約 10 倍にとどまる。GPU では各平面の格子点を数千のスレッドで同時に更新する。"
-            "測定値:tasks/eikonal/README.md:81-85。",
+            "測定値:tasks/eikonal/README.md § Measured answer key。",
         ),
     )
     deck.mark("speedup")
@@ -941,15 +985,15 @@ BUILD_CODE = (
 BUILD_NOTES = (
     "Start this ingestion first; the knowledge-graph extraction takes minutes on CPU, and on "
     "this 3B stack retrieval does not use the graph yet (UMRS_RAG_GRAPH_LANE=auto stays off; "
-    "deploy/standalone/env/base.env:85-89). Wait until /rag docs lists the pack before step C. "
+    "deploy/standalone/env/base.env). Wait until /rag docs lists the pack before step C. "
     "Alternative: /rag upload <file> "
     "once per file (/rag upload does not take a folder). Japanese attendees use knowledge-pack/ja; "
     "the English-only default embedder ranks it less sharply, so if retrieval misses, fall back "
     "to the EN pack.\n"
     "What runs: the agent calls knowledge_ingest; file contents are uploaded to UMRS and a "
-    "durable ingest job is queued there (knowledge_tools.py:139-165, 229-280). Knowledge writes "
+    "durable ingest job is queued there (knowledge_tools.py::_queue_durable_ingest, _build_knowledge_ingest). Knowledge writes "
     "are open by default (/acquisition off or extend <graph> restricts them; "
-    "knowledge_write_gate.py:37); each knowledge_ingest call still asks for approval. "
+    "knowledge_write_gate.py::_DEFAULT); each knowledge_ingest call still asks for approval. "
     "The job chunks, embeds, stores and extracts the graph on UMRS (here the stand-alone "
     "UMRS on your laptop), not inside the console.\n"
     "Scope: chunk → embed → vector store is the general RAG pipeline (LangChain vector stores, "
@@ -958,11 +1002,11 @@ BUILD_NOTES = (
     "opencode have no built-in document index; OpenAI vector stores are hosted per account.",
     "この取り込みは最初に開始する。CPU ではナレッジグラフの抽出に数分かかるが、この 3B の構成の"
     "検索ではまだグラフを使わない(UMRS_RAG_GRAPH_LANE=auto がオフのまま。"
-    "deploy/standalone/env/base.env:85-89)。手順 C の前に、/rag docs にパックが並ぶまで待つ。別法:/rag upload <file> を 1 ファイルずつ"
+    "deploy/standalone/env/base.env)。手順 C の前に、/rag docs にパックが並ぶまで待つ。別法:/rag upload <file> を 1 ファイルずつ"
     "(フォルダは指定できない)。日本語の参加者は knowledge-pack/ja を使う。既定の英語用埋め込み"
     "モデルでは順位付けが甘いので、検索が外れたら英語パックを使う。\n"
     "裏で起きること:エージェントが knowledge_ingest を呼び、ファイルの中身を UMRS に送り、UMRS 上に"
-    "取り込みジョブを登録する(knowledge_tools.py:139-165, 229-280)。ナレッジへの書き込みは"
+    "取り込みジョブを登録する(knowledge_tools.py::_queue_durable_ingest, _build_knowledge_ingest)。ナレッジへの書き込みは"
     "既定で許可されている(/acquisition off や extend <graph> で制限できる)。knowledge_ingest の"
     "呼び出しごとに承認は求められる。分割・埋め込み・保存・グラフ抽出は UMRS(ここでは PC 上"
     "の単体版 UMRS)で動き、コンソールの中では動かない。\n"
@@ -1065,13 +1109,17 @@ EFFECT_ROWS = [
         "",
         "",
     ],
-    [("On — RAG answer", "オン:RAG の回答"), ("/rag <question>", "/rag <質問>"), "", "—", "—", ""],
+    [
+        ("On — RAG answer", "オン:RAG の回答"),
+        ("/rag <half 1> · /rag <half 2>", "/rag <前半> · /rag <後半>"),
+        "",
+        "—",
+        "—",
+        "",
+    ],
     [
         ("On — agent", "オン:エージェント"),
-        (
-            "/quit, R4_RAG_ROUTER=on r4, chat; /cost",
-            "/quit → R4_RAG_ROUTER=on r4 → チャット、/cost",
-        ),
+        ("/rag router on, chat; /cost", "/rag router on → チャット、/cost"),
         "",
         "",
         "",
@@ -1084,35 +1132,48 @@ EFFECT_NOTES = (
     "of most turns the harness asks UMRS for evidence (GET /gw/rag/retrieve) and puts the context "
     "pack, labelled [S1] [S2] …, into your turn. It skips slash commands, short acknowledgements, "
     "messages with code, paths or tracebacks, and sessions without a project "
-    "(retrieval_router.py:1-30). Off (the default): the agent decides whether to call "
-    "search_docs, as with OpenAI file_search or a LangChain retriever tool. There is no switch "
-    "inside the console, so the last arm relaunches r4. Relaunch with R4_RAG_ROUTER=on only "
-    "after /rag docs lists the pack: a question asked against an empty project makes the router "
-    "skip that project for 10 minutes (EMPTY_PROJECT_TTL_SEC = 600, retrieval_router.py:138, "
-    "528-530). /rag <question> is answered by UMRS (rag.query → POST rag/query, "
-    "bridge_server.py:3325-3339); no agent turn runs and /cost does not count it, so its "
-    "Tool-calls and Tokens cells stay empty.\n"
+    "(retrieval_router.py::message_skip_reason). Off (the default): the agent decides whether to call "
+    "search_docs, as with OpenAI file_search or a LangChain retriever tool. /rag router on switches "
+    "it on for this session (off, default; R4_RAG_ROUTER sets the default, retrieval_router.py::ROUTER_ENV). "
+    "Switch it on only after /rag docs lists the pack: a question asked against an empty project makes the router "
+    "skip that project for one minute (EMPTY_PROJECT_TTL_SEC = 60 since 2026-11-23, was 600; switching "
+    "/rag router clears it; retrieval_router.py::"
+    "RetrievalRouter._scope_skip). /rag <question> is answered by UMRS (rag.query → POST rag/query, "
+    "bridge_server.py::CompanionBridgeServer.rag_query); no agent turn runs and /cost does not count it, so its "
+    "Tool-calls and Tokens cells stay empty. Ask the question as two /rag lines (model; rejection "
+    "rule): /rag answers only when its passages cover the question well enough. Since the server "
+    "fix of 2026-11-23 the whole two-part question is answered too (both halves with [n] "
+    "citations on the re-check; the first dry run abstained: lexical coverage 0.42 < 0.5 over the "
+    "top passage), but the two lines stay the reliable path: each half matches one file and "
+    "answers with one clear source (0.89, 0.81). The router-on chat arm asks the whole question; its /context retrieval row is no longer 0.\n"
     "Scope: model-decided search is the agentic pattern (OpenAI file_search, a LangChain "
     "retriever tool); always retrieving before the model answers is the classic RAG pattern "
     "(LangChain 2-step RAG chains). R4's own part is the deterministic per-turn eligibility "
-    "rules, size-profiled packs and the server's sufficiency grade (retrieval_router.py:1-75), "
+    "rules, size-profiled packs and the server's sufficiency grade (retrieval_router.py), "
     "added for small local models that rarely pick a search tool by themselves.",
     "表は実演しながら埋め、全員の結果を板書で比べる。R4_RAG_ROUTER=on:ほとんどのターンで、"
     "1 ラウンド目の前にハーネスが UMRS に根拠を問い合わせ(GET /gw/rag/retrieve)、[S1] [S2] … の"
     "ラベル付きの抜粋をユーザの依頼に添える。スラッシュコマンド・短い相づち・コードやパスや"
-    "トレースバックを含む依頼・プロジェクトのないセッションでは行わない(retrieval_router.py:1-30)。"
+    "トレースバックを含む依頼・プロジェクトのないセッションでは行わない(retrieval_router.py::message_skip_reason)。"
     "オフ(既定):search_docs を呼ぶかはエージェントが決める(OpenAI の file_search や LangChain の"
-    "検索ツールと同じ)。コンソール内に切り替えはないので、最後の条件では r4 を起動し直す。"
-    "R4_RAG_ROUTER=on での再起動は、/rag docs にパックが並んでから行う。空のプロジェクトに"
-    "質問すると、ルータはそのプロジェクトを 10 分間検索しない(EMPTY_PROJECT_TTL_SEC = 600、"
-    "retrieval_router.py:138, 528-530)。/rag <質問> には UMRS が答える(rag.query → "
-    "POST rag/query、bridge_server.py:3325-3339)。エージェントのターンは動かず /cost にも"
-    "数えられないので、この行のツール呼び出しとトークンの欄は空のままにする。\n"
+    "検索ツールと同じ)。/rag router on で、このセッションだけルータをオンにする(off、default。"
+    "既定値は R4_RAG_ROUTER で決まる。retrieval_router.py::ROUTER_ENV)。"
+    "オンにするのは、/rag docs にパックが並んでから。空のプロジェクトに"
+    "質問すると、ルータはそのプロジェクトを 1 分間検索しない(2026-11-23 から EMPTY_PROJECT_TTL_SEC = 60、"
+    "以前は 600。/rag router を切り替えると解除。"
+    "retrieval_router.py::EMPTY_PROJECT_TTL_SEC, RetrievalRouter._scope_skip)。/rag <質問> には UMRS が答える(rag.query → "
+    "POST rag/query、bridge_server.py::CompanionBridgeServer.rag_query)。エージェントのターンは動かず /cost にも"
+    "数えられないので、この行のツール呼び出しとトークンの欄は空のままにする。質問は 2 つの /rag の"
+    "行(参照モデル、棄却の規則)に分けて尋ねる。/rag はチャンクが質問を十分に覆うときだけ答える。"
+    "2026-11-23 のサーバの修正以降は質問全体にも答える(再確認では両方の部分が [n] の引用付き。"
+    "最初のドライランでは回答を控えた:最上位のチャンクに対する語の一致による網羅率 0.42 < 0.5)。"
+    "それでも 2 行が確実な方法:それぞれの部分が 1 つのファイルに対応し、明確な出典 1 つで答える"
+    "(0.89、0.81)。ルータをオンにしたチャットの条件では質問全体を尋ねる。/context の retrieval の行が 0 でなくなる。\n"
     "位置づけ:検索するかをモデルが決めるのはエージェント型の一般的な仕組み(OpenAI の "
     "file_search、LangChain の検索ツール)。回答の前に必ず検索するのは従来型の RAG"
     "(LangChain の 2 段階 RAG チェーン)。R4 独自なのは、ターンごとに検索するかを決める固定の"
     "規則、モデルの大きさに合わせた抜粋の量、サーバによる根拠の十分さの判定"
-    "(retrieval_router.py:1-75)で、自分から検索ツールを選びにくい小さなローカルモデルのために"
+    "(retrieval_router.py)で、自分から検索ツールを選びにくい小さなローカルモデルのために"
     "加えた。",
 )
 
@@ -1132,10 +1193,10 @@ def _effect_mechanism(slide, y) -> None:
         (
             "r4tuned",
             (
-                "Router on (R4_RAG_ROUTER=on): before round 1 the harness retrieves and adds "
+                "Router on (/rag router on): before round 1 the harness retrieves and adds "
                 "[S1] [S2] … passages to your turn (classic retrieve-then-answer RAG). R4's rules "
                 "skip slash commands, code and short replies.",
-                "ルータあり(R4_RAG_ROUTER=on):1 ラウンド目の前にハーネスが検索し、[S1] [S2] … と"
+                "ルータあり(/rag router on):1 ラウンド目の前にハーネスが検索し、[S1] [S2] … と"
                 "番号を付けた抜粋を依頼に添える(従来型の RAG)。スラッシュコマンド・コード・短い"
                 "返事では検索しないのが R4 の規則。",
             ),
@@ -1217,38 +1278,51 @@ MCP_CODE = (
 WHERE_R4_LOOKS = (
     "R4 re-reads R4.md and the other instruction files every turn; skills are read only at "
     "start, hence the restart. The repository's own R4.md, AGENTS.md and CLAUDE.md already use "
-    "6.7k of the 8k-character budget: check that the agent adds your rule to R4.md rather than "
-    "replacing it.",
+    "about 4,500 of the 8,000-character budget in the public clone (about 7,300 in the private "
+    "checkout); /context's instructions row lists each file with its size. Check that the agent "
+    "adds your rule to R4.md rather than replacing it.",
     "指示ファイル(エージェントへの常設の指示を書いたファイル。R4.md など)は毎ターン読み直す。"
     "スキルは起動時にしか読まないので再起動する。このリポジトリには R4.md・AGENTS.md・CLAUDE.md "
-    "がすでにあり、3 つで計 6,700 字(上限 8,000 字の大半)を使っている。エージェントが R4.md を"
-    "置き換えず、規則を追記したかを確かめる。",
+    "がすでにあり、公開クローンでは 3 つで計約 4,500 字(上限 8,000 字、非公開のチェックアウトでは"
+    "約 7,300 字)を使っている。/context の instructions 行にファイルごとの字数が出る。エージェントが"
+    " R4.md を置き換えず、規則を追記したかを確かめる。",
 )
 
 INSTRUCTIONS_NOTES = (
     "Stretch, facilitator-paced. D: instruction files load in chain order, one per name (the "
     "nearest), each capped at 4,000 chars, 8,000 in total, into the system message as "
     "<repo_briefing>; _system_message re-reads them on every request, so an R4.md edit applies "
-    "on the next turn (briefing.py:95-160, agent.py:4622). Skills are scanned once when the "
-    "session starts (session.py:355), hence /quit and restart. Instruction files: every R4.md, "
+    "on the next turn (briefing.py::find_instruction_files, load_briefing, agent.py::_system_message). Skills are scanned once when the "
+    "session starts (session.py::CompanionSession._init_collaborators), hence /quit and restart. Instruction files: every R4.md, "
     "AGENTS.md, agent.md, AGENT.md, CLAUDE.md, OPENCODE.md found walking up from the folder. "
     "Skill folders: ./.r4/skills, ./skills, ~/.config/r4/companion/skills, ~/.config/r4/skills "
-    "(skills.py:74-76, 484-498). The "
-    "repository's own R4.md, AGENTS.md and CLAUDE.md (6.7k chars) are already in every prompt "
-    "when r4 runs from the repo folder. The skill activates when a keyword from x-r4-keywords "
-    "appears as a whole word in your message (skills.py:159-177); Japanese keywords (残差, 走時, "
+    "(skills.py::skills_dir, SkillRegistry.user_skill_roots). The "
+    "repository's own R4.md, AGENTS.md and CLAUDE.md (about 4,500 chars in the public clone, "
+    "7,300 in the private checkout; the instructions row of /context lists each file with its size) "
+    "are already in every prompt when r4 runs from the repo folder. The skill activates when a keyword from x-r4-keywords "
+    "appears as a whole word in your message (skills.py::Skill.matches); Japanese keywords (残差, 走時, "
     "モホ) match too, so the Japanese prompt works. Or the model calls activate_skill and the body "
     "applies from the next turn. The real data contain a 'Pn' at 132 km (station JKS), which "
     "violates the invented rule PQ-5 (Pn only beyond 140 km): a good check that the skill was "
-    "followed.\n"
+    "followed. On a 32k window the request carries only the tool families the message names, so the "
+    "handbook's prompt adds 'compute it with python_exec and save it with file_write'. The notice "
+    "'✦ skill on: residual-report (keyword …)' (and the '⚙ … · skills: …' line) shows the skill "
+    "switching on, and /skills marks active skills with ●; on a client without the notice (the "
+    "re-check of 2026-11-23 saw none) /skills is the only proof. A 7B model often skips parts of "
+    "the procedure even then.\n"
     "E: Hatch = R4's mechanism that packages and starts MCP servers. The install has no slash "
     "command (/mcp register only points to the CLI), so it runs in the /term pane. UMRS registers "
     "the server with a per-runtime access token; the agent sees its tools as "
     "mcp.<server>.<tool>. Recipe verified 2026-10-09 (deploy/standalone/README.md). A session "
-    "loads its MCP tools at start (session.py:266), hence the restart before the agent call; "
-    "list_models is a read-only tool of platform-tools. Fixed 2026-10-30: the "
+    "loads its MCP tools at start (session.py::CompanionSession.__init__), hence the restart before the agent call; "
+    "list_models is a read-only tool of platform-tools; Hatch registers the package as the server "
+    "hatch-platform-tools, so the agent's tool is mcp.hatch-platform-tools.list_models. Fixed "
+    "2026-10-30: the "
     "handler read result.is_error / .content, fields MCPToolResult lacks, so every agent call "
-    "failed; it now reads success / result / error (mcp_first_class.py:84-95).\n"
+    "failed; it now reads success / result / error (mcp_first_class.py::mcp_result_text). The "
+    "prompt names the full tool: R4 also has a built-in tool called plain list_models, and on the "
+    "re-check of 2026-11-23 a 7B asked only to 'use the platform-tools server' called that one: no "
+    "MCP call, no MCP taint.\n"
     "Scope: instruction files are general (Claude Code reads CLAUDE.md; opencode and Codex read "
     "AGENTS.md); the six-name chain and the 4k/8k caps are R4's. Skills (a catalog line, the body "
     "on demand) are general, as in Claude Code Agent Skills; activation by keyword scan is R4's "
@@ -1257,27 +1331,38 @@ INSTRUCTIONS_NOTES = (
     "発展課題。講師のペースで進める。D:指示ファイルは決まった順に、同名ごとに最も近い 1 つを読み、"
     "各 4,000 字、合計 8,000 字までを <repo_briefing> としてシステムメッセージに入れる。"
     "_system_message がモデルへのリクエストのたびに読み直すので、R4.md の変更は次のターンから効く"
-    "(briefing.py:95-160、agent.py:4622)。スキルはセッション開始時に 1 回だけ読む"
-    "(session.py:355)。だから /quit して再起動する。指示ファイルは R4.md・AGENTS.md・agent.md・"
+    "(briefing.py::find_instruction_files, load_briefing、agent.py)。スキルはセッション開始時に 1 回だけ読む"
+    "(session.py::CompanionSession._init_collaborators)。だから /quit して再起動する。指示ファイルは R4.md・AGENTS.md・agent.md・"
     "AGENT.md・CLAUDE.md・OPENCODE.md を現在のフォルダから上へ探す。スキルの場所は ./.r4/skills、"
-    "./skills、~/.config/r4/companion/skills、~/.config/r4/skills(skills.py:74-76, 484-498)。"
+    "./skills、~/.config/r4/companion/skills、~/.config/r4/skills(skills.py::skills_dir, SkillRegistry.user_skill_roots)。"
     "リポジトリのフォルダ"
-    "で r4 を動かすと、リポジトリ自身の R4.md・AGENTS.md・CLAUDE.md(6,700 字)がすでに毎回の"
-    "プロンプトに入っている。スキルは、x-r4-keywords のキーワードが依頼文に単語として現れると"
-    "有効になる(skills.py:159-177)。日本語のキーワード(残差・走時・モホ)も一致するので、日本語の"
+    "で r4 を動かすと、リポジトリ自身の R4.md・AGENTS.md・CLAUDE.md(公開版の clone で約 4,500 字、"
+    "非公開のチェックアウトで約 7,300 字。/context の instructions の行に各ファイルとその大きさが出る)"
+    "がすでに毎回のプロンプトに入っている。スキルは、x-r4-keywords のキーワードが依頼文に単語として現れると"
+    "有効になる(skills.py::Skill.matches)。日本語のキーワード(残差・走時・モホ)も一致するので、日本語の"
     "依頼でも動く。モデルが activate_skill を呼んだ場合は、次のターンから本文が効く。実データには "
     "震央距離 132 km の「Pn」(観測点 JKS)があり、架空の規則 PQ-5(Pn と読めるのは 140 km より"
-    "遠い場合のみ)に違反する。スキルに従ったかを確かめるのにちょうどよい。\n"
+    "遠い場合のみ)に違反する。スキルに従ったかを確かめるのにちょうどよい。32k のウィンドウでは"
+    "リクエストはメッセージが名指ししたツール群しか運ばないので、ハンドブックの依頼文には"
+    "「python_exec で計算し、file_write で保存すること」を加えてある。通知「✦ skill on: "
+    "residual-report (keyword …)」(と「⚙ … · skills: …」の行)でスキルが有効になったことが分かり、"
+    "/skills は有効なスキルに ● を付ける。通知のないクライアント(2026-11-23 の再確認では出なかった)"
+    "では /skills だけが確かめる手段。7B のモデルは、それでも"
+    "手順の一部を飛ばすことが多い。\n"
     "E：Hatch(MCP サーバを配布・起動する R4 の仕組み)でサーバを導入するスラッシュコマンドはない"
     "(/mcp register は CLI の使い方を案内するだけ)ので、/term ペインで r4 mcp hatch install を"
     "実行する。UMRS が専用のアクセストークン"
     "付きでサーバを登録し、エージェントにはツールが mcp.<server>.<tool> と見える。手順は "
     "2026-10-09 に確認済み(deploy/standalone/README.md)。セッションは開始時に MCP ツールを"
-    "読み込む(session.py:266)ので、エージェントに呼ばせる前に再起動する。list_models は "
-    "platform-tools の読み取り専用のツール。2026-10-30 に修正:"
+    "読み込む(session.py::CompanionSession.__init__)ので、エージェントに呼ばせる前に再起動する。list_models は "
+    "platform-tools の読み取り専用のツール。Hatch はパッケージをサーバ hatch-platform-tools として"
+    "登録するので、エージェントのツールは mcp.hatch-platform-tools.list_models。2026-10-30 に修正:"
     "以前は MCPToolResult にない result.is_error / .content を読んでいたため、エージェントからの"
     "呼び出しはすべて失敗していた。今は success / result / error を読む"
-    "(mcp_first_class.py:84-95)。\n"
+    "(mcp_first_class.py::mcp_result_text)。依頼文ではツールを完全な名前で指定する。R4 には "
+    "list_models という名前の組み込みのツールもあり、2026-11-23 の再確認では「platform-tools の"
+    "サーバを使って」とだけ頼まれた 7B がそちらを呼んだ。MCP の呼び出しにはならず、MCP の汚染の"
+    "記録も付かない。\n"
     "位置づけ:指示ファイルは一般的な仕組み(Claude Code は CLAUDE.md、opencode と Codex は "
     "AGENTS.md を読む)。6 つの名前の順序と 4,000/8,000 字の上限は R4 の設定。スキル(一覧の 1 行"
     "だけを常に見せ、本文は必要なときに読む)は Claude Code の Agent Skills と同じ一般的な仕組みで、"
@@ -1384,9 +1469,9 @@ def instructions_slide(deck: Deck) -> None:
         Inches(0.45),
         (
             "E, then: /quit and r4 (MCP tools load at session start), and ask “Which models are "
-            "available on the platform? Use the platform-tools MCP server.”",
-            "E のあと:/quit と r4 で再起動し、「プラットフォームで使えるモデルを platform-tools "
-            "の MCP サーバで調べて」と依頼する。",
+            "available on the platform? Call the MCP tool mcp.hatch-platform-tools.list_models.”",
+            "E のあと:/quit → r4 で再起動し、「使えるモデルは? MCP のツール "
+            "mcp.hatch-platform-tools.list_models を呼んで」と依頼。",
         ),
         size=12,
         fill=TINT,
@@ -1457,11 +1542,11 @@ def compare_slide(deck: Deck) -> None:
         BODY_TOP,
         Inches(7.0),
         Inches(2.3),
-        "# one line each\n"
-        "/code run docs/tutorial/tasks/eikonal/japan_event.py\n"
-        "   -- --impl my_fast --model ak135 --data\n"
+        "# in /term (click the pane), repository folder; one line\n"
+        ".venv/bin/python docs/tutorial/tasks/eikonal/japan_event.py\n"
+        "   --impl my_fast --model ak135 --data\n"
         "   docs/tutorial/tasks/eikonal/data/kii-channel-2021-12-03\n"
-        "# then --model krso, and ask: “Explain residuals.csv”",
+        "# then --model krso; /term share 20; ask: “Explain residuals.csv”",
         size=12,
         title=("console", "コンソール"),
     )
@@ -1496,12 +1581,32 @@ def compare_slide(deck: Deck) -> None:
     notes(
         slide,
         (
-            "/code run runs from the repository root with a 60 s default timeout (--timeout N before --). "
+            "Run it in /term from the repository folder, or with a fast solver as /code run … --timeout 120 -- "
+            "--impl my_fast …: /code run stops a run after 60 s unless --timeout N, written before the -- "
+            "(after it, the option goes to the script); the console shows 'running (up to N+10 s)', holds "
+            "chat messages and prints the output only at the end, so a run you want to watch belongs in "
+            "/term. Each run writes residuals.csv and comparison.png to "
+            "docs/tutorial/tasks/eikonal/local-run/<data folder>-<model>/ (git-ignored; the script prints "
+            "the path), so krso does not overwrite ak135; --out <folder> picks another folder. "
             "Measured on the real ISC picks (2 km grid): ak135 −1.12 / 1.32 s; KRSO-1D v2 +0.04 / 0.46 s. "
-            "Difference to ISC's ak135 residuals −0.36 s at 2 km, −0.18 s at 1 km. " + CITE[0],
-            "/code run はリポジトリのルートから実行し、既定のタイムアウトは 60 秒(-- の前に --timeout N)。"
+            "Difference to ISC's ak135 residuals −0.36 s at 2 km, −0.18 s at 1 km. By phase against "
+            "ak135: Pn about −1.4 s, Pb about −1.0 s; each run prints them as 'per phase: Pg +0.09 s (3) "
+            "· Pb -1.00 s (6) · Pn -1.39 s (16)'. On 3B/7B paste that line into the prompt: given the raw "
+            "rows, the 7B on the re-check did not group them by phase and blamed Pg for the whole "
+            "−1.12 s. " + CITE[0],
+            "/term でリポジトリのフォルダから実行する。速いソルバなら /code run … --timeout 120 -- --impl "
+            "my_fast … でもよい。/code run は --timeout N がなければ 60 秒で止め、--timeout は -- より前に"
+            "書く(後ろに書くとスクリプトに渡る)。コンソールは「running (up to N+10 s)」と表示し、"
+            "チャットのメッセージを保留し、出力は最後にまとめて表示するので、経過を見たい実行は /term で"
+            "行う。実行ごとに residuals.csv と comparison.png を "
+            "docs/tutorial/tasks/eikonal/local-run/<データのフォルダ>-<モデル>/ に書き出す(git の対象外。"
+            "パスはスクリプトが表示する)ので、krso の結果が ak135 を上書きしない。--out <フォルダ> で"
+            "別のフォルダを指定できる。"
             "実際の ISC 読み取りで測定(2 km 格子):ak135 −1.12 / 1.32 秒、KRSO-1D v2 +0.04 / 0.46 秒。"
-            "ISC の ak135 残差との差は 2 km で −0.36 秒、1 km で −0.18 秒。" + CITE[1],
+            "ISC の ak135 残差との差は 2 km で −0.36 秒、1 km で −0.18 秒。ak135 に対する相ごとの値は "
+            "Pn が約 −1.4 秒、Pb が約 −1.0 秒で、実行ごとに「per phase: Pg +0.09 s (3) · Pb -1.00 s (6) "
+            "· Pn -1.39 s (16)」と表示される。3B/7B ではこの行をプロンプトに貼る。生の行を渡すと、"
+            "再確認の 7B は相ごとにまとめず、−1.12 秒全体を Pg のせいにした。" + CITE[1],
         ),
     )
     deck.mark("lab_1_5")
@@ -1621,13 +1726,23 @@ def prompting_slide(deck: Deck) -> None:
             "Same data + same prompt + same model → you can rerun it; the export records what "
             "the agent did, step by step. /export is the R4 core (companion) export, forwarded "
             "by the console. Scope: export, retry and rewind are general session commands "
-            "(Claude Code has /export and /rewind; opencode has /share and /undo).",
+            "(Claude Code has /export and /rewind; opencode has /share and /undo). Outside the "
+            "console, r4 -p runs one prompt in chat mode: read-only tools run, and a call that would "
+            "ask is refused with a hint on stderr (nobody can answer). r4 --yolo -p runs it in "
+            "autopilot and prints 'mode: autopilot (--yolo): …' on stderr; deny rules hold and "
+            "deletions are refused (companion/ui/__init__.py::_apply_headless_mode). Use --yolo only "
+            "where you would accept every change unseen (Lab 1.3).",
             "4 分。合格基準があれば、「正しそうに見える」が「この条件では正しい」と言えるようになる。"
             "同じデータ・同じ依頼文・"
             "同じモデルなら再実行できる。エクスポートにはエージェントの行動が順に記録される。"
             "/export は R4 本体(companion)のエクスポート機能をコンソールから呼ぶ。位置づけ:"
             "書き出し・再送・巻き戻しは一般的なセッション操作(Claude Code には /export と /rewind、"
-            "opencode には /share と /undo がある)。",
+            "opencode には /share と /undo がある)。コンソールの外では、r4 -p がプロンプトを 1 つ chat "
+            "モードで実行する。読むだけのツールは実行され、確認が必要な呼び出しは(誰も答えられないので)"
+            "stderr にヒントを出して拒否される。r4 --yolo -p は autopilot で実行し、stderr に"
+            "「mode: autopilot (--yolo): …」と表示する。deny のルールは有効で、削除は拒否される"
+            "(companion/ui/__init__.py::_apply_headless_mode)。--yolo を使うのは、すべての変更を"
+            "見ないまま受け入れてよい場合だけ(Lab 1.3)。",
         ),
     )
     deck.mark("good_practice")

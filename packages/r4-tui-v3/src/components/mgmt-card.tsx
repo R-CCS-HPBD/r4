@@ -347,6 +347,9 @@ export function MgmtCardView({ card }: { card: MgmtCard }) {
           "knowledge-detail",
           "knowledge-graph",
           "knowledge-graph-content",
+          // UX-Q1 (2026-11-24): request-op has its own one-line branch above;
+          // unlisted, it also printed its payload as raw JSON here.
+          "request-op",
         ].includes(kind())}
       >
         <CardTitle title={kind()} icon="☰" />

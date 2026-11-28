@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="11. Multi-Source Routing · R4 + UMRS documentation manual"><title>11. Multi-Source Routing · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html" aria-current="page">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" aria-current="page" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../guide/index.html" data-i18n-section="guide">Researcher guide</a><span>›</span><span lang="en">11. Multi-Source Routing</span></nav><div class="source-note"><a href="../../docs/user-manual/11-sources.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/11-sources.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>11. Multi-Source Routing</h1><p>R4 can connect to multiple LLM backends simultaneously — your own platform, public cloud APIs, and other OpenAI-compatible services. The <code>source</code> system manages these connections.</p>
+<h2 id="concepts">Concepts</h2>
+<p>A <strong>source</strong> is a named connection to an LLM backend. Each source has:</p>
+<ul>
+<li>A name (for quick reference)</li>
+<li>A URL (the API endpoint)</li>
+<li>A kind (<code>platform</code> or <code>public</code>)</li>
+<li>Optional authentication (API key, AWS credentials)</li>
+</ul>
+<p>For platform backends, an R4 source and a UMRS connection profile identify the
+same deployment but are consumed by different clients:</p>
+<ul>
+<li>R4 reads <code>~/.config/r4/sources.json</code> and sends HTTP requests to the source's
+Gateway URL.</li>
+<li><code>umrs</code> reads <code>~/.config/umrs/connections/&lt;name&gt;.json</code> for ZMQ and HTTP
+diagnostics.</li>
+<li><code>r4 source use &lt;name&gt;</code> changes both clients' default pointers. It does not
+lock the deployment or prevent another command from targeting another source.</li>
+</ul>
+<p>The source name is a routing label, not a hostname. Multiple sources can use
+different URL prefixes on the same host while targeting independent Gateway and
+UMRS deployments, registries, schedulers, and credentials.</p>
+<p>The names <code>site</code> and <code>local</code> are reserved for r4 itself (2026-10-15). No new
+source row may take them, in any letter case: <code>r4 source add</code>,
+<code>r4 source add-ollama</code>, the source row a login writes and the companion's
+<code>source_add</code> tool all refuse them. A row of that name written earlier can
+still be updated or removed.</p>
+<h3 id="each-source-gets-only-its-own-credential-and-identity-2026-10-15">Each source gets only its own credential and identity (2026-10-15)</h3>
+<p>A request to a source carries only what belongs to that source. This applies
+to every path: <code>--source</code>, <code>model@source</code>, <code>r4 endpoint</code>/<code>pool</code>/<code>health</code>
+across sources, the companion's <code>source=</code> tools, model listing and scale
+probes.</p>
+<ul>
+<li>
+<p><strong>Credential.</strong> The source's own key from <code>sources.json</code> is used first.
+Otherwise r4 uses <code>R4_API_KEY_&lt;NAME&gt;</code>, or the login kept under the source's
+own name (<code>r4 login --profile &lt;name&gt;</code>), but only when that login records
+that it was made for the source's deployment. A login that records another
+deployment, or no deployment at all, is not used. If no credential is
+found, no <code>Authorization</code> header is sent. Another deployment's login is
+never reused. This covers the active profile's login and <code>R4_API_KEY</code>
+(one legacy <code>R4_GATEWAY_URL</code> case is listed below).</p>
+</li>
+<li>
+<p><strong>Project and user.</strong> A source on another deployment is sent its own
+<code>project</code>, if it has one. If it has none, no <code>X-Project-ID</code> header is sent.
+The <code>X-User-ID</code> header is the user named in its own token. The active
+deployment's project and user are never sent. Commands that act on a
+project (<code>r4 project storage</code>, knowledge, RAG, artifacts) use only that
+source's project under <code>--source</code>, never the project you switched to on
+the active deployment.</p>
+</li>
+<li>
+<p><strong>Data plane.</strong> <code>--source</code> also moves the ZMQ endpoint to the source's
+<code>--zmq-host</code>/<code>--zmq-port</code>. The ZMQ session is registered at that source with
+its own token, and its CURVE keys are kept in a session file of their own.
+<code>r4 --source NAME</code> with no subcommand opens Console v3 on that source.</p>
+</li>
+<li>
+<p><strong>Where your login belongs.</strong> r4 decides which deployment the profile's
+login (or <code>R4_API_KEY</code>) is for, in this order:</p>
+<ol>
+<li>the gateway <code>r4 login</code> / <code>r4 auth login</code> recorded. Every login records
+it from 2026-10-15: the <code>--gateway-url</code> you gave, the <code>gateway_url</code>
+claim of the token, or a URL typed at the prompt. A login that names
+none (a piped <code>--api-key-stdin</code> login, Enter at the prompt) keeps the
+deployment the login it replaces recorded, so a token refresh while
+another source is active stays home and the CLI prints the
+<code>--gateway-url</code> line that moves it. With nothing recorded before, it
+records the gateway r4 used at the time (<code>R4_GATEWAY_URL</code> or the active
+source). The built-in <code>http://localhost:8080</code> is never recorded unless
+one of those two names it: a profile or repo TOML often kept it as the
+old prompt default. With nothing to record, the home stays unknown.</li>
+<li>the <code>gateway_url</code> claim of the stored token;</li>
+<li>with <code>R4_GATEWAY_URL</code> set, the profile's <code>gateway_url</code> when it is a
+registered platform deployment and <code>R4_GATEWAY_URL</code> is another
+registered one (not when the profile names only
+<code>http://localhost:8080</code>);</li>
+<li><code>R4_GATEWAY_URL</code>;</li>
+<li>the profile's <code>gateway_url</code>, when a registered platform source is that
+deployment;</li>
+<li>with no active source stored, the gateway the profile uses on its own.</li>
+</ol>
+<p>A repo <code>.r4/*.toml</code> <code>gateway_url</code> never decides it while a source is
+active.</p>
+</li>
+<li>
+<p><strong>Active source.</strong> If the active source is not the deployment your login
+belongs to, it does not inherit the profile's login, project or user. It
+gets its own key, its own ZMQ endpoint, the user named in its own token (or
+<code>UMRS_USERNAME</code>), and a project in this order: <code>R4_PROJECT_ID</code>, then the
+project <code>r4 project switch</code> selected when that project records this
+deployment (<code>r4 project create --gateway URL</code>), then its own <code>project</code>. If
+it has no credential of its own, r4 sends none. If r4 cannot tell where
+the login belongs and more than one platform deployment is registered,
+nothing of the login moves either. With a single platform deployment, the
+login is used as before. If <code>r4 project switch</code> selects a project that
+such a source is not sent, it says so and prints the <code>r4 source set</code>
+line that sends it.</p>
+</li>
+<li>
+<p><strong>The login's own deployment.</strong> While the process targets another source,
+a request to the deployment your login belongs to (<code>--source a</code>,
+<code>model@a</code>, <code>r4 health --all</code>) still carries that login, its project and
+its user.</p>
+</li>
+<li>
+<p><strong><code>R4_GATEWAY_URL</code>.</strong> If the login belongs to another deployment (items
+1–3 above), its credential, project and user are not sent to
+<code>R4_GATEWAY_URL</code>. A registered platform source at that URL gets its own
+key. An <code>R4_API_KEY</code> exported with it is kept: the two are an explicit
+pair. An explicit <code>R4_SOURCE</code> wins over <code>R4_GATEWAY_URL</code>, so
+<code>export R4_SOURCE=standalone</code> works next to a site's <code>rccs.env</code>. Legacy
+exception: a login that records nothing (made before 2026-10-15 with an
+opaque or OIDC token) still goes to <code>R4_GATEWAY_URL</code>, as before, unless
+item 3 places it elsewhere. r4 cannot tell an unregistered
+<code>R4_GATEWAY_URL</code> (an SSH forward to the login's own deployment, say), an
+unregistered profile <code>gateway_url</code> or the old default
+<code>http://localhost:8080</code> from the login's deployment. Log in again with
+<code>--gateway-url</code> to record where the login belongs.</p>
+</li>
+<li>
+<p><strong>One host, one address.</strong> Spellings of one address are one host:
+<code>localhost:8080</code> is <code>127.0.0.1:8080</code>, and so is <code>127.1:8080</code>. Other
+loopback addresses (<code>127.0.0.2</code>, <code>[::1]</code>, <code>foo.localhost</code>) are other
+listeners, for example an SSH forward to a remote deployment, so they are
+other deployments.</p>
+</li>
+<li>
+<p><strong>No credential.</strong> When a source has no credential of its own, the CLI says
+how to give it one. It also says this when a source refuses its credential
+(401/403). <code>r4 source set</code> stores the key and keeps every other field of
+the row (ZMQ, tunnel, description, default model and project). Your active
+login is not changed:</p>
+<pre><code class="language-bash">printf '%s' &quot;$TOKEN&quot; | r4 source set far --api-key-stdin
+# an http:// address on another host also needs --allow-insecure-http
+</code></pre>
+</li>
+</ul>
+<p>Before 2026-10-15 a key-less source received the active deployment's token, and
+<code>model@&lt;platform source&gt;</code> chat sent the active project and user headers. A
+setup that relied on this now gets a 401 from that source. The message that
+comes with the 401 gives the command that fixes it. If you switch between
+several deployments with <code>r4 source use</code>, give each one its project with
+<code>r4 source set NAME --project ID</code>. The profile's project is no longer sent to
+the other deployments.</p>
+<h2 id="managing-sources">Managing Sources</h2>
+<h3 id="list-sources">List Sources</h3>
+<pre><code class="language-bash">r4 source list
+</code></pre>
+<h3 id="add-a-source">Add a Source</h3>
+<pre><code class="language-bash"># Platform source (your UMRS-backed Gateway). The token comes from a pipe:
+# never an argument, never echoed (--api-key-env VAR also works; --api-key
+# still works but warns that the key stays in shell history).
+printf '%s' &quot;$TOKEN&quot; | r4 source add my-hpc \
+  --url https://gateway.hpc.example.com \
+  --kind platform \
+  --api-key-stdin
+
+# Public cloud source
+r4 source add openai-prod \
+  --url https://api.openai.com \
+  --kind public \
+  --api-key sk-xxxx
+
+# AWS Bedrock source
+r4 source add bedrock-us \
+  --url https://bedrock-runtime.us-east-1.amazonaws.com \
+  --kind public \
+  --provider bedrock \
+  --aws-region us-east-1 \
+  --aws-profile my-profile
+
+# UMRS source with ZMQ transport
+r4 source add umrs-direct \
+  --url https://umrs.internal:8000 \
+  --kind platform \
+  --zmq-host umrs.internal \
+  --zmq-port 5555
+
+# Local stand-alone UMRS stack (see Chapter 29 for bring-up and login)
+r4 source add standalone --kind platform --url http://localhost:8080 --zmq-host 127.0.0.1 --zmq-port 5555
+
+# A source with its own default model and project (2026-10-15)
+printf '%s' &quot;$TOKEN&quot; | r4 source add standalone --replace --kind platform \
+  --url http://localhost:8080 --zmq-host 127.0.0.1 --zmq-port 5555 \
+  --default-model llama3.2:3b --project default --api-key-stdin
+
+# Local Ollama (OpenAI-compatible; --use also activates it)
+r4 source add-ollama --use
+</code></pre>
+<h4 id="default-model-project-and-replacing-a-source-2026-10-15">Default model, project and replacing a source (2026-10-15)</h4>
+<ul>
+<li><code>--default-model NAME</code> sets the model r4 uses for this source when a
+command names none. <code>--model</code>, <code>model@source</code> and <code>R4_MODEL</code> always win.</li>
+<li><code>--project ID</code> sets the project sent to this source as <code>X-Project-ID</code>.
+<code>R4_PROJECT_ID</code> wins when the source is on the active deployment. A source on
+another deployment that has no project is sent no project at all.</li>
+<li>Adding a name that already exists updates that row in place, as it always
+has. Every field you do not give is cleared. To change one field and keep
+the others, use <code>r4 source set</code> (below).</li>
+<li><code>--replace</code> also drops the credentials stored for the old row: its UMRS
+connection profile and token, the r4 login kept under its name, and the
+CURVE session files kept for it. None of them can then reach the new URL.
+An update that points the name at another deployment drops them too, with
+or without <code>--replace</code>. Your own profile login is never touched.</li>
+<li><code>sources.json</code> is written in one atomic step, with mode 0600.</li>
+<li><code>r4 source list --json</code> shows <code>default_model</code> and <code>project</code> for each row. It
+shows <code>has_api_key</code>, never the key.</li>
+<li><code>r4 auth login</code>, <code>r4 login</code> and <code>r4 onboard</code> update the row whose URL they
+log in to. Since 2026-10-15 they keep every other field of it (the default
+model and project, OIDC, CURVE and tunnel settings).</li>
+</ul>
+<h4 id="change-one-field-of-a-source-r4-source-set-2026-10-15">Change one field of a source (<code>r4 source set</code>, 2026-10-15)</h4>
+<pre><code class="language-bash">printf '%s' &quot;$TOKEN&quot; | r4 source set far --api-key-stdin   # its own credential
+r4 source set far --project proj-b                          # the project it is sent
+r4 source set far --default-model qwen3:8b
+</code></pre>
+<p>Every field you do not name is kept. A new key also drops the CURVE session
+kept under the old one. The key flags are the same as for <code>source add</code>, and
+the same plain-HTTP check applies: an <code>http://</code> URL on another host needs
+<code>--allow-insecure-http</code>. The key is never printed.</p>
+<h3 id="openai-compatible-providers-openai-api-format">OpenAI-Compatible Providers (OpenAI API format)</h3>
+<p>Any backend that serves <code>GET /v1/models</code> and <code>POST /v1/chat/completions</code>
+— OpenAI itself, a self-hosted vLLM/LiteLLM server, Groq, Together,
+DeepSeek, etc. — registers as a <code>public</code> source with <strong>no <code>--provider</code>
+flag</strong> (omit it, or pass <code>--provider openai-compatible</code>). R4 sends the API
+key as a bearer token.</p>
+<h4 id="register-persistently">Register persistently</h4>
+<pre><code class="language-bash">r4 source add openai \
+  --url https://api.openai.com \
+  --kind public \
+  --api-key sk-xxxx
+
+# Self-hosted OpenAI-compatible server (vLLM, LiteLLM, TGI-with-openai-shim, ...)
+r4 source add my-vllm \
+  --url http://my-host:8000 \
+  --kind public
+
+# A remote Ollama (or any local one) — shortcut, no key needed
+r4 source add-ollama --use                        # localhost:11434
+r4 source add-ollama rikyu --url http://rikyu:11434 --use
+</code></pre>
+<p>URL rules:</p>
+<ul>
+<li>Pass the <strong>base URL</strong> — <code>/v1</code> is appended by the provider layer.</li>
+<li>A registered URL ending in <code>/v1</code> is normalized (trailing <code>/v1</code> stripped),
+so <code>http://host:8000</code> and <code>http://host:8000/v1</code> are equivalent.</li>
+<li>Sources are stored in <code>~/.config/r4/sources.json</code>.</li>
+</ul>
+<h4 id="quick-one-shot-r4-up-public">Quick one-shot: <code>r4 up --public</code></h4>
+<p>For a single model without registering a named source, <code>r4 up --public</code>
+configures a public endpoint on the active profile:</p>
+<pre><code class="language-bash">r4 up --public openai --api-key sk-xxxx --model gpt-4o
+r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash
+r4 up --public http://my-host:8000 --model my-served-model   # arbitrary URL
+</code></pre>
+<p>Built-in provider shortcuts (expand to their base URLs):</p>
+<table>
+<thead>
+<tr>
+<th>Shortcut</th>
+<th>Base URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>openai</code></td>
+<td><code>https://api.openai.com</code></td>
+</tr>
+<tr>
+<td><code>gemini</code></td>
+<td><code>https://generativelanguage.googleapis.com/v1beta/openai</code></td>
+</tr>
+<tr>
+<td><code>groq</code></td>
+<td><code>https://api.groq.com/openai</code></td>
+</tr>
+<tr>
+<td><code>together</code></td>
+<td><code>https://api.together.xyz</code></td>
+</tr>
+<tr>
+<td><code>openrouter</code></td>
+<td><code>https://openrouter.ai/api</code></td>
+</tr>
+<tr>
+<td><code>deepseek</code></td>
+<td><code>https://api.deepseek.com</code></td>
+</tr>
+<tr>
+<td><code>fireworks</code></td>
+<td><code>https://api.fireworks.ai/inference</code></td>
+</tr>
+<tr>
+<td><code>mistral</code></td>
+<td><code>https://api.mistral.ai</code></td>
+</tr>
+</tbody>
+</table>
+<p>A site-run endpoint has no shortcut; pass its full URL.
+Remove a quick endpoint with <code>r4 down --public</code>.</p>
+<h4 id="verify">Verify</h4>
+<pre><code class="language-bash">r4 source list                          # shows registered sources + auth mark
+r4 model list --source openai           # live /v1/models probe
+r4 chat --source openai --model gpt-4o-mini &quot;hello&quot;
+</code></pre>
+<p>Public sources are &quot;provisioned by definition&quot; — no <code>r4 endpoint up</code> is
+needed. Route a model explicitly per call with <code>--source</code>, per reference
+with <code>model@source</code> inside the TUI/agent surfaces, or make the source the
+default with <code>r4 source use openai</code>.</p>
+<h4 id="public-sources-and-sensitive-projects-2026-10-16">Public sources and sensitive projects (2026-10-16)</h4>
+<p>A project whose data class is <code>sensitive</code> refuses a public source before
+anything is sent. r4 decides from the source's address, not from its name
+or kind:</p>
+<ul>
+<li>an address on your own machine (<code>localhost</code>, <code>127.0.0.1</code>) is allowed;</li>
+<li>the address of your institution's provider is allowed. The deployment
+keeps the list of these providers, and r4 reads it when you log in;</li>
+<li>every other address is public and is refused.</li>
+</ul>
+<p>A <code>non_sensitive</code> project may use any source. See
+<a href="projects-models.html#data-class-what-may-leave-your-machine">Chapter 5</a>
+for what the classes mean, what the refusal looks like, and
+<code>r4 project data-class</code>.</p>
+<h3 id="switch-active-source">Switch Active Source</h3>
+<pre><code class="language-bash"># Set active source
+r4 source use my-hpc
+
+# Clear active source (revert to profile default)
+r4 source use
+</code></pre>
+<h3 id="remove-a-source">Remove a Source</h3>
+<pre><code class="language-bash">r4 source remove openai-prod
+</code></pre>
+<p>Removing a source deletes its stored credentials: the UMRS connection profile
+and token, the r4 login kept under its name, and the CURVE session file kept
+for it. These are local files only. The login of the profile r4 runs under
+(<code>R4_PROFILE</code>, else <code>default</code>) is never deleted, even when a source has the
+same name. A pushed public source is also unpushed from the server. A
+platform source, or a source whose URL is this machine, can never have been
+pushed, so removing one contacts no gateway at all (2026-10-15). Before
+2026-10-15 removal also logged the source's name out, which revoked the
+ACTIVE deployment's ZMQ session over the network.</p>
+<h3 id="push-a-source-remote-sessions">Push a Source (remote sessions)</h3>
+<p><code>r4 source push &lt;name&gt;</code> seals a <strong>public</strong> provider's key on the active
+platform so that remote sessions can use it. It refuses a platform source,
+because a deployment's login is never sent to another deployment. It also
+refuses a source on this machine (loopback), because a remote session cannot
+reach it. A loopback URL is recognised in any spelling, for example
+<code>localhost.</code>, <code>127.1</code>, <code>127.0.0.2</code>, <code>[::1]</code>, <code>[::ffff:127.0.0.1]</code>, <code>0.0.0.0</code>,
+<code>2130706433</code>, or with the full stops <code>。．｡</code> that the HTTP client reads as
+dots (<code>127。0。0。1</code>). A DNS name that resolves to this machine (such as
+<code>localtest.me</code>) is not recognised: r4 makes no DNS lookup to decide. It also
+refuses a public source that is really a deployment login: one whose URL is a
+route of a registered platform source's deployment (for example
+<code>https://b.example/gw/llm</code> next to platform source <code>b</code>), or whose key is a
+token that names a gateway. Every refusal happens before any network call
+(2026-10-15).</p>
+<p>A remote session for a <code>sensitive</code> project does not start when it would
+carry a pushed public source, unless that source is your institution's
+provider. The error, <code>source_class_refused</code>, names the refused sources
+(2026-10-16; see
+<a href="projects-models.html#data-class-what-may-leave-your-machine">Chapter 5</a>).</p>
+<h2 id="using-sources">Using Sources</h2>
+<h3 id="per-command-override">Per-Command Override</h3>
+<pre><code class="language-bash"># Chat using a specific source
+r4 chat &quot;Hello&quot; --source openai-prod
+
+# Model list from a specific source
+r4 model list --source my-hpc
+
+# Provision without changing the active/default source
+r4 endpoint up --source my-hpc --model Qwen/Qwen2.5-7B-Instruct
+
+# Query one source; omit --source to aggregate all registered sources
+r4 endpoint list --source my-hpc
+r4 endpoint list
+</code></pre>
+<p>Explicit <code>--source</code> routing does not modify either active pointer. Independent
+commands can therefore provision endpoints concurrently:</p>
+<pre><code class="language-bash">r4 endpoint up --source ai4s --model model-a &amp;
+r4 endpoint up --source rccs-cloud --model model-b &amp;
+r4 endpoint up --source bdrt --model model-c &amp;
+wait
+</code></pre>
+<p>For a repeatable multi-source launch, set <code>source</code> on each pool entry. R4
+constructs a separate client for each entry and provisions entries in parallel
+by default:</p>
+<pre><code class="language-yaml">endpoints:
+  - name: model-on-ai4s
+    source: ai4s
+    model: model-a
+    tier: system
+  - name: model-on-rccs
+    source: rccs-cloud
+    model: model-b
+    tier: system
+</code></pre>
+<pre><code class="language-bash">r4 pool up pool.yaml
+</code></pre>
+<p>Each target must independently have valid credentials, model registration,
+scheduler capacity, and a healthy Gateway. Sharing one frontend hostname does
+not merge endpoint or model registries across sources.</p>
+<h3 id="cross-source-model-routing">Cross-Source Model Routing</h3>
+<p>When you have multiple sources configured, R4 automatically routes model requests to the appropriate source based on model availability.</p>
+<pre><code class="language-bash"># Source &quot;my-hpc&quot; has Qwen models; source &quot;openai-prod&quot; has GPT models
+r4 chat &quot;Hello&quot; --model gpt-4o          # Routes to openai-prod
+r4 chat &quot;Hello&quot; --model qwen3:8b        # Routes to my-hpc
+</code></pre>
+<h3 id="per-endpoint-source-auth">Per-Endpoint Source Auth</h3>
+<p>Each endpoint can be scoped to a specific source with its own authentication:</p>
+<pre><code class="language-bash">r4 up --public openai --api-key sk-xxxx --model gpt-4o
+r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash
+
+# Both endpoints are usable simultaneously
+r4 chat &quot;Hello&quot; --model gpt-4o
+r4 chat &quot;Hello&quot; --model gemini-2.0-flash
+</code></pre>
+<h2 id="role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">Role-specific service models (2026-11-03; boundary clarified 2026-11-20)</h2>
+<p>You choose your chat model. Three client-side roles can additionally resolve
+to live <code>svc-*</code> platform aliases, even when chat uses your own public endpoint:</p>
+<ul>
+<li><strong>decision</strong>: plan/choice gates and <code>decision_evaluate</code> use <code>svc-decision</code>;</li>
+<li><strong>fast</strong>: sub-agents without an explicit model use <code>svc-fast</code>;</li>
+<li><strong>vision</strong>: VS Code describes an attached image with <code>svc-vision</code> when the
+chat model cannot read images.</li>
+</ul>
+<p>Resolution prefers an explicit choice, then a <code>svc-*</code> role that the platform
+reports as READY or DEGRADED, then the previous chat-model behavior or a
+feature-off fallback. Liveness comes from <code>connect-info.default_models</code>, not
+the aggregate <code>/v1/models</code> list. When these paths emit model information,
+sub-agent lines name the delegation, decision output says &quot;Read by …&quot;, and
+VS Code names the image-description model.</p>
+<p>To override these roles, set <code>R4_FAST_MODEL</code> or <code>R4_DECISION_MODEL</code> (for
+example <code>R4_FAST_MODEL=my-small@my-openai</code>), or use VS Code's
+<code>r4.visionProxyModel</code> setting.</p>
+<p>Not every server-side model consumer is an ADR-106 <code>svc-*</code> role. Compaction
+keeps the chat model; research loops do not automatically move to <code>svc-chat</code>;
+and ingestion's Docling/GLiNER models run in the separate local
+<code>umrs-docmodels</code> service. Retrieval embeddings, reranking and OCR use the
+front's own model configuration, which may name service aliases only when
+those roles are actually served.</p>
+<h2 id="several-hpc-sites-in-one-session-2026-10-24">Several HPC sites in one session (2026-10-24)</h2>
+<p>Each registered <strong>platform</strong> source is an HPC site (its own gateway, login
+and project). One session can use all of them; nothing is copied between
+sites, and each site receives only its own credential.</p>
+<pre><code class="language-bash">r4 hpc sites            # every site: health, access mode, your account, scheduler, staged lane, GPU
+r4 hpc sites --json     # the same as JSON (every run probes afresh)
+r4 hpc jobs             # your jobs at every site, each once, as &lt;id&gt;@&lt;site&gt;
+r4 hpc cancel 1234@bdrt # cancel (or retry) through the site that runs the job
+</code></pre>
+<p>The jobs table is shared by the RIKEN sites, so every gateway lists every
+job; <code>r4 hpc jobs</code> shows each job once, labelled with the site that runs it
+(<code>venue</code>). A job whose site cannot be named (a shared row, a server that
+does not report venues yet, a site that is not one of yours) is shown by its
+bare id with the reason in brackets. <code>r4 hpc cancel|retry &lt;id&gt;</code> without
+<code>@site</code> asks your home site for the job (one lookup, any age) and sends the
+action to the gateway of the site that runs it; when that site cannot be
+told it asks you to name it as <code>&lt;id&gt;@&lt;site&gt;</code>. <code>r4 hpc jobs</code> exits 1 when no
+site could be listed.</p>
+<p><strong>In the agent.</strong> With two or more sites, the agent receives the list with
+its first message (<code>&lt;hpc_sites&gt;</code>; refreshed every 15 minutes, every 30 s
+while a site fails) and the platform tools take <code>site=&lt;name&gt;</code> (workflow,
+job, file, endpoint and health tools). With one site neither the list nor
+the <code>site=</code> parameter is sent. Every result names its site, for example
+<code>exec_7f@bdrt</code>; job rows are labelled with the site that runs the job, and
+the agent's <code>job_cancel</code>/<code>job_retry</code> go to that site's gateway. Reading
+(status, lists, results, downloads, health) works at any of your sites;
+starting or changing work (run, replay, cancel, retry, provision, stop,
+upload) at a site other than the session's own needs that site to be
+selectable. The agent refuses rather than guesses:</p>
+<table>
+<thead>
+<tr>
+<th>Refusal</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>unknown_site</code></td>
+<td>No site has that name, or the job runs at a site that is not one of yours; the error lists the valid ones</td>
+</tr>
+<tr>
+<td><code>site_access_undeclared</code></td>
+<td>The site has not yet declared how users may run there (its access mode); work is not started or changed there from another site until it does</td>
+</tr>
+<tr>
+<td><code>no_site_account</code></td>
+<td>Your account at that site is absent, disabled or could not be read</td>
+</tr>
+<tr>
+<td><code>site_unavailable</code></td>
+<td>The site did not answer (re-probed after 30 s, or at once with <code>hpc_sites(refresh=true)</code>)</td>
+</tr>
+<tr>
+<td><code>site_conflict</code></td>
+<td><code>site=</code> and the <code>id@site</code> handle disagree, a job is named at a site other than the one that runs it, or two sources report the same server site name (name the source instead)</td>
+</tr>
+</tbody>
+</table>
+<p>A site whose access mode is undeclared is listed but marked <strong>not
+selectable</strong>. You can still switch the whole session to it (<code>/source</code>, or
+<code>r4 source use</code> before starting). The agent's <code>source_use</code> tool changes the
+stored source for the <em>next</em> session only; in the running session it uses
+<code>site=</code>.</p>
+<p>Handing results from one site to the next works today only when the
+consuming site has the staged step lane (rccs), the data sits in your
+personal bucket, and the consuming workflow declares the parameter that
+carries it.</p>
+<h2 id="provider-types">Provider Types</h2>
+<table>
+<thead>
+<tr>
+<th>Provider</th>
+<th>Auth Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>openai-compatible</code></td>
+<td>Bearer token</td>
+<td>Any OpenAI-compatible API</td>
+</tr>
+<tr>
+<td><code>bedrock</code></td>
+<td>AWS SigV4 or Bearer</td>
+<td>AWS Bedrock Converse API</td>
+</tr>
+<tr>
+<td><code>anthropic</code></td>
+<td>Bearer token</td>
+<td>Anthropic API</td>
+</tr>
+</tbody>
+</table>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="endpoints.html">Chapter 6 — Endpoints</a></li>
+<li><a href="agent-search-teams.html">Chapter 12 — Ask: Agent, Search &amp; Teamup</a></li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../guide/vision.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">10. Vision</strong></a>
+      <a class="next" href="../guide/agent-search-teams.html"><span data-i18n="source.next">Next →</span><strong lang="en">12. Agent, Search &amp; Team</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#concepts">Concepts</a><a class="toc-h3" href="#each-source-gets-only-its-own-credential-and-identity-2026-10-15">Each source gets only its own credential and identity (2026-10-15)</a><a class="toc-h2" href="#managing-sources">Managing Sources</a><a class="toc-h3" href="#list-sources">List Sources</a><a class="toc-h3" href="#add-a-source">Add a Source</a><a class="toc-h3" href="#openai-compatible-providers-openai-api-format">OpenAI-Compatible Providers (OpenAI API format)</a><a class="toc-h3" href="#switch-active-source">Switch Active Source</a><a class="toc-h3" href="#remove-a-source">Remove a Source</a><a class="toc-h3" href="#push-a-source-remote-sessions">Push a Source (remote sessions)</a><a class="toc-h2" href="#using-sources">Using Sources</a><a class="toc-h3" href="#per-command-override">Per-Command Override</a><a class="toc-h3" href="#cross-source-model-routing">Cross-Source Model Routing</a><a class="toc-h3" href="#per-endpoint-source-auth">Per-Endpoint Source Auth</a><a class="toc-h2" href="#role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">Role-specific service models (2026-11-03; boundary clarified 2026-11-20)</a><a class="toc-h2" href="#several-hpc-sites-in-one-session-2026-10-24">Several HPC sites in one session (2026-10-24)</a><a class="toc-h2" href="#provider-types">Provider Types</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Researcher guide</footer></body></html>

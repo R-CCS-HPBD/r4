@@ -101,6 +101,9 @@ def test_fork_taint_slot_is_its_own_and_parent_slot_is_untouched() -> None:
 
 # --- labelled approvals ---------------------------------------------------------
 
+# The mode's own ask names itself on the card's first line (dry run 2026-11-23).
+ASK = "[ask: ask-always mode: every tool asks]\n"
+
 
 def test_fork_approval_description_carries_agent_label() -> None:
     host, asked = _recording_host(PermissionMode.ASK_ALWAYS, answer=True)
@@ -110,8 +113,9 @@ def test_fork_approval_description_carries_agent_label() -> None:
     assert in_plan.check("file_write", {"path": "out.md", "content": "x"}) is True
     assert role.check("file_edit", {"path": "a.py"}) is True
 
-    assert asked[0] == ("file_write", "[agent verify[2]#1 · plan plan-7f3a] Write file: out.md")
-    assert asked[1] == ("file_edit", "[agent pm] Edit file: a.py")
+    in_plan_card = f"[agent verify[2]#1 · plan plan-7f3a] {ASK}Write file: out.md"
+    assert asked[0] == ("file_write", in_plan_card)
+    assert asked[1] == ("file_edit", f"[agent pm] {ASK}Edit file: a.py")
 
 
 def test_fork_resolves_the_parent_callback_at_call_time() -> None:
@@ -122,7 +126,7 @@ def test_fork_resolves_the_parent_callback_at_call_time() -> None:
     seen: list[str] = []
     host.set_approval_callback(lambda _t, description, _a: seen.append(description) or True)
     assert fork.check("file_write", {"path": "f"}) is True
-    assert seen == ["[agent late] Write file: f"]
+    assert seen == [f"[agent late] {ASK}Write file: f"]
 
 
 # --- the allowlist only narrows -------------------------------------------------

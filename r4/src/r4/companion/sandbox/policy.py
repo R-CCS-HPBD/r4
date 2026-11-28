@@ -71,6 +71,9 @@ PROTECTED_WRITE_NAMES: tuple[str, ...] = (
     ".r4/hooks.json",
     ".r4/mcp.json",
     ".r4/mcp-servers.json",
+    # ADR-120: worker records are what a reviewer reads; a sandboxed command
+    # (a worker's turn, its checks) neither rewrites them nor plants links there.
+    ".r4/workers",
     ".github/mcp.json",
 )
 _GIT_DIR_ITEMS = ("config", "config.worktree", "hooks")
@@ -203,7 +206,10 @@ def deny_read_paths(
 
     home = Path.home()
     extra = user_policy.extra_deny_read_paths if user_policy else ()
-    paths: list[str | Path] = [_resolve_config_dir()]
+    # The default home stays masked when R4_CONFIG_HOME / XDG_CONFIG_HOME
+    # relocate it: the user's real sources and tokens usually still live
+    # there (review 2026-11-23; R4_CONFIG_HOME used to leave it denied).
+    paths: list[str | Path] = [_resolve_config_dir(), home / ".config" / "r4"]
     paths += [home / name for name in CREDENTIAL_HOME_PATHS]
     paths += _env_credential_paths(os.environ if env is None else env)
     paths += list(extra)

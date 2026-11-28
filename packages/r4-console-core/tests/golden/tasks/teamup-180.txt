@@ -1,0 +1,12 @@
+ NEEDS YOU (1)
+   ? reviewer                              write results/fit.md?                                                                                paper-review                     21s
+ RUNNING (3)
+   ▶ teamup paper-review                   ⠋ 1/4 ?                                                                                              this session                   3m12s
+     ⤷ experiment                          ⠋ sbatch fit_array.sh · 6 tools                                                                                                     2m58s
+       ▣ job 468124                        ⠋ rccs ng-dgx-m3 · array 3/8                                                                                                        2m10s
+     ⤷ writer                              ◦ waiting
+   ↻ loop tune-lr                          ◦ sleeping until 02:00, iteration 4                                                                  this session                      2h
+   ▶ wf video-ai                           ⠋ 3/7 detect (rccs)                                                                                  session "mouse"                6m00s
+ DONE (2)
+   ☑ plan                                  ✓ 3/5 to-dos                                                                                         this session
+     ⤷ literature                          ✓ 9 tools                                                                                                                           1m40s

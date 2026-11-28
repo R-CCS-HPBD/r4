@@ -1,6 +1,6 @@
 # ADR-084: Governance of knowledge growth from work — tier and validity, the origin-actor rule, fact-level proposals, run memory, results adapters, the KG in the loop
 
-**Status:** Proposed (2026-10-03)
+**Status:** Accepted (2026-11-24, maintainer delegation; see decisions-2026-11-24.md) for D-1, D-2 and D-3; D-4…D-9 accepted as direction, sequenced behind ADR-081 W2. Was: Proposed (2026-10-03)
 **Date:** 2026-10-03
 **Relates to:** D-35 / migration 0106 (two tiers), ADR-064 (one loop driver — no new engine), ADR-066 (ask-the-scientist inbox), ADR-074 (no user code in the server), ADR-077 (bound storage), ADR-050 (visibility), ADR-081/082 (typed spine, anchors), ADR-085 (read verbs), gap rows D-32, D-33, D-34, D-35, D-36, D-43, D-44, D-45, **D-60**; answers the design question "Governance of semi-automatic KG growth"
 
@@ -252,3 +252,7 @@ only for a readable graph. Not done here and still this ADR's to decide:
 The actor header remains self-declared (see the server-derived identity note above).
 
 *(2026-11-06: partner-demo specifics replaced with neutral wording; the originals are kept in the private r4-private-demo repository (repo-rename plan P5b-3).)*
+
+## Acceptance note (2026-11-24)
+
+Accepted (KN-1; also satisfies ADR-108 D-0, so ADR-108 W3 is unblocked). Agent actors stay proposed; establishing is human-only; retraction and supersession never DELETE; machine-written wrong facts are repaired by an audited job that dry-runs first. Clarification of D-2 for multi-tenant loops: deterministic adapter records inherit the actor that **triggered** the job (`origin_actor` on the job spec), so a hosted loop or agent job never inherits its owner's tier. Hosted remote-session proxies stamp the actor server-side (K-12); a self-hosted or stand-alone local client stays client-honest, documented as such, because the owner is both client and server. Open items resolved: default reuse policy = ask; the extraction-provenance join is `knowledge_write_batches` (one store), not `a2l_agent_executions`.

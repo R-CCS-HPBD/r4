@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,12 +22,26 @@ from r4._atomic import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
-LESSONS_DIR = Path(
-    os.environ.get("R4_COMPANION_LESSONS_DIR")
-    or os.environ.get("R4_COMPANION_LESSONS_DIR")
-    or os.path.expanduser("~/.config/r4/companion")
-)
-LESSONS_FILE = LESSONS_DIR / "lessons.json"
+
+def default_lessons_dir() -> Path:
+    """``$R4_COMPANION_LESSONS_DIR``, else ``companion`` under r4's config home.
+
+    Resolved when a loop opens. Until 2026-11-23 it was fixed at import to
+    ``~/.config/r4/companion`` whatever XDG_CONFIG_HOME said, so a
+    scratch-config session wrote lessons into the real home.
+    """
+    from ..config_paths import config_path
+
+    return config_path("R4_COMPANION_LESSONS_DIR", "companion")
+
+
+def __getattr__(name: str) -> Path:
+    """``LESSONS_DIR`` / ``LESSONS_FILE``, kept as names, resolved on access."""
+    if name == "LESSONS_DIR":
+        return default_lessons_dir()
+    if name == "LESSONS_FILE":
+        return default_lessons_dir() / "lessons.json"
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass
@@ -104,13 +117,13 @@ class SteeringLoop:
     """Record and recall lessons from researcher corrections."""
 
     def __init__(self, lessons_dir: Path | None = None):
-        self._dir = lessons_dir or LESSONS_DIR
+        self._dir = lessons_dir or default_lessons_dir()
         self._dir.mkdir(parents=True, exist_ok=True)
         self._lessons = self._load()
         self._last_response = ""
 
     def _load(self) -> list[Lesson]:
-        lf = LESSONS_FILE if self._dir == LESSONS_DIR else self._dir / "lessons.json"
+        lf = self._dir / "lessons.json"
         if not lf.is_file():
             return []
         try:
@@ -121,7 +134,7 @@ class SteeringLoop:
             return []
 
     def _save(self) -> None:
-        lf = LESSONS_FILE if self._dir == LESSONS_DIR else self._dir / "lessons.json"
+        lf = self._dir / "lessons.json"
         data = [
             {
                 "context": lesson.context,

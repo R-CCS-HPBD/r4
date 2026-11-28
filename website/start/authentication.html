@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="3. Authentication · R4 + UMRS documentation manual"><title>3. Authentication · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html" aria-current="page">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group is-current"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" aria-current="page" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../start/index.html" data-i18n-section="start">Get started</a><span>›</span><span lang="en">3. Authentication</span></nav><div class="source-note"><a href="../../docs/user-manual/03-authentication.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/03-authentication.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>3. Authentication</h1><p>R4 supports multiple authentication modes depending on your deployment.</p>
+<h2 id="authentication-modes">Authentication Modes</h2>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>When</th>
+<th>Login Required?</th>
+<th>How Identity Works</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>API Key / JWT</strong></td>
+<td>Dev, HPC, automation</td>
+<td>Yes</td>
+<td><code>r4 auth login --api-key TOKEN</code></td>
+</tr>
+<tr>
+<td><strong>OIDC</strong></td>
+<td>Shared deployments</td>
+<td>Yes</td>
+<td><code>r4 auth login --oidc</code> (browser-based)</td>
+</tr>
+<tr>
+<td><strong>HPC Internal</strong></td>
+<td>Login nodes, compute jobs</td>
+<td>No</td>
+<td>mTLS / reverse proxy / SSH boundary provides identity</td>
+</tr>
+</tbody>
+</table>
+<h2 id="api-key-authentication">API-Key Authentication</h2>
+<p>The most common path for development and HPC deployments.</p>
+<h3 id="login">Login</h3>
+<p>Replace <code>TOKEN</code> with the token your administrator sent.</p>
+<pre><code class="language-bash"># Admin-issued JWT with embedded gateway_url — single flag is enough:
+r4 auth login --api-key TOKEN
+
+# A token without gateway_url (older tokens, --no-gateway-url) — name it:
+r4 auth login \
+  --gateway-url &quot;https://HOST/SITE&quot; \
+  --api-key TOKEN
+</code></pre>
+<p>When the token is a JWT, <code>r4 auth login</code> automatically extracts and displays
+your username, project, gateway URL, and expiry. Explicit flags override JWT claims.</p>
+<p>Tokens minted by a server whose deployment sets <code>UMRS_PUBLIC_GATEWAY_URL</code>
+carry the site's public gateway URL (e.g.
+<code>https://data0.ai.r-ccs.riken.jp/rccs</code>): the minting commands embed
+<code>UMRS_PUBLIC_GATEWAY_URL</code>, which your deployment sets in each site's server
+container, unless <code>--gateway-url URL</code> overrides it or <code>--no-gateway-url</code>
+leaves it out. Older tokens never carry it and need <code>--gateway-url</code>. The
+minting command prints the matching login line — <code>r4 auth login --api-key TOKEN</code> when the URL is embedded.</p>
+<h3 id="token-types">Token Types</h3>
+<table>
+<thead>
+<tr>
+<th>Token Type</th>
+<th>Creator</th>
+<th>Lifetime</th>
+<th>Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Admin token</strong></td>
+<td><code>umrs-server admin token generate</code></td>
+<td>Configurable</td>
+<td>UMRS admin operations</td>
+</tr>
+<tr>
+<td><strong>JWT</strong></td>
+<td><code>umrs-server admin token generate-jwt</code></td>
+<td>1–365 days</td>
+<td>User authentication via Gateway</td>
+</tr>
+<tr>
+<td><strong>API key</strong></td>
+<td>Environment variable</td>
+<td>Permanent</td>
+<td>CI/CD automation</td>
+</tr>
+</tbody>
+</table>
+<h3 id="obtaining-a-token">Obtaining a Token</h3>
+<p>Ask your administrator:</p>
+<pre><code class="language-bash"># On the UMRS server host, inside the site's server container — e.g.
+# podman exec &lt;server-container&gt; umrs-server admin ... — so the token embeds
+# that site's gateway URL.
+# Option 1: Create user with token in one step
+umrs-server admin user add alice \
+  --project team-alpha \
+  --issue-token
+
+# Option 2: Generate token separately
+umrs-server admin token generate-jwt \
+  --user alice \
+  --project team-alpha \
+  --days 30
+</code></pre>
+<p>The output shows <code>sub</code>, <code>project_id</code>, <code>roles</code>, <code>gateway</code> (when embedded) and <code>expires</code> — verify these match your intended identity.</p>
+<h2 id="oidc-authentication">OIDC Authentication</h2>
+<p>For shared deployments with enterprise identity providers (Okta, Azure AD, etc.).</p>
+<h3 id="setup">Setup</h3>
+<pre><code class="language-bash">export R4_OIDC_ISSUER=&quot;https://&lt;your-okta-domain&gt;/oauth2/default&quot;
+export R4_OIDC_CLIENT_ID=&quot;&lt;public-client-id&gt;&quot;
+
+r4 auth login \
+  --gateway-url &quot;https://HOST/SITE&quot; \
+  --project PROJECT_ID \
+  --oidc
+</code></pre>
+<p>OIDC tokens never carry a gateway URL, so <code>--gateway-url</code> stays required here.
+This opens a browser for interactive login. The token is cached locally.</p>
+<p>Provider presets fill issuer/scope automatically, but <strong>you must still supply
+that provider's public client ID</strong> and the gateway/project:</p>
+<pre><code class="language-bash">r4 login --gateway-url &quot;https://HOST/SITE&quot; \
+  --project PROJECT_ID \
+  --provider gakunin \
+  --oidc-client-id &quot;&lt;public-client-id&gt;&quot;
+</code></pre>
+<p>The <code>orcid</code> and <code>github</code> presets also require <code>--oidc-client-id</code>; a preset
+alone is not a configured OIDC client.</p>
+<p><strong>SSH / headless hosts:</strong> the current browser flow opens a browser and runs its
+callback listener on the CLI host. If that machine has no usable browser and
+loopback callback path, do not leave the command waiting. Use an administrator-
+issued JWT instead (its embedded gateway is adopted during login):</p>
+<pre><code class="language-bash">printf '%s' &quot;$TOKEN&quot; | r4 auth login --api-key-stdin
+r4 auth status
+</code></pre>
+<p>Keep the token in a protected environment variable or secret manager; do not
+paste it into shell history, issue text, or documentation.</p>
+<h2 id="profile-management">Profile Management</h2>
+<p>R4 stores credentials in profiles. You can maintain multiple profiles for different deployments.</p>
+<h3 id="view-profiles">View Profiles</h3>
+<pre><code class="language-bash">r4 config show                    # Active profile
+r4 config context list            # All profiles and contexts
+r4 config context list --json     # Machine-readable output
+</code></pre>
+<h3 id="switch-context">Switch Context</h3>
+<pre><code class="language-bash">r4 config context --project new-project
+r4 config context --umrs-username alice
+r4 config context --clear-project
+</code></pre>
+<h2 id="auth-commands">Auth Commands</h2>
+<h3 id="unified-login-r4-login">Unified Login (<code>r4 login</code>)</h3>
+<p>The recommended way to authenticate for the first time. Combines profile setup,
+token storage, and optional onboarding in a single command:</p>
+<pre><code class="language-bash"># Token with embedded gateway URL (minted where UMRS_PUBLIC_GATEWAY_URL is set)
+r4 login --api-key TOKEN
+
+# OIDC variant
+r4 login --gateway-url &quot;https://HOST/SITE&quot; --oidc
+
+# Extended setup — prompts for model selection, scaffolds R4.md, runs health checks
+r4 login --api-key TOKEN --full
+</code></pre>
+<p>Additional flags:</p>
+<ul>
+<li><code>--profile NAME</code> — Save to a named profile (default: <code>default</code>)</li>
+<li><code>--model NAME</code> — Set a default model</li>
+<li><code>--umrs-username NAME</code> — Set the UMRS username for job/data operations</li>
+</ul>
+<h3 id="auth-subcommands-r4-auth">Auth Subcommands (<code>r4 auth</code>)</h3>
+<pre><code class="language-bash">r4 auth login [--gateway-url URL] [--api-key TOKEN | --oidc] [--project ID]
+r4 auth logout [--profile NAME] [--revoke-server-session]
+r4 auth status [--profile NAME]     # Verify current credentials
+r4 auth refresh [--profile NAME]    # Refresh expired token
+</code></pre>
+<h3 id="what-r4-auth-logout-removes-2026-10-22">What <code>r4 auth logout</code> removes (2026-10-22)</h3>
+<p><code>r4 auth logout</code> (and its alias <code>r4 logout</code>) works on this machine only. It
+sends no credential over the network, whichever way the profile is chosen
+(<code>--profile</code>, <code>R4_PROFILE</code>, the active source, <code>default</code>). It deletes every
+local copy of the login: the profile's API key, the stored token, the copy on
+the platform source row, the umrs connection token, the legacy
+<code>s3cfg_&lt;user&gt;</code> file, and the CURVE session files of this login. A CURVE
+session's client secret key exists only in its file, so deleting the file
+ends the session for this machine.</p>
+<p>The server keeps its side of the session until the session's TTL runs out.
+For each deleted session that records its deployment, logout prints the
+command that revokes it now. The command has a <code>&lt;TOKEN&gt;</code> placeholder and never
+contains your token; a password in the gateway URL (<code>https://user:pw@host</code>)
+is shown as <code>***@</code> (2026-10-22):</p>
+<pre><code class="language-text">curl -fsS -X DELETE -H &quot;Authorization: Bearer &lt;TOKEN&gt;&quot; https://HOST/SITE/umrs/zmq/session/&lt;id&gt;
+</code></pre>
+<p><code>--revoke-server-session</code> makes logout revoke the sessions itself. Logout
+reads the stored credential, deletes every local copy, then sends that
+credential only when all of the following are true:</p>
+<ul>
+<li>the session file records its deployment URL (a plain <code>http(s)</code> URL) and
+its subject;</li>
+<li>the subject is this login;</li>
+<li>the credential provably belongs to that deployment, meaning its JWT
+<code>gateway_url</code> claim names it, or the credential carries no claim and the
+login that stored this very credential named that gateway (<code>r4 auth login --gateway-url URL</code>, a URL typed at its prompt, or <code>r4 onboard</code>).</li>
+</ul>
+<p>The recorded gateway on its own proves nothing (2026-10-22): logout keeps it,
+and <code>r4 source add</code>, <code>r4 init</code> or a token refresh store a different
+credential under it. A login that names no gateway, a login the gateway
+answered HTTP 401, a credential stored any other way, and a refreshed token
+are refused; use the printed command.</p>
+<p>If any of these is in doubt, logout refuses, says why, and still deletes the
+local files. <code>R4_GATEWAY_URL</code>, <code>UMRS_BASE_URL</code> and <code>R4_API_KEY</code> are never used
+to revoke.</p>
+<h2 id="profile-sync-between-r4-and-umrs">Profile Sync Between r4 and umrs</h2>
+<p>When you run <code>r4 login</code>, a matching umrs connection profile is
+automatically written to <code>~/.config/umrs/connections/&lt;profile&gt;.json</code>. This keeps
+both tools pointed at the same gateway and ZMQ endpoints.</p>
+<p><strong>Fallback chain</strong> — if no umrs profile exists for the active name,
+umrs reads r4's config as a fallback:</p>
+<ol>
+<li><code>~/.config/umrs/connections/&lt;name&gt;.json</code> (primary)</li>
+<li><code>~/.config/r4/sources.json</code> → matching source entry (fallback)</li>
+<li><code>~/.config/r4/config.json</code> → matching profile entry (fallback)</li>
+</ol>
+<p>Set <code>R4_PROFILE</code> to tell umrs which r4 profile to use:</p>
+<pre><code class="language-bash">R4_PROFILE=blue umrs ping       # uses r4's &quot;blue&quot; profile
+R4_PROFILE=blue umrs model list  # same fallback
+</code></pre>
+<p><strong>Token sharing</strong> — umrs also falls back to r4's token store
+(<code>~/.config/r4/tokens.json</code>) when no <code>.token</code> file exists for the active profile.
+This means a single <code>r4 login</code> is sufficient for both tools.</p>
+<h2 id="environment-variables">Environment Variables</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>R4_GATEWAY_URL</code></td>
+<td>Gateway URL (overrides profile)</td>
+</tr>
+<tr>
+<td><code>R4_API_KEY</code></td>
+<td>API key (overrides profile)</td>
+</tr>
+<tr>
+<td><code>R4_PROJECT_ID</code></td>
+<td>Default project ID</td>
+</tr>
+<tr>
+<td><code>R4_OIDC_ISSUER</code></td>
+<td>OIDC issuer URL</td>
+</tr>
+<tr>
+<td><code>R4_OIDC_CLIENT_ID</code></td>
+<td>OIDC client ID</td>
+</tr>
+<tr>
+<td><code>R4_PROFILE</code></td>
+<td>Active profile name (also used by umrs as fallback)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="security-notes">Security Notes</h2>
+<ul>
+<li>Tokens are stored in <code>~/.config/r4/</code> with restrictive file permissions.</li>
+<li>The server re-validates every token on every request — client-side extraction is for UX only.</li>
+<li>Use <code>r4 auth logout</code> to clear stored credentials when done.</li>
+<li>For automation, prefer environment variables over stored profiles.</li>
+</ul>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="../guide/chat-companion.html">Chapter 4 — Chat &amp; Companion</a></li>
+<li><a href="../guide/endpoints.html">Chapter 6 — Endpoints</a></li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../start/quickstart.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">2. Quick Start</strong></a>
+      <a class="next" href="../start/troubleshooting.html"><span data-i18n="source.next">Next →</span><strong lang="en">R4 Platform — Troubleshooting Guide</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#authentication-modes">Authentication Modes</a><a class="toc-h2" href="#api-key-authentication">API-Key Authentication</a><a class="toc-h3" href="#login">Login</a><a class="toc-h3" href="#token-types">Token Types</a><a class="toc-h3" href="#obtaining-a-token">Obtaining a Token</a><a class="toc-h2" href="#oidc-authentication">OIDC Authentication</a><a class="toc-h3" href="#setup">Setup</a><a class="toc-h2" href="#profile-management">Profile Management</a><a class="toc-h3" href="#view-profiles">View Profiles</a><a class="toc-h3" href="#switch-context">Switch Context</a><a class="toc-h2" href="#auth-commands">Auth Commands</a><a class="toc-h3" href="#unified-login-r4-login">Unified Login ( r4 login )</a><a class="toc-h3" href="#auth-subcommands-r4-auth">Auth Subcommands ( r4 auth )</a><a class="toc-h3" href="#what-r4-auth-logout-removes-2026-10-22">What r4 auth logout removes (2026-10-22)</a><a class="toc-h2" href="#profile-sync-between-r4-and-umrs">Profile Sync Between r4 and umrs</a><a class="toc-h2" href="#environment-variables">Environment Variables</a><a class="toc-h2" href="#security-notes">Security Notes</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Get started</footer></body></html>

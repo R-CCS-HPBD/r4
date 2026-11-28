@@ -75,6 +75,7 @@ def test_user_file_allows_are_honored_and_sources_named(
     home.mkdir(parents=True)
     (home / "permissions.json").write_text(json.dumps({"allow": ["grep_search"]}))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)  # else it wins (2026-11-23)
     merged = load_permission_rules(None)
     behavior, rule = merged.decision("grep_search", {"pattern": "x"})
     assert behavior == "allow"

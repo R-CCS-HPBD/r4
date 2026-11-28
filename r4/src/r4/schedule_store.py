@@ -1,13 +1,19 @@
 """Local persistent store for ``r4 schedule``.
 
 UMRS does not yet expose a scheduler REST surface, so schedules are persisted
-locally in ``~/.r4/schedules.json``. The store keeps full schedule metadata
+locally in ``<config home>/schedules.json`` (``$R4_CONFIG_HOME``, else
+``$XDG_CONFIG_HOME/r4``, else ``~/.config/r4``). The store keeps full schedule metadata
 (ID, cron, params, run counters, next-run computation) so the CLI can offer
 real add/list/pause/resume/remove semantics instead of stub prints.
 
 Migration path: when UMRS lands /umrs/schedules routes, swap
 :class:`ScheduleStore` internals for HTTP calls; the CLI surface must not
 change.
+
+2026-11-23: the file was ``~/.r4/schedules.json`` whatever the config home
+said. A default-home install that still has only that legacy file keeps
+reading and writing it; a relocated home (R4_CONFIG_HOME / XDG_CONFIG_HOME)
+never touches it.
 """
 
 from __future__ import annotations
@@ -26,7 +32,26 @@ from r4_contracts.scheduler import ScheduleSpec, ScheduleStatus, cron_matches
 logger = logging.getLogger(__name__)
 
 _STORE_ENV = "R4_SCHEDULE_STORE"
-_DEFAULT_PATH = Path(os.path.expanduser("~/.r4/schedules.json"))
+_STORE_NAME = "schedules.json"
+
+
+def default_store_path() -> Path:
+    """``schedules.json`` under r4's config home, resolved now.
+
+    The pre-2026-11-23 ``~/.r4/schedules.json`` is still used when it is the
+    only file and the config home is the default ``~/.config/r4``. The home is
+    compared as a path, not by which variable is set: an explicit
+    ``XDG_CONFIG_HOME=$HOME/.config`` (common on desktop logins) is still the
+    default home (review 2026-11-23: it hid the legacy file).
+    """
+    from .config import _resolve_config_dir
+
+    home = _resolve_config_dir()
+    path = home / _STORE_NAME
+    if path.exists() or home != Path.home() / ".config" / "r4":
+        return path
+    legacy = Path.home() / ".r4" / _STORE_NAME
+    return legacy if legacy.exists() else path
 
 
 def _next_run(cron_expr: str, now: datetime, horizon_days: int = 366) -> Optional[datetime]:
@@ -88,7 +113,7 @@ class ScheduleStore:
 
     def __init__(self, path: Optional[Path] = None) -> None:
         env_override = os.environ.get(_STORE_ENV)
-        self._path = Path(env_override) if env_override else (path or _DEFAULT_PATH)
+        self._path = Path(env_override) if env_override else (path or default_store_path())
 
     @property
     def path(self) -> Path:

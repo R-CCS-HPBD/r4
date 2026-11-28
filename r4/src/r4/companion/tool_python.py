@@ -13,8 +13,10 @@ instead:
 2. Outside a venv, or inside R4's venv when the user activated it
    (``VIRTUAL_ENV`` is R4's own prefix), ``sys.executable``.
 3. Inside a venv the user did not activate, the first usable of: the
-   user's active environment (``VIRTUAL_ENV``, then ``CONDA_PREFIX``), the
-   workspace's ``.venv`` / ``venv``, then ``python3`` / ``python`` on
+   user's activated venv (``VIRTUAL_ENV``), ``sys.executable`` when R4 runs
+   from the workspace's own ``.venv`` / ``venv`` (2026-11-23), the conda
+   env (``CONDA_PREFIX``), the workspace's ``.venv`` / ``venv``, then
+   ``python3`` / ``python`` on
    ``PATH`` with R4's venv bin directory removed. The macOS Command Line
    Tools stub ``/usr/bin/python3`` is skipped when the tools are not
    installed (running it opens an install dialog). "Usable" means it runs
@@ -167,11 +169,24 @@ def _env_interpreter(prefix: str) -> str | None:
     return None
 
 
+def _workspace_is_r4_venv() -> bool:
+    """True when the workspace's ``.venv`` / ``venv`` is the venv R4 runs from."""
+    return any(_same_path(str(Path.cwd() / name), sys.prefix) for name in (".venv", "venv"))
+
+
 def _user_env_pythons() -> list[str]:
-    """The user's active environment, then the workspace's own venv."""
-    prefixes = [os.environ.get("VIRTUAL_ENV", ""), os.environ.get("CONDA_PREFIX", "")]
-    prefixes += [str(Path.cwd() / name) for name in (".venv", "venv")]
-    found = (_env_interpreter(prefix) for prefix in prefixes)
+    """The user's activated venv, R4's own interpreter when R4 runs from the
+    workspace's venv, the conda env, then the workspace's other venv.
+
+    R4 started from ``<checkout>/.venv`` without activation skipped that
+    venv (it is R4's prefix), so CONDA_PREFIX or PATH won and ``/code run``
+    lacked the packages the tutorial installs into the checkout's venv
+    (dry run 2026-11-23). The workspace venv is the user's env here."""
+    found = [_env_interpreter(os.environ.get("VIRTUAL_ENV", ""))]
+    if _workspace_is_r4_venv():
+        found.append(sys.executable)
+    found.append(_env_interpreter(os.environ.get("CONDA_PREFIX", "")))
+    found += [_env_interpreter(str(Path.cwd() / name)) for name in (".venv", "venv")]
     return [path for path in found if path]
 
 

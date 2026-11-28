@@ -1,0 +1,192 @@
+/**
+ * The Sessions inbox as the shell holds it (src/shell2/state/sessions.ts,
+ * lane UX-S5 integration): effects of the keys, the sessions a switch
+ * leaves behind, the title. A real runtime over the fake bridge.
+ */
+
+import { describe, expect, it } from "bun:test";
+import { SessionRuntime } from "../../src/shell2/state/runtime";
+import { NEW_NOT_YET, PROJECT_NOT_YET, SWITCHING, SessionsController } from "../../src/shell2/state/sessions";
+import { TITLE_IDLE, TITLE_WORKING } from "../../src/shell2/sessions/index";
+import { FakeBridge, initResult, settle } from "../shell2/helpers";
+
+const T = Date.UTC(2026, 10, 27, 12, 0, 0);
+
+interface Rig {
+  bridge: FakeBridge;
+  runtime: SessionRuntime;
+  sessions: SessionsController;
+  toasts: string[];
+}
+
+async function rig(bridge: FakeBridge | null = new FakeBridge()): Promise<Rig> {
+  if (bridge) bridge.initResult = initResult();
+  const runtime = new SessionRuntime({ bridge, now: () => T });
+  const toasts: string[] = [];
+  const sessions = new SessionsController({
+    host: {
+      request: (method, params, timeoutMs) => runtime.request(method, params, timeoutMs),
+      sessionId: () => runtime.sessionId,
+      view: () => runtime.view(),
+      busy: () => runtime.busy(),
+      queued: () => runtime.queued(),
+    },
+    now: () => T,
+    onChange: () => undefined,
+    toast: (text) => toasts.push(text),
+  });
+  await runtime.start();
+  await settle();
+  return { bridge: bridge as FakeBridge, runtime, sessions, toasts };
+}
+
+function answer(bridge: FakeBridge, method: string, value: unknown): void {
+  const found = bridge.requests.findLast((made) => made.method === method);
+  expect(found).toBeDefined();
+  found?.resolve(value);
+}
+
+describe("SessionsController", () => {
+  it("a closed page takes no key; Ctrl+K opens it and asks for the list", async () => {
+    const { bridge, sessions } = await rig();
+    expect(sessions.key("a")).toBe(false);
+    sessions.open();
+    expect(sessions.isOpen()).toBe(true);
+    expect(bridge.requests.map((made) => made.method)).toEqual(["list_sessions"]);
+    expect(sessions.key("a")).toBe(true);
+    expect(sessions.inbox().filter).toBe("a");
+  });
+
+  it("^N and ^E close the page with a toast that says why", async () => {
+    const { sessions, toasts } = await rig();
+    sessions.open();
+    sessions.key("ctrl+n");
+    expect(sessions.isOpen()).toBe(false);
+    sessions.open();
+    sessions.key("ctrl+e");
+    expect(toasts).toEqual([NEW_NOT_YET, PROJECT_NOT_YET]);
+  });
+
+  it("a session left by a switch stays in the inbox, named as it was on screen", async () => {
+    const { bridge, runtime, sessions } = await rig();
+    sessions.open();
+    answer(bridge, "list_sessions", { sessions: [{ id: "fx-2", name: "older fit" }] });
+    await settle();
+    sessions.key("down");
+    sessions.key("enter");
+    answer(bridge, "load_session", initResult({ id: "fx-2", name: "older fit" }));
+    await settle();
+    expect(runtime.sessionId).toBe("fx-2");
+    const left = sessions.entries().find((entry) => entry.id === "fx-1");
+    expect(left?.title).toBe("fixture session");
+    expect(left?.updatedAt).toBe(T);
+    expect(sessions.rows().map((row) => [row.id, row.current])).toEqual([
+      ["fx-2", true],
+      ["fx-1", false],
+    ]);
+  });
+
+  it("a failed switch is a toast; the session on screen stays", async () => {
+    const { bridge, runtime, sessions, toasts } = await rig();
+    sessions.open();
+    answer(bridge, "list_sessions", { sessions: [{ id: "fx-2", name: "older fit" }] });
+    await settle();
+    sessions.key("down");
+    sessions.key("enter");
+    bridge.requests.findLast((made) => made.method === "load_session")?.reject(new Error("session not found\nstack"));
+    await settle();
+    expect(toasts).toEqual(["could not open the session: session not found"]);
+    expect(runtime.sessionId).toBe("fx-1");
+  });
+
+  it("offline: the list fails quietly at boot and with a toast when asked", async () => {
+    const { sessions, toasts } = await rig(null);
+    await sessions.refresh(false, true);
+    expect(toasts).toEqual([]);
+    await sessions.refresh(true);
+    expect(toasts).toEqual(["sessions: no bridge (offline)"]);
+  });
+
+  it("the title follows the session's attention", async () => {
+    const { bridge, runtime, sessions } = await rig();
+    expect(sessions.title()).toBe(TITLE_IDLE);
+    runtime.submit("go");
+    bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: "t1" } } });
+    await settle();
+    expect(sessions.title()).toBe(TITLE_WORKING);
+    answer(bridge, "send_message", { response: "" });
+    await settle();
+    expect(sessions.title()).toBe(TITLE_IDLE);
+  });
+
+  it("review: a rename of the session on screen shows in its inbox row", async () => {
+    const { bridge, sessions, toasts } = await rig();
+    sessions.open();
+    answer(bridge, "list_sessions", { sessions: [{ id: "fx-1", name: "fixture session" }] });
+    await settle();
+    sessions.key("ctrl+r");
+    sessions.key("space");
+    sessions.key("2");
+    sessions.key("enter");
+    answer(bridge, "session.rename", { session_id: "fx-1", name: "fixture session 2" });
+    await settle();
+    expect(toasts).toEqual(["renamed to fixture session 2"]);
+    expect(sessions.rows()[0]?.title).toBe("fixture session 2");
+  });
+
+  it("review: a rename that failed earlier is not shown again as a list failure", async () => {
+    const { bridge, sessions, toasts } = await rig();
+    sessions.open();
+    answer(bridge, "list_sessions", { sessions: [{ id: "fx-2", name: "older fit" }] });
+    await settle();
+    sessions.key("down");
+    sessions.key("ctrl+r");
+    sessions.key("x");
+    sessions.key("enter");
+    bridge.requests.findLast((made) => made.method === "session.rename")?.reject(new Error("store down"));
+    await settle();
+    sessions.key("escape");
+    // Within REFRESH_MIN_MS of the good list: nothing is sent, nothing failed.
+    sessions.open();
+    await settle();
+    expect(toasts).toEqual(["rename failed: store down"]);
+  });
+
+  it("review: while a switch is on its way a second one is refused", async () => {
+    const { bridge, sessions, toasts } = await rig();
+    sessions.open();
+    answer(bridge, "list_sessions", { sessions: [{ id: "fx-2", name: "older fit" }, { id: "fx-3", name: "yield eval" }] });
+    await settle();
+    sessions.key("down");
+    sessions.key("enter");
+    expect(sessions.switching()).toBe(true);
+    sessions.open();
+    sessions.key("end");
+    sessions.key("enter");
+    expect(bridge.requests.filter((made) => made.method === "load_session")).toHaveLength(1);
+    expect(toasts).toEqual([SWITCHING]);
+    answer(bridge, "load_session", initResult({ id: "fx-2", name: "older fit" }));
+    await settle();
+    expect(sessions.switching()).toBe(false);
+  });
+
+  it("review: an unlisted session renamed here keeps its new name once it is left", async () => {
+    const { bridge, sessions } = await rig();
+    sessions.open();
+    answer(bridge, "list_sessions", { sessions: [{ id: "fx-2", name: "older fit" }] });
+    await settle();
+    sessions.key("ctrl+r");
+    sessions.key("space");
+    sessions.key("2");
+    sessions.key("enter");
+    answer(bridge, "session.rename", { session_id: "fx-1", name: "fixture session 2" });
+    await settle();
+    sessions.open();
+    sessions.key("down");
+    sessions.key("enter");
+    answer(bridge, "load_session", initResult({ id: "fx-2", name: "older fit" }));
+    await settle();
+    expect(sessions.entries().find((entry) => entry.id === "fx-1")?.title).toBe("fixture session 2");
+  });
+});
+

@@ -1300,8 +1300,7 @@ function sendTurnCompletionTail(turnId: string, actionsCount: number, elapsedMs:
     `${actionsCount} action${actionsCount === 1 ? "" : "s"}`,
     elapsedMs > 1000 ? `${(elapsedMs / 1000).toFixed(1)}s` : "",
   ];
-  const suffix = summaryParts.filter(Boolean).join(" · ");
-  actions.sendTurnComplete(turnId, suffix ? `done (${suffix})` : "done");
+  actions.sendTurnComplete(turnId, summaryParts.filter(Boolean).join(" · "));
 }
 
 /** T5 topic-19 tail: ghost-update gate — completion claims without a
@@ -2497,9 +2496,11 @@ export const actions = {
 
   /** T5 topic-12/17: completion tail at turn end (one upserted row per turn id,
    * report + elapsed context; never a silent thread; banner prefixed with the
-   * proseAssistant-tinted ✓ glyph so pass rows decode visually). */
+   * proseAssistant-tinted ✓ glyph so pass rows decode visually). `summary`
+   * is the bare counts ("2 actions · 1.5s"): this action owns the one "done"
+   * (UX-Q1, 2026-11-24; the row used to read "✓ done — done (…)"). */
   sendTurnComplete(turnId: string, summary: string): void {
-    actions.upsertSystemNotice(`turn-done:${turnId}`, `✓ done — ${summary}`);
+    actions.upsertSystemNotice(`turn-done:${turnId}`, summary ? `✓ done (${summary})` : "✓ done");
   },
 
   setResources(resources: HostResources | null) {

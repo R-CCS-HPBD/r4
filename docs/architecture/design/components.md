@@ -110,7 +110,7 @@ vs design**. Package-level import rules are in
 
 ### Venues and the inference proxy (remote agent sessions)
 
-- **Key modules:** `venues/` (`frontend_service.py`, `frontend_podman.py`, `frontend_config.py`, `egress_nft.py`, `venue_sessions.py`); `infer_proxy/` (`app.py`, `leases.py`, `policies.py`); `security/` (`seal.py`, `sealed_sources.py`, `provider_url.py`, `scanner.py`, `rotation.py`, `retention.py`); `api/companion_venue.py` (start / status / stop, worker rail; `RAIL_GW_FAMILIES = {"workflows", "jobs"}`).
+- **Key modules:** `hosts/` (`runtime.py`, `inline.py`: ADR-098 host runtime, pod + egress; 2026-11-24, SH-H0); extension `umrs_r4/venues/` (`frontend_service.py`, `frontend_podman.py` = r4 worker spec, `frontend_config.py`, `egress_nft.py`, `venue_sessions.py`); `infer_proxy/` (`app.py`, `leases.py`, `policies.py`); `security/` (`seal.py`, `sealed_sources.py`, `provider_url.py`, `scanner.py`, `rotation.py`, `retention.py`); `api/companion_venue.py` (start / status / stop, worker rail; `RAIL_GW_FAMILIES = {"workflows", "jobs"}`).
 - **Status:** landed repo-side 2026-09-21 (ADR-046 Amendment 2); rail cannot reach knowledge yet (D-42); no CPU-only venue (D-48).
 
 ### Models and inference

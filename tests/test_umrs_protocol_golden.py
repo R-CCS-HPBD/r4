@@ -132,7 +132,10 @@ def test_error_code_header() -> None:
 
 
 def test_known_error_codes_are_append_only() -> None:
-    live = errors.known_error_codes()
+    # Retired codes (DEC-H10, 2026-11-24) are out of the live catalog but
+    # still decodable, so a retirement is not a removal. The getattr keeps
+    # this green on a umrs pin from before S-H10 too.
+    live = getattr(errors, "decodable_error_codes", errors.known_error_codes)()
     golden = ERRS["known_error_codes"]
     assert not sorted(set(golden) - set(live)), "error codes removed"
     assert {c: s for c, s in golden.items() if live[c] != s} == {}, "error status changed"

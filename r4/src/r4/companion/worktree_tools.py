@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from .tool_args import ToolArgumentError, parse_bool
+
 ENTER_DESCRIPTION = (
     "Move this session into an isolated git worktree of the current repository "
     "(.r4/worktrees/<name>, branch r4/<name>), made from the current state, "
@@ -49,9 +51,13 @@ def _exit(action: str = "keep", discard: bool = False) -> str:
     controller = _controller()
     if controller is None:
         return json.dumps({"ok": False, "message": "no session worktree support here"})
-    return json.dumps(
-        controller.exit(action=action or "keep", discard=bool(discard), source="agent")
-    )
+    try:
+        # bool("false") is True: a loose read force-removed a changed
+        # worktree on discard="false" (2026-11-23 hunt).
+        discard = parse_bool(discard, "discard")
+    except ToolArgumentError as exc:
+        return json.dumps({"ok": False, "message": str(exc)})
+    return json.dumps(controller.exit(action=action or "keep", discard=discard, source="agent"))
 
 
 def build_worktree_tools() -> list[dict[str, Any]]:

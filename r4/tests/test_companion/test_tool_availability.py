@@ -199,8 +199,8 @@ def test_selection_record_and_rollup_disclose_unavailable() -> None:
     assert bucket["count"] == 3
 
     line = selection_summary_line(record)
-    assert "1 of 4 tools offered" in line
-    assert "3 unavailable filtered" in line
+    assert line.startswith(f"{record['wire_tools']} tool schemas in request")
+    assert line.endswith("3 unavailable filtered")
 
 
 def test_rollup_line_clean_when_nothing_filtered() -> None:

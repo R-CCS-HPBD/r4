@@ -1,0 +1,33 @@
+{
+  "session": {
+    "id": "fx-frozen",
+    "project": "",
+    "title": "fixture session",
+    "venue": "local",
+    "model": "fixture-model",
+    "mode": "chat",
+    "state": "idle",
+    "ctxPct": 0,
+    "detail": "full"
+  },
+  "lastSeq": 1,
+  "stale": false,
+  "dropped": 0,
+  "turns": {
+    "byId": {},
+    "order": []
+  },
+  "blockTurn": {},
+  "tasks": {
+    "byId": {},
+    "order": []
+  },
+  "asks": {
+    "byId": {},
+    "order": []
+  },
+  "artifacts": {
+    "byId": {},
+    "order": []
+  }
+}

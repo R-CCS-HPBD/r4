@@ -1,9 +1,9 @@
 ---
 name: data_management
 description: "File storage, lab data catalog, and RAG document management via UMRS"
-allowed-tools: "file_upload_platform file_list_platform file_download_platform lab_catalog_search lab_file_read rag_query rag_upload rag_list_documents search_docs open_passage search_agentic knowledge_graph_list knowledge_graph_propose knowledge_graph_decide"
+allowed-tools: "file_upload_platform file_list_platform file_download_platform lab_catalog_search lab_file_read rag_query rag_upload rag_list_documents search_docs open_passage search_agentic knowledge_graph_list knowledge_graph_propose knowledge_graph_decide knowledge_ingest"
 metadata:
-  x-r4-keywords: "upload, download, file, storage, s3, minio, catalog, lab data, dataset, microscopy, csv, rag, index, embed, document, retrieval, semantic search, presigned"
+  x-r4-keywords: "upload, download, file, storage, s3, minio, catalog, lab data, dataset, microscopy, csv, rag, index, embed, document, retrieval, semantic search, presigned, knowledge, ingest"
 ---
 
 You can manage files and RAG-indexed documents through UMRS.

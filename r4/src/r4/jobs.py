@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from urllib.parse import quote
 
 from .errors import R4ConnectionError, R4Error
 
@@ -248,6 +249,22 @@ class JobClient:
         data = self._request("GET", "/gw/jobs", params=filters)
         return [Job.from_dict(j) for j in data.get("jobs", [])]
 
+    def list_shaped(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """One shaped ``GET /gw/jobs`` read (ADR-105 D-6, S6a), raw.
+
+        ``params`` carries ``status``/``limit`` and the read-shaping inputs
+        ``cursor``, ``fields``, ``summary``; the configured project is added
+        as ``list`` does, so every page of a cursor walk sends the same
+        filters. HTTP only: the ZMQ job list has no read shaping. Answers
+        ``jobs`` (or ``items`` with ``fields``), ``next_cursor`` and
+        ``summary``.
+        """
+        query = dict(params)
+        project_id = self._client.config.project_id
+        if project_id:
+            query.setdefault("project_id", project_id)
+        return self._request("GET", "/gw/jobs", params=query)
+
     def _list_via_zmq(self, filters: Dict[str, Any]) -> List[Job]:
         """List jobs via ZMQ transport."""
         if not self._client._ensure_transport_connected():
@@ -295,6 +312,12 @@ class JobClient:
         """
         data = self._request("GET", f"/gw/jobs/{job_id}", turn_cancel=_turn_cancel)
         return Job.from_dict(data)
+
+    def receipt(self, job_id: str) -> Dict[str, Any]:
+        """A job's results as references (ADR-105 D-10): its commit attempt's
+        stored outputs (and whether each is ingested), artifact-registry and
+        a2l rows, and the knowledge ingest it chained. Never content."""
+        return self._request("GET", f"/gw/jobs/{quote(job_id, safe='')}/receipt")
 
     def cancel(self, job_id: str) -> Job:
         """

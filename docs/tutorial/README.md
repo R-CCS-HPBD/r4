@@ -1,6 +1,7 @@
 # R4 + UMRS tutorial — materials
 
-Dated 2026-10-27 (deck rows updated 2026-10-29). Plan: the maintainers'
+Dated 2026-10-27 (deck rows updated 2026-10-29; EN handbook and Part 2
+bundle revised 2026-11-23). Plan: the maintainers'
 internal tutorial plan, ../development/tutorial-plan-2026-10-08.md
 (2026-10-27 revision; not part of the public release). Status: **draft** — Opening, Part 1 (~2 h) and Part 2
 (~3 h) complete; Part 3 is an outline until the platform feature study.
@@ -16,9 +17,17 @@ Japanese earthquake, a 1-D model search); it replaced the typhoon thread on
 | `background/` | The measured numbers behind the "under the hood" slides: `next_token_probe.py` (tokens, next-token probabilities on a local Qwen2.5 model) and `embedding_probe.py` (retrieval scores with the stack's embedder), with their JSON output |
 | `tasks/eikonal/` | The seismic task: slow 3-D solver, tests, benchmark, answer keys (Numba, NumPy planes), ISC downloader, real-event comparison, model search, synthetic fallback — see its README |
 | `data/` | Knowledge pack for the RAG lab (an invented observatory, EN/JA), the `residual-report` skill, and the **answer key** (`data/README.md`) |
-| `workflows/seismic-wf/` | Part 2 fan-out workflow (`search_low`, `search_high` → `rank`) with `run_local.py` (local dry run) |
+| `workflows/seismic-wf/` | Part 2 fan-out workflow (`search_low`, `search_high` → `rank`), version `1.0.0`, with `run_local.py` (local dry run; writes no bytecode into the bundle). `workflows/test_seismic_wf_material.py` checks the SemVer version (bundle and Lab 2.1 block) and the dry run |
 | `workflows/make_fault_set.py`, `workflows/legacy/plot_travel_times.py` | Failure-clinic bundles (generated, not committed) and the "existing code" of Lab 2.4 |
 | `en/`, `ja/` | Handbook: `00-prework` (attendee announcement), `01-part1-labs`, `02-part2-labs`, `03-facilitator-guide`, `04-background-model-agent-harness` |
+
+**JA mirror:** `ja/` carries every 2026-11-23 correction of `en/00`–`en/04`
+(checked 2026-11-23: the same marker strings in both, code blocks equal apart
+from translated comments and prompts). A native-speaker review is still owed
+(`kit/ja-review-checklist.md`); where the two differ, the EN pages win.
+
+**Hand-off kit:** `kit/` holds the prework e-mail (EN/JA), the tester script
+and report template (macOS, WSL2) and the JA review checklist.
 
 ## Data policy
 
@@ -41,9 +50,22 @@ no table of ISC values is committed, and both figures carry the citation.
 - The solver keys pass the tests and agree with the reference exactly; the
   real-event comparison was run on a live ISC download (25 stations) and
   matches the ISC's own ak135 residuals within 0.2–0.4 s; the workflow runs
-  locally (54 s) and passes `r4 workflow lint`.
+  locally (54 s) and passes `r4 workflow lint`. (2026-11-23: the server's
+  ADR-113 SemVer rule refused the old `"1.0"` — fixed to `1.0.0`, checked
+  by `workflows/test_seismic_wf_material.py` and now by lint too; no CI job
+  collects `docs/tutorial/`, so run it by hand.)
+- `japan_event.py` writes to `--out` (default: the ignored
+  `tasks/eikonal/local-run/<data>-<model>/`), so the tracked `synthetic-kii`
+  reference outputs are no longer overwritten (checked by
+  `tasks/eikonal/test_japan_event.py`, run by hand).
+  Run both from the repository root:
+  `.venv/bin/python -m pytest docs/tutorial/workflows/test_seismic_wf_material.py docs/tutorial/tasks/eikonal/test_japan_event.py`.
 - Both decks pass the OOXML validator and were checked visually.
-- **Not yet done:** the labs on a live stand-alone stack, a Windows/WSL2
-  test, the native-speaker review of the Japanese, and the local
-  model-serving quality test (plan §1a) — which should include
-  the agentic-coding prompt.
+- **Live dry run (2026-11-23, ledger 365):** Parts 1–2 walked on a
+  stand-alone stack with `qwen2.5:7b`; the code fixes it led to came in
+  the same wave, and the EN handbook follows the fixed code (the
+  stand-alone image was re-pinned to the fixed server on 2026-11-23).
+- **Not yet done:** a re-verification run on the fixed code, a
+  Windows/WSL2 test, the 3B and larger tiers, the native-speaker review of
+  the Japanese, and the deck's `/code run` and `/rag router` lines (deck
+  rebuild).

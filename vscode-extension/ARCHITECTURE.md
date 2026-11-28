@@ -198,6 +198,33 @@ window reload. Current version `0.1.28`, extension id `mnagaso.r4-platform`.
 Unit tests import esbuild-produced `test/*.bundle.cjs` fixtures and a
 `vscode-stub` — there is no real VS Code API at unit-test time.
 
+*2026-11-24 (S-VP2f, DEC-VP3C):* the bridge backend has an automated
+acceptance, the gate for flipping the default backend (S-VP3c). Both legs
+drive `test/stub-companion.cjs`, a real child process speaking the bridge's
+JSONL wire with scripted answers (no LLM, no r4 Python):
+`test/bridge-turn-acceptance.test.mjs` (in `test:unit` and CI) runs a turn
+from the webview's messages through `BridgeAgentHost` and `CompanionBridge`,
+answers the approval card (once, always, reject, unknown → reject, stop →
+expired) and checks the answer on the wire and the turn's end;
+`test/extension-host.test.cjs` runs the packaged extension in a real VS Code
+(`npm test`, or `npm run package && xvfb-run -a npm run test:host
+--code-version <ver>` headless) with `r4.agent.backend: bridge`: the sidebar
+and two chat tabs spawn the stub and run an inbox-woken turn.
+*Review 2026-11-24:* the stub's wire log alone cannot tell a finished turn
+from a failed one (the after-turn refresh runs either way), so the sidebar
+test proves spawn and the send_message round trip only. The chat-tab tests
+read the tab title instead (`●` while a turn runs, `!` for an error or a card
+in a background tab): a finished background turn ends on the bare session
+name (a failed one on `! name`), and a woken turn that asks to approve
+`write_file` shows `! name` while it waits, with no answer and no after-turn
+refresh on the wire. Answering the card needs a click in the webview, so the
+round trip itself stays with the node leg. The host leg is not in CI: CI's
+gate for the flip is the node leg; adding the host leg to the
+vscode-extension job (xvfb and a VS Code download or cache on the runner) is
+the maintainer's call before S-VP3c. `scripts/ci_change_scope.py` runs the
+vscode job for changes under `packages/r4-tui-v3/src/{bridge,commands,lib,types}/`,
+which the extension bundles.
+
 ---
 
 ## 5. Invariants — do not break

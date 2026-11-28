@@ -1,5 +1,5 @@
 /**
- * Resolve on-disk R4 project workspace paths (~/.config/r4/projects-data).
+ * Resolve on-disk R4 project workspace paths (<config home>/projects-data).
  *
  * K1.3 (2026-10-24): the Knowledge pane no longer reads the local
  * artifact_manifest.json (a durable import never wrote it); it lists the
@@ -7,13 +7,14 @@
  */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
+import { configHome } from "./config-home";
+
+/** The r4 config home (config-home.ts; R4_CONFIG_HOME was ignored here
+ * until 2026-11-23). */
 export function r4ConfigDir(): string {
-  const xdg = process.env["XDG_CONFIG_HOME"];
-  if (xdg) return path.join(xdg, "r4");
-  return path.join(os.homedir(), ".config", "r4");
+  return configHome();
 }
 
 export function projectDataDir(projectId: string): string {

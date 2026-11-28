@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The complete R4 + UMRS manual: getting started, researcher workflows, research and knowledge, CLI, SDK, API, operations, deployment, and the current/planned function catalogue.">
+  <title>R4 + UMRS · Documentation Manual</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./manual.css">
+  <script src="./i18n.js" defer></script>
+  <script src="./manual.js" defer></script>
+</head>
+<body data-root="." data-page-home="true">
+  <a class="skip-link" href="#manual-home">Skip to documentation</a>
+  <header class="doc-header">
+    <div class="doc-header__inner">
+      <a class="doc-brand" href="./index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary">
+        <a href="./start/index.html">Get started</a>
+        <a href="./guide/index.html">Researcher guide</a>
+        <a href="./research/index.html">Research & knowledge</a>
+        <a href="./reference/index.html">CLI · SDK · API</a>
+        <a href="./operations/index.html">Operations</a>
+        <a href="./functions.html">Functions</a>
+      </nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search">
+        <input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria">
+        <div id="site-search-results" class="site-search-results" aria-live="polite"></div>
+      </div>
+    </div>
+  </header>
+
+  <div id="home-en" data-home-lang="en">
+  <header class="hero">
+    <div class="hero__inner">
+      <div class="hero__copy">
+        <p class="eyebrow">R4 + UMRS · DOCUMENTATION MANUAL</p>
+        <h1>Scientific AI, from first command to autonomous research</h1>
+        <p class="hero__lede">A complete manual for researchers, operators and developers: run your first project, build knowledge and workflows, operate UMRS, and see exactly which capabilities are current, partial or planned.</p>
+        <div class="hero__actions">
+          <a class="button button--primary" href="./start/index.html">Start using R4</a>
+          <a class="button button--secondary" href="./operations/standalone.html">Run stand-alone UMRS</a>
+          <a class="button button--secondary" href="./functions.html">Browse every function</a>
+        </div>
+      </div>
+      <div class="hero__map" aria-label="R4, UMRS and Scientific Catalog relationship">
+        <div class="orbit orbit--r4"><strong>R4</strong><span>researcher</span></div>
+        <div class="orbit orbit--catalog"><strong>Catalog</strong><span>knowledge</span></div>
+        <div class="orbit orbit--umrs"><strong>UMRS</strong><span>infrastructure</span></div>
+        <span class="orbit__label orbit__label--one">console + agents</span>
+        <span class="orbit__label orbit__label--two">propose → review</span>
+        <span class="orbit__label orbit__label--three">compute + data</span>
+      </div>
+    </div>
+    <div class="hero__stats" aria-label="Manual coverage">
+      <div><strong>55</strong><span>multi-page documentation routes</span></div>
+      <div><strong>80</strong><span>design-tracked D rows</span></div>
+      <div><strong>112</strong><span>functions + design candidates</span></div>
+      <div><strong>130</strong><span>slides in the companion deck</span></div>
+    </div>
+  </header>
+
+  <main id="manual-home" class="manual-home-content">
+    <section aria-labelledby="choose-path">
+      <p class="eyebrow eyebrow--light">CHOOSE YOUR PATH</p>
+      <h2 id="choose-path">What do you want to do?</h2>
+      <p class="section-intro">Each section is a real set of linked manual pages with breadcrumbs, page contents, previous/next navigation and repository-source links—not a static feature list.</p>
+      <div class="path-grid">
+        <a class="path-card path-card--r4" href="./start/index.html"><span class="path-card__kicker">NEW TO R4 + UMRS</span><h3>Install, authenticate and start a project</h3><p>Understand the mental model, create an account, log in and reach your first chat, project and research run.</p><div class="path-card__links">Introduction · Quickstart · Authentication →</div></a>
+        <a class="path-card path-card--r4" href="./guide/index.html"><span class="path-card__kicker">EVERYDAY RESEARCHER</span><h3>Use the console, models and workflows</h3><p>Chat with the companion, manage projects and endpoints, call MCP tools, run vision models and execute durable work.</p><div class="path-card__links">Console · Projects · Workflows · Vision →</div></a>
+        <a class="path-card path-card--catalog" href="./research/index.html"><span class="path-card__kicker">RESEARCH & KNOWLEDGE</span><h3>Build a Scientific Catalog and research loop</h3><p>Ingest material, use RAG, govern knowledge growth, supervise autonomous research and run remote or own-account sessions.</p><div class="path-card__links">Knowledge · RAG · Research loop · HPC accounts →</div></a>
+        <a class="path-card path-card--umrs" href="./operations/index.html"><span class="path-card__kicker">OPERATORS & SITE TEAMS</span><h3>Deploy and operate UMRS</h3><p>Run the one-host stack, review deployment profiles, manage users and access, and check operational readiness.</p><div class="path-card__links">Stand-alone · Deployment · Users · Readiness →</div></a>
+        <a class="path-card path-card--r4" href="./reference/index.html"><span class="path-card__kicker">INTEGRATORS & POWER USERS</span><h3>Look up CLI, SDK, protocol and API contracts</h3><p>Use exact command examples, Python sub-clients, Console v3 controls, HTTP lanes, environment variables and the function catalogue.</p><div class="path-card__links">CLI · SDK · API · Functions →</div></a>
+        <a class="path-card path-card--catalog" href="./developers/index.html"><span class="path-card__kicker">ARCHITECTS & CONTRIBUTORS</span><h3>Understand architecture and current design gaps</h3><p>Trace the R4/UMRS ownership boundary, read the target design, protocol and ADRs, and check implementation status.</p><div class="path-card__links">Architecture · ADRs · Current state →</div></a>
+      </div>
+    </section>
+
+    <section class="manual-feature-band" aria-labelledby="mental-model">
+      <p class="eyebrow eyebrow--light">THE MENTAL MODEL</p>
+      <h2 id="mental-model">Two platform halves and one shared knowledge asset</h2>
+      <div class="path-grid">
+        <a class="path-card" href="./concepts/platform.html"><span class="path-card__kicker">R4 · RESEARCHER SIDE</span><h3>Where scientists work</h3><p>Console, companion agents, skills, teams, context control, sessions, projects and the research-loop client.</p><div class="path-card__links">Read the platform design →</div></a>
+        <a class="path-card" href="./concepts/platform.html#umrs-the-infrastructure-backbone"><span class="path-card__kicker">UMRS · BACKBONE</span><h3>Where compute and data live</h3><p>Accounts, encrypted transport, durable jobs, scheduling, sandboxes, models, S3, Postgres and MCP registries.</p><div class="path-card__links">Trace the ownership boundary →</div></a>
+        <a class="path-card" href="./research/knowledge.html"><span class="path-card__kicker">SCIENTIFIC CATALOG</span><h3>What the group learns</h3><p>Source material, vectors, graphs, skills, MCP references, versions and provenance grown through ordinary research.</p><div class="path-card__links">Manage knowledge →</div></a>
+      </div>
+    </section>
+
+    <section aria-labelledby="popular">
+      <p class="eyebrow eyebrow--light">POPULAR TASKS</p>
+      <h2 id="popular">Jump directly to a chapter</h2>
+      <div class="chapter-list">
+        <a href="./start/quickstart.html"><strong>Quick Start</strong><span>Install the client, authenticate and reach a working model in minutes.</span></a>
+        <a href="./guide/console.html"><strong>Console v3 reference</strong><span>Routes, keyboard controls, slash commands, sessions, approvals and bridge behavior.</span></a>
+        <a href="./research/rag.html"><strong>RAG and cited retrieval</strong><span>Upload material, inspect a corpus and answer with project-grounded evidence.</span></a>
+        <a href="./guide/workflows-jobs.html"><strong>Workflows and durable jobs</strong><span>Author a DAG, trigger and approve runs, and inspect attempts and outputs.</span></a>
+        <a href="./research/hpc-accounts.html"><strong>Your own HPC accounts</strong><span>Gated delegation, signed work, allocations, grants and usage ledgers.</span></a>
+        <a href="./operations/standalone.html"><strong>Stand-alone R4 + UMRS</strong><span>Bring up the complete platform on one machine and register it as a source.</span></a>
+        <a href="./reference/cli.html"><strong>Complete CLI reference</strong><span>Find the command tree and exact task-oriented examples.</span></a>
+      </div>
+    </section>
+
+    <section aria-labelledby="current-target">
+      <p class="eyebrow eyebrow--light">CURRENT CODE AND PLANNED DESIGN—KEPT SEPARATE</p>
+      <h2 id="current-target">A manual that tells you what is real today</h2>
+      <p class="section-intro">Feature descriptions alone are not enough. Every function entry distinguishes repository evidence from the remaining execution, modality, rollout or design work. Older source chapters carry a visible dated-reference notice when needed.</p>
+      <div class="path-grid">
+        <a class="path-card" href="./functions.html"><span class="path-card__kicker">112 FUNCTION ENTRIES</span><h3>Search the function catalogue</h3><p>Filter all D-01–D-80 rows and 32 additional entries by status or owner, then inspect Current and Target boundaries.</p><div class="path-card__links">Open function reference →</div></a>
+        <a class="path-card" href="./status/gap-analysis.html"><span class="path-card__kicker">DESIGN DISTANCE</span><h3>Read the gap analysis</h3><p>Inspect the canonical D-row evidence, partial modalities and explicitly missing execution rails.</p><div class="path-card__links">Inspect implementation gaps →</div></a>
+        <a class="path-card" href="./slides/r4-umrs-function-catalogue.pdf"><span class="path-card__kicker">PRESENTATION FORMAT</span><h3>Use the 130-slide companion deck</h3><p>Open the PDF or download the editable PowerPoint for research-center briefings and onboarding sessions.</p><div class="path-card__links">Open deck PDF →</div></a>
+      </div>
+      <div class="status-callout"><strong>Code status ≠ deployment status.</strong> Check <a href="./status/gap-analysis.html">the current D-row gaps</a> and <a href="./developers/adrs.html">the newest ADR rollout</a> before an operational demo. “Planned” labels do not imply a delivery commitment.</div>
+    </section>
+  </main>
+  </div>
+
+  <div id="home-ja" data-home-lang="ja" hidden>
+  <header class="hero">
+    <div class="hero__inner">
+      <div class="hero__copy">
+        <p class="eyebrow">R4 + UMRS · ドキュメンテーションマニュアル</p>
+        <h1>最初のコマンドから自律研究まで、<br>科学のためのAI</h1>
+        <p class="hero__lede">研究者、運用者、開発者のための総合マニュアルです。最初のプロジェクトの作成、ナレッジとワークフローの構築、UMRS の運用、そして各機能が「実装済み」「一部実装」「計画中」のどの段階にあるかを、一つずつ確認できます。</p>
+        <div class="hero__actions">
+          <a class="button button--primary" href="./start/index.html">R4 を始める</a>
+          <a class="button button--secondary" href="./operations/standalone.html">UMRS をスタンドアロンで実行</a>
+          <a class="button button--secondary" href="./functions.html">すべての機能を見る</a>
+        </div>
+      </div>
+      <div class="hero__map" aria-label="R4、UMRS、Scientific Catalog の関係">
+        <div class="orbit orbit--r4"><strong>R4</strong><span>研究者環境</span></div>
+        <div class="orbit orbit--catalog"><strong>Catalog</strong><span>ナレッジ</span></div>
+        <div class="orbit orbit--umrs"><strong>UMRS</strong><span>基盤</span></div>
+        <span class="orbit__label orbit__label--one">コンソール・エージェント</span>
+        <span class="orbit__label orbit__label--two">提案 → レビュー</span>
+        <span class="orbit__label orbit__label--three">計算・データ</span>
+      </div>
+    </div>
+    <div class="hero__stats" aria-label="マニュアルの対象範囲">
+      <div><strong>55</strong><span>ドキュメントページ</span></div>
+      <div><strong>80</strong><span>設計トラッキング D 行</span></div>
+      <div><strong>112</strong><span>機能・設計候補</span></div>
+      <div><strong>130</strong><span>付属スライドの総数</span></div>
+    </div>
+  </header>
+
+  <main id="manual-home-ja" class="manual-home-content">
+    <section aria-labelledby="ja-choose-path">
+      <p class="eyebrow eyebrow--light">目的別ガイド</p>
+      <h2 id="ja-choose-path">何をしたいですか？</h2>
+      <p class="section-intro">各セクションは、パンくずリスト、ページ内見出し、前後の章への移動、原文へのリンクを備えた実際のマニュアルページです。単なる機能一覧ではありません。</p>
+      <div class="path-grid">
+        <a class="path-card path-card--r4" href="./start/index.html"><span class="path-card__kicker">R4 + UMRS を初めて使う方</span><h3>インストール・認証・プロジェクト開始</h3><p>プラットフォームの考え方を理解し、アカウント作成とログインから、最初のチャット、プロジェクト、研究実行まで進めます。</p><div class="path-card__links">概要・クイックスタート・認証 →</div></a>
+        <a class="path-card path-card--r4" href="./guide/index.html"><span class="path-card__kicker">日常の研究活動</span><h3>コンソール・モデル・ワークフローの利用</h3><p>コンパニオンとのチャット、プロジェクトとエンドポイントの管理、MCP ツール、ビジョンモデル、永続的なジョブを扱います。</p><div class="path-card__links">コンソール・プロジェクト・ワークフロー・ビジョン →</div></a>
+        <a class="path-card path-card--catalog" href="./research/index.html"><span class="path-card__kicker">研究・ナレッジ</span><h3>Scientific Catalog と研究ループの構築</h3><p>資料の取り込み、RAG、知識の governed growth、自律研究の監督、リモートセッションや自分の HPC アカウントの利用を学びます。</p><div class="path-card__links">ナレッジ・RAG・研究ループ・HPC アカウント →</div></a>
+        <a class="path-card path-card--umrs" href="./operations/index.html"><span class="path-card__kicker">運用者・サイトチーム</span><h3>UMRS のデプロイと運用</h3><p>シングルホストでの実行、デプロイ形態の確認、ユーザーとアクセスの管理、運用準備状況のチェックを行います。</p><div class="path-card__links">スタンドアロン・デプロイ・ユーザー・ readiness →</div></a>
+        <a class="path-card path-card--r4" href="./reference/index.html"><span class="path-card__kicker">連携・上級ユーザー</span><h3>CLI・SDK・プロトコル・API を調べる</h3><p>コマンド例、Python サブクライアント、Console v3、HTTP レーン、環境変数、機能カタログを参照できます。</p><div class="path-card__links">CLI・SDK・API・機能カタログ →</div></a>
+        <a class="path-card path-card--catalog" href="./developers/index.html"><span class="path-card__kicker">アーキテクト・開発者</span><h3>アーキテクチャと設計ギャップを理解</h3><p>R4 と UMRS の責任分界、目標設計、プロトコル、ADR、実装状況を確認します。</p><div class="path-card__links">アーキテクチャ・ADR・現状 →</div></a>
+      </div>
+    </section>
+
+    <section class="manual-feature-band" aria-labelledby="ja-mental-model">
+      <p class="eyebrow eyebrow--light">基本的な考え方</p>
+      <h2 id="ja-mental-model">2 つのプラットフォーム領域と、共有するナレッジ資産</h2>
+      <div class="path-grid">
+        <a class="path-card" href="./concepts/platform.html"><span class="path-card__kicker">R4・研究者側</span><h3>科学者が実際に使う環境</h3><p>コンソール、コンパニオンエージェント、スキル、チーム、コンテキスト管理、セッション、プロジェクト、研究ループのクライアントを提供します。</p><div class="path-card__links">プラットフォーム設計を読む →</div></a>
+        <a class="path-card" href="./concepts/platform.html#umrs-the-infrastructure-backbone"><span class="path-card__kicker">UMRS・基盤</span><h3>計算とデータを担う基盤</h3><p>アカウント、暗号化通信、永続ジョブ、スケジューリング、サンドボックス、モデル、S3、Postgres、MCP レジストリを管理します。</p><div class="path-card__links">責任分界を確認する →</div></a>
+        <a class="path-card" href="./research/knowledge.html"><span class="path-card__kicker">Scientific Catalog</span><h3>研究グループが蓄積する知識</h3><p>資料、ベクトル、グラフ、スキル、MCP 参照、バージョン、系譜を通常の研究活動を通して育てます。</p><div class="path-card__links">ナレッジ管理へ →</div></a>
+      </div>
+    </section>
+
+    <section aria-labelledby="ja-popular">
+      <p class="eyebrow eyebrow--light">よく使う章</p>
+      <h2 id="ja-popular">目的の章へ直接移動</h2>
+      <div class="chapter-list">
+        <a href="./start/quickstart.html"><strong>クイックスタート</strong><span>クライアントをインストールし、認証を行い、数分でモデルを利用できる状態にします。</span></a>
+        <a href="./guide/console.html"><strong>Console v3 リファレンス</strong><span>画面、キー操作、スラッシュコマンド、セッション、承認、ブリッジの動作を説明します。</span></a>
+        <a href="./research/rag.html"><strong>RAG と証拠に基づく検索</strong><span>資料をアップロードし、コーパスを確認し、プロジェクトの証拠に基づく回答を得ます。</span></a>
+        <a href="./guide/workflows-jobs.html"><strong>ワークフローと永続ジョブ</strong><span>DAG を作成し、実行と承認を行い、試行と成果物を確認します。</span></a>
+        <a href="./research/hpc-accounts.html"><strong>自分の HPC アカウント</strong><span>ゲート付き委任、署名付きジョブ、アロケーション、グラント、使用量台帳を説明します。</span></a>
+        <a href="./operations/standalone.html"><strong>スタンドアロン R4 + UMRS</strong><span>1 台の計算機上でプラットフォーム全体を起動し、ソースとして登録します。</span></a>
+        <a href="./reference/cli.html"><strong>CLI リファレンス</strong><span>コマンド体系と、実際の作業に対応する例を確認できます。</span></a>
+      </div>
+    </section>
+
+    <section aria-labelledby="ja-current-target">
+      <p class="eyebrow eyebrow--light">現在の実装と将来の設計を区別する</p>
+      <h2 id="ja-current-target">今日、実際に使えるものが分かるマニュアル</h2>
+      <p class="section-intro">機能の説明だけでは不十分です。各機能項目では、ソースツリー上の根拠と、残っている実行・モダリティ・ロールアウト・設計作業を区別しています。古い章には、必要に応じて日付とロールアウト条件を明示しています。</p>
+      <div class="path-grid">
+        <a class="path-card" href="./functions.html"><span class="path-card__kicker">112 の機能項目</span><h3>機能カタログを検索</h3><p>D-01 から D-80 と追加の 32 項目をステータスや担当領域で絞り込み、現状と目標を確認できます。</p><div class="path-card__links">機能リファレンスへ →</div></a>
+        <a class="path-card" href="./status/gap-analysis.html"><span class="path-card__kicker">設計との距離</span><h3>ギャップ分析を読む</h3><p>D 行ごとの根拠、一部実装のモダリティ、未実装の実行経路を確認できます。</p><div class="path-card__links">実装ギャップを確認 →</div></a>
+        <a class="path-card" href="./slides/r4-umrs-function-catalogue.pdf"><span class="path-card__kicker">プレゼンテーション形式</span><h3>130 枚の付属スライドを使う</h3><p>研究センター向けの説明やオンボーディングに、PDF または編集可能な PowerPoint を利用できます。</p><div class="path-card__links">スライド PDF を開く →</div></a>
+      </div>
+      <div class="status-callout"><strong>コード上の状態 ≠ デプロイ状態。</strong> 運用デモの前には、<a href="./status/gap-analysis.html">現在の D 行ギャップ</a>と<a href="./developers/adrs.html">最新の ADR ロールアウト</a>を確認してください。「計画中」は、提供を約束する意味ではありません。</div>
+    </section>
+  </main>
+  </div>
+  <footer class="manual-footer">R4 · UMRS · Scientific knowledge on institutional infrastructure · Built from the repository manuals · <a href="./README.md">Hosting and Next.js migration notes</a></footer>
+</body>
+</html>

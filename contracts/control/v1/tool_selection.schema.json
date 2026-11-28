@@ -89,6 +89,45 @@
         },
         "would_filter": {
           "type": "object"
+        },
+        "wire_tools": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "callable_tools": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "wire_schema_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "skills_activated": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       }
     }

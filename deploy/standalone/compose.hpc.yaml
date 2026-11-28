@@ -1,0 +1,30 @@
+# Profile P2 — stand-alone + your own Slurm cluster (decision record
+# 2026-11-24 §1, slice S-D62-4). standalone.sh adds this overlay when
+# STANDALONE_HPC=1 (env/local.env); preflight checks site.hpc.yaml first.
+#
+# It changes the umrs service only:
+#   - reads site.hpc.yaml (which `extends` the P1 site.yaml mounted beside it);
+#   - mounts ONE SSH key, read-only, at the path the overlay's
+#     extra.ssh_identity_file names (ssh then offers only that key);
+#   - mounts your known_hosts for the login node, read-only. Get it from a
+#     login you already verified, not from ssh-keyscan;
+#   - keeps the ControlMaster sockets on a private tmpfs;
+#   - keeps P1's endpoint orchestrator (RIVAULT_ORCHESTRATOR=compose, read
+#     before scheduler.kind). Without it slurm-remote would become the backend
+#     of the whole server: the janitor would ask the cluster about the local
+#     chat model's row ('standalone-chat'), get UNKNOWN and delete it (review
+#     2026-11-24). Only the step lane goes to the cluster; it is switched by
+#     scheduler.kind alone (UMRS_SLURM_STEP_SUBMIT=remote).
+# The umrs container already reaches the outside through standalone-net;
+# the model networks stay internal.
+services:
+  umrs:
+    environment:
+      UMRS_SITE_CONFIG: /etc/umrs/site.hpc.yaml
+      RIVAULT_ORCHESTRATOR: compose
+    volumes:
+      - ./site.hpc.yaml:/etc/umrs/site.hpc.yaml:ro,z
+      - ${STANDALONE_HPC_SSH_KEY:?set STANDALONE_HPC_SSH_KEY in env/local.env (README, Profile P2)}:/run/secrets/umrs-hpc-ssh-key:ro,z
+      - ${STANDALONE_HPC_KNOWN_HOSTS:?set STANDALONE_HPC_KNOWN_HOSTS in env/local.env (README, Profile P2)}:/root/.ssh/known_hosts:ro,z
+    tmpfs:
+      - /run/umrs-ssh:rw,nosuid,nodev,noexec,mode=0700,size=1m

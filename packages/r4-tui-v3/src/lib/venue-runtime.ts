@@ -13,7 +13,7 @@
 export type WebPolicy = "public" | "allowlist" | "none";
 
 export interface VenueRuntime {
-  /** Server row state: provisioning | running | failed | stopped | "" (unknown). */
+  /** Server row state: provisioning | running | paused | failed | stopped | "" (unknown). */
   state: string;
   /** Worker-reported phase: idle | running | awaiting_approval | awaiting_user | error | exited | "". */
   phase: string;
@@ -126,6 +126,8 @@ export type VenueChip = { label: string; state: ChipState };
 
 const CHIP_STATE_BY_VENUE_STATE: Record<string, ChipState> = {
   provisioning: "info",
+  // SH-V1: a paused worker holds queued turns — the chip must not read as idle.
+  paused: "warn",
   failed: "error",
   stopped: "dim",
 };

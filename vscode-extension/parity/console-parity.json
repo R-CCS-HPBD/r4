@@ -165,6 +165,14 @@
       "note": "session.side_question as an output card: no tools, not in the history, answered while a turn runs; with r4.agent.backend=bridge"
     },
     {
+      "id": "slash:/bucket",
+      "kind": "slash",
+      "source": "console",
+      "status": "missing",
+      "wave": "VP-6",
+      "note": "console bucket verbs (tutorial W2 F7, ledger 363); VS Code follows /files (VP-6)"
+    },
+    {
       "id": "slash:/catalog",
       "kind": "slash",
       "source": "console",

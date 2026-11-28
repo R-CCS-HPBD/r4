@@ -3,7 +3,9 @@
 Phase 1 scope: dataclass-only. No agent integration yet.
 Serializes to/from JSON for local file persistence.
 
-Path: ~/.config/r4/research_loops/<loop_id>/state.json
+Path: <config home>/research_loops/<loop_id>/state.json (``$R4_CONFIG_HOME``,
+else ``$XDG_CONFIG_HOME/r4``, else ``~/.config/r4``; resolved per call). Before
+2026-11-23 it was always ``~/.config/r4``, whatever the config home said.
 """
 
 from __future__ import annotations
@@ -14,6 +16,13 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
+
+
+def _loops_dir() -> Path:
+    """``research_loops`` under r4's config home, resolved now."""
+    from ..config import _resolve_config_dir
+
+    return _resolve_config_dir() / "research_loops"
 
 
 class LoopPhase(Enum):
@@ -383,7 +392,7 @@ class ResearchLoopState:
 
     def _state_dir(self) -> Path:
         """Compute the state directory path."""
-        return Path.home() / ".config" / "r4" / "research_loops" / self.loop_id
+        return _loops_dir() / self.loop_id
 
     def _state_path(self) -> Path:
         return self._state_dir() / "state.json"
@@ -399,7 +408,7 @@ class ResearchLoopState:
     @classmethod
     def load(cls, loop_id: str) -> "ResearchLoopState":
         """Load state from JSON file."""
-        path = Path.home() / ".config" / "r4" / "research_loops" / loop_id / "state.json"
+        path = _loops_dir() / loop_id / "state.json"
         return cls.from_file(path)
 
     @classmethod
@@ -411,7 +420,7 @@ class ResearchLoopState:
     @classmethod
     def list_loops(cls) -> list[str]:
         """List all saved research loop IDs."""
-        base = Path.home() / ".config" / "r4" / "research_loops"
+        base = _loops_dir()
         if not base.exists():
             return []
         return sorted(d.name for d in base.iterdir() if d.is_dir() and (d / "state.json").exists())

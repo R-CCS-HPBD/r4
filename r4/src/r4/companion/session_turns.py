@@ -131,28 +131,20 @@ def compact_turn_history(
     history: list[dict[str, Any]],
     active_tools: list[dict[str, Any]],
     summary_system: str = "",
+    counted_tools: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], str | None]:
     """Compact the history when the payload nears the window (wave 80: the
     last summary is reused while the history it covers is unchanged, and a
     new one is requested on the turn's own prefix, whose stable system block
-    is ``summary_system``)."""
-    stable = stable_prefix_enabled()
-    reused = context_manager.reuse_compaction(history) if stable else history
-    if not context_manager.needs_compaction_for_payload(
-        system_prompt=COMPANION_SYSTEM_PROMPT,
-        extra_system=extra_system,
-        history=reused,
-        user_message=user_message,
-        tools=active_tools,
-    ):
+    is ``summary_system``). ``counted_tools`` is the tools array the request
+    will carry (default ``active_tools``): the budget counts it."""
+    reused = _reused_history(context_manager, history)
+    payload = _compaction_payload(extra_system, user_message, counted_tools or active_tools)
+    if not reused or not context_manager.needs_compaction_for_payload(history=reused, **payload):
+        # Nothing to compact on an empty history: no "compacted" notice for a
+        # turn that changed nothing (tutorial dry run 2026-11-23).
         return reused, None
 
-    payload = {
-        "system_prompt": COMPANION_SYSTEM_PROMPT,
-        "extra_system": extra_system,
-        "user_message": user_message,
-        "tools": active_tools,
-    }
     # G11 (2026-10-29): bounded stale bodies can skip the summary entirely.
     micro = _microcompact_or_none(context_manager, reused, payload=payload, agent=agent)
     if micro is not None:
@@ -166,14 +158,7 @@ def compact_turn_history(
         return reset
 
     try:
-        compacted = (
-            context_manager.compact_turn(
-                history,
-                request=_prefix_summary_request(agent, summary_system, active_tools),
-            )
-            if stable
-            else context_manager.compact(history)
-        )
+        compacted = _summarize(context_manager, agent, history, summary_system, active_tools)
     except BudgetLimitExceededError as exc:
         return history, f"Budget limit reached before compaction completed: {exc}"
     except TurnCancelledError:
@@ -183,12 +168,72 @@ def compact_turn_history(
     # Announce only a compaction that happened: the TUI shows "context
     # compacted" for this event, so a failed one must stay silent (TUI audit
     # r2 #20).
-    agent._emit(
-        CompanionEventType.CONTEXT_COMPACT,
-        "Conversation compacted.",
-        {"kept_messages": len(compacted)},
-    )
+    if compacted != reused:
+        _emit_history_notice(context_manager, agent, compacted, history, payload, "summary")
     return compacted, None
+
+
+def _reused_history(context_manager: Any, history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``history`` with the last summary applied while it holds (wave 80)."""
+    return context_manager.reuse_compaction(history) if stable_prefix_enabled() else history
+
+
+def _compaction_payload(
+    extra_system: str, user_message: str, tools: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The fixed part of the request the compaction checks count."""
+    return {
+        "system_prompt": COMPANION_SYSTEM_PROMPT,
+        "extra_system": extra_system,
+        "user_message": user_message,
+        "tools": tools,
+    }
+
+
+def _summarize(
+    context_manager: Any,
+    agent: Any,
+    history: list[dict[str, Any]],
+    summary_system: str,
+    active_tools: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """The summary compaction: on the turn's own prefix (wave 80), else the
+    stand-alone summariser of the old layout."""
+    if not stable_prefix_enabled():
+        return list(context_manager.compact(history))
+    request = _prefix_summary_request(agent, summary_system, active_tools)
+    return list(context_manager.compact_turn(history, request=request))
+
+
+def history_notice(kept: int, total: int, breakdown: Any) -> str:
+    """The honest compaction line: what history the model still reads and
+    what the fixed part of the request costs (tutorial dry run 2026-11-23,
+    replacing "Conversation compacted.")."""
+    line = f"history: kept {kept} of {total} messages"
+    if breakdown is None:
+        return line
+    system = int(breakdown.system_tokens) + int(breakdown.extra_system_tokens)
+    return f"{line}; tools {int(breakdown.tool_tokens):,} tokens, system {system:,}"
+
+
+def _emit_history_notice(
+    context_manager: Any,
+    agent: Any,
+    kept: list[dict[str, Any]],
+    before: list[dict[str, Any]],
+    payload: dict[str, Any],
+    how: str,
+) -> None:
+    """One CONTEXT_COMPACT event naming the kept history and the fixed costs."""
+    estimate = getattr(context_manager, "estimate_payload_budget", None)
+    breakdown = estimate(history=kept, **payload) if callable(estimate) else None
+    data: dict[str, Any] = {"kept_messages": len(kept), "total_messages": len(before), "how": how}
+    if breakdown is not None:
+        data["tool_tokens"] = int(breakdown.tool_tokens)
+        data["system_tokens"] = int(breakdown.system_tokens) + int(breakdown.extra_system_tokens)
+    agent._emit(
+        CompanionEventType.CONTEXT_COMPACT, history_notice(len(kept), len(before), breakdown), data
+    )
 
 
 def _microcompact_or_none(
@@ -261,7 +306,11 @@ def fit_turn_payload(
     extra_system: str,
     history: list[dict[str, Any]],
     active_tools: list[dict[str, Any]],
+    agent: Any = None,
 ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], str | None]:
+    """Fit the payload to the budget; with ``agent`` given, a fit that drops
+    history says so (the history notice), never silently."""
+    before = history
     extra_system, history, active_tools, budget = context_manager.fit_payload(
         system_prompt=COMPANION_SYSTEM_PROMPT,
         extra_system=extra_system,
@@ -269,6 +318,13 @@ def fit_turn_payload(
         user_message=user_message,
         tools=active_tools,
     )
+    _note_history(context_manager, len(history), len(before))
+    if agent is not None and len(history) < len(before):
+        agent._emit(
+            CompanionEventType.CONTEXT_COMPACT,
+            history_notice(len(history), len(before), budget),
+            {"kept_messages": len(history), "total_messages": len(before), "how": "trim"},
+        )
     if budget.hard_limit_exceeded:
         return (
             extra_system,
@@ -296,6 +352,7 @@ def prepare_turn_payload(
     payload's extra system text is the fitted ``join_parts(base, reminder)``
     (``turn_context.split_fitted`` separates them)."""
     counted_extra = join_parts(base_extra_system, reminder)
+    counted_tools = wire_tools_for_budget(agent, active_tools, user_message)
     history, compaction_error = compact_turn_history(
         context_manager=context_manager,
         agent=agent,
@@ -304,17 +361,60 @@ def prepare_turn_payload(
         history=history,
         active_tools=active_tools,
         summary_system=base_extra_system,
+        counted_tools=counted_tools,
     )
     if compaction_error is not None:
         return None, compaction_error
 
-    extra_system, history, active_tools, fit_error = fit_turn_payload(
+    extra_system, history, fitted_tools, fit_error = fit_turn_payload(
         context_manager=context_manager,
         user_message=user_message,
         extra_system=counted_extra,
         history=history,
-        active_tools=active_tools,
+        active_tools=counted_tools,
+        agent=agent,
     )
     if fit_error is not None:
         return None, fit_error
-    return (extra_system, history, active_tools), None
+    return (extra_system, history, _kept_tools(active_tools, counted_tools, fitted_tools)), None
+
+
+def wire_tools_for_budget(
+    agent: Any, tools: list[dict[str, Any]], intent: str
+) -> list[dict[str, Any]]:
+    """The tools array the agent will send for ``tools`` (its
+    ``wire_tools_for_budget``): the budget counts what goes on the wire, not
+    the whole registry (tutorial dry run 2026-11-23: 125 schemas counted, 30
+    sent, history cut to zero on a 32k window). ``tools`` for an agent that
+    cannot say."""
+    preview = getattr(agent, "wire_tools_for_budget", None)
+    if not callable(preview):
+        return tools
+    try:
+        wire = preview(tools, intent)
+    except Exception as exc:  # accounting never fails a turn
+        logging.getLogger(__name__).debug("wire preview failed: %s", exc)
+        return tools
+    return wire if isinstance(wire, list) else tools
+
+
+def _kept_tools(
+    tools: list[dict[str, Any]],
+    counted: list[dict[str, Any]],
+    fitted: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """The tools handed to the agent: all of ``tools`` unless the fit trimmed
+    the counted (wire) set, then only those it kept — the agent re-applies
+    its own wire filters to them."""
+    if len(fitted) == len(counted):
+        return tools
+    kept = {str(tool.get("name", "")) for tool in fitted}
+    return [tool for tool in tools if str(tool.get("name", "")) in kept]
+
+
+def _note_history(context_manager: Any, kept: int, total: int) -> None:
+    """``(kept, total)`` history messages of the last fit, for ``/context``."""
+    try:
+        context_manager.last_history = (kept, total)
+    except (AttributeError, TypeError):  # a duck-typed manager without slots
+        pass

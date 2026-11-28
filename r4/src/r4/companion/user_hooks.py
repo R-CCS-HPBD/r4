@@ -7,7 +7,11 @@ archiving, prompt context injection).
 
 Sources (merged, later files win on conflicts by *adding* their commands):
 
-- ``~/.config/r4/hooks.json`` — always (user-owned machine config).
+- ``<config home>/hooks.json`` — always (user-owned machine config). The
+  config home is ``$R4_CONFIG_HOME``, else ``$XDG_CONFIG_HOME/r4``, else
+  ``~/.config/r4`` (``config_paths.config_home``). Before 2026-11-23 this was
+  always ``~/.config/r4/hooks.json``: a scratch-config run executed the real
+  home's hooks and a hook under the XDG home was never loaded.
 - ``<workspace>/.r4/hooks.json`` — only when ``R4_COMPANION_PROJECT_HOOKS=1``:
   a checked-in hook file is code execution from repo content, so it stays
   opt-in. While the local tool sandbox is on (ADR-101), these project hooks
@@ -196,7 +200,9 @@ def _project_hooks_enabled() -> bool:
 def load_user_hooks(workspace_root: str | None) -> UserHooks:
     """Load and validate both hook sources for a session."""
     hooks = UserHooks()
-    user_file = Path(os.path.expanduser("~/.config/r4/hooks.json"))
+    from .config_paths import config_home
+
+    user_file = config_home() / "hooks.json"
     if user_file.exists():
         _load_file(user_file, hooks.commands)
     if workspace_root and _project_hooks_enabled():

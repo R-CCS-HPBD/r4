@@ -2394,14 +2394,6 @@
       "fingerprint": "762a0332b304f1ddf9510a2119e517540c1766f56a63c16a2f1df3615b5bf5a4"
     },
     {
-      "file": "umrs/src/umrs/companion_trust/store.py",
-      "line": 54,
-      "col": 12,
-      "code": "BLE001",
-      "message": "Do not catch blind exception: `Exception`",
-      "fingerprint": "e9dc52bf3963abece45b9567d74508b27fc0844ba1a939f0900885876f6115bf"
-    },
-    {
       "file": "umrs/src/umrs/connectors/__init__.py",
       "line": 28,
       "col": 1,
@@ -3080,14 +3072,6 @@
       "code": "BLE001",
       "message": "Do not catch blind exception: `Exception`",
       "fingerprint": "e9dc52bf3963abece45b9567d74508b27fc0844ba1a939f0900885876f6115bf"
-    },
-    {
-      "file": "umrs/src/umrs/jobs/companion_worker_backend.py",
-      "line": 27,
-      "col": 9,
-      "code": "TRY004",
-      "message": "Prefer `TypeError` exception for invalid type",
-      "fingerprint": "58491bf1f846c2c5e340e6eef1f4ca6425dadbc68bf32a64975d160d4b630a44"
     },
     {
       "file": "umrs/src/umrs/jobs/download_safety.py",
@@ -9040,14 +9024,6 @@
       "code": "ARG002",
       "message": "Unused method argument: `ctx`",
       "fingerprint": "431c8d941957a3713cf0666459825ab508226316b60b8bfa6ac35c44d1323fc9"
-    },
-    {
-      "file": "umrs/tests/test_companion_worker.py",
-      "line": 243,
-      "col": 1,
-      "code": "E402",
-      "message": "Module level import not at top of file",
-      "fingerprint": "ddb17f5741dcb6af7071f9a4ab4a5b5418d2c5b26cd43e484c1c078128e8dc63"
     },
     {
       "file": "umrs/tests/test_connector_executor.py",

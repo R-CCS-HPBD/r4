@@ -627,6 +627,22 @@
       "auth": "lease-token"
     },
     {
+      "path": "/umrs/companion/sessions/{session_id}/rail/queue/ack",
+      "methods": [
+        "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "lease-token"
+    },
+    {
+      "path": "/umrs/companion/sessions/{session_id}/rail/queue/claim",
+      "methods": [
+        "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "lease-token"
+    },
+    {
       "path": "/umrs/companion/sessions/{session_id}/rail/queue/pop",
       "methods": [
         "POST"
@@ -1283,6 +1299,22 @@
       "auth": "verified"
     },
     {
+      "path": "/umrs/infer/leases",
+      "methods": [
+        "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "verified"
+    },
+    {
+      "path": "/umrs/infer/leases/{lease_id}",
+      "methods": [
+        "DELETE"
+      ],
+      "router": "fastapi.routing",
+      "auth": "verified"
+    },
+    {
       "path": "/umrs/jobs",
       "methods": [
         "GET"
@@ -1356,6 +1388,14 @@
     },
     {
       "path": "/umrs/jobs/{job_id}/manifests",
+      "methods": [
+        "GET"
+      ],
+      "router": "fastapi.routing",
+      "auth": "verified"
+    },
+    {
+      "path": "/umrs/jobs/{job_id}/receipt",
       "methods": [
         "GET"
       ],
@@ -3467,6 +3507,14 @@
       "auth": "verified"
     },
     {
+      "path": "/umrs/workflows/executions",
+      "methods": [
+        "GET"
+      ],
+      "router": "fastapi.routing",
+      "auth": "edge-auth(nginx)"
+    },
+    {
       "path": "/umrs/workflows/executions/{execution_id}",
       "methods": [
         "GET"
@@ -3685,11 +3733,11 @@
   ],
   "summary": {
     "open(white)": 6,
-    "verified": 273,
-    "edge-auth(nginx)": 140,
+    "verified": 276,
+    "edge-auth(nginx)": 141,
     "open(probe)": 1,
     "admin(jwt|verified-admin)": 8,
-    "lease-token": 20,
+    "lease-token": 22,
     "suspect-param": 1,
     "admin-token(x-admin-token)": 6,
     "open(discovery)|verified(s3cfg)": 1,

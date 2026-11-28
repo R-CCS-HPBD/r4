@@ -215,6 +215,21 @@ async def test_query_parameters_and_path_quoting():
     assert first.content == b"" and third.content == b""
 
 
+async def test_job_receipt_reads_the_receipt_route():
+    """ADR-105 D-10 (S7): the generated tool asks the gateway for the
+    receipt; the id stays one path segment and only it is offered."""
+    rec = _Recorder(body={"job_id": "a/b"})
+    server = _server(rec)
+    (tool,) = [t for t in server.tools if t.name == "job_receipt"]
+    assert set(tool.input_schema["properties"]) == {"job_id"}
+    result = await _call(server, "job_receipt", {"job_id": "a/b"})
+    assert not result["isError"]
+    assert (rec.only.method, rec.only.url.raw_path.decode()) == (
+        "GET",
+        "/gw/jobs/a%2Fb/receipt",
+    )
+
+
 async def test_rag_query_sends_its_body():
     rec = _Recorder()
     await _call(_server(rec), "rag_query", {"query": "q", "project_id": "p1", "top_k": 3})

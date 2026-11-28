@@ -426,12 +426,96 @@ def _problem_line(text: str, where: str) -> int:
     return 1
 
 
+# ── Workflow versions (ADR-113 D-1) ─────────────────────────────────────────
+# The same pattern as UMRS ``umrs.server.workflow_versions.SEMVER_RE``: the
+# server refuses an upload whose ``version`` does not fullmatch it
+# (``workflows.invalid_version``), so lint and the upload pre-check name it
+# first (tutorial readiness 2026-11-23; the shared contract
+# ``r4_contracts.workflow_package`` carries no version rule yet).
+_SEMVER_NUM = r"0|[1-9]\d*"
+_SEMVER_PRE_ID = r"(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)"
+SEMVER_RE = re.compile(
+    rf"(?P<major>{_SEMVER_NUM})\.(?P<minor>{_SEMVER_NUM})\.(?P<patch>{_SEMVER_NUM})"
+    rf"(?:-(?P<pre>{_SEMVER_PRE_ID}(?:\.{_SEMVER_PRE_ID})*))?"
+)
+INVALID_VERSION_CODE = "invalid_version"
+
+
+def is_semver(version: Any) -> bool:
+    """True for a ``MAJOR.MINOR.PATCH[-prerelease]`` string, as UMRS reads it."""
+    return isinstance(version, str) and SEMVER_RE.fullmatch(version) is not None
+
+
+def version_problem(version: Any) -> Optional[str]:
+    """Why UMRS would refuse a workflow.json ``version``, with the fix; None
+    when it accepts it."""
+    if is_semver(version):
+        return None
+    shown = "missing" if version in (None, "") else repr(str(version)[:64])
+    return (
+        "version: must be a semantic version MAJOR.MINOR.PATCH (ADR-113), "
+        f'got {shown}. Set it to "1.0.0"; when you re-upload changed files, '
+        "bump the patch version (1.0.0 -> 1.0.1): an uploaded version never changes"
+    )
+
+
+def _version_diagnostics(data: Any, text: str, file_path: str) -> list[LintDiagnostic]:
+    problem = version_problem(data.get("version") if isinstance(data, dict) else None)
+    if problem is None:
+        return []
+    return [
+        LintDiagnostic(
+            file_path=file_path,
+            line=_problem_line(text, "version"),
+            column=1,
+            code=INVALID_VERSION_CODE,
+            message=problem,
+            severity="error",
+        )
+    ]
+
+
+NAME_FOLDER_MISMATCH_CODE = "name_differs_from_folder"
+
+
+def _folder_name_diagnostics(data: Any, text: str, file_path: str) -> list[LintDiagnostic]:
+    """Warn when workflow.json's ``name`` differs from its folder's name.
+
+    Uploads register the manifest ``name`` (2026-11-23 dry run: older
+    clients registered the folder name, so run lines naming the manifest
+    404'd); say which name runs take so nobody types the folder name."""
+    import os
+
+    if os.path.basename(file_path) != "workflow.json" or not isinstance(data, dict):
+        return []
+    name = data.get("name")
+    folder = os.path.basename(os.path.dirname(os.path.abspath(file_path)))
+    if not isinstance(name, str) or not name.strip() or name.strip() == folder:
+        return []
+    return [
+        LintDiagnostic(
+            file_path=file_path,
+            line=_problem_line(text, "name"),
+            column=1,
+            code=NAME_FOLDER_MISMATCH_CODE,
+            message=(
+                f'name "{name.strip()}" differs from the folder name "{folder}": the '
+                f"upload registers it as {name.strip()}, so run it by that name "
+                f"(r4 workflow trigger {name.strip()} ...), not by the folder name"
+            ),
+            severity="warning",
+        )
+    ]
+
+
 def lint_bundle_manifest(text: str, *, file_path: str) -> list[LintDiagnostic]:
-    """The upload contract for one workflow.json text, as diagnostics."""
+    """The upload contract for one workflow.json text, as diagnostics, plus
+    the SemVer ``version`` UMRS requires (ADR-113)."""
     import json
 
     from r4_contracts.workflow_package import workflow_package_problems
 
+    data = json.loads(text)
     return [
         LintDiagnostic(
             file_path=file_path,
@@ -441,8 +525,8 @@ def lint_bundle_manifest(text: str, *, file_path: str) -> list[LintDiagnostic]:
             message=str(problem),
             severity=problem.severity,
         )
-        for problem in workflow_package_problems(json.loads(text))
-    ]
+        for problem in workflow_package_problems(data)
+    ] + _version_diagnostics(data, text, file_path)
 
 
 def lint_json_file(
@@ -491,7 +575,9 @@ def lint_json_file(
         ]
 
     if _is_pipeline_bundle(data):
-        return lint_bundle_manifest(text, file_path=filepath)
+        return lint_bundle_manifest(text, file_path=filepath) + _folder_name_diagnostics(
+            data, text, filepath
+        )
 
     diagnostics: list[LintDiagnostic] = []
     if isinstance(data, list):

@@ -674,8 +674,7 @@ mode, and the console answered some approvals itself (ask-once, its own
 project rules).*
 
 **One mode** — `chat`, `plan`, `autopilot`; switch with `Shift+Tab` (empty
-draft), `/mode <m>`, or `/trust` (alias `/yolo`, = `/mode autopilot`);
-`r4 --allow-all-tools` launches in autopilot. The status line shows
+draft), `/mode <m>`, or `/trust` (alias `/yolo`, = `/mode autopilot`). The status line shows
 `mode:<m>`; it reads `autopilot(policy)` when your organisation has turned on
 its autopilot allowlist (`R4_AUTOPILOT_SERVER_POLICY=1`,
 [ADR-035](../adr/035-enforcement-point-matrix.md)), plain `autopilot`
@@ -959,7 +958,7 @@ palettes: `aurora` (default), `tokyo-night`, `nord`, `dracula`,
 `gruvbox-dark`, `catppuccin-mocha`, `solarized-dark`, `solarized-light`,
 `monokai`, `one-dark`, `rose-pine`, `kanagawa`, `high-contrast`; aliases such
 as `tokyo`, `gruvbox`, `mocha`, `hc` resolve. The choice persists at
-`~/.config/r4/theme.json` (`$R4_CONFIG_DIR`); `R4_TUI_THEME=<name>`
+`~/.config/r4/theme.json` (the config home, `$R4_CONFIG_HOME`); `R4_TUI_THEME=<name>`
 overrides it at launch.
 
 **Reduced motion** — `R4_TUI_STILL=1` freezes decorative animation
@@ -996,8 +995,8 @@ terminal in mouse or alt-screen mode, run `reset`.
 | `R4_TUI_PYTHON`, `R4_TUI_WORKSPACE` | Set by `r4 console`: interpreter with `r4` installed; workspace root for shell, mentions and code view |
 | `R4_TUI_BIN`, `R4_TUI_HOME`, `R4_TUI_DIST_BASE_URL`, `R4_TUI_VERSION` | Explicit binary path (wins over a checkout's source too); install root (`<home>/bin/r4-tui`); release asset base; release tag pin |
 | `R4_TUI_THEME`, `R4_TUI_STILL` | Theme at launch; reduced motion |
-| `R4_CONFIG_HOME` | Root for `v3-keymap.json` and `prompt-history.jsonl` (default `~/.config/r4`) |
-| `R4_CONFIG_DIR` | Root for `theme.json` and `projects/<id>/permissions.json` (default `~/.config/r4`) |
+| `R4_CONFIG_HOME` | The r4 config home itself: `v3-keymap.json`, `prompt-history.jsonl`, `theme.json`, `statusline`, `tui-session-state.json`, and everything the companion bridge and the `r4` CLI keep (default `$XDG_CONFIG_HOME/r4`, else `~/.config/r4`). 2026-11-23: the console, the VS Code extension and the Python side resolve this one rule; before, the console read it for some files only and the bridge ignored it |
+| `R4_CONFIG_DIR` | Retired 2026-11-23 (it moved only `theme.json`, splitting the config home); use `R4_CONFIG_HOME` |
 | `R4_PERMISSION_APPROVAL_TTL` | The `approval_ttl_s` agent setting (default 1800); 2026-10-30: the per-call approval cache it timed was removed |
 | `R4_SANDBOX` | `on` / `off`: the local tool sandbox for sessions that have no choice of their own (2026-10-30, ADR-101; see §7). `r4 --sandbox on\|off` sets it per launch through `R4_LAUNCH_SANDBOX`, which the bridge takes out of the environment |
 
@@ -1007,7 +1006,7 @@ terminal in mouse or alt-screen mode, run `reset`.
 
 Use the CLI ([reference](reference/cli.md), [full command tree](../user-manual/13-cli-reference.md)) for:
 
-- one-shot, scriptable turns: `r4 -p "…"` (headless; `--yolo`, `--fs-root`, `--secure` apply there);
+- one-shot, scriptable turns: `r4 -p "…"` (headless; `--yolo`, `--fs-root` and `--secure` are parsed but not consumed by the current headless launcher);
 - installing or inspecting the console binary: `r4 tui install`, `r4 tui status`;
 - session scripting: `r4 companion sessions`, `r4 companion export <id>`,
   `r4 session start|venue|stop`;

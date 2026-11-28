@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import ipaddress
 import logging
 import os
 import re
@@ -66,6 +67,20 @@ UMRS_BASE_URL = os.environ.get("UMRS_BASE_URL", "http://umrs:8000").rstrip("/")
 GATEWAY_PROJECT_MEMBERSHIP = os.environ.get("GATEWAY_PROJECT_MEMBERSHIP", "token").strip().lower()
 MEMBERSHIP_CACHE_TTL_SEC = float(os.environ.get("GATEWAY_MEMBERSHIP_CACHE_TTL_SEC", "30"))
 MEMBERSHIP_LOOKUP_TIMEOUT_SEC = float(os.environ.get("GATEWAY_MEMBERSHIP_TIMEOUT_SEC", "3"))
+
+# ADR-088 W0: an ``auth.failed`` row carries a keyed fingerprint of the
+# client address, never the address. A site that wants fingerprints to stay
+# stable across restarts sets GATEWAY_AUDIT_IP_KEY; otherwise each process
+# draws its own key (bursts are still counted within one process lifetime).
+_AUDIT_IP_KEY = os.environ.get("GATEWAY_AUDIT_IP_KEY", "").encode() or os.urandom(32)
+# The fingerprint is of the client, not of nginx: when the peer is a trusted
+# proxy (nginx on loopback by default), its X-Real-IP names the client. A
+# containerised deployment lists its nginx address or network here.
+_TRUSTED_PROXIES = tuple(
+    ipaddress.ip_network(item.strip(), strict=False)
+    for item in os.environ.get("GATEWAY_TRUSTED_PROXIES", "127.0.0.1/32,::1/128").split(",")
+    if item.strip()
+)
 
 # Environment
 GATEWAY_ENVIRONMENT = os.environ.get("GATEWAY_ENVIRONMENT", "development")
@@ -165,7 +180,12 @@ except Exception:  # noqa: BLE001 — tracing must never gate the sidecar boot
 
 # Mount SAML SP routes when enabled
 try:
-    from saml_sp import SAML_ENABLED, extract_saml_session_token
+    from saml_sp import (
+        SAML_COOKIE_NAME,
+        SAML_COOKIE_SECURE,
+        SAML_ENABLED,
+        extract_saml_session_token,
+    )
     from saml_sp import router as saml_router
 
     if SAML_ENABLED:
@@ -291,6 +311,98 @@ async def log_audit(entry: AuditEntry):
             )
     except Exception as e:
         logger.warning("Audit log error: %s", e)
+
+
+_ROUTE_SEGMENT = re.compile(r"[A-Za-z0-9_-]{1,32}")
+
+
+def ip_fingerprint(address: str) -> str:
+    """A keyed, non-reversible stand-in for a client address (ADR-088 W0)."""
+    digest = hmac.new(_AUDIT_IP_KEY, address.encode(), hashlib.sha256).hexdigest()
+    return f"ipfp:{digest[:16]}"
+
+
+def _is_trusted_proxy(peer: str) -> bool:
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    return any(address in network for network in _TRUSTED_PROXIES)
+
+
+def audit_client_address(request: Request) -> str:
+    """The client's address for an audit fingerprint: ``X-Real-IP`` when the
+    peer is a trusted proxy, else the peer itself (a direct caller cannot
+    choose its own fingerprint)."""
+    peer = _client_ip(request)
+    forwarded = str(request.headers.get("x-real-ip", "")).strip()
+    if forwarded and _is_trusted_proxy(peer):
+        return forwarded
+    return str(peer)
+
+
+def route_family(path: str) -> str:
+    """The first two path segments: never a file name, an id or a query
+    (``/gw/files/download/a.txt?sig=x`` -> ``/gw/files``)."""
+    parts = [p for p in (path or "").split("?", 1)[0].split("/") if p][:2]
+    return "/" + "/".join(p if _ROUTE_SEGMENT.fullmatch(p) else "*" for p in parts)
+
+
+def auth_failure_reason(exc: HTTPException) -> str:
+    """The reason code of a refusal: the typed ``X-Auth-Error`` when the
+    refusal carries one, else a fixed code (never the validator's message,
+    which can quote a claim)."""
+    code = (exc.headers or {}).get("X-Auth-Error")
+    if code:
+        return str(code)
+    return "invalid_token" if exc.status_code == 401 else "refused"
+
+
+async def audit_auth_failed(
+    request: Request,
+    *,
+    method: str,
+    path: str,
+    reason: str,
+    status: int,
+    user_id: str | None = None,
+) -> None:
+    """One ``auth.failed`` row in ``gateway_audit_log`` (ADR-088 W0): the
+    reason code in ``resource_id``, the route family, the address only as a
+    fingerprint, and the user only when the token itself was valid."""
+    await log_audit(
+        AuditEntry(
+            client_ip=ip_fingerprint(audit_client_address(request)),
+            method=method,
+            path=route_family(path),
+            user_id=user_id,
+            action="auth.failed",
+            resource_id=reason,
+            response_status=status,
+        )
+    )
+
+
+async def _audited_claims(
+    request: Request, method: str, path: str, token: str, requested: str | None
+) -> dict[str, Any]:
+    """``validate_jwt`` + ADR-097 project resolution; a refusal of either is
+    written as ``auth.failed`` before it is raised."""
+    user_id = None
+    try:
+        claims = validate_jwt(token)
+        user_id = claims["user_id"]
+        return await resolve_request_project(claims, requested)
+    except HTTPException as exc:
+        await audit_auth_failed(
+            request,
+            method=method,
+            path=path,
+            reason=auth_failure_reason(exc),
+            status=exc.status_code,
+            user_id=user_id,
+        )
+        raise
 
 
 # =============================================================================
@@ -552,6 +664,58 @@ def extract_cookie_token(request: Request) -> str | None:
     """Extract a bearer token from the r4_jwt browser cookie."""
     token = request.cookies.get(R4_JWT_COOKIE_NAME, "").strip()
     return token or None
+
+
+def _request_token(request: Request, authorization: str | None) -> tuple[str | None, bool]:
+    """The request's token and whether it came from a browser cookie alone
+    (r4_jwt, or the SAML session cookie) rather than the Authorization header."""
+    token = extract_token(authorization)
+    if token:
+        return token, False
+    token = extract_cookie_token(request)
+    if not token and SAML_ENABLED:
+        token = extract_saml_session_token(request)
+    return token, token is not None
+
+
+# ADR-115 D-10 / MB-ORIGIN (decisions-2026-11-24 DEC-A115-ORDER): a request
+# authenticated by a cookie alone with an unsafe method must come from the
+# console's own origin, or any page the browser visits could POST with the
+# cookie (CSRF). Comma-separated exact origins (scheme://host[:port]); when
+# set, a request's Origin must be one of them. Unset (the hosted fleet until
+# its site files set it), the browser's own Sec-Fetch-Site: same-origin
+# verdict decides. A request carrying neither is refused by name.
+# Bearer requests are not affected: a cross-site page cannot set the header.
+def _parse_origins(raw: str) -> frozenset[str]:
+    """``GATEWAY_ALLOWED_ORIGINS`` as a set of normalised origins."""
+    return frozenset(o.strip().rstrip("/").lower() for o in raw.split(",") if o.strip())
+
+
+GATEWAY_ALLOWED_ORIGINS = _parse_origins(os.environ.get("GATEWAY_ALLOWED_ORIGINS", ""))
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _cross_origin_reason(origin: str | None, fetch_site: str | None) -> str | None:
+    """Why a cookie-only unsafe request is not same-origin; None = it is."""
+    origin = (origin or "").strip().rstrip("/").lower()
+    if origin and origin in GATEWAY_ALLOWED_ORIGINS:
+        return None
+    if origin and GATEWAY_ALLOWED_ORIGINS:
+        return "request origin is not an allowed origin for cookie sessions"
+    if (fetch_site or "").strip().lower() == "same-origin":
+        return None
+    return "cookie session request is not same-origin (no allowed Origin or Sec-Fetch-Site)"
+
+
+def _cookie_origin_refusal(request: Request, method: str | None) -> HTTPException | None:
+    """403 origin_not_allowed for a cookie-only unsafe request from another
+    origin; a missing X-Original-Method counts as unsafe (fail closed)."""
+    if (method or "").upper() in _SAFE_METHODS:
+        return None
+    reason = _cross_origin_reason(
+        request.headers.get("origin"), request.headers.get("sec-fetch-site")
+    )
+    return None if reason is None else _refused(403, "origin_not_allowed", reason)
 
 
 # =============================================================================
@@ -938,31 +1102,27 @@ async def validate_request(
     On success returns 200 with X-User-ID and X-Project-ID headers
     that NGINX captures via auth_request_set and forwards to upstreams.
     """
-    token = extract_token(authorization)
+    # Bearer header first, then the browser cookie session (r4_jwt set by
+    # /auth/web-login or the SPA, or the SAML session cookie).
+    token, cookie_only = _request_token(request, authorization)
     client_ip = _client_ip(request)
     method = x_original_method or "UNKNOWN"
     path = x_original_uri or "unknown"
 
-    # Fallback: browser cookie session (set by /auth/web-login or the SPA)
     if not token:
-        token = extract_cookie_token(request)
-
-    # Fallback: check SAML session cookie when no Authorization header
-    if not token and SAML_ENABLED:
-        token = extract_saml_session_token(request)
-
-    if not token:
-        await log_audit(
-            AuditEntry(
-                client_ip=client_ip,
-                method=method,
-                path=path,
-                action="auth_missing",
-            )
+        await audit_auth_failed(
+            request, method=method, path=path, reason="missing_token", status=401
         )
         raise HTTPException(status_code=401, detail="Missing authorization header")
 
-    claims = await resolve_request_project(validate_jwt(token), x_requested_project_id)
+    refusal = _cookie_origin_refusal(request, x_original_method) if cookie_only else None
+    if refusal is not None:
+        await log_audit(
+            AuditEntry(client_ip=client_ip, method=method, path=path, action="origin_refused")
+        )
+        raise refusal
+
+    claims = await _audited_claims(request, method, path, token, x_requested_project_id)
 
     await log_audit(
         AuditEntry(
@@ -1001,13 +1161,9 @@ async def validate_optional(
     Used for endpoints like ``/connect-info`` that work without auth
     but return richer data when the caller is identified.
     """
-    token = extract_token(authorization)
-
-    if not token:
-        token = extract_cookie_token(request)
-
-    if not token and SAML_ENABLED:
-        token = extract_saml_session_token(request)
+    token, cookie_only = _request_token(request, authorization)
+    if cookie_only and _cookie_origin_refusal(request, x_original_method) is not None:
+        token = None  # a cross-origin cookie request is anonymous (MB-ORIGIN)
 
     response = Response(status_code=200)
 
@@ -1249,14 +1405,13 @@ async def web_login_submit(request: Request):
 
     try:
         claims = validate_jwt(token)
-    except HTTPException:
-        await log_audit(
-            AuditEntry(
-                client_ip=client_ip,
-                method="POST",
-                path="/auth/web-login",
-                action="web_login_failed",
-            )
+    except HTTPException as exc:
+        await audit_auth_failed(
+            request,
+            method="POST",
+            path="/auth/web-login",
+            reason=auth_failure_reason(exc),
+            status=exc.status_code,
         )
         raise
 
@@ -1273,13 +1428,7 @@ async def web_login_submit(request: Request):
     response = Response(status_code=302, headers={"Location": target})
     max_age = _cookie_max_age_from_claims(claims)
     response.set_cookie(
-        R4_JWT_COOKIE_NAME,
-        token,
-        max_age=max_age,
-        path="/",
-        httponly=True,
-        samesite="strict",
-        secure=os.environ.get("R4_JWT_COOKIE_SECURE", "false").lower() == "true",
+        R4_JWT_COOKIE_NAME, token, max_age=max_age, **_session_cookie_attributes(request)
     )
     return response
 
@@ -1293,6 +1442,183 @@ def _cookie_max_age_from_claims(claims: dict) -> int:
         if remaining > 0:
             return min(remaining, cap)
     return cap
+
+
+def _arrived_over_https(request: Request) -> bool:
+    """Whether the browser's request was https, as the proxy in front reports
+    it (nginx sets X-Forwarded-Proto from its own scheme)."""
+    forwarded = str(request.headers.get("x-forwarded-proto", "")).split(",")[0].strip().lower()
+    return "https" in (forwarded, str(request.url.scheme))
+
+
+def _session_cookie_attributes(request: Request) -> dict[str, Any]:
+    """The attributes of the r4_jwt cookie, one definition for setting and
+    for clearing it (a browser only replaces a cookie whose path matches, and
+    refuses a non-Secure overwrite of a Secure one). UI-D6: ``Secure`` when
+    the request arrived over https, or when R4_JWT_COOKIE_SECURE says so (a
+    TLS hop this sidecar cannot see)."""
+    configured = os.environ.get("R4_JWT_COOKIE_SECURE", "false").lower() == "true"
+    return {
+        "path": "/",
+        "httponly": True,
+        "samesite": "strict",
+        "secure": configured or _arrived_over_https(request),
+    }
+
+
+# =============================================================================
+# Browser session: who am I, and logout (UI-D6, lane UX-V3)
+# =============================================================================
+# The web app is cookie-only: it never reads or stores the token (the cookie
+# is HttpOnly), so it asks here who the session is. Both routes are reached
+# directly by the browser (no auth_request in front): the method and the
+# Origin / Sec-Fetch-Site headers are the browser's own.
+# Registered with ``add_api_route`` (the same registration as the decorator)
+# so that both handlers stay typed for mypy.
+
+_SESSION_PATH = "/auth/session"
+_LOGOUT_PATH = "/auth/logout"
+# A session answer is per-user and must never be served from a cache.
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+def _never_stored(refusal: HTTPException) -> HTTPException:
+    """``refusal`` with ``Cache-Control: no-store`` added: a refusal on these
+    routes depends on the cookie and the selected project, not on the URL."""
+    headers = {**(refusal.headers or {}), **_NO_STORE}
+    return HTTPException(status_code=refusal.status_code, detail=refusal.detail, headers=headers)
+
+
+def _membership_mode() -> str:
+    """The mode ``resolve_request_project`` acts in (anything else is token)."""
+    mode = GATEWAY_PROJECT_MEMBERSHIP
+    return mode if mode in ("live", "enforce") else "token"
+
+
+def _session_expiry(claims: dict[str, Any]) -> int | None:
+    """The token's ``exp`` (epoch seconds); None when the token carries none.
+    The cookie itself may end sooner (``_cookie_max_age_from_claims`` cap)."""
+    exp = claims.get("exp")
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)):
+        return None
+    return int(exp)
+
+
+def _session_view(claims: dict[str, Any]) -> dict[str, Any]:
+    """What the browser may know about its session. An explicit list of
+    fields: never the token, its raw payload or its roles list."""
+    return {
+        "user_id": claims["user_id"],
+        "email": claims.get("email") or "",
+        "is_admin": "admin" in (claims.get("roles") or []),
+        "project_id": claims["project_id"],
+        "project_memberships": [str(p) for p in claims.get("project_memberships") or []],
+        "membership_mode": _membership_mode(),
+        "expires_at": _session_expiry(claims),
+    }
+
+
+async def web_session(
+    request: Request,
+    authorization: str | None = Header(None),
+    x_project_id: str | None = Header(None),
+) -> JSONResponse:
+    """Who the session is, as ``/validate`` would authorise this request:
+    same token sources, same origin rule, same ADR-097 project resolution
+    (``X-Project-ID`` selects the project). 401 without a valid session."""
+    token, cookie_only = _request_token(request, authorization)
+    if not token:
+        await audit_auth_failed(
+            request, method="GET", path=_SESSION_PATH, reason="missing_token", status=401
+        )
+        raise HTTPException(status_code=401, detail="No session", headers=_NO_STORE)
+    try:
+        claims = await _session_claims(request, token, cookie_only, x_project_id)
+    except HTTPException as refusal:
+        raise _never_stored(refusal) from None
+    return JSONResponse(_session_view(claims), headers=_NO_STORE)
+
+
+async def _session_claims(
+    request: Request, token: str, cookie_only: bool, requested: str | None
+) -> dict[str, Any]:
+    """The claims ``web_session`` answers with, or the refusal."""
+    # Origin refusal first, then the audited claims (DEC-A115-ORDER). GET is a
+    # safe method, so this refuses nothing today; it keeps the order if the
+    # route ever answers another method.
+    refusal = _cookie_origin_refusal(request, request.method) if cookie_only else None
+    if refusal is not None:
+        raise refusal
+
+    return await _audited_claims(request, "GET", _SESSION_PATH, token, requested)
+
+
+app.add_api_route(_SESSION_PATH, web_session, methods=["GET"])
+
+
+def _cookie_session_user(request: Request) -> str | None:
+    """The user of the browser's cookie session for the logout audit row;
+    None when there is no cookie or it no longer validates (an expired
+    session must still be able to log out)."""
+    token = extract_cookie_token(request)
+    if not token and SAML_ENABLED:
+        token = extract_saml_session_token(request)
+    if not token:
+        return None
+    try:
+        return str(validate_jwt(token)["user_id"]) or None
+    except Exception:  # noqa: BLE001 — logout must never fail on the token
+        # Not only a refused token: with an OIDC key set that cannot be
+        # fetched, validation raises a transport error. Logout must still
+        # clear the cookie, so nothing here may fail the request.
+        return None
+
+
+def _clear_session_cookies(response: Response, request: Request) -> None:
+    """Expire every cookie ``_request_token`` reads, each with the attributes
+    it was set with."""
+    response.delete_cookie(R4_JWT_COOKIE_NAME, **_session_cookie_attributes(request))
+    if SAML_ENABLED:
+        response.delete_cookie(
+            SAML_COOKIE_NAME, path="/", httponly=True, secure=SAML_COOKIE_SECURE, samesite="lax"
+        )
+
+
+async def web_logout(request: Request) -> Response:
+    """End the browser's cookie session. Same-origin checked whatever the
+    request carries (MB-ORIGIN: another site must not be able to log a user
+    out), and idempotent: with no session left it answers the same 204.
+
+    The token is stateless: this removes it from the browser, it does not
+    revoke it (it stays valid until its ``exp`` for anyone who holds a copy).
+    """
+    refusal = _cookie_origin_refusal(request, request.method)
+    if refusal is not None:
+        await log_audit(
+            AuditEntry(
+                client_ip=_client_ip(request),
+                method="POST",
+                path=_LOGOUT_PATH,
+                action="origin_refused",
+            )
+        )
+        raise _never_stored(refusal)
+
+    await log_audit(
+        AuditEntry(
+            client_ip=_client_ip(request),
+            method="POST",
+            path=_LOGOUT_PATH,
+            user_id=_cookie_session_user(request),
+            action="web_logout",
+        )
+    )
+    response = Response(status_code=204, headers=_NO_STORE)
+    _clear_session_cookies(response, request)
+    return response
+
+
+app.add_api_route(_LOGOUT_PATH, web_logout, methods=["POST"])
 
 
 # =============================================================================

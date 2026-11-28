@@ -22,9 +22,10 @@ and you are doing what earthquake location and travel-time tomography do.
 | `models.py` | Constant, linear-gradient (both with exact travel times), 1-D layered (default: the ak135 crust), and a 3-D "basin" model |
 | `test_eikonal.py` | Acceptance tests: source = 0, analytic accuracy, symmetry, agreement with the reference to 1e-6 |
 | `bench.py` | Speed-up and largest difference from the reference on the basin model |
-| `fetch_isc_picks.py` | Downloads observed P picks for one event from the ISC Bulletin (standard library only) |
+| `fetch_isc_picks.py` | Downloads observed P picks for one event from the ISC Bulletin (standard library only); ends with `… N stations within X°; farthest STA at K km` |
+| `plot_travel_times.py` | Lab 1.2's reference script: travel-time curve per phase → `travel_times.png` (under `local-run/`), prints the largest Pb, the smallest Pn and the crossover (2026-11-23, for the 7B tier) |
 | `make_synthetic_picks.py`, `data/synthetic-kii/` | **Synthetic** offline fallback (invented event and stations, KRSO-1D v2 + noise); real ISC data is downloaded live and never committed (`data/*` is gitignored) |
-| `japan_event.py` | Simulates the event on a 3-D grid and compares with the observed picks (CSV + figure) |
+| `japan_event.py` | Simulates the event on a 3-D grid and compares with the observed picks (CSV + figure); prints the mean residual per phase |
 | `fit_1d_model.py` | Grid search over three-layer 1-D models — one independent solve per model |
 | `plot_demo.py` | Slice of the 3-D basin model with wavefronts |
 | `answer_key/` | Facilitator only: Numba version, NumPy diagonal-plane version |
@@ -63,7 +64,10 @@ the lab; the offline fallback is synthetic.
 
 If the venue network fails: `python japan_event.py --data
 data/synthetic-kii` — a synthetic event computed from the observatory's
-model KRSO-1D v2 (say it is synthetic). `fetch_isc_picks.py` is the
+model KRSO-1D v2 (say it is synthetic). The results (residuals.csv,
+comparison.png, model_fit.csv) go to the git-ignored `--out` folder
+(default under `local-run/`), never over the tracked answer files in
+`data/synthetic-kii/` (2026-11-23). `fetch_isc_picks.py` is the
 reference downloader.
 
 **Step 3 — interpret (science, with the agent as an assistant).**

@@ -72,11 +72,9 @@ class ProjectManager:
         if config_dir:
             self._config_dir = config_dir
         else:
-            xdg_config = os.environ.get("XDG_CONFIG_HOME")
-            if xdg_config:
-                self._config_dir = Path(xdg_config) / "r4"
-            else:
-                self._config_dir = Path.home() / ".config" / "r4"
+            from .config import _resolve_config_dir
+
+            self._config_dir = _resolve_config_dir()
 
         self._projects_file = self._config_dir / "projects.json"
         self._state_file = self._config_dir / "state.json"

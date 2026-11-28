@@ -28,7 +28,9 @@ SITE_SOURCE = "site"
 class VenueRailError(R4Error):
     """Rail refusal: ``status`` + the server's named reason (never a token)."""
 
-    def __init__(self, status: int, reason: str, *, code: str = "") -> None:
+    def __init__(
+        self, status: int, reason: str, *, code: str = "", current_revision: int | None = None
+    ) -> None:
         super().__init__(
             f"venue rail {status}: {reason}",
             {"status_code": status, "reason": reason, "code": code},
@@ -36,6 +38,13 @@ class VenueRailError(R4Error):
         self.status = status
         self.reason = reason
         self.code = code
+        #: The journal's revision on a typed 409 revision conflict (ADR-057
+        #: D-7, header ``x-companion-session-revision``); None otherwise.
+        self.current_revision = current_revision
+
+
+#: Header carrying the journal's current revision on a refused CAS write.
+REVISION_HEADER = "x-companion-session-revision"
 
 
 def rail_gateway_base(rail_url: str, session_id: str) -> str:
@@ -96,14 +105,33 @@ class VenueRailClient:
         return self._call("GET", "snapshot")
 
     def put_snapshot(
-        self, *, name: str, updated_at: str, payload: str, state: str = "", venue: str = ""
+        self,
+        *,
+        name: str,
+        updated_at: str,
+        payload: str,
+        state: str = "",
+        venue: str = "",
+        base_revision: int | None = None,
     ) -> dict[str, Any]:
+        """Mirror the worker's copy (ADR-057 D-7 when ``base_revision`` is set).
+
+        ``base_revision`` None sends the legacy body (no ``base_revision``
+        key: marker last-writer-wins). An int is sent as ``base_revision``:
+        the journal applies it only on that revision, else answers the typed
+        409 ``companionsessions.revision_conflict`` (a :class:`VenueRailError`
+        with ``status`` 409 and ``current_revision`` from the header).
+        """
         del venue  # the rail pins venue=frontend server-side; never body-chosen
-        return self._call(
-            "POST",
-            "snapshot",
-            json={"name": name, "updated_at": updated_at, "payload": payload, "state": state},
-        )
+        body: dict[str, Any] = {
+            "name": name,
+            "updated_at": updated_at,
+            "payload": payload,
+            "state": state,
+        }
+        if base_revision is not None:
+            body["base_revision"] = base_revision
+        return self._call("POST", "snapshot", json=body)
 
     def put_subagent_snapshot(self, child_session_id: str, *, payload: str) -> dict[str, Any]:
         """Create/advance a server-bound child through this parent's lease rail."""
@@ -122,10 +150,29 @@ class VenueRailClient:
         )
 
     def pop_queue(self) -> dict[str, Any] | None:
-        """Next queued turn or unnotified ADR-114 session message, else None."""
-        result = self._call("POST", "queue/pop", json={})
-        front = result.get("front")
-        return front if isinstance(front, dict) and front.get("content") else None
+        """Next queued turn or unnotified ADR-114 session message, else None.
+
+        Legacy alias (ADR-057 D-8): the turn leaves the queue before it runs.
+        Workers use :meth:`claim_queue` + :meth:`ack_queue` where the server has them.
+        """
+        return _front(self._call("POST", "queue/pop", json={}))
+
+    def claim_queue(self) -> dict[str, Any] | None:
+        """Claim the next queued turn (ADR-057 D-8); it stays queued until acked.
+
+        A claimed turn carries ``id`` (the ``queue_id``) and ``claim_id``; an
+        unacked one is offered again to the next claim. A server without the
+        verb answers an untyped 404/405 (:func:`claim_unsupported`).
+        """
+        return _front(self._call("POST", "queue/claim", json={}))
+
+    def ack_queue(self, queue_id: str, claim_id: str) -> dict[str, Any]:
+        """Remove a claimed turn once its reply is in the journal.
+
+        ``outcome`` is ``acked``, or ``superseded``/``absent``/``not_a_turn``
+        when nothing was removed (a repeated or stale ack is harmless).
+        """
+        return self._call("POST", "queue/ack", json={"queue_id": queue_id, "claim_id": claim_id})
 
     def session_bus_request(self, method: str, tail: str, json: Any = None) -> dict[str, Any]:
         """ADR-114 bus verbs on this lease's path-anchored session rail."""
@@ -207,6 +254,20 @@ class VenueRailClient:
         return approval if isinstance(approval, dict) else {}
 
 
+def _front(result: dict[str, Any]) -> dict[str, Any] | None:
+    front = result.get("front")
+    return front if isinstance(front, dict) and front.get("content") else None
+
+
+def claim_unsupported(exc: VenueRailError) -> bool:
+    """True when the rail has no ``queue/claim`` route (a server before SH-J3).
+
+    The router's own 404/405 carries no ``x-platform-error-code``; a typed
+    404 (the session is gone) is a real refusal.
+    """
+    return exc.status in (404, 405) and not exc.code
+
+
 def _rail_error(response: httpx.Response) -> VenueRailError:
     """Named refusal from a 4xx/5xx rail answer (detail/error field, then text)."""
     try:
@@ -220,7 +281,22 @@ def _rail_error(response: httpx.Response) -> VenueRailError:
         response.status_code,
         reason or f"http {response.status_code}",
         code=response.headers.get("x-platform-error-code", ""),
+        current_revision=_conflict_revision(response) if response.status_code == 409 else None,
     )
+
+
+def _conflict_revision(response: httpx.Response) -> int | None:
+    """The journal's current revision from a 409's ``REVISION_HEADER``.
+
+    A non-negative decimal integer header value (surrounding whitespace
+    allowed) → that int; absent, empty, negative or not an integer → None.
+    Never raises.
+    """
+    try:
+        value = response.headers.get(REVISION_HEADER, "").strip()
+        return int(value) if value.isascii() and value.isdigit() else None
+    except (AttributeError, TypeError, ValueError):
+        return None
 
 
 def build_rail_platform_client(

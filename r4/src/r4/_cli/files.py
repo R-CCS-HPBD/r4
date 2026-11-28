@@ -5,6 +5,8 @@ Commands:
     r4 files upload PATH [--key KEY] [--purpose PURPOSE]    Upload one file
     r4 files upload DIR --bucket B --recursive [--key PFX]  Upload a folder to your bucket
     r4 files list --bucket B [--prefix P]                   List your bucket
+    r4 files tree --bucket B [--prefix P] [--provenance]    One folder level (ADR-115)
+    r4 files stat KEY --bucket B                            Raw-key metadata + provenance
     r4 files download KEY [-o PATH] [--bucket BUCKET]       Download one object
     r4 files download PFX --bucket B --recursive -o DIR     Download everything under PFX
 
@@ -20,6 +22,7 @@ import json
 import sys
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
+from typing import Any
 
 from ..files import FilesClient
 from .base import CommandHandler
@@ -51,6 +54,9 @@ class FilesCommand(CommandHandler):
                 "--bucket r4-data-output\n"
                 "  r4 files upload ./videos --bucket alice.example-project-b.videos --recursive\n"
                 "  r4 files list --bucket alice.example-project-b.videos-output --prefix runs/\n"
+                "  r4 files tree --bucket alice.example-project-b.videos-output --prefix runs/\n"
+                "  r4 files stat runs/wf-xxx/detect/clip.mp4 "
+                "--bucket alice.example-project-b.videos-output\n"
                 "  r4 files download runs/wf-xxx/ --bucket alice.example-project-b.videos-output "
                 "--recursive -o results/\n"
             ),
@@ -74,6 +80,23 @@ class FilesCommand(CommandHandler):
         ls.add_argument("--bucket", required=True, help="Your bucket or its -output pair")
         ls.add_argument("--prefix", default="", help="Key prefix")
         ls.add_argument("--json", "-j", action="store_true", help="Emit JSON")
+
+        tree = sub.add_parser(
+            "tree", help="One folder level of a bucket you own or that is shared with you"
+        )
+        tree.add_argument("--bucket", required=True, help="Your bucket or its -output pair")
+        tree.add_argument("--prefix", default="", help="Folder to open (e.g. runs/)")
+        tree.add_argument(
+            "--provenance",
+            action="store_true",
+            help="Show each object's server SHA-256 state (verified, pending, legacy)",
+        )
+        tree.add_argument("--json", "-j", action="store_true", help="Emit JSON")
+
+        stat = sub.add_parser("stat", help="Metadata and provenance of one raw key")
+        stat.add_argument("key", help="The key exactly as the bucket holds it")
+        stat.add_argument("--bucket", required=True, help="Your bucket or one shared with you")
+        stat.add_argument("--json", "-j", action="store_true", help="Emit JSON")
 
         dl = sub.add_parser("download", help="Download one object")
         dl.add_argument("key", help="S3 key to download")
@@ -104,7 +127,11 @@ class FilesCommand(CommandHandler):
             return self._cmd_download(args)
         if sub == "list":
             return self._cmd_list(args)
-        print("Usage: r4 files upload|list|download (see --help)", file=sys.stderr)
+        if sub == "tree":
+            return self._cmd_tree(args)
+        if sub == "stat":
+            return self._cmd_stat(args)
+        print("Usage: r4 files upload|list|tree|stat|download (see --help)", file=sys.stderr)
         return 2
 
     # ------------------------------------------------------------------
@@ -183,6 +210,46 @@ class FilesCommand(CommandHandler):
         print(f"{len(objects)} object(s) in {args.bucket}/{args.prefix}")
         return 0
 
+    def _cmd_tree(self, args: Namespace) -> int:
+        """One level of the bucket's folder tree (``delimiter=/``): folders
+        first, then objects; the server lists, nothing is downloaded."""
+        args.prefix = _folder(args.prefix)
+        try:
+            level = FilesClient().list_level(
+                args.bucket, args.prefix, provenance=bool(args.provenance)
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"✗ Tree failed: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(level, indent=2))
+            return 0
+        print(f"{args.bucket}/{args.prefix}")
+        for folder in level["prefixes"]:
+            print(f"  {_leaf(folder, args.prefix)}")
+        for obj in level["objects"]:
+            print(_tree_row(obj, args.prefix, bool(args.provenance)))
+        print(f"{len(level['prefixes'])} folder(s), {len(level['objects'])} object(s)")
+        return 0
+
+    def _cmd_stat(self, args: Namespace) -> int:
+        try:
+            meta = FilesClient().metadata(args.bucket, args.key)
+        except Exception as exc:  # noqa: BLE001
+            print(f"✗ Stat failed: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(meta, indent=2, default=str))
+            return 0
+        prov = meta.get("provenance") or {}
+        print(f"s3://{meta.get('bucket')}/{meta.get('key')}")
+        print(f"  size:         {meta.get('size')}")
+        print(f"  content-type: {meta.get('content_type')}")
+        print(f"  etag:         {meta.get('etag')}")
+        print(f"  sha256:       {prov.get('sha256') or '-'} ({_state(prov)})")
+        print(f"  source:       {prov.get('source_kind') or 'legacy'}")
+        return 0
+
     def _cmd_download_tree(self, args: Namespace) -> int:
         if not args.bucket:
             print("✗ --recursive needs --bucket <yours>", file=sys.stderr)
@@ -203,6 +270,33 @@ class FilesCommand(CommandHandler):
         )
         print(f"{len(objects) - failed}/{len(objects)} object(s) downloaded to {dest_root}")
         return 1 if failed else 0
+
+
+def _folder(prefix: str) -> str:
+    """The folder *prefix* names: ``runs`` and ``/runs`` are ``runs/``;
+    the bucket root stays ``""``."""
+    cleaned = str(prefix or "").lstrip("/")
+    return cleaned if not cleaned or cleaned.endswith("/") else f"{cleaned}/"
+
+
+def _leaf(key: str, prefix: str) -> str:
+    """*key* relative to the folder being shown."""
+    return key[len(prefix) :] if prefix and key.startswith(prefix) else key
+
+
+def _state(prov: dict[str, Any]) -> str:
+    """``verified`` / ``pending`` / ``mismatch``; ``legacy`` when UMRS
+    holds no provenance for the object."""
+    if not prov or prov.get("source_kind") == "legacy":
+        return "legacy"
+    return str(prov.get("sha256_state") or "pending")
+
+
+def _tree_row(obj: dict[str, Any], prefix: str, provenance: bool) -> str:
+    row = f"  {_leaf(str(obj.get('key')), prefix):<48} {obj.get('size', 0):>14}"
+    if provenance:
+        row += f"  {_state(obj.get('provenance') or {})}"
+    return row
 
 
 def _upload_one(

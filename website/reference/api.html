@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Design: APIs · R4 + UMRS documentation manual"><title>Design: APIs · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html" aria-current="page">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" aria-current="page" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../reference/index.html" data-i18n-section="reference">CLI, SDK &amp; API reference</a><span>›</span><span lang="en">Design: APIs</span></nav><div class="source-note"><a href="../../docs/architecture/design/apis.md"><span data-i18n="source.original">Original source</span>: docs/architecture/design/apis.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>Design: APIs</h1><blockquote>
+<p><strong>Updated 2026-09-22 (design reset)</strong>; §2–§3 corrected 2026-10-18
+(hardening H-10.1 follow-up: the <code>pipelines</code> and <code>verification</code> families
+and the <code>/gw/pipelines</code> locations are deleted; <code>buckets</code> and
+<code>scientific-catalogs</code> were missing from the <code>v1beta</code> row)
+<strong>Audience:</strong> Developers, architects, contributors
+<strong>Status:</strong> CANONICAL API reference — the surfaces that exist today,
+verified against <code>umrs/src/umrs/api/*.py</code> (router prefixes),
+<code>umrs/src/umrs/server/http_sidecar.py</code> (what is mounted),
+<code>umrs/src/umrs/shared/lanes.py</code> (lanes) and
+<code>gateway/nginx/conf.d/server.conf</code> (the edge route table) on the date
+above. The design target is one versioned public R4–UMRS protocol over
+ZeroMQ (gap rows D-01, D-04 in
+<a href="../status/gap-analysis.html">R4-UMRS-GAP-ANALYSIS-2026-09-22.md</a>).
+Command-level detail: <a href="cli.html">CLI reference</a>,
+<a href="sdk.html">SDK reference</a>.</p>
+</blockquote>
+<hr />
+<h2 id="1-surfaces-today">1. Surfaces today</h2>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Protocol</th>
+<th>Entry</th>
+<th>Auth</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Edge</td>
+<td>HTTPS + JWT</td>
+<td><code>/gw/&lt;family&gt;/*</code> on the NGINX + auth-sidecar edge (Apache 443 in front on umrs-front)</td>
+<td><code>auth_request /auth/validate</code> on every route</td>
+</tr>
+<tr>
+<td>UMRS HTTP sidecar</td>
+<td>HTTP (internal)</td>
+<td><code>/umrs/&lt;family&gt;/*</code>, 42 families in three lanes</td>
+<td><code>X-User-ID</code> + <code>X-Verified-*</code> with HMAC (strict mode)</td>
+</tr>
+<tr>
+<td>UMRS ZeroMQ</td>
+<td>string commands, CURVE + ZAP in <code>session</code> mode</td>
+<td>control socket + per-user data sockets</td>
+<td>JWT in the command; session-CURVE key</td>
+</tr>
+<tr>
+<td>Bridge</td>
+<td>JSONL JSON-RPC, protocol v1</td>
+<td>console ↔ companion, local</td>
+<td>none (local process)</td>
+</tr>
+<tr>
+<td>ACP</td>
+<td>JSON-RPC (custom vocabulary)</td>
+<td><code>r4 acp</code> for editors</td>
+<td>local (ADR-042)</td>
+</tr>
+<tr>
+<td>Worker rail</td>
+<td>HTTP, lease token</td>
+<td><code>/umrs/companion/sessions/{sid}/rail/*</code></td>
+<td><code>_rail_identity.py</code></td>
+</tr>
+<tr>
+<td>Inference proxy</td>
+<td>HTTP(S), session token</td>
+<td>frontend venue → provider</td>
+<td>lease + sealed source (ADR-046)</td>
+</tr>
+<tr>
+<td>Inside a mini-RiVault</td>
+<td>HTTP</td>
+<td>LiteLLM <code>/v1/*</code>, vLLM, BentoML vision, RAG service</td>
+<td>LiteLLM service key</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="2-edge-route-table-gateway-nginx-conf-d-server-conf">2. Edge route table (<code>gateway/nginx/conf.d/server.conf</code>)</h2>
+<p>Every <code>/gw/&lt;family&gt;/</code> block rewrites to <code>/umrs/&lt;family&gt;/</code> and forwards the
+verified identity headers; rate zones are <code>llm_limit</code> (10 r/s),
+<code>upload_limit</code> (5 r/s), <code>general_limit</code> (50 r/s) from <code>gateway/nginx/nginx.conf</code>,
+plus <code>health_backend</code> (5 r/s, burst 10) for <code>/health/backend</code> only
+(2026-10-30) and <code>status_badge_limit</code> (5 r/s, burst 20, one bucket per
+gateway) for <code>/status/models.json</code> only (2026-11-07). <code>health_backend</code> keeps
+two buckets per gateway since 2026-11-07: &quot;edge&quot; (requests through Apache,
+which always adds <code>X-Forwarded-For</code>) and &quot;direct&quot; (the converge's probe on
+<code>127.0.0.1:&lt;port&gt;</code>), so a public flood cannot fail a deploy verdict.</p>
+<table>
+<thead>
+<tr>
+<th>Edge location</th>
+<th>Target / behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/health</code></td>
+<td>the gateway's own liveness: static 200, never asks the backend (container HEALTHCHECK, k8s liveness, the converge's gateway-start wait)</td>
+</tr>
+<tr>
+<td><code>/health/backend</code></td>
+<td>backend-aware probe: 200 only when this gateway's UMRS answers its <code>/health</code> (2 s timeouts), else a fixed 503; the backend's body is not relayed; rate-limited (<code>health_backend</code>, a JSON 429 past the burst). What &quot;is the platform serving&quot; probes use: <code>scripts/e2e-canary.sh</code>, the converge's &quot;Platform serving&quot; tasks, the demo-suite preflight</td>
+</tr>
+<tr>
+<td><code>/status/models.json</code></td>
+<td>public service-model badge (shields.io endpoint JSON, <a href="../../docs/adr/106-amendment-2026-11-07-public-service-badge.md">ADR-106 amendment 2026-11-07</a>): anonymous, GET/HEAD only, no client header, body or query string forwarded; → <code>/umrs/status/service-badge</code>; 30 s micro-cache under one fixed key; UMRS errors replaced by fixed answers (5xx → red <code>down</code>, 429 → grey <code>rate limited</code>, other 4xx → grey <code>unknown</code>)</td>
+</tr>
+<tr>
+<td><code>/health/ready</code></td>
+<td>the auth sidecar's own <code>/health</code></td>
+</tr>
+<tr>
+<td><code>/ready</code></td>
+<td>aggregate readiness: 200 only when UMRS <code>/readiness</code> (required stores) answers 200, via the sidecar's <code>/ready-aggregate</code></td>
+</tr>
+<tr>
+<td><code>/saml/</code>, <code>/auth/cli-callback</code>, <code>/auth/web-login</code></td>
+<td>login flows (no <code>auth_request</code>)</td>
+</tr>
+<tr>
+<td><code>/gw/llm/</code></td>
+<td><code>/umrs/llm/</code> — OpenAI-compatible proxy, SSE, 600 s read timeout</td>
+</tr>
+<tr>
+<td><code>/gw/chat/</code></td>
+<td><code>/umrs/chat/</code> — Assistant Service (ADR-012)</td>
+</tr>
+<tr>
+<td><code>/gw/companion/</code></td>
+<td><code>/umrs/companion/</code> — sessions, turns, approvals, trust, venue</td>
+</tr>
+<tr>
+<td><code>/gw/rag/</code>, <code>/gw/components/</code></td>
+<td>RAG proxy, component registry</td>
+</tr>
+<tr>
+<td><code>/gw/mcp/</code>, <code>/gw/skills</code>, <code>/gw/endpoints</code>, <code>/gw/jobs</code>, <code>/gw/models</code>, <code>/gw/workflows</code></td>
+<td>the corresponding UMRS families</td>
+</tr>
+<tr>
+<td><code>/gw/artifacts</code>, <code>/gw/provenance</code>, <code>/gw/a2l/</code>, <code>/gw/traces</code>, <code>/gw/usage</code>, <code>/gw/assets</code>, <code>/gw/catalog/</code>, <code>/gw/vision/</code>, <code>/gw/batch/</code></td>
+<td>catalog, lineage, usage, vision families</td>
+</tr>
+<tr>
+<td><code>/gw/knowledge/</code>, <code>/gw/knowledge/ingest/</code> (→ <code>/umrs/k2/</code>; <code>/gw/knowledge/k2</code> 308-redirects), <code>/gw/research/</code>, <code>/gw/loops/</code></td>
+<td>knowledge, research sessions, loops</td>
+</tr>
+<tr>
+<td><code>/gw/loopjob/</code>, <code>/gw/loopjob/approvals/</code>, <code>/gw/loopjob/workflows/</code></td>
+<td>cluster-hosted loop lane: pre-signed <code>X-Verified-HMAC</code>, no JWT</td>
+</tr>
+<tr>
+<td><code>/gw/grants/</code>, <code>/gw/projects/</code>, <code>/gw/circles/</code>, <code>/gw/quota/</code>, <code>/gw/sites/</code> (the caller's own view of this site, multi-HPC S2, 2026-10-24), <code>/gw/user-sources/</code>, <code>/gw/secrets/</code></td>
+<td>policy and identity families</td>
+</tr>
+<tr>
+<td><code>/gw/ops/ping</code>, <code>/gw/ops/connect-info</code>, <code>/gw/ops/</code></td>
+<td>client discovery (connect-info also carries the <code>s3cfg</code>, D-16)</td>
+</tr>
+<tr>
+<td><code>/gw/zmq/</code>, <code>/umrs/zmq/</code> (raw passthrough)</td>
+<td>session-CURVE bootstrap; marked <code>X-API-Lane: internal</code>, <code>Deprecation: true</code></td>
+</tr>
+<tr>
+<td><code>/gw/files/upload</code></td>
+<td><code>/umrs/files/upload</code>, <code>client_max_body_size 0</code></td>
+</tr>
+<tr>
+<td><code>/gw/files/download/</code></td>
+<td><code>/umrs/files/download/</code>, streamed by UMRS; <code>GET</code>/<code>HEAD</code>, one <code>Range</code> → 206, unsatisfiable → 416, <code>If-Range</code>, <code>?disposition=inline</code> for the media allowlist (ADR-115 D-1); presigned URL never exposed. 2026-11-13: this row said <code>/internal/s3/</code> X-Accel, gone since 2026-08-26; <code>/gw/stream/</code> and <code>/internal/s3/</code> are removed</td>
+</tr>
+<tr>
+<td><code>/gw/web/dashboard/</code>, <code>/gw/egress/</code></td>
+<td>web dashboard, egress-audit sink</td>
+</tr>
+<tr>
+<td>`/gw/v1/(endpoints</td>
+<td>models</td>
+</tr>
+</tbody>
+</table>
+<p>The public README does not link its shields to <code>/status/models.json</code> (ADR-106
+D-7, 2026-11-10). The <code>service-status</code> runner validates that answer privately
+and publishes <code>status/&lt;site&gt;-models.json</code> through #796's address-free
+publisher; the overlay and public STATUS.md use only those fixed documents.</p>
+<p><code>tests/test_gateway_route_characterization.py</code> asserts every <code>/gw/*</code>
+location authenticates except the documented probes and that rewrites match
+their targets, and (2026-11-07) pins every non-<code>/gw</code> location that reaches an
+upstream without auth (<code>ANONYMOUS_UPSTREAM_LOCATIONS</code>).</p>
+<p><em>2026-10-30 (issue #634): the health rows were one line, &quot;edge liveness;
+aggregate readiness via the sidecar&quot;, and <code>/health/ready</code> is not the
+aggregate (it is the sidecar's own liveness). On 2026-10-28 all four public
+<code>/&lt;cluster&gt;/health</code> answered 200 while three <code>umrs-server-&lt;cluster&gt;</code>
+containers sat in Created, because <code>/health</code> is a static nginx answer. Added
+<code>/health/backend</code> rather than making <code>/health</code> ask the backend: <code>/health</code>
+is the liveness signal of the nginx container (HEALTHCHECK, k8s
+<code>livenessProbe</code>, the converge's gateway-start wait), and a liveness probe
+that follows the backend restarts a healthy gateway during every backend
+outage. <code>/ready</code> already asks UMRS <code>/readiness</code>, but behind the auth sidecar
+(it fails when the sidecar is down, not only the backend) and it relays the
+sidecar's readiness body; <code>/health/backend</code> asks only the backend's own
+liveness and answers fixed JSON, so the anonymous public URL does not
+publish the backend's component summary or site capabilities. Tests:
+<code>gateway/tests/test_nginx_config.py::test_health_backend_probes_umrs_and_fails_closed</code>,
+<code>gateway/tests/test_nginx_audit_runtime.py::test_health_backend_*</code> (podman),
+<code>tests/test_umrs_front_backend_probe.py</code>,
+<code>tests/test_converge_workflow_contract.py::test_canary_*backend*</code>.</em></p>
+<hr />
+<h2 id="3-umrs-families-by-lane-umrs-src-umrs-shared-lanes-py">3. UMRS families by lane (<code>umrs/src/umrs/shared/lanes.py</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>Lane</th>
+<th>Families (prefix <code>/umrs/…</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>v1-stable</code> (6)</td>
+<td><code>endpoints</code>, <code>models</code>, <code>llm</code>, <code>jobs</code>, <code>workflows</code>, <code>files</code></td>
+</tr>
+<tr>
+<td><code>v1beta</code> (30)</td>
+<td><code>knowledge</code>, <code>k2</code>, <code>loops</code>, <code>research</code>, <code>grants</code>, <code>user-sources</code>, <code>projects</code>, <code>buckets</code>, <code>quota</code>, <code>circles</code>, <code>scientific-catalogs</code>, <code>mcp</code>, <code>rag</code>, <code>uploads</code>, <code>companion</code>, <code>chat</code>, <code>catalog</code>, <code>artifacts</code>, <code>assets</code>, <code>provenance</code>, <code>traces</code>, <code>evidence</code>, <code>experiment-registry</code>, <code>scientific-memory</code>, <code>reflective-memory</code>, <code>vision</code>, <code>a2l</code>, <code>components</code>, <code>usage</code>, <code>web</code></td>
+</tr>
+<tr>
+<td><code>internal</code> (5)</td>
+<td><code>ops</code>, <code>secrets</code>, <code>skills</code>, <code>zmq</code>, <code>egress</code></td>
+</tr>
+<tr>
+<td>dormant</td>
+<td><code>context</code> — router exists, never mounted (ADR-056)</td>
+</tr>
+</tbody>
+</table>
+<p><code>umrs/tests/test_surface_characterization.py</code> fails if a served family has
+no lane or a declared family serves nothing. Several families are served by
+more than one router module (<code>knowledge</code> by <code>knowledge.py</code>,
+<code>knowledge_graphs.py</code>, <code>knowledge_proposals.py</code>, <code>knowledge_query.py</code>,
+<code>knowledge_upload.py</code>, <code>knowledge_lineage.py</code>, <code>knowledge_attrition.py</code>,
+<code>bundle_restore.py</code>, <code>knowledge/events_sse.py</code>; <code>companion</code> by
+<code>companion.py</code>, <code>companion_sessions.py</code>, <code>companion_chat_approvals.py</code>,
+<code>companion_venue.py</code>; <code>components</code> by
+<code>pipelines.py</code>).</p>
+<hr />
+<h2 id="4-selected-routes-verified">4. Selected routes (verified)</h2>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Routes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/umrs/llm</code></td>
+<td><code>POST /v1/chat/completions</code>, <code>POST /v1/completions</code>, <code>GET /v1/models</code>, <code>POST /v1/embeddings</code></td>
+</tr>
+<tr>
+<td><code>/umrs/chat</code></td>
+<td><code>POST /v1/chat/completions</code>, <code>GET /v1/models</code>, <code>GET /manifest</code></td>
+</tr>
+<tr>
+<td><code>/umrs/endpoints</code></td>
+<td><code>GET /active</code>, <code>POST /provision</code>, <code>GET /{job_id}</code>, <code>GET /{job_id}/status</code>, <code>POST /{job_id}/refresh</code>, <code>POST /{job_id}/deprovision</code>, <code>PUT /{job_id}/upgrade</code>, <code>GET /{job_id}/location</code>, <code>GET /{job_id}/metrics</code>, <code>GET /stats</code>, <code>GET /health</code></td>
+</tr>
+<tr>
+<td><code>/umrs/models</code></td>
+<td><code>GET</code>, <code>POST</code>, <code>GET /{model_id}</code>, <code>PATCH /{model_id}</code>, <code>DELETE /{model_id}</code>, <code>POST /{model_id}/detect</code>, <code>GET /{model_id}/path</code>, <code>GET /system</code>, `GET</td>
+</tr>
+<tr>
+<td><code>/umrs/jobs</code></td>
+<td><code>POST</code> (idempotency key, 409 on repeat), <code>GET /{job_id}</code>, <code>GET /{job_id}/manifest[s]</code>, <code>POST /{job_id}/cancel</code>, <code>POST /{job_id}/retry</code>, <code>POST /{job_id}/reproduce</code>, <code>POST /{job_id}/attempts/{attempt_id}/credentials[/sts]</code>, <code>POST /{job_id}/attempts/{attempt_id}/presign</code>, <code>GET /stats</code></td>
+</tr>
+<tr>
+<td><code>/umrs/workflows</code></td>
+<td><code>GET</code>, <code>POST</code> (upload), `GET</td>
+</tr>
+<tr>
+<td><code>/umrs/files</code></td>
+<td><code>POST /upload</code>, <code>POST /presign</code>, <code>POST /presign/batch</code>, <code>GET /{file_id}/metadata</code>, <code>DELETE /{file_id}</code>, <code>GET /download/{path}</code>, <code>GET /exists</code>, <code>GET /download-status</code></td>
+</tr>
+<tr>
+<td><code>/umrs/uploads</code></td>
+<td><code>POST /manifests</code>, <code>GET /manifests/{id}</code>, <code>POST /manifests/{id}/parts/{n}</code>, <code>POST /manifests/{id}/complete</code></td>
+</tr>
+<tr>
+<td><code>/umrs/knowledge</code></td>
+<td><code>POST /upload</code> (202, submits <code>knowledge_ingest</code>), <code>POST /query</code>, <code>GET /search</code>, <code>POST /external/search</code>, <code>GET /objects[/{id}]</code>, <code>GET /graph</code>, <code>GET /graph-pg</code>, <code>GET /graph/{id}/neighbors</code>, <code>POST /correction</code>, <code>GET /readiness</code>, <code>GET /dashboard</code>; graphs: `GET</td>
+</tr>
+<tr>
+<td><code>/umrs/k2</code></td>
+<td>durable knowledge jobs (ingest, verify), artifact listing, lint</td>
+</tr>
+<tr>
+<td><code>/umrs/companion</code></td>
+<td>`GET</td>
+</tr>
+<tr>
+<td><code>/umrs/loops</code></td>
+<td><code>POST</code>, <code>GET /{loop_id}</code>, `GET</td>
+</tr>
+<tr>
+<td><code>/umrs/mcp</code></td>
+<td>`GET</td>
+</tr>
+<tr>
+<td><code>/umrs/catalog</code></td>
+<td><code>GET /search</code>, <code>GET /read</code>, <code>GET /stats</code></td>
+</tr>
+<tr>
+<td><code>/umrs/rag</code></td>
+<td><code>POST /query</code>, <code>POST /upload</code>, <code>GET /documents[/{id}]</code>, <code>DELETE /documents/{id}</code>, <code>GET /stats</code></td>
+</tr>
+<tr>
+<td><code>/umrs/projects</code></td>
+<td><code>POST</code> (idempotent ensure), <code>GET</code>, `GET</td>
+</tr>
+<tr>
+<td><code>/umrs/skills</code></td>
+<td><code>GET</code>, <code>GET /search</code>, <code>POST</code>, `GET</td>
+</tr>
+<tr>
+<td><code>/umrs/zmq</code></td>
+<td><code>GET /server-key</code>, `POST</td>
+</tr>
+</tbody>
+</table>
+<p>FastAPI <code>/docs</code> and <code>/redoc</code> are served only when <code>GATEWAY_ENVIRONMENT</code>
+is development or test.</p>
+<hr />
+<h2 id="5-identity-and-conventions">5. Identity and conventions</h2>
+<ul>
+<li><strong>Headers.</strong> The sidecar sets <code>X-User-ID</code>, <code>X-Project-ID</code>,
+<code>X-Verified-Project-ID</code>, <code>X-Verified-Is-Admin</code>, <code>X-Verified-Workflow-Author</code>,
+<code>X-Verified-Project-Memberships</code> and signs them as <code>X-Verified-HMAC</code>
+(<code>r4-contracts/src/r4_contracts/handshake_hmac.py</code>); UMRS strict mode
+honours <code>X-Verified-*</code> only with a valid signature
+(<code>umrs/src/umrs/api/_verified_headers.py</code>). Clients never set these.</li>
+<li><strong>Agent marker.</strong> Companion calls carry <code>x-r4-actor: agent</code> and
+<code>x-r4-session-id</code>; graph mutations from an agent need an approved
+proposal (<code>umrs/src/umrs/api/_knowledge_mutation_guard.py</code>).</li>
+<li><strong>Correlation.</strong> <code>X-Request-ID</code> from NGINX or <code>X-Correlation-ID</code> from the
+SDK (<code>umrs/src/umrs/server/correlation.py</code>).</li>
+<li><strong>Errors.</strong> Every <code>HTTPException</code> is projected to a structured body with
+<code>error_id</code> and <code>request_id</code> (<code>umrs/src/umrs/api/error_responses.py</code>);
+typed platform errors add the <code>x-platform-error-code</code> header
+(<code>typed_errors.py</code>); RFC 7807 problem+json is an opt-in projection
+(<code>problem_json.py</code>, <code>UMRS_PROBLEM_JSON</code>).</li>
+<li><strong>Idempotency.</strong> <code>POST /umrs/jobs</code> accepts <code>idempotency_key</code> and answers
+409 on a repeat (<code>umrs/src/umrs/api/jobs.py</code>).</li>
+<li><strong>Streaming.</strong> Chat completions stream as SSE end to end (<code>proxy_buffering off</code> at the edge); knowledge events at <code>/umrs/knowledge</code> SSE
+(<code>umrs/src/umrs/knowledge/events_sse.py</code>).</li>
+<li><strong>Scopes.</strong> One grammar everywhere: <code>system</code>, <code>project:&lt;id&gt;</code>,
+<code>circle:&lt;project&gt;/&lt;id&gt;</code>, <code>user:&lt;id&gt;</code>, <code>session:&lt;id&gt;</code>
+(<code>group:&lt;id&gt;</code> parses, admits no one — superseded, ADR-086)
+(<code>umrs/src/umrs/shared/scope_grammar.py</code>).</li>
+</ul>
+<hr />
+<h2 id="6-zeromq-string-command-contract">6. ZeroMQ string-command contract</h2>
+<p>Defined in <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/umrs/doc/zmq_api_contract.md">umrs/doc/zmq_api_contract.md</a>;
+implemented by <code>umrs/src/umrs/core/MessageQueue.py</code> (server) and
+<code>r4/src/r4/umrs_transport.py</code> (client).</p>
+<ul>
+<li>Control channel <code>DEALER → ROUTER</code>; message form <code>CMD:client_id:payload</code>.</li>
+<li>Commands: <code>HAND_CHECK</code> / <code>READY?</code> → <code>READY!</code>; <code>CREATE_DATA_QUEUE:&lt;user&gt;</code> →
+<code>tcp://&lt;host&gt;:&lt;port&gt;</code> (per-user <code>PUSH → PULL</code> data socket);
+<code>FILE:&lt;user&gt;:&lt;count&gt;</code> and <code>OBJECT:&lt;user&gt;:&lt;count&gt;</code> → <code>ACKNOWLEDGE</code> |
+<code>NO_DATA_QUEUE</code>; <code>STATUS</code>, <code>RECOMPUTE</code> / <code>UPDATE</code> / <code>CHECK</code> / <code>RELOAD</code>,
+<code>WAIT_OUTPUT</code>, <code>EXPORT_EMBEDDINGS</code> (rows returned inline; the client never
+touches the database).</li>
+<li>Ports: <code>UMRS_CONTROL_PORT</code> (default 5555) and <code>UMRS_DATA_PORT_RANGE</code>;
+on umrs-front one range per cluster stack (rccs 50090 / 50091–50098,
+ai4s 50100 / 50101–50108, bdrt 50110 / 50111–50118, octopus 50120 /
+50121–50128).</li>
+<li>Security: <code>UMRS_ZMQ_AUTH_TYPE = none | curve | session</code>; in <code>session</code>
+mode the ZAP authenticator consults the <code>SessionCredentialsProvider</code>
+populated by <code>POST /umrs/zmq/session</code>.</li>
+<li>Routing: <code>r4/src/r4/config.py</code> decides per operation
+(<code>OPERATION_ZMQ_ELIGIBLE</code>: <code>status</code>, <code>model_list</code>, <code>model_register</code>,
+<code>model_download</code>, <code>job_list</code>, <code>job_submit</code>, <code>job_cancel</code>,
+<code>workflow_list</code>, <code>workflow_run</code>, <code>workflow_upload</code>, <code>export_embeddings</code>,
+<code>file_upload</code>, <code>file_download</code>; <code>OPERATION_GATEWAY_ONLY</code>: <code>chat</code>,
+<code>chat_completion</code>, <code>mcp_list_tools</code>, <code>mcp_call_tool</code>,
+<code>mcp_register_server</code>), with <code>R4_TRANSPORT_MODE = gateway | direct | auto</code>
+and HTTP fallback in <code>r4/src/r4/_transport_router.py</code>.</li>
+</ul>
+<p>Protocol strings are stable but unversioned; there is no handshake
+version field and no wire-contract test on both sides (D-04).</p>
+<hr />
+<h2 id="7-bridge-protocol-v1-and-acp">7. Bridge protocol v1 and ACP</h2>
+<ul>
+<li>The console speaks JSONL JSON-RPC to the companion's bridge server;
+both sides pin <code>BRIDGE_PROTOCOL_VERSION = 1</code>
+(<code>packages/r4-tui-v3/src/bridge/jsonl-client.ts</code>,
+<code>r4/src/r4/companion/ui/bridge_server.py</code>) and a mismatch is a named
+error. Reconnect fails pending requests and never replays mutating
+commands.</li>
+<li>Editors attach through <code>r4 acp</code> (<code>r4/src/r4/acp.py</code>), a custom JSON-RPC
+vocabulary named as such (ADR-042).</li>
+</ul>
+<hr />
+<h2 id="8-client-sdk-and-cli-verified-shapes">8. Client SDK and CLI (verified shapes)</h2>
+<pre><code class="language-python">from r4 import Client
+
+client = Client()
+client.chat(&quot;Hello&quot;)                       # or client.chat_stream(...)
+client.provision_endpoint(model=&quot;…&quot;)
+client.jobs, client.workflows, client.data, client.rag, client.mcp, client.vision, client.knowledge
+</code></pre>
+<pre><code class="language-bash">r4 console                                  # primary surface
+r4 project create / import / verify / loop  # projects and ingestion
+r4 endpoint up --model &lt;name&gt; ; r4 model list
+r4 workflow …  ; r4 job status &lt;id&gt;
+r4 mcp list | register | info | health
+r4 mcp hatch create | install | search | connect | list | share
+r4 venue …  ; r4 auth login
+</code></pre>
+<p>Sub-clients are properties of <code>r4/src/r4/client.py</code>; command modules live
+under <code>r4/src/r4/_cli/</code>.</p>
+<hr />
+<h2 id="9-design-target">9. Design target</h2>
+<p>The design (suggestion 5) treats the R4–UMRS message schema as a public,
+versioned API so that R4 and UMRS evolve separately and other clients (web
+UI, notebooks) become possible. Today there are three unversioned contracts
+(HTTP families, ZeroMQ strings, bridge v1). Closing this is D-04, and it
+depends on the transport/edge decision D-01/D-02: either a ZeroMQ RPC
+surface for the control-plane families or a versioned HTTPS API terminated
+by UMRS. Until then new client features use the HTTP families and new data
+movement uses ZeroMQ, exactly as above. (2026-10-18: both are settled —
+ADR-059 kept the two lanes (D-01/D-02 Implemented by design amendment) and
+protocol v1.0 covers both lanes, <a href="protocol.html">R4-UMRS-PROTOCOL.md</a>,
+D-04 Implemented.)</p>
+<hr />
+<h2 id="related-documents">Related documents</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="cli.html">CLI reference</a></td>
+<td>Full CLI command reference</td>
+</tr>
+<tr>
+<td><a href="sdk.html">SDK reference</a></td>
+<td>Python SDK reference</td>
+</tr>
+<tr>
+<td><a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/umrs/doc/zmq_api_contract.md">zmq_api_contract.md</a></td>
+<td>ZeroMQ contract (UMRS submodule)</td>
+</tr>
+<tr>
+<td><a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/gateway/README.md">gateway README</a></td>
+<td>The edge</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/design/architecture.md">architecture.md</a></td>
+<td>Target architecture and implementation map</td>
+</tr>
+<tr>
+<td><a href="../concepts/security.html">security.md</a></td>
+<td>Identity and enforcement per layer</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/design/dataflow.md">dataflow.md</a></td>
+<td>Flows that use these routes</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/runtime/TRANSPORT_PARITY_MATRIX.md">TRANSPORT_PARITY_MATRIX.md</a></td>
+<td>HTTP vs ZeroMQ parity (pre-reset draft)</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../reference/sdk.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">14. SDK Reference</strong></a>
+      <a class="next" href="../reference/protocol.html"><span data-i18n="source.next">Next →</span><strong lang="en">R4 ↔ UMRS Wire Protocol — v1.0</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#1-surfaces-today">1. Surfaces today</a><a class="toc-h2" href="#2-edge-route-table-gateway-nginx-conf-d-server-conf">2. Edge route table ( gateway/nginx/conf.d/server.conf )</a><a class="toc-h2" href="#3-umrs-families-by-lane-umrs-src-umrs-shared-lanes-py">3. UMRS families by lane ( umrs/src/umrs/shared/lanes.py )</a><a class="toc-h2" href="#4-selected-routes-verified">4. Selected routes (verified)</a><a class="toc-h2" href="#5-identity-and-conventions">5. Identity and conventions</a><a class="toc-h2" href="#6-zeromq-string-command-contract">6. ZeroMQ string-command contract</a><a class="toc-h2" href="#7-bridge-protocol-v1-and-acp">7. Bridge protocol v1 and ACP</a><a class="toc-h2" href="#8-client-sdk-and-cli-verified-shapes">8. Client SDK and CLI (verified shapes)</a><a class="toc-h2" href="#9-design-target">9. Design target</a><a class="toc-h2" href="#related-documents">Related documents</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · CLI, SDK &amp; API reference</footer></body></html>

@@ -2,6 +2,16 @@
 
 > **日本語版**: [QUICKSTART_JA.md](./QUICKSTART_JA.md)
 
+> **Superseded (2026-11-23).** This page describes the pre-design setup
+> (`RIVAULT_ORCHESTRATOR`, `GATEWAY_URL`, a Slurm cluster and PostgreSQL
+> you install yourself); the current `r4` client reads neither variable.
+> To run R4 + UMRS on your own machine, use the one command
+> `./r4-local up` from the repository root:
+> [user manual chapter 29](user-manual/29-standalone-deployment.md) and the
+> tutorial's [pre-work page](tutorial/en/00-prework.md), which ends with
+> `./r4-local check --tutorial`. The rest of this page is kept for reference
+> only.
+
 > From zero to first AI research project in ~30 minutes.
 
 ## Table of Contents

@@ -103,3 +103,34 @@ def test_companion_only_families_stay_off_mcp(row):
     assert row["scope"] in {"mcp-eligible", "companion-only"}
     if row["tool"].startswith(COMPANION_ONLY_PREFIXES) or row["tool"] in COMPANION_ONLY_TOOLS:
         assert row["scope"] == "companion-only"
+
+
+def test_job_receipt_is_a_safe_read_on_both_surfaces(catalog):
+    """ADR-105 D-10 (A105-S7): the receipt is one row, served natively and
+    by the generated MCP server (``mcp-eligible``), runs unasked, and takes
+    ``site`` like ``job_status``."""
+    (row,) = [r for r in ROWS if r["operation_id"] == "job_receipt"]
+    assert (row["tool"], row["risk"], row["scope"], row["site"]) == (
+        "job_receipt",
+        "safe",
+        "mcp-eligible",
+        True,
+    )
+    assert catalog["job_receipt"]["parameters"]["required"] == ["job_id"]
+
+
+def test_job_receipt_tool_reads_the_receipt_route(monkeypatch, catalog):
+    """The native tool asks ``GET /gw/jobs/<id>/receipt`` on the job's site
+    and returns the receipt as JSON; an id cannot leave its path segment."""
+    from types import SimpleNamespace
+
+    from r4.jobs import JobClient
+
+    asked: list[tuple] = []
+    jobs = JobClient.__new__(JobClient)
+    jobs._request = lambda method, path, **kw: asked.append((method, path)) or {"job_id": "j/1"}
+    target = SimpleNamespace(client=SimpleNamespace(jobs=jobs), ident="j/1", site="home")
+    monkeypatch.setattr(tools_mod, "_client_for_site", lambda client, site, handle: target)
+    out = catalog["job_receipt"]["execute"](job_id="j/1")
+    assert json.loads(out) == {"job_id": "j/1"}
+    assert asked == [("GET", "/gw/jobs/j%2F1/receipt")]

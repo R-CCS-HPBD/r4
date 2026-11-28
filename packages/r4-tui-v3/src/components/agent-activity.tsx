@@ -3,7 +3,7 @@
  * bottom status bar (the in-transcript row was removed: it duplicated the
  * status bar and split the user's eyes during a turn):
  *
- *   ⠋ Running shell_exec … ⏱ 12s · tools 3 · agents 1/2
+ *   ⠋ Running shell_exec… ⏱ 12s · tools 3 · agents 1/2
  *   ⠋ thinking… ⏱ 3s
  *   ◉ awaiting approval: shell_exec
  *
@@ -60,6 +60,15 @@ export function PhaseGlyph(props: { phase: Exclude<AgentPhase, "idle"> }) {
   return <text fg={style().fg}>{style().frames[frame()]}</text>;
 }
 
+/** The running label without its own trailing ellipsis ("…" or "...") and
+ * the spaces around it: the status bar appends exactly one (UX-Q1,
+ * 2026-11-24; most labels already end in one, so the bar read
+ * "Running find ……"). At most ONE ellipsis token goes, never a run of dots:
+ * in "Running ls ..…" the ".." is the command's argument. */
+function runningLabel(status: string | null): string {
+  return String(status ?? "").replace(/\s*(?:…|\.\.\.)\s*$/u, "");
+}
+
 /** Status phrase per phase (elapsed seconds included via thinking.elapsedMs). */
 export function phaseStatusText(phase: AgentPhase): string {
   const elapsed =
@@ -68,7 +77,7 @@ export function phaseStatusText(phase: AgentPhase): string {
   if (phase === "awaiting") {
     return `awaiting approval: ${activeTab().toolApproval?.tool ?? "tool"}`;
   }
-  if (phase === "running") return `${activeTab().chatTurnStatus}…${timer}`;
+  if (phase === "running") return `${runningLabel(activeTab().chatTurnStatus)}…${timer}`;
   if (phase === "thinking") return `thinking…${timer}`;
   return "";
 }

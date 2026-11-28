@@ -1057,6 +1057,8 @@ CORE_RESULT_TYPES: Dict[str, type] = {
     "session.venue_start": SessionVenueStartResult,
     "session.venue_status": SessionVenueStatusResult,
     "session.venue_stop": SessionVenueStopResult,
+    "session.venue_pause": SessionVenueStatusResult,
+    "session.venue_resume": SessionVenueStatusResult,
     "session.venue_sync": SessionVenueSyncResult,
     "session.venue_approvals": SessionVenueApprovalsResult,
     "session.venue_decide": SessionVenueDecideResult,

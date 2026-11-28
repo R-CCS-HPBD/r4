@@ -92,6 +92,25 @@ def _truncate_briefing(text: str, *, cap: int) -> str:
     )
 
 
+#: Body of an instruction file that could not be read (hunt #25, 2026-11-23):
+#: it is skipped, not the whole chain, and ``/context`` lists it as skipped.
+SKIPPED_FILE_MARKER = "[instruction file skipped: "
+
+
+def _read_instruction_file(path: Path) -> str:
+    """The capped body of ``path``; a one-line skip notice when it cannot be
+    read as UTF-8 text (one Shift-JIS CLAUDE.md used to drop every file)."""
+    try:
+        body = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        logger.warning("Skipping %s: not UTF-8 text (%s)", path, exc.reason)
+        return f"{SKIPPED_FILE_MARKER}not UTF-8 text]"
+    except OSError as exc:
+        logger.warning("Skipping %s: %s", path, exc)
+        return f"{SKIPPED_FILE_MARKER}unreadable: {exc.strerror or type(exc).__name__}]"
+    return _truncate_briefing(body, cap=_BRIEFING_FILE_CHAR_CAP)
+
+
 def find_instruction_files(
     start: Optional[Path] = None,
 ) -> list[tuple[str, Path]]:
@@ -139,12 +158,7 @@ def load_briefing(start: Optional[Path] = None) -> Optional[str]:
     blocks: list[str] = []
     total = 0
     for name, path in hits:
-        try:
-            body = path.read_text(encoding="utf-8")
-        except OSError as exc:
-            logger.warning("Failed to read %s: %s", path, exc)
-            continue
-        body = _truncate_briefing(body, cap=_BRIEFING_FILE_CHAR_CAP)
+        body = _read_instruction_file(path)
         header = f"<!-- {name} @ {path} -->"
         block = f"{header}\n{body}"
         # Total budget protects the chain when a chain of files rides together

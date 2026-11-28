@@ -72,7 +72,11 @@ r4 auth login --api-key <TOKEN>      # token from your administrator
                                      #   projects (owned ∪ circle-affiliated)
                                      #   into this machine's registry
 r4 tui install && r4 console         # the console
-r4 project create mylab && r4 project import ./papers && r4 project init
+r4 project create mylab              # local project record
+r4 project register mylab            # durable UMRS project
+r4 project switch mylab              # do not inherit a token's old project
+r4 project import ./papers           # ingest → understand → embed → verify
+r4 knowledge ls                      # inspect the imported material
 r4 chat "Summarise our standard defect-analysis protocol"
 ```
 

@@ -1,0 +1,426 @@
+{
+  "session": {
+    "id": "fx-frozen",
+    "project": "",
+    "title": "fixture session",
+    "venue": "local",
+    "model": "fixture-model",
+    "mode": "chat",
+    "state": "idle",
+    "ctxPct": 10,
+    "detail": "full"
+  },
+  "lastSeq": 66,
+  "stale": false,
+  "dropped": 0,
+  "turns": {
+    "byId": {
+      "t1": {
+        "id": "t1",
+        "sessionId": "fx-frozen",
+        "seq": 2,
+        "user": "fx rich",
+        "blocks": [
+          {
+            "id": "t1:b1",
+            "turnId": "t1",
+            "kind": "context",
+            "state": "ok",
+            "startedAt": 1795478400000,
+            "summary": "3 passages · skills code, residual-report · 31/125 tools",
+            "body": "125 tool schemas in request (~18.9k tokens), 31 callable (family)"
+          },
+          {
+            "id": "t1:b2",
+            "turnId": "t1",
+            "kind": "thinking",
+            "state": "ok",
+            "startedAt": 1795478400000,
+            "summary": "",
+            "body": "The picks come first; then one fit per station. ",
+            "endedAt": 1795478400150
+          },
+          {
+            "id": "t1:b3",
+            "turnId": "t1",
+            "kind": "text",
+            "state": "ok",
+            "startedAt": 1795478400150,
+            "summary": "",
+            "body": "I will read the picks, then fit per station. ",
+            "endedAt": 1795478400150
+          },
+          {
+            "id": "t1:tool:call_fx_01",
+            "turnId": "t1",
+            "kind": "tool",
+            "state": "ok",
+            "startedAt": 1795478400150,
+            "summary": "",
+            "tool": {
+              "name": "file_read",
+              "primaryArg": "data/picks.csv",
+              "resultSize": "40 lines"
+            },
+            "body": "station,phase,residual_s\nST01,P,-0.3\nST02,P,-0.2\nST03,P,-0.1\nST04,P,0\nST05,P,0.1\nST06,P,0.2\nST07,P,0.3\nST08,P,-0.3\nST09,P,-0.2\nST10,P,-0.1\nST11,P,0\nST12,P,0.1\nST13,P,0.2\nST14,P,0.3\nST15,P,-0.3\nST16,P,-0.2\nST17,P,-0.1\nST18,P,0\nST19,P,0.1\nST20,P,0.2\nST21,P,0.3\nST22,P,-0.3\nST23,P,-0.2\nST24,P,-0.1\nST25,P,0\nST26,P,0.1\nST27,P,0.2\nST28,P,0.3\nST29,P,-0.3\nST30,P,-0.2\nST31,P,-0.1\nST32,P,0\nST33,P,0.1\nST34,P,0.2\nST35,P,0.3\nST36,P,-0.3\nST37,P,-0.2\nST38,P,-0.1\nST39,P,0",
+            "endedAt": 1795478400270
+          },
+          {
+            "id": "t1:tool:call_fx_02",
+            "turnId": "t1",
+            "kind": "tool",
+            "state": "ok",
+            "startedAt": 1795478400270,
+            "summary": "",
+            "tool": {
+              "name": "file_read",
+              "primaryArg": "data/stations.csv",
+              "resultSize": "3 lines"
+            },
+            "body": "station,lat,lon\nST01,35.1,139.2\nST02,35.4,139.9",
+            "endedAt": 1795478400350
+          },
+          {
+            "id": "t1:tool:call_fx_03",
+            "turnId": "t1",
+            "kind": "tool",
+            "state": "ok",
+            "startedAt": 1795478400350,
+            "summary": "",
+            "tool": {
+              "name": "grep_search",
+              "primaryArg": "residual",
+              "resultSize": "2 lines"
+            },
+            "body": "src/fit.py:12:def residuals(picks):\nsrc/fit.py:31:    return residuals(picks)",
+            "endedAt": 1795478400440
+          },
+          {
+            "id": "t1:tool:call_fx_04",
+            "turnId": "t1",
+            "kind": "tool",
+            "state": "ok",
+            "startedAt": 1795478400440,
+            "summary": "",
+            "tool": {
+              "name": "list_dir",
+              "primaryArg": "fit_out",
+              "resultSize": "2 lines"
+            },
+            "body": "residuals.png\nreport.md",
+            "endedAt": 1795478400480
+          },
+          {
+            "id": "t1:tool:call_fx_05",
+            "turnId": "t1",
+            "kind": "tool",
+            "state": "ok",
+            "startedAt": 1795478400480,
+            "summary": "",
+            "tool": {
+              "name": "glob_search",
+              "primaryArg": "**/*.py",
+              "resultSize": "3 lines"
+            },
+            "body": "src/fit.py\nsrc/io.py\ntests/test_fit.py",
+            "endedAt": 1795478400540
+          },
+          {
+            "id": "t1:b4",
+            "turnId": "t1",
+            "kind": "text",
+            "state": "ok",
+            "startedAt": 1795478400540,
+            "summary": "",
+            "body": "The reads are in. Fetching the reference model. ",
+            "endedAt": 1795478400540
+          },
+          {
+            "id": "t1:tool:call_fx_06",
+            "turnId": "t1",
+            "kind": "tool",
+            "state": "blocked",
+            "startedAt": 1795478400540,
+            "summary": "blocked by policy",
+            "tool": {
+              "name": "web_fetch",
+              "primaryArg": "https://example.org/ak135.json"
+            },
+            "error": {
+              "kind": "policy"
+            },
+            "endedAt": 1795478400540
+          },
+          {
+            "id": "t1:tool:call_fx_07",
+            "turnId": "t1",
+            "kind": "tool",
+            "state": "failed",
+            "startedAt": 1795478400540,
+            "summary": "timeout after 120s",
+            "tool": {
+              "name": "python_exec",
+              "primaryArg": "import fit"
+            },
+            "body": "Error executing python_exec: timeout after 120s\n[tool_contract:execution_error for 'python_exec' case] Tool execution failed. Do not loop on the exact same call — vary the arguments once if the error suggests a fix, otherwise continue from the information you already have.",
+            "error": {
+              "kind": "tool"
+            },
+            "endedAt": 1795478400740
+          },
+          {
+            "id": "t1:tool:call_fx_08",
+            "turnId": "t1",
+            "kind": "tool",
+            "state": "ok",
+            "startedAt": 1795478400740,
+            "summary": "",
+            "tool": {
+              "name": "shell_exec",
+              "primaryArg": "python src/fit.py --station all",
+              "resultSize": "2 lines"
+            },
+            "ref": {
+              "askId": "approval:1"
+            },
+            "body": "fit ok: 39 stations, rms 0.21 s\nwrote fit_out/residuals.png",
+            "endedAt": 1795478401540
+          },
+          {
+            "id": "t1:ask5",
+            "turnId": "t1",
+            "kind": "ask",
+            "state": "ok",
+            "startedAt": 1795478401540,
+            "summary": "Which velocity model?",
+            "ref": {
+              "askId": "question:1"
+            },
+            "body": "1-D ak135",
+            "endedAt": 1795478401540
+          },
+          {
+            "id": "t1:b6",
+            "turnId": "t1",
+            "kind": "text",
+            "state": "ok",
+            "startedAt": 1795478401540,
+            "summary": "",
+            "body": "A reviewer checks the residuals while I write the report. ",
+            "endedAt": 1795478401540
+          },
+          {
+            "id": "t1:task:fxagent00001",
+            "turnId": "t1",
+            "kind": "task",
+            "state": "ok",
+            "startedAt": 1795478401540,
+            "summary": "check the fit residuals",
+            "ref": {
+              "taskId": "fxagent00001"
+            },
+            "body": "residuals look gaussian",
+            "endedAt": 1795478401940
+          },
+          {
+            "id": "t1:tool:call_fx_11",
+            "turnId": "t1",
+            "kind": "tool",
+            "state": "ok",
+            "startedAt": 1795478401570,
+            "summary": "",
+            "tool": {
+              "name": "file_write",
+              "primaryArg": "fit_out/report.md",
+              "resultSize": "33 chars"
+            },
+            "body": "Wrote fit_out/report.md (3 lines)",
+            "endedAt": 1795478401640
+          },
+          {
+            "id": "t1:b7",
+            "turnId": "t1",
+            "kind": "text",
+            "state": "ok",
+            "startedAt": 1795478401940,
+            "summary": "",
+            "body": "RICH-TURN-DONE\n\n## Residual fit\n\nThe fit ran on **39 stations** with the `ak135` model [S1].\n\n| station | rms (s) |\n|---|---|\n| ST01 | 0.18 |\n| ST02 | 0.24 |\n\n- figure: `fit_out/residuals.png`\n- report: `fit_out/report.md`",
+            "endedAt": 1795478401940
+          }
+        ],
+        "status": "done",
+        "startedAt": 1795478400000,
+        "endedAt": 1795478401940,
+        "usage": {
+          "tokIn": 45150,
+          "tokOut": 0,
+          "cost": 0.0169,
+          "cited": 1
+        }
+      },
+      "fx-child-0001:t1": {
+        "id": "fx-child-0001:t1",
+        "sessionId": "fx-frozen",
+        "seq": 61,
+        "user": "check the fit residuals",
+        "blocks": [
+          {
+            "id": "fx-child-0001:t1:tool:call_fxc_01",
+            "turnId": "fx-child-0001:t1",
+            "kind": "tool",
+            "state": "ok",
+            "startedAt": 1795478401940,
+            "summary": "",
+            "tool": {
+              "name": "file_read",
+              "primaryArg": "fit_out/residuals.csv",
+              "resultSize": "2 lines"
+            },
+            "body": "station,residual_s\nST01,0.18",
+            "endedAt": 1795478401940
+          },
+          {
+            "id": "fx-child-0001:t1:b1",
+            "turnId": "fx-child-0001:t1",
+            "kind": "text",
+            "state": "ok",
+            "startedAt": 1795478401940,
+            "summary": "",
+            "body": "residuals look gaussian",
+            "endedAt": 1795478401940
+          }
+        ],
+        "status": "done",
+        "startedAt": 1795478401940,
+        "taskId": "fxagent00001",
+        "endedAt": 1795478401940
+      }
+    },
+    "order": [
+      "t1",
+      "fx-child-0001:t1"
+    ]
+  },
+  "blockTurn": {
+    "t1:b1": "t1",
+    "t1:b2": "t1",
+    "t1:b3": "t1",
+    "t1:tool:call_fx_01": "t1",
+    "t1:tool:call_fx_02": "t1",
+    "t1:tool:call_fx_03": "t1",
+    "t1:tool:call_fx_04": "t1",
+    "t1:tool:call_fx_05": "t1",
+    "t1:b4": "t1",
+    "t1:tool:call_fx_06": "t1",
+    "t1:tool:call_fx_07": "t1",
+    "t1:tool:call_fx_08": "t1",
+    "t1:ask5": "t1",
+    "t1:b6": "t1",
+    "t1:task:fxagent00001": "t1",
+    "t1:tool:call_fx_11": "t1",
+    "t1:b7": "t1",
+    "fx-child-0001:t1:tool:call_fxc_01": "fx-child-0001:t1",
+    "fx-child-0001:t1:b1": "fx-child-0001:t1"
+  },
+  "tasks": {
+    "byId": {
+      "fxagent00001": {
+        "id": "fxagent00001",
+        "sessionId": "fx-frozen",
+        "kind": "agent",
+        "title": "check the fit residuals",
+        "state": "done",
+        "steerable": false,
+        "startedAt": 1795478401540,
+        "activity": "residuals look gaussian",
+        "endedAt": 1795478442540
+      }
+    },
+    "order": [
+      "fxagent00001"
+    ]
+  },
+  "asks": {
+    "byId": {
+      "approval:1": {
+        "id": "approval:1",
+        "sessionId": "fx-frozen",
+        "kind": "approval",
+        "prompt": "Run shell command: python src/fit.py --station all",
+        "state": "answered",
+        "openedAt": 1795478400740,
+        "blockId": "t1:tool:call_fx_08",
+        "preview": "python src/fit.py --station all",
+        "options": [
+          {
+            "id": "once",
+            "label": "Yes, once"
+          },
+          {
+            "id": "always",
+            "label": "Yes, always for shell_exec this session"
+          },
+          {
+            "id": "reject",
+            "label": "No"
+          }
+        ],
+        "allowNote": false,
+        "answer": "once"
+      },
+      "question:1": {
+        "id": "question:1",
+        "sessionId": "fx-frozen",
+        "kind": "question",
+        "prompt": "Which velocity model?",
+        "state": "answered",
+        "openedAt": 1795478401540,
+        "blockId": "t1:ask5",
+        "options": [
+          {
+            "id": "1-D ak135",
+            "label": "1-D ak135"
+          },
+          {
+            "id": "3-D local",
+            "label": "3-D local"
+          }
+        ],
+        "allowNote": false,
+        "answer": "1-D ak135"
+      }
+    },
+    "order": [
+      "approval:1",
+      "question:1"
+    ]
+  },
+  "artifacts": {
+    "byId": {
+      "file:fit_out/report.md": {
+        "id": "file:fit_out/report.md",
+        "sessionId": "fx-frozen",
+        "kind": "file",
+        "title": "fit_out/report.md",
+        "ref": "fit_out/report.md",
+        "producedBy": {
+          "turnId": "t1"
+        }
+      },
+      "cite:fx-artifact-ak135": {
+        "id": "cite:fx-artifact-ak135",
+        "sessionId": "fx-frozen",
+        "kind": "citation",
+        "title": "ak135 travel-time tables",
+        "ref": "S1",
+        "producedBy": {
+          "turnId": "t1"
+        }
+      }
+    },
+    "order": [
+      "file:fit_out/report.md",
+      "cite:fx-artifact-ak135"
+    ]
+  }
+}

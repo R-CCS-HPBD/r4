@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import os
@@ -57,7 +58,7 @@ from ..resource_monitor import ResourceMonitor
 from ..session import CompanionSession
 from ..session_models import SessionConflictError
 from ..session_store import CompanionSessionStore, SessionCorruptError
-from ..tool_summaries import args_summary_for, result_preview_for
+from ..tool_summaries import args_summary_for, result_envelope_cap, result_preview_full
 from ..web_access import (
     REMOTE_START_UNCHOSEN,
     WebAccess,
@@ -152,6 +153,33 @@ def _is_surfaced(event_type: Any, data: Any) -> bool:
         return True
     kind = data.get("kind") if isinstance(data, dict) else None
     return event_type == "thinking" and kind in _SURFACED_THINKING_KINDS
+
+
+def _forward_tool_selection(server: Any, data: dict[str, Any]) -> dict[str, Any]:
+    """Emit the canonical ``tool_selection`` envelope; return the record the
+    legacy line carries.
+
+    The turn's keyword skill activations ride the first record of the turn
+    (``skills_activated``, re-verification 2026-11-23 #3). A record the
+    envelope rejects is logged at warning and the legacy line still goes out:
+    an unknown ``family`` strategy once dropped both lines on every 32k
+    window, silently (#1)."""
+    data = _with_turn_skill_activations(server, data)
+    try:
+        server._emit_canonical_tool_selection(data)
+    except (TypeError, ValueError) as exc:
+        logger.warning("tool_selection envelope dropped (legacy line still sent): %s", exc)
+    return data
+
+
+def _with_turn_skill_activations(server: Any, data: dict[str, Any]) -> dict[str, Any]:
+    """``data`` plus ``skills_activated`` when this turn's keyword
+    activations have not been reported yet."""
+    from ..session_flow import take_turn_skill_activations
+
+    skills = getattr(getattr(server, "session", None), "skills", None)
+    activations = take_turn_skill_activations(skills)
+    return {**data, "skills_activated": activations} if activations else data
 
 
 def _handled_before_forward(server: Any, event_type: Any, message: str) -> bool:
@@ -256,6 +284,19 @@ class StdinMultiplexer:
         self._thread = threading.Thread(target=self._read_loop, daemon=True, name="bridge-stdin")
         self._started = False
         self._closed = threading.Event()
+        # UX-V1: every stdin line, as read, for the native view_op emitter
+        # (set by main() when emission is on; None costs nothing).
+        self.on_line: Callable[[str], None] | None = None
+
+    def _notify(self, line: str) -> None:
+        """Hand one stdin line to the observer; it never stops the routing."""
+        observer = self.__dict__.get("on_line")
+        if observer is None:
+            return
+        try:
+            observer(line)
+        except Exception:  # noqa: BLE001 — an observer never loses a line
+            logger.debug("stdin observer failed", exc_info=True)
 
     def start(self) -> None:
         if self._started:
@@ -270,6 +311,7 @@ class StdinMultiplexer:
             self._approval_queue.put(line)
             self._ask_user_queue.put(line)
             return
+        self._notify(line)
         message = _decode_json_message(line)
         if message is not None and "approval_response" in message:
             self._approval_queue.put(line)
@@ -892,12 +934,47 @@ class CompanionBridgeServer(
         """
         try:
             encoded = json.dumps(payload, default=str)
-            with self._output_lock:
-                out = self.__dict__.get("_wire") or sys.stdout
-                out.write(encoded + "\n")
-                out.flush()
+            with self._wire_order():
+                self._write_wire(encoded)
+                self._observe_wire("out", encoded)
         except Exception:  # pragma: no cover - never let UI plumbing crash a turn
             pass
+
+    def _write_wire(self, encoded: str) -> None:
+        """One encoded line onto the wire, under the output lock."""
+        with self._output_lock:
+            out = self.__dict__.get("_wire") or sys.stdout
+            out.write(encoded + "\n")
+            out.flush()
+
+    def _wire_order(self) -> Any:
+        """UX-V1: the lock that makes "write a line, then show it to the
+        emitter" one step, so lines of two threads reach the emitter in the
+        order they are on the wire. Nothing to hold when emission is off."""
+        return self.__dict__.get("_view_ops_order") or contextlib.nullcontext()
+
+    def _observe_wire(self, direction: str, line: object) -> None:
+        """UX-V1: show one wire line (``out``: written, ``in``: read) to the
+        native view_op emitter, which writes its ops after it. Nothing when
+        emission is off (``R4_BRIDGE_VIEW_OPS`` unset: no ``_view_ops``)."""
+        emitter = self.__dict__.get("_view_ops")
+        if emitter is not None:
+            emitter.observe(direction, line)
+
+    def _mount_view_ops(self, mux: Any = None) -> bool:
+        """UX-V1: start native view_op emission when the environment asks
+        for it; True when it is on. ``mux`` is the stdin multiplexer whose
+        lines are the ``in`` half of the wire."""
+        from .view_ops import emitter_from_env
+
+        emitter = emitter_from_env(self._write_wire)
+        if emitter is None:
+            return False
+        self.__dict__["_view_ops"] = emitter
+        self.__dict__["_view_ops_order"] = threading.Lock()
+        if mux is not None:
+            mux.on_line = lambda line: self._observe_wire("in", line)
+        return True
 
     def _emit_cost(self) -> None:
         """C3: same session/cost payload contract as the ACP rail, emitted
@@ -944,7 +1021,7 @@ class CompanionBridgeServer(
         # (same dual-shape window as approvals: consumers tolerate unknown
         # top-level keys; legacy line stays during the window).
         if event_type == "tool_selection":
-            self._emit_canonical_tool_selection(data)
+            data = _forward_tool_selection(self, data)
         else:
             self._emit_canonical_tool_event(event_type, data, str(getattr(event, "message", "")))
         # Emit to stdout for JS UI
@@ -1023,6 +1100,11 @@ class CompanionBridgeServer(
         ("selected_skills", list, lambda: []),
         ("warnings", list, lambda: []),
         ("would_filter", dict, lambda: {}),
+        # wire vs callable (2026-11-23): absent stays None, never a made-up 0
+        ("wire_tools", int, None),
+        ("callable_tools", int, None),
+        ("wire_schema_tokens", int, None),
+        ("skills_activated", list, lambda: []),
     )
 
     @staticmethod
@@ -1063,13 +1145,18 @@ class CompanionBridgeServer(
         status = data.get("status") or "done"
         if status not in {"done", "error", "cancelled"}:
             status = "error" if status in {"failed", "fail"} else "done"
+        # The console's preview (ACP rail): the executor's ``data["result"]``
+        # (up to 2,000 chars) bounded at the envelope cap, not the 200-char
+        # event message, so a card can show it and expand to the journal copy.
+        source_text = str(data.get("result") or message or "")
         event = ToolCallEnd(
             session_id=self._session_id_str(),
             tool_call_id=str(data.get("tool_call_id") or ""),
             name=name,
             status=status,
             duration_ms=data.get("duration_ms"),
-            result_preview=result_preview_for(name, message),
+            result_preview=result_preview_full(name, source_text),
+            result_truncated=_tool_result_truncated(data.get("result"), source_text),
         )
         self._emit_line(control_event_to_dict(event))
 
@@ -1997,12 +2084,14 @@ class CompanionBridgeServer(
         from .subagent_bridge import child_list_filters
 
         _, child_filters = child_list_filters(params)
+        # Lane C (2026-11-23): the store hides empty drafts unless asked.
+        store_filters = {**child_filters, **_include_empty_filter(params)}
         if venue:
             from ..session_store import validate_venue
 
             validate_venue(venue)
         rows = self._local_session_rows(
-            limit, venue, state, include_archived, extra_filters=child_filters
+            limit, venue, state, include_archived, extra_filters=store_filters
         )
         sync_mode = _session_sync_mode(self._store)
         response: dict[str, Any] = {
@@ -2060,7 +2149,9 @@ class CompanionBridgeServer(
         response["remote_available"] = True
         remote_ids = {str(snap.get("session_id") or "") for snap in snapshots}
         _badge_mirrored_rows(response, remote_ids)
-        local_ids = {row["id"] for row in response["sessions"]}
+        # A hidden local draft is still local: its mirrored snapshot must not
+        # come back as a 'remote-only' row.
+        local_ids = {row["id"] for row in response["sessions"]} | _hidden_draft_ids(self._store)
         for snap in snapshots:
             remote_row = _remote_only_row(snap, local_ids)
             if remote_row is not None and _row_matches_filters(remote_row, child_filters):
@@ -2269,6 +2360,31 @@ class CompanionBridgeServer(
         if before is not None and sid == self._session_id_str():
             self._record_venue_runtime(before, payload)
         return {"venue": payload, "state": self.snapshot(), "adopted": self._session is not before}
+
+    def session_venue_pause(self, params: dict[str, Any]) -> dict[str, Any]:
+        """D-09: pause the remote worker between turns (the sandbox stays up)."""
+        return self._venue_pause_verb(params, "pause")
+
+    def session_venue_resume(self, params: dict[str, Any]) -> dict[str, Any]:
+        """D-09: resume a paused remote worker."""
+        return self._venue_pause_verb(params, "resume")
+
+    def _venue_pause_verb(self, params: dict[str, Any], verb: str) -> dict[str, Any]:
+        sid = str(params.get("session_id") or self._session_id_str())
+        if not sid:
+            raise ValueError("venue.bad_request: session id required")
+        self._refuse_read_only_child(sid)
+        client = self._client
+        if client is None:
+            raise ValueError("venue.unavailable: no platform connection")
+        try:
+            payload = client.post(self._venue_url(sid, f"/{verb}"), json={}, timeout=60)
+        except APIError as exc:
+            raise ValueError(_venue_error_text(exc)) from exc
+        payload = payload if isinstance(payload, dict) else {}
+        if self._session is not None and sid == self._session_id_str():
+            self._record_venue_runtime(self._session, payload, save=False)
+        return {"venue": payload, "lease_remaining_sec": _lease_remaining_sec(payload)}
 
     def session_venue_sync(self, params: dict[str, Any]) -> dict[str, Any]:
         """Adopt the journal row when the remote worker advanced it (server wins).
@@ -5230,6 +5346,8 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "session.venue_start": server.session_venue_start,
         "session.venue_status": server.session_venue_status,
         "session.venue_stop": server.session_venue_stop,
+        "session.venue_pause": server.session_venue_pause,
+        "session.venue_resume": server.session_venue_resume,
         "session.venue_sync": server.session_venue_sync,
         "session.venue_approvals": server.session_venue_approvals,
         "session.venue_decide": server.session_venue_decide,
@@ -5501,6 +5619,8 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "session.venue_start",
         "session.venue_status",
         "session.venue_stop",
+        "session.venue_pause",
+        "session.venue_resume",
         "session.venue_sync",
         "session.venue_approvals",
         "session.venue_decide",
@@ -5632,7 +5752,13 @@ def _plan_mode_view(session: Any) -> tuple[bool, str]:
     return awaiting, str(plan_state.get("pending_request") or "")
 
 
-_VENUE_STATE_TO_SESSION = {"running": "ongoing", "stopped": "stopped", "failed": "error"}
+# ``host_lost``: the session's host went down (UMRS hosts janitor, ADR-098 D-4).
+_VENUE_STATE_TO_SESSION = {
+    "running": "ongoing",
+    "stopped": "stopped",
+    "failed": "error",
+    "host_lost": "error",
+}
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -5722,6 +5848,18 @@ def _workflow_catalog_row(workflow: Any) -> dict[str, Any]:
         "shared": getattr(workflow, "shared", False) is True,
         "access": list(getattr(workflow, "access", None) or []),
     }
+
+
+def _include_empty_filter(params: dict[str, Any]) -> dict[str, Any]:
+    """The store kwarg for ``include_empty`` — only when set, so store
+    doubles that accept ``limit`` alone stay signature-safe."""
+    return {"include_empty": True} if params.get("include_empty") else {}
+
+
+def _hidden_draft_ids(store: Any) -> set[str]:
+    """Ids the store's listings hide as empty drafts (none for a store double)."""
+    reader = getattr(store, "empty_draft_ids", None)
+    return set(reader()) if callable(reader) else set()
 
 
 def _venue_runtime_projection(payload: dict[str, Any]) -> dict[str, Any]:
@@ -5944,6 +6082,13 @@ def _torn_read(reply: dict[str, Any]) -> bool:
     if not isinstance(error, dict) or error.get("type") != "RuntimeError":
         return False
     return "changed size during iteration" in str(error.get("message") or "")
+
+
+def _tool_result_truncated(result_field: Any, source_text: str) -> bool:
+    """True when a fuller result than the wire preview exists in the session
+    journal (the executor cut it at 2,000 chars, or the envelope cap did):
+    the card's expand action then fetches it (the ACP rail's rule)."""
+    return len(source_text) > result_envelope_cap() or len(str(result_field or "")) >= 2000
 
 
 def _arguments_dict(arguments: Any) -> dict[str, Any] | None:
@@ -6450,6 +6595,8 @@ def main(argv: list[str] | None = None) -> int:
     # Bind the JSONL wire before anything can redirect sys.stdout (plan H-8).
     server._wire = sys.stdout
     mux = StdinMultiplexer()
+    # UX-V1: before the reader starts, so the emitter sees the first line.
+    server._mount_view_ops(mux)
     mux.start()
     _start_parent_watchdog(mux)
     # H18: a bridge stopped by SIGTERM/SIGHUP stops the shell commands it

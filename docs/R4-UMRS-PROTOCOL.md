@@ -14,8 +14,13 @@
 | Data | ZeroMQ, CurveZMQ encryption + ZAP (session mode) | files, jobs, models, workflows, embedding export |
 | Control | HTTPS to UMRS's edge process | chat, MCP, knowledge, sessions, catalog, projects, venue, remaining families |
 
-The workstation's only outbound connections are the ZeroMQ channel (direct
-TCP 50110–50118) and HTTPS to the edge (443). There is no plaintext channel.
+For R4↔UMRS protocol traffic, the workstation's outbound connections are the
+ZeroMQ channel (direct TCP 50110–50118) and HTTPS to the edge (443). There is
+no plaintext protocol channel. This is not a claim about every optional user
+operation: ADR-112 deliberately adds direct interactive SSH to the researcher's
+own HPC account for gate/profile setup, log witnessing and signed controls.
+Those flows are not workstation-created UMRS tunnels and do not make R4 a
+scheduler client.
 
 ## 2. Handshake and version negotiation
 

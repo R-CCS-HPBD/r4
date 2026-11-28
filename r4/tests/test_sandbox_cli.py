@@ -76,11 +76,28 @@ def test_root_flag_parses_and_becomes_the_launch_env(monkeypatch: pytest.MonkeyP
     _add_root_parser_args(parser)
     args = parser.parse_args(["--sandbox", "on"])
     assert args.root_sandbox == "on"
-    monkeypatch.delenv(SANDBOX_LAUNCH_ENV, raising=False)
+    # setenv first so monkeypatch records the variable's real prior state; a
+    # bare delenv(raising=False) of an absent name records nothing, and the
+    # later delenv then "restored" the flag's "on" after the test. The next
+    # CLI-agent test on the worker took it as ``r4 --sandbox on`` and left
+    # bwrap installed process-wide (CI 2026-11-23, test_tool_exec_limits).
+    monkeypatch.setenv(SANDBOX_LAUNCH_ENV, "")
+    monkeypatch.delenv(SANDBOX_LAUNCH_ENV)
     _apply_sandbox_flag(args)
     assert os.environ[SANDBOX_LAUNCH_ENV] == "on"
     monkeypatch.delenv(SANDBOX_LAUNCH_ENV)
     _apply_sandbox_flag(parser.parse_args([]))
+    assert SANDBOX_LAUNCH_ENV not in os.environ
+
+
+def test_the_root_flag_test_leaves_no_launch_env() -> None:
+    """Guard: the flag test above must not hand ``on`` to later tests."""
+    patch = pytest.MonkeyPatch()
+    patch.delenv(SANDBOX_LAUNCH_ENV, raising=False)
+    try:
+        test_root_flag_parses_and_becomes_the_launch_env(patch)
+    finally:
+        patch.undo()
     assert SANDBOX_LAUNCH_ENV not in os.environ
 
 

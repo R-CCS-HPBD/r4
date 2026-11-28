@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -36,6 +36,10 @@ Module._resolveFilename = function resolveFilename(request, parent, isMain, opti
 const { AuthManager } = require(bundlePath);
 Module._resolveFilename = originalResolveFilename;
 rmSync(bundleDir, { recursive: true, force: true });
+
+// R4_CONFIG_HOME outranks XDG_CONFIG_HOME (config-home.ts, 2026-11-23); an
+// outer value must not steer these XDG-based fixtures.
+delete process.env.R4_CONFIG_HOME;
 
 /** Ephemeral secrets + isolated XDG config dir per test. */
 function makeAuth() {
@@ -124,4 +128,27 @@ test("upsertCliSource survives a missing or corrupt sources.json", (t) => {
   const result = auth.upsertCliSource({ name: "ollama", kind: "public", url: "http://localhost:11434" });
   assert.deepEqual(result, { updated: false, activated: true });
   assert.equal(JSON.parse(readFileSync(sourcesPath, "utf-8")).sources.length, 1);
+});
+
+test("sources.json follows R4_CONFIG_HOME over XDG_CONFIG_HOME; HOME stays empty", (t) => {
+  // Hunt item 49 (2026-11-23): auth.ts read only XDG_CONFIG_HOME while
+  // prompt-history.ts read only R4_CONFIG_HOME, so one extension used two homes.
+  const base = mkdtempSync(path.join(os.tmpdir(), "r4-auth-home-"));
+  const saved = { HOME: process.env.HOME, XDG: process.env.XDG_CONFIG_HOME };
+  process.env.HOME = path.join(base, "sentinel-home");
+  process.env.XDG_CONFIG_HOME = path.join(base, "xdg");
+  process.env.R4_CONFIG_HOME = path.join(base, "explicit");
+  t.after(() => {
+    process.env.HOME = saved.HOME;
+    if (saved.XDG === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = saved.XDG;
+    delete process.env.R4_CONFIG_HOME;
+    rmSync(base, { recursive: true, force: true });
+  });
+  const auth = new AuthManager({ get: async () => undefined, store: async () => {}, delete: async () => {} });
+  auth.upsertCliSource({ name: "ollama", kind: "public", url: "http://localhost:11434" });
+  const data = JSON.parse(readFileSync(path.join(base, "explicit", "sources.json"), "utf-8"));
+  assert.equal(data.active, "ollama");
+  assert.equal(existsSync(path.join(base, "xdg")), false);
+  assert.equal(existsSync(path.join(base, "sentinel-home")), false);
 });

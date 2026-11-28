@@ -1053,6 +1053,30 @@ test("knowledge refresh falls back to cache + flags when the gateway is down", a
   delete process.env.R4_STATE_DIR;
 });
 
+test("studio cache follows the r4 config home when R4_STATE_DIR is unset", () => {
+  // Review 2026-11-23: the cache was $HOME/.config/r4/projects whatever
+  // XDG_CONFIG_HOME or R4_CONFIG_HOME said (config-home.ts is the one rule).
+  const names = ["HOME", "XDG_CONFIG_HOME", "R4_CONFIG_HOME", "R4_STATE_DIR"];
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  const base = mkdtempSync(path.join(os.tmpdir(), "r4-studio-home-"));
+  try {
+    delete process.env.R4_STATE_DIR;
+    process.env.HOME = path.join(base, "sentinel-home");
+    process.env.XDG_CONFIG_HOME = path.join(base, "xdg");
+    delete process.env.R4_CONFIG_HOME;
+    const { provider } = createHarness();
+    assert.equal(provider._resolveStudioCacheDir("p1"), path.join(base, "xdg", "r4", "projects", "p1"));
+    process.env.R4_CONFIG_HOME = path.join(base, "explicit");
+    assert.equal(provider._resolveStudioCacheDir("p1"), path.join(base, "explicit", "projects", "p1"));
+  } finally {
+    for (const n of names) {
+      if (saved[n] === undefined) delete process.env[n];
+      else process.env[n] = saved[n];
+    }
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("knowledgeState carries registry graphs + constraints (0069 multi-graph)", async () => {
   const client = createClient({
     request: async (method) => {

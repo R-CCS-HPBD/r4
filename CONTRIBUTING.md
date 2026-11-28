@@ -44,7 +44,7 @@ first.
 
 `umrs/` is a git submodule pointing at UMRS (Unified Model Registry &
 Storage), a separate project: `UMRS-org/umrs` on GitHub, branch
-`ai4s-platform`. Changes to code under `umrs/` belong in a pull request to
+`main`. Changes to code under `umrs/` belong in a pull request to
 that repository. Once it is merged there, the pointer in this repository is
 updated with the next sync.
 

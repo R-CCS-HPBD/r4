@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="16. Deployment Overview · R4 + UMRS documentation manual"><title>16. Deployment Overview · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" aria-current="page" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">16. Deployment Overview</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/16-deployment.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/16-deployment.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>16. Deployment Overview</h1><p>This chapter covers the prerequisites, deployment modes, and site profiles for running the R4 platform.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Version</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Python</td>
+<td>≥ 3.10</td>
+<td>UMRS, Gateway, r4</td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td>≥ 15 (with pgvector)</td>
+<td>Metadata, RAG embeddings, durable jobs</td>
+</tr>
+<tr>
+<td>MinIO or S3</td>
+<td>Any</td>
+<td>File storage, model artifacts</td>
+</tr>
+<tr>
+<td>Container runtime</td>
+<td>Docker, Podman, or Singularity</td>
+<td>Mini-RiVault containers</td>
+</tr>
+<tr>
+<td>GPU driver</td>
+<td>CUDA ≥ 12.0</td>
+<td>vLLM inference</td>
+</tr>
+<tr>
+<td>uv</td>
+<td>Latest</td>
+<td>Python package management</td>
+</tr>
+</tbody>
+</table>
+<h3 id="additional-by-deployment-mode">Additional by Deployment Mode</h3>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Additional Requirements</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HPC</td>
+<td>Slurm, Munge, Singularity/Apptainer, CDI</td>
+</tr>
+<tr>
+<td>Kubernetes</td>
+<td>K8s cluster, Helm 3, GPU operator</td>
+</tr>
+<tr>
+<td>Docker Compose</td>
+<td>Docker Compose v2, NVIDIA container toolkit</td>
+</tr>
+</tbody>
+</table>
+<h2 id="deployment-modes">Deployment Modes</h2>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Orchestrator</th>
+<th>Runtime</th>
+<th>Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>HPC</strong></td>
+<td>Slurm</td>
+<td>Singularity</td>
+<td>Production research on HPC clusters</td>
+</tr>
+<tr>
+<td><strong>Kubernetes</strong></td>
+<td>K8s</td>
+<td>containerd/Docker</td>
+<td>Multi-tenant production</td>
+</tr>
+<tr>
+<td><strong>Docker Compose</strong></td>
+<td>Compose</td>
+<td>Docker/Podman</td>
+<td>Local development and testing</td>
+</tr>
+<tr>
+<td><strong>Stand-alone</strong></td>
+<td>Compose (<code>scheduler.kind: compose</code>)</td>
+<td>Podman/Docker</td>
+<td>The whole platform on one host for one scientist (<a href="standalone-manual.html">Chapter 29</a>)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="component-architecture">Component Architecture</h2>
+<pre><code>┌─────────────────────────────────────────────────────┐
+│  Login / Frontend Node                              │
+│  ┌──────────┐  ┌──────────┐  ┌──────────────────┐  │
+│  │ Gateway  │  │  UMRS    │  │  PostgreSQL      │  │
+│  │ (NGINX + │  │  Server  │  │  + pgvector      │  │
+│  │ Sidecar) │  │          │  │                  │  │
+│  └──────────┘  └──────────┘  └──────────────────┘  │
+│  ┌──────────┐                                       │
+│  │  MinIO   │                                       │
+│  └──────────┘                                       │
+└─────────────────────────────────────────────────────┘
+         │
+         │ (Slurm / K8s / Compose)
+         ▼
+┌─────────────────────────────────────────────────────┐
+│  Compute Node(s)                                    │
+│  ┌──────────────────────────────────────────────┐   │
+│  │         Mini-RiVault (per endpoint)          │   │
+│  │  ┌────────┐  ┌─────────┐  ┌──────────────┐  │   │
+│  │  │  vLLM  │  │ LiteLLM │  │ MCP Servers  │  │   │
+│  │  │ :8000  │  │ :11434  │  │              │  │   │
+│  │  └────────┘  └─────────┘  └──────────────┘  │   │
+│  │  Pre-staged models (read-only mount)         │   │
+│  └──────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────┘
+</code></pre>
+<h2 id="site-profiles">Site Profiles</h2>
+<table>
+<thead>
+<tr>
+<th>Profile</th>
+<th>Cluster</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rccs-cloud</code></td>
+<td>RCCS Cloud</td>
+<td>Production HPC with Podman + Slurm</td>
+</tr>
+<tr>
+<td><code>umrs-front</code></td>
+<td>RCCS Frontend</td>
+<td>Dual-cluster bridge (RCCS + AI4S)</td>
+</tr>
+<tr>
+<td><code>hpbd-atom</code></td>
+<td>HPBD ATOM</td>
+<td>HPC cluster with Singularity + Slurm</td>
+</tr>
+<tr>
+<td><code>ai4s</code></td>
+<td>AI4S</td>
+<td>AI4S infrastructure</td>
+</tr>
+<tr>
+<td><code>compose-dev</code></td>
+<td>Local</td>
+<td>Docker Compose development</td>
+</tr>
+<tr>
+<td><code>k8s-cluster</code></td>
+<td>Any K8s</td>
+<td>Kubernetes production</td>
+</tr>
+</tbody>
+</table>
+<h2 id="package-layout">Package Layout</h2>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Install Location</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>r4</code></td>
+<td>User machines</td>
+<td>CLI and SDK</td>
+</tr>
+<tr>
+<td><code>r4-contracts</code></td>
+<td>User and server</td>
+<td>Shared DTOs and validators</td>
+</tr>
+<tr>
+<td><code>umrs</code></td>
+<td>Server only</td>
+<td>Orchestration and data plane</td>
+</tr>
+<tr>
+<td><code>gateway</code></td>
+<td>Server only</td>
+<td>Auth, routing, policy</td>
+</tr>
+<tr>
+<td><code>mcp-servers</code></td>
+<td>Server only</td>
+<td>Platform MCP tools</td>
+</tr>
+</tbody>
+</table>
+<h3 id="server-side-installation">Server-Side Installation</h3>
+<pre><code class="language-bash">python -m pip install -e ./umrs/protocol -e ./r4-contracts -e ./packages/r4-teamengine-spi \
+  -e ./science -e ./r4 -e ./umrs/src
+</code></pre>
+<p>(2026-11-14: <code>umrs/protocol</code> goes first and the first-party siblings are named: umrs-protocol, r4-teamengine-spi and r4-science are on no package index, so pip must never resolve them by name. U2.0, ADR-117 D-2.)</p>
+<h3 id="client-side-installation">Client-Side Installation</h3>
+<pre><code class="language-bash">pip install r4
+# or
+./scripts/setup_r4_client.sh
+</code></pre>
+<h2 id="quick-deployment-paths">Quick Deployment Paths</h2>
+<ul>
+<li><strong>Docker Compose (development):</strong> <a href="docker.html">Chapter 17</a></li>
+<li><strong>HPC with Slurm:</strong> <a href="hpc.html">Chapter 18</a></li>
+<li><strong>Kubernetes:</strong> <a href="kubernetes.html">Chapter 19</a></li>
+<li><strong>Stand-alone (one host, one scientist):</strong> <a href="standalone-manual.html">Chapter 29</a></li>
+</ul>
+<h2 id="environment-configuration">Environment Configuration</h2>
+<p>All configurations are environment-driven. See <a href="../reference/environment.html">Appendix B — Environment Variables</a> for the complete variable reference.</p>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="docker.html">Chapter 17 — Docker/Compose Deployment</a></li>
+<li><a href="users-access.html">Chapter 20 — User &amp; Access Management</a></li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../operations/standalone-manual.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</strong></a>
+      <a class="next" href="../operations/docker.html"><span data-i18n="source.next">Next →</span><strong lang="en">17. Docker/Compose Deployment</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#prerequisites">Prerequisites</a><a class="toc-h3" href="#additional-by-deployment-mode">Additional by Deployment Mode</a><a class="toc-h2" href="#deployment-modes">Deployment Modes</a><a class="toc-h2" href="#component-architecture">Component Architecture</a><a class="toc-h2" href="#site-profiles">Site Profiles</a><a class="toc-h2" href="#package-layout">Package Layout</a><a class="toc-h3" href="#server-side-installation">Server-Side Installation</a><a class="toc-h3" href="#client-side-installation">Client-Side Installation</a><a class="toc-h2" href="#quick-deployment-paths">Quick Deployment Paths</a><a class="toc-h2" href="#environment-configuration">Environment Configuration</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>

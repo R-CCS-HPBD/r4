@@ -337,6 +337,8 @@ EXPECTED_BRIDGE_METHODS = {
     "session.venue_start",
     "session.venue_status",
     "session.venue_stop",
+    "session.venue_pause",
+    "session.venue_resume",
     "session.venue_sync",
     "session.venue_approvals",
     "session.venue_decide",
@@ -739,6 +741,19 @@ def _ts_call_args(text: str) -> list[str]:
 #   wrapper  — the literal first arguments of calls to that local function
 #   expand   — a template literal; the verbs its code paths can build
 #   typed    — the keys of that interface (rpc()'s verbs: RpcResultMap)
+_SHELL2_TASK_VERBS = (
+    "teamup.cancel teamup.pause teamup.resume loops.stop loops.pause loops.resume "
+    "workflow.cancel session.venue_stop session.venue_pause session.venue_resume"
+)
+
+# Lane UX-S6a: the reads of the pages (pages/controller.ts `ask`, `askAll`),
+# sent through `PagesHost.request`, which app.tsx hands `runtime.request`.
+_SHELL2_PAGE_VERBS = (
+    "workflow.list list_skills list_mcp_servers get_knowledge list_models "
+    "list_stoppable_endpoints list_jobs get_resources get_state project_list "
+    "get_status get_event_log workflow_describe"
+)
+
 _TS_VARIABLE_METHOD_SOURCES: dict[tuple[str, str], tuple[str, str, str | None]] = {
     ("src/adapters/companion-chat.ts", "turn.method"): ("union", "method", None),
     ("src/bridge/companion-runtime-bridge.ts", "method"): ("table", "RESOURCE_FEEDS", None),
@@ -746,6 +761,12 @@ _TS_VARIABLE_METHOD_SOURCES: dict[tuple[str, str], tuple[str, str, str | None]] 
     # handleProjectLongOp's ``spec.rpc``; /session pin|unpin; /loops and /loop
     # status|stop|pause|resume (LOOP_CONTROL_VERBS ∪ the /loops sub check).
     ("src/commands/slash.ts", "`session.${verb}`"): ("expand", "session.pin session.unpin", None),
+    # SH-V1 (2026-11-24): venue pause/resume on the console's venue controls.
+    ("src/commands/venue-controls.ts", "`session.venue_${verb}`"): (
+        "expand",
+        "session.venue_pause session.venue_resume",
+        None,
+    ),
     ("src/commands/slash.ts", "`loops.${sub}`"): (
         "expand",
         "loops.status loops.stop loops.pause loops.resume",
@@ -764,6 +785,53 @@ _TS_VARIABLE_METHOD_SOURCES: dict[tuple[str, str], tuple[str, str, str | None]] 
     # /settings rules (ADR-104 D-3): list / remove through the companion.
     ("src/lib/settings-rules.ts", "method"): ("union", "method", None),
     ("src/lib/traces-notice.ts", "verb"): ("union", "verb", None),
+    # shell2 (UI overhaul lane UX-S1, 2026-11-26): WireTap.traced forwards the
+    # verb SessionRuntime.request was given. A literal ``runtime.request("…")``
+    # in any file is scanned as every other ``.request(`` site; the variable
+    # sites that reach it are listed below. (2026-11-27, the join of lanes
+    # UX-S3/S4/S5: was a ``wrapper`` over runtime.ts, which also matched the
+    # task poll's ``request(req.method`` and so could not resolve.)
+    ("src/shell2/state/wire-tap.ts", "method"): (
+        "expand",
+        "inspect_subagent send_message",
+        None,
+    ),
+    # Lane UX-S4: the task poll's reads (tasks/poll.ts FOLDERS).
+    ("src/shell2/state/runtime.ts", "req.method"): (
+        "expand",
+        "teamup.list loops.list teamup.status loops.status workflow.detail",
+        None,
+    ),
+    # Lane UX-S4: a Task verb's RPC (menu/actions.ts TEAMUP_METHODS,
+    # LOOP_METHODS, VENUE_METHODS, workflow.cancel), sent by run-verb.ts
+    # through the side controller's port.
+    ("src/shell2/tasks/run-verb.ts", "method"): (
+        "expand",
+        _SHELL2_TASK_VERBS,
+        None,
+    ),
+    ("src/shell2/tasks/controller.ts", "method"): (
+        "expand",
+        _SHELL2_TASK_VERBS,
+        None,
+    ),
+    # Lane UX-S5: the Sessions controller's host port (sessions/feed.ts,
+    # state/sessions.ts).
+    ("src/shell2/app.tsx", "method"): (
+        "expand",
+        "list_sessions session.rename load_session",
+        None,
+    ),
+    # Wave-4 join (2026-11-27) of lanes UX-S6a/S6b/S6c, whose lane branches
+    # never ran this test (no r4/ file changed): the pages' reads and the
+    # viewers' load plans (viewers/targets.ts `rpcPlan`).
+    ("src/shell2/app.tsx", "m"): ("expand", _SHELL2_PAGE_VERBS, None),
+    ("src/shell2/pages/controller.ts", "method"): ("expand", _SHELL2_PAGE_VERBS, None),
+    ("src/shell2/viewers/controller.ts", "plan.method"): (
+        "expand",
+        "get_session_changes workflow.detail get_job_log citation.open workflow.package",
+        None,
+    ),
     ("src/stores/loops.ts", "method"): ("wrapper", "_request", None),
     ("src/stores/teams.ts", "method"): ("wrapper", "_request", None),
     ("src/stores/umrs-workflow.ts", "method"): ("wrapper", "bridgeRequest", None),

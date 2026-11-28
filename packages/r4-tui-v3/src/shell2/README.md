@@ -1,0 +1,177 @@
+# shell2: the rewritten console shell
+
+Started 2026-11-26 by lane UX-S1 of the console overhaul plan (decision UI-D1: rewrite, as a new entry point in this package). ADR: [119](../../../../docs/adr/119-console-view-contract-and-web-host.md).
+
+**Status: a preview behind a flag.** The classic shell (`src/app.tsx`) is the default and is not changed by this directory. shell2 can chat: it starts the bridge, sends a message, streams the turn and stops it. Its input is the composer of `composer/` (lane UX-S2). It answers an Ask in the dock above the composer (lane UX-S3, `dock/`). Tasks (page, drawer, dock, the child Thread, the verb menu, the task poll) are lane UX-S4's, mounted 2026-11-27. Ctrl+G is one key for both lanes (joined 2026-11-27, see [Who has the keys](#who-has-the-keys)). Ctrl+K opens the Sessions inbox (lane UX-S5, `sessions/`). Slash commands, the palette, the setup overlays and the `?` help page are lane UX-S6c's (`commands/`, `help/`, `keymap/`; 2026-11-27). The pages (Library, Compute, run form, Settings, Models, Projects, `/status`, `/log`; lane UX-S6a, `pages/`) open from the command routes, and the Artifact viewers (file, diff, DAG, log, terminal, citation; lane UX-S6b, `viewers/`) share the Tasks column; the three lanes were joined into one key order on 2026-11-27 (wave 4).
+
+## Start it
+
+```bash
+r4 console --shell next            # or: R4_TUI_SHELL=next r4 console
+bun run start -- --shell next      # from packages/r4-tui-v3
+```
+
+`classic` is the other name and the default. The argument wins over the variable. A name that is not a shell is refused (exit code 2): a typo never starts the classic shell silently. With `R4_TUI_BACKEND=offline` shell2 starts with no bridge, says `offline: no bridge` in the footer and refuses to send.
+
+## How it works
+
+```
+bridge line → WireTap → project() → ops → applyOps → SessionView → renderLines → rows → <text>
+```
+
+| File | Content |
+|---|---|
+| `index.tsx` | `startShell2`: the renderer, the bridge client, the exit path (bridge first, then the terminal) |
+| `app.tsx` | `Shell2App`: the runtime, the clock and spinner timer, the view keys, the composer's host and events |
+| `layout.tsx` | `ShellLayout` (one column: header, Thread, live line, dock, composer, footer; it measures the composer; a drawer or dock column beside the middle rows) |
+| `composer/` | The composer (lane UX-S2): the prompt row, with its own [README](composer/README.md) |
+| `dock/` | The dock (lane UX-S3): the Ask card, its keys, the note and the dock cap, with its own [README](dock/README.md) |
+| `tasks/` | Lane UX-S4, all pure but `controller.ts`: `types.ts` (the seam), `placement.ts`, `window.ts`, `folds.ts`, `list-state.ts` (the list's keys), `panel.ts` (the region as rows), `thread-nav.ts` (child Thread, Ctrl+G), `poll.ts` (the restart rebuild), `side.ts` (one `SideState` and its keys), `side-screen.ts` (the frame with Tasks), `run-verb.ts` (a verb's command to a port), `controller.ts` (the signal and the effects in the app) |
+| `viewers/` | Lane UX-S6b: the Artifact viewers and where they sit, with its own [README](viewers/README.md) |
+| `menu/` | Lane UX-S4: the verb menu (`model.ts`, `render.ts`) and what a verb means as a command (`actions.ts`) |
+| `thread/row-view.tsx`, `thread/styles.ts` | One core `Row` as one `<text>`; style names → theme attributes |
+| `state/runtime.ts` | `SessionRuntime`: one bridge client, one projection, one reducer state; queue, stop, restart, live tokens; the task poll (`pollTasks`) and a child agent's log (`inspectAgent`) |
+| `state/wire-tap.ts` | The bridge client's channel events and promises put back together as wire lines |
+| `state/screen.ts` | `composeScreen`: one frame as rows by region, from the core's `renderLines`; the scroll window; the rows a tall composer takes |
+| `state/dock.ts` | `DockController`: the dock state of the session, its ports (the bridge's answer calls, submit, toast) |
+| `state/nav.ts` | The navigation store: detail, scroll, toasts, restart; pure `applyChord` |
+| `state/composer-seam.ts` | Who owns what at the seam; the types are re-exported from `composer/types.ts` |
+| `state/flag.ts` | `resolveShell`: which shell `cli.tsx` starts |
+| `state/sessions.ts` | `SessionsController` (lane UX-S5): the session list, the inbox page and its keys, switch (`load_session`), rename, the idle screen's recent sessions, the terminal title |
+| `sessions/` | The pure modules of the Sessions lane, with their own [README](sessions/README.md) |
+| `commands/` | Lane UX-S6c: the slash port over the frozen `commands/slash.ts`, its sinks, the navigation routes, the command output, the setup overlays; `controller.ts` is the one object the app mounts. Own [README](commands/README.md) |
+| `help/` | Lane UX-S6c: the `?` help page (the key table of plan 2.7) and the text page it shares with the command output |
+| `keymap/` | Lane UX-S6c: removed-key toasts and the migration of the classic key overrides by action name |
+| `pages/` | Lane UX-S6a: the generic picker, Library, Compute, run workflow, Settings, Models, Projects, `/status`, `/log`; `pages/controller.ts` holds them. Own [README](pages/README.md) |
+
+Every row on screen is a row of `@r4/console-core`'s `renderLines`, so the terminal shows what the core's text goldens show. This directory imports no store, route, layout or component of the classic shell (plan UI-D9); it uses `src/bridge/jsonl-client.ts`, `src/bridge/wire.ts` and `src/themes`.
+
+## Keys in this lane
+
+| Key | Action |
+|---|---|
+| Enter | send; while a turn runs, or while the bridge starts, queue (a dim row above the composer). The queue is sent in order, and it survives a bridge that died: it goes out after the restart |
+| Up on an empty line | take the last queued message back |
+| Esc Esc | stop the running turn |
+| Ctrl+O | detail: open or close every fold (a toast, never a message) |
+| Ctrl+K | the Sessions inbox in place of the Thread: Needs you / Working / Recent. Typing filters; Up/Down, PgUp/PgDn, Home/End select; Enter switches to the session (refused while a turn runs or a message is queued; the composer refuses to send until the switch answers); Ctrl+R renames; F5 refreshes; Esc clears the filter, then closes; Ctrl+C clears the filter or the rename, else twice quits. Ctrl+N and Ctrl+E answer with a toast |
+| PgUp, PgDn | scroll the Thread |
+| Ctrl+C | clear the draft; twice on an empty draft quits. `/quit` and `/exit` quit too |
+| Enter on an empty line while the bridge is down | restart the bridge into the session on screen |
+| Enter with a draft while the bridge is down | restart the bridge and queue the draft: it is sent when the bridge is up |
+| Ctrl+G | the oldest waiting Ask, then the next, then back to the composer |
+
+While an Ask card has the keys (it takes them when it arrives):
+
+| Key | Action |
+|---|---|
+| 1…9 | answer with that option |
+| Up, Down, Enter | move the selection, answer with it |
+| y, a, n | an approval only: once, always, reject |
+| Tab | add a note to the selected option (the note of an approval is sent as the next message) |
+| Esc | `reject? enter confirms`; Esc again goes back. Esc never rejects by itself |
+
+### Tasks (lane UX-S4)
+
+| Key | Action |
+|---|---|
+| Ctrl+T | open Tasks: a page under 120 columns, a drawer of 40 from 120; from 160 the dock of 44 is on screen already (`tasks: auto`) and Ctrl+T gives it the keys. The list has the keys until Esc or Ctrl+T |
+| Up, Down, PgUp, PgDn, Home, End | move the focus bar; the list is windowed, nothing is capped |
+| Enter | a Task: its Thread replaces the session's (breadcrumb in the header, `read-only child · esc back`; a steerable Task reads `steering is not in this preview · esc back` until a steering path exists, so nothing typed there reaches the session's turn); a Needs you row: the asking Task with its card open in the dock |
+| Esc | in the list: clear the filter, then close; in a child Thread: up one level |
+| 1 to 9 | answer the selected row's Ask with that option (an Ask of another session: a toast) |
+| Left, Right | fold and open a subtree; Left on a child goes to its parent |
+| `.` | the verb menu of the focused Task (`stop`, `logs`, `copy id`, …); a letter or a digit runs one, Esc closes it |
+| typing | filters the list (`/ <filter>` in the head; Backspace, Ctrl+U) |
+| Ctrl+G | the list and its menu close and the dock's card has the keys: the card that had them under the list, else the oldest Ask's; no Ask in this session: a toast (naming the session that has one) and the list keeps the keys |
+| Ctrl+C | the composer's, as everywhere: clear the draft, twice on an empty draft quits |
+
+A verb runs as a bridge RPC (team-ups, loops, runs, a steerable venue), a copy (OSC 52), or the Task's Thread (`logs`). Jobs have no bridge RPC for stop and retry and shell2 does not load the classic platform adapter, so they answer with a toast. `open DAG` on a run or a step, and `logs` on a job or a step with a job id, open lane UX-S6b's Artifact viewers ([viewers/README.md](viewers/README.md), 2026-11-27); traces have no viewer yet and keep their toast.
+
+The task poll (`state/runtime.ts` `pollTasks`, every 5 s, the first once the bridge is up) asks `teamup.list` and `loops.list`, then the status of every row that has not ended, and folds the changed Tasks into the session. Its ops are numbered after the projection's last op and the projection counts on from them: otherwise the next wire op would look old to the reducer and be dropped.
+
+### Who has the keys
+
+One order, first match wins (joined 2026-11-27, lanes UX-S3, UX-S4 and UX-S5; wave-4 join of UX-S6a, UX-S6b and UX-S6c the same day):
+
+1. The command layer's setup overlay (lane UX-S6c), while one is open: its own input has every key, Ctrl+K too; Esc is the classic modal sweep.
+2. The command layer's text page (help or command output), while one is open: scroll, Esc closes; Ctrl+T, Ctrl+G, Ctrl+O and Ctrl+P close it and do their job, Ctrl+K closes it and opens Sessions, Ctrl+C closes it and counts on the layer below.
+3. The Sessions page, while it is open; Ctrl+K opens it from every layer below.
+4. A page of lane UX-S6a (`PagesController`), while one is open.
+5. The Tasks verb menu, while it is open.
+6. The Tasks list (Ctrl+T), or else a viewer of lane UX-S6b, while one is open: the viewer wraps the side controller (`viewers.wrap`), so the list opened over a viewer has the keys and Esc gives the viewer back.
+7. The Ask card, while it has the focus (`DockController.hasFocus`).
+8. The composer.
+
+The command layer's free keys sit between 2 and 3: **Ctrl+P** (palette) and **F1** (help) reach every layer from 4 down, and the help page's first section is the keys of what had them (a page, Tasks, the card, the composer). A removed key's toast (`keymap/removed.ts`) and a migrated key override fire only while no page of lane UX-S6a and no viewer has the keys: F5 is their refresh, not the removed Infrastructure key. In the keyboard handler the layer comes first while the Sessions page is closed; a key it used is prevented and stopped, so no later listener (the composer) sees it. *Corrected 2026-11-27 (UX-S6c review): it ran after the Sessions page, so Ctrl+K opened Sessions under a setup overlay and the help page came back when Sessions closed, and F1 never reached the Tasks list.*
+
+Three keys reach every layer. **Ctrl+G** is the dock's: from the composer or a card it is `dock.next` (the oldest Ask, the next, back to the composer); from the list or its menu it closes them and shows the card. A page of lane UX-S6a, a viewer and the help page close on Ctrl+G and then do the same, so the card is never left under a page; the help page over a page closes both. On the Sessions page Ctrl+G closes the page only when an Ask of the session is open (then as from the composer), else the page stays and the toast says so. A Needs you row's Enter opens its card through the dock too (`DockController.open`), so the dock alone says which card has the keys and the core's `ThreadUi.answering` is not used while the dock is mounted. **Ctrl+T** is Tasks from every layer: a page of lane UX-S6a closes first (Ctrl+O likewise), a viewer stays under the list. **Ctrl+C** quits twice on every layer: the Sessions page and a page of lane UX-S6a clear their own filter, rename or field first, the card, the Tasks list and a viewer hand it to the composer model, and the help or output page closes on the first press, which then counts on the layer under it (`commands/controller.ts`, `pageChord`). An Ask does not take the keys by itself while the list, a viewer, a page, a command-layer page or the Sessions page is open (the dock counts them as typing), and the dock knows the child Thread on screen, so only an Ask of that Thread takes them when it arrives.
+
+Slash lines go through the command layer's port (`commands/port.ts`). A navigation verb opens its place and writes no row (`commands/routes.ts`, one table): `/tasks /work /workflows /team /bg /loop` Tasks; `/library /knowledge /catalog` the Library, `/compute /infra` Compute, `/run` the workflow list and `/run <name>[@<version>]` that workflow's run form, `/settings`, `/models`, `/project /projects`, `/status /overview /dashboard`, `/log /logs` their pages (lane UX-S6a, `PagesController.openRoute`); `/workflow graph <id>` the run's DAG viewer (lane UX-S6b, `viewers.openRun`; a bare `/workflow graph` is Tasks); `/sessions`, `/help`, `/palette`, `/quit`. A verb with arguments other than these is a command for the frozen dispatcher (`/project switch x`, `/models list`), and its output is a toast or the output page, never a Thread row (see [commands/README.md](commands/README.md)). A path (`/home/me/data.csv has what columns?`) is not a command and is sent. *2026-11-27, wave-4 join: `/workflows` stays Tasks (the runs, as in the classic shell); lane UX-S6a had it open the Library, whose verb is `/library`.*
+
+Plain mode (lane UX-S7, `--plain`) is not in this order: it is a line printer with its own input (`plain/`), and it refuses every slash line but `/quit`, `/exit`, `/stop` and `/reject`, so no page, viewer or help page opens there. The settings of lane UX-S7 (no colour, ASCII, reduced motion) reach every region of the full-screen shell: the colour through `thread/styles.ts`, which draws every row (pages, viewers and the help page included), and the state glyphs through `settings/active.ts` (wave-4 join: the pages' pickers, the viewers, the failed rows of `/status`, the run form and the command output; `tests/shell2-a11y/join-w4.test.tsx`).
+
+A refused Enter (offline, a command) never empties the composer: the draft stays, and the toast says why.
+
+## The composer seam (lane UX-S2)
+
+`app.tsx` mounts `Composer` of `composer/`; a caller may pass another component of the same props through the `composer` prop (`tests/shell2/app.test.tsx` does).
+
+```tsx
+<Composer host={host} events={events} ports={{ slash }} focused={true} width={columns} showQueued={false} />
+```
+
+The seam has one definition: `composer/types.ts` declares `ComposerProps`, `ComposerHost` and `ComposerEvents`, and `state/composer-seam.ts` re-exports them. Three rules of it matter to the shell:
+
+1. `onSend(text)` and `onQueue(text)` return a boolean: true when the shell took the message (sent or queued), false when it refused it. The composer empties its draft, and notes its history, only on true.
+2. `onEnterEmpty()`: Enter on a draft with no text. The shell restarts a dead bridge on it.
+3. A line that starts with `/` goes to the composer's `SlashPort`, not to `onSend`. The shell passes the command layer's port (lane UX-S6c, `commands/port.ts`; 2026-11-27): completion rows from the frozen catalog once the first `/` is typed, navigation verbs as routes, a path back to `onSend` as prose.
+
+| Who | Owns |
+|---|---|
+| Composer | The draft, the cursor and every key that edits text. Esc Esc while `host.busy()` (`onStop`) and Ctrl+C (clear; twice on an empty draft `onQuit`), with their hints through `onToast`. Its own height. |
+| Shell | The queue and "send or queue": `onSend` and `onQueue` both go to the runtime, which decides and answers accepted or refused. `onTakeBack()` hands the last queued message back. The queued rows (the core's dock rows), hence `showQueued={false}`. |
+| Shell | The view keys. Ctrl+T, Ctrl+G, Ctrl+O, Ctrl+P and F1 arrive as `onGlobalKey(chord)`. While an Ask card has the keys the composer is not focused (`focused={false}`); the shell feeds the keys the card does not use to the composer model it got through `onModel`. PgUp and PgDn it reads from the keyboard itself (`SHELL_KEYS` in `state/nav.ts`); a composer must leave those two alone. Ctrl+K, and every key while the Sessions page is open, the shell reads before the composer and stops there (`preventDefault` + `stopPropagation`); the composer is unfocused while the page is open. Enter is the composer's alone, so no key press is handled twice. |
+| Shell | The row budget. `ShellLayout` measures the composer's box; `composeScreen` takes the rows above one from the Thread, so the frame is always the terminal's height. |
+
+`host.mode()` is the session's mode from the view; `host.readOnly()` is the child Thread's label (lane UX-S4), and `onEscape` goes up one Task level. `onHelp` opens the help page (lane UX-S6c); `onModeCycle` and `onShell` answer with a toast until their lanes land; `onFocusThread` and `onNotice` have nothing to do yet. While the Tasks list or its verb menu has the keys the shell passes `focused={false}` and reads the keyboard itself (`chordOf`).
+
+## What is not here yet
+
+| Missing | Lane |
+|---|---|
+| The note of an approval in its closed row (`(rejected: "use venv")`): the wire's `approval_response` carries no text | projection (r4-console-core) |
+| Answering a plan gate: no bridge call exists; such an Ask is drawn and answered with a toast | not assigned |
+| `. retry · edit · details` of a failed turn: `menu/model.ts` has `turnVerbs`, but `.` on the composer types a dot and the Thread has no focus yet | Thread focus: not assigned |
+| The header's attention summary counts Tasks (`tasks/attention.ts`): the core's default still counts the session, so a polled team-up leaves the header `idle` | decision: changes UX-S1's goldens |
+| `tasks: auto / docked / off` has no store: the app takes it as a prop (default `auto`) | settings lane |
+| Workflow runs after a restart: no bridge RPC lists runs, so the poll knows a run only from a `workflow.detail` reply | bridge change |
+| Two sessions in the Tasks list: the list and Ctrl+G read every session of the reducer state, but the runtime holds one (a Sessions switch is `load_session` on the one bridge) | UX-S5 follow-up |
+| Sessions: a new session (`^N`) and the project switch (`^E`) from the inbox; more than one open session (one runtime per session, `tabs/registry.ts` of the plan): today a switch is `load_session` on the one bridge | UX-S5 follow-up, UX-S6a |
+| Accessibility (UX-S7, landed 2026-11-27: [settings/](settings/README.md), [plain/](plain/README.md)): a saved `mouse: off`; no colour in the composer, the frame background and the command layer's setup overlays (classic components on the theme palette); the classic shell ignores the switches. Plain mode is the line printer: it has no pages, viewers or help page (it refuses those verbs) | UX-S6a, UX-RM |
+| Focus on one block and Enter to expand it (Ctrl+O opens all); `N new ↓` when scrolled up | not assigned: the plan lists them under UX-S1 |
+| Mode cycle (Shift+Tab): the composer reports it (`onModeCycle`); nothing sets the mode yet | not assigned |
+| Viewers: opening an artifact by command (`viewers.openArtifact`; `/workflow graph <id>` is wired since the wave-4 join) | not assigned |
+| Viewers: a traces viewer; opening an artifact block from the Thread (Enter on it); a PTY golden of a viewer (no key path reaches one in the fixture bridge yet: no RPC lists workflow runs, so a run enters Tasks only after a `workflow.detail` read, which `/workflow graph` will make) | after UX-S6c |
+
+## Known limits
+
+- **Wire order.** `project()` wants every line in wire order. The bridge client answers a request through a promise, so a reply reaches the tap one microtask after the client read it, behind events of the same chunk. `state/wire-tap.ts` says why that gives the same state today. An exact tap needs a `wire` event in `src/bridge/jsonl-client.ts`.
+- **The Thread is rendered whole on every frame** and then cut to the screen. The plan asks for a Thread virtualised by turn; `composeScreen` is the place.
+- **A queued message waits for a bridge that does not come back.** When a restart fails, the queue stays in the dock; Up takes its last message back, Enter on an empty line tries the restart again.
+- **The PTY tier runs in CI.** (2026-11-27: this row said it did not; `tests/pty-live/journeys-shell2.test.ts` is in the `tui-pty-live` job's step "pty-live journeys (offline fixture bridge)" of `.github/workflows/ci.yaml`.)
+- **The Sessions row at 80 columns.** A session that asks shows `1 running · 1 needs you · on screen · waiting 3s` at the right, and `justify` never cuts the right side first: at 80 columns the question itself has no room. 120 columns show it.
+- **The terminal title** is written to stdout beside the renderer, as the classic shell does (`src/lib/completion-attention.ts`); not yet checked under tmux.
+- **Clocks are the console's.** The wire has no tool duration, so the PTY goldens mask the digits of every duration.
+
+## Tests
+
+```bash
+bun test tests/shell2                                                   # runtime, tap, screen, nav, flag, app (headless); join-w4.test.tsx: the joined key order
+bun test tests/shell2-tasks                                             # lane UX-S4: the pure modules, and the region mounted (mount.test.tsx)
+bun test tests/shell2-viewers                                           # lane UX-S6b: the viewers, and the workflow-graph journey (journey.test.tsx)
+R4_PTY_LIVE=1 R4_TUI_BACKEND=offline bun test tests/pty-live/journeys-shell2.test.ts           # PTY goldens and journeys, fixture bridge
+R4_PTY_LIVE=1 R4_TUI_BACKEND=offline R4_UPDATE_GOLDENS=1 bun test tests/pty-live/journeys-shell2.test.ts   # rewrite the goldens, then read the diff
+```
+
+A golden that is missing fails the test; only `R4_UPDATE_GOLDENS=1` writes one (`tests/shell2/golden-file.ts`). The PTY goldens are `tests/shell2/golden/pty/{idle,streaming}.{80x24,120x40}.txt` (plan mockups 80-A and 80-B / 120-B), `approval.{80x24,120x40,160x48}.txt` (80-C / 120-C, fixture turn `fx approve`), `tasks.{80x24,120x40,180x50}.txt` (background work: page, drawer, dock), `sessions.{80x24,120x40,180x50}.txt` and `idle-recent.80x24.txt` (lane UX-S5; the fixture bridge lists `R4_PTY_FIXTURE_SESSIONS=3` sessions dated relative to now). The dock journeys read what the console answered from the fixture bridge's wire log (`R4_PTY_FIXTURE_RECORD`); `fx ask` is the fixture turn with one question. The streaming screen uses the fixture turn `fx stream`, whose second tool runs for 20 s so the frame holds still.

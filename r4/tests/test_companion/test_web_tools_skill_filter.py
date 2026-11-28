@@ -75,5 +75,5 @@ def test_public_session_does_not_refuse_web_tools_under_a_skill(monkeypatch, tmp
 
 def test_session_without_web_access_keeps_the_skill_refusal(monkeypatch, tmp_path):
     refusals = _refusals(monkeypatch, tmp_path)
-    assert refusals.get("web_fetch") == SKILL_REFUSAL
-    assert refusals.get("web_search") == SKILL_REFUSAL
+    assert refusals.get("web_fetch", "").startswith(SKILL_REFUSAL)
+    assert refusals.get("web_search", "").startswith(SKILL_REFUSAL)

@@ -202,3 +202,26 @@ def test_close_removes_an_unchanged_worktree_and_keeps_a_changed_one(
     line = controller.close()
     ids = [w.id for w in wt.list_worktrees(repo)]
     assert ("kept" in line, ids, controller.close()) == (True, ["busy-one"], "")
+
+
+@pytest.mark.parametrize("discard", ["false", "0", False])
+def test_exit_discard_false_as_text_keeps_a_changed_worktree(
+    controller, repo: Path, discard
+) -> None:
+    """2026-11-23 hunt: bool("false") is True, so remove force-deleted the work."""
+    from r4.companion.worktree_tools import build_worktree_tools
+
+    tools = {t["name"]: t["execute"] for t in build_worktree_tools()}
+    json.loads(tools["worktree_enter"](name="busy"))
+    edited = Path("a.txt").resolve()
+    edited.write_text("changed\n")
+    left = json.loads(tools["worktree_exit"](action="remove", discard=discard))
+    assert (left["removed"], left["changed"], edited.read_text()) == (False, True, "changed\n")
+
+
+def test_exit_discard_rejects_an_unclear_value(controller, repo: Path) -> None:
+    from r4.companion.worktree_tools import build_worktree_tools
+
+    tools = {t["name"]: t["execute"] for t in build_worktree_tools()}
+    left = json.loads(tools["worktree_exit"](action="remove", discard="maybe"))
+    assert (left["ok"], "discard must be true or false" in left["message"]) == (False, True)

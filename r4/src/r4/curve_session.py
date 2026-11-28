@@ -289,11 +289,9 @@ class CurveSessionManager:
         if config_dir:
             self._config_dir = config_dir
         else:
-            xdg_config = os.environ.get("XDG_CONFIG_HOME")
-            if xdg_config:
-                self._config_dir = Path(xdg_config) / "r4"
-            else:
-                self._config_dir = Path.home() / ".config" / "r4"
+            from .config import _resolve_config_dir
+
+            self._config_dir = _resolve_config_dir()
         self._session_file = self._config_dir / (session_file_name or _SESSION_FILE_NAME)
         self._ttl_seconds = ttl_seconds
         self._cached_session: CurveSession | None = None

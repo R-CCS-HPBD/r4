@@ -68,19 +68,20 @@ remote instead (and set `R4_REPO_URL` / `R4_RELEASE_REPO` for the installer
 and `r4 tui install`).
 
 **umrs remotes (corrected 2026-10-18).** `.gitmodules` names
-`UMRS-org/umrs`, branch `ai4s-platform` (flipped from the fork on
-2026-09-15, see the rollout block of
+`UMRS-org/umrs`, branch `main` (one branch since ADR-117 U5/U6, 2026-11-21;
+`ai4s-platform` is archived at `bd53fb08`; before that see
 [ADR-010](../adr/010-umrs-submodule-branch-policy.md)). In a fresh clone the
 submodule's `origin` therefore *is* UMRS-org. The pre-push hook
 (`scripts/check-umrs-lineage.sh`) looks for a remote named `upstream`, which
 is why the last command above repeats origin's URL under that name.
 
-- **Maintainer layout:** `origin` = the maintainer's fork (push mirror),
-  `upstream` = UMRS-org. umrs commits go to both:
-  `git -C umrs push upstream HEAD:ai4s-platform`, then the same to `origin`.
+- **Maintainer layout:** `origin` = UMRS-org, with the same URL repeated as
+  `upstream` for the lineage hook. Commit on a feature branch and open a PR to
+  `UMRS-org/umrs` `main`; after it merges, pin the parent to the merged `main`
+  commit. The converge fetches that canonical repository and branch directly.
 - **Contributors without push rights on UMRS-org:** fork umrs, push your
   branch to your fork and open a PR against `UMRS-org/umrs`, branch
-  `ai4s-platform`. After it merges, bump the parent pointer to the merged
+  `main`. After it merges, bump the parent pointer to the merged
   commit (or ask the maintainer to). The hook refuses a parent push whose pin
   is not on UMRS-org, and CI fetches the pin from there.
 
@@ -137,6 +138,14 @@ install committed locks exported from it, with `pip install --no-deps`.
   PR `deps/refresh-YYYY-MM`. CI starts when a maintainer pushes to the
   branch; the umrs half comes as a pushed umrs branch or a patch artifact
   with the commands in the PR body.
+- A refresh that moves FastAPI regenerates the agent manifest in the same
+  commit: `python tools/umrs_agent_manifest.py --write` rewrites
+  `contracts/umrs-http/v1/agent-{openapi,tools}.json` and the byte-equal
+  copies in `mcp-servers/src/r4_mcp/contracts/`; `--check` must then pass.
+  The comparator compares descriptions, so a FastAPI version change can
+  drift both copies. *(2026-11-24,
+  decisions-2026-11-24.md §2.4
+  DEC-D66-COMPARE.)*
 - Image smoke test: `bash scripts/deps/image-smoke.sh` builds the server
   image (CPU) and loads the spaCy model in it; `server-image-smoke.yaml`
   runs it on dependency PRs.

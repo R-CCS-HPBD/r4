@@ -1,6 +1,6 @@
 # ADR-085: Agent KG verb contract — ten verbs, the KGL line format, caps and handles, a counted context pack, tool consolidation, a knowledge skill
 
-**Status:** Proposed (2026-10-03)
+**Status:** Accepted (2026-11-24, maintainer delegation; see decisions-2026-11-24.md). Was: Proposed (2026-10-03)
 **Date:** 2026-10-03
 **Relates to:** ADR-027 (D3 "one read verb" — refined into typed verbs over the same facade), ADR-080 (access guard on every graph read), ADR-076 (decision model as an optional context gate), ADR-037 (tool selection — untouched: this is registration and context, not selection), ADR-081…084, gap rows D-28, D-25, D-42, D-57, D-59, **D-60**
 
@@ -267,3 +267,7 @@ confirmed (report §10); the reranker (ADR-083); the alias period length.
 - **D-7's measurement** is realised on SciFact. See ADR-093's eval doc for the agent arm (S5) and the `knowledge_query` tool arms (Phases 3, 7, 11, 13).
 
 *(2026-11-06: partner-demo specifics replaced with neutral wording; the originals are kept in the private r4-private-demo repository (repo-rename plan P5b-3).)*
+
+## Acceptance note (2026-11-24)
+
+Accepted (KN-5), released incrementally: `kg_schema`, `kg_node`, `kg_lineage`, `kg_search` and the tool consolidation first (they need only existing tables; slice KN-S12), typed verbs as their tables land. Verbs are additive routes with `format=kgl|json`, so web, console and VS Code read one versioned surface. `knowledge_query` stays one minor release as an alias of `kg_search`. D-7 decided as written: arm C must beat arm A on mean score and on hallucinations at ≤ +10 % tokens, on the site model through the real R4, after W1 and again after W4; the harness must run on stand-alone with a local model (KN-S14). Reads never write (KN-S1, D-42 pure GET).

@@ -1,6 +1,6 @@
 # ADR-032: Knowledge Package — portability contract
 
-**Status:** Draft (preconditions only)
+**Status:** Accepted (2026-11-24, maintainer delegation; see decisions-2026-11-24.md) as the v1 contract written from the landed code — base preconditions, amendments and addenda 1–8. Was: Draft (preconditions only)
 - **Governing rule (from the review round-trip):** ADR-032 *does not begin
   by defining the package format*. It begins by defining **the conditions
   under which a package is allowed to claim portability**. Schema work is
@@ -108,3 +108,7 @@ Sections for Decision / Consequences / Import-export protocol /
 Validator / Invariant tests are pending on the preconditions above.
 Drafting now would invert the precondition ordering this document
 defines.
+
+## Acceptance note (2026-11-24)
+
+Accepted as the v1 contract (DEC-D41-032). The contract is what the landed code already does: accepted bundle versions 1.0–1.3 with explicit `upgraded_from`/`write_upgrade`, cid-1 identity, snapshot-gated export, destination-scoped node embeddings. Precondition #2 is met for v1 by the honest `provenance_canonical=false` declaration plus the reconciliation snapshot; canonicalizing every row is out of v1 scope. The export (1.2) and chunk-text (1.3) version constants differ on purpose and are documented, not merged. Next: extend the signed round-trip gate to every exported plane and abort with a deterministic diff only on a true collision (same `document_id`, different content); an identical re-import stays an idempotent dedupe (slice S-D41a). Row/table-level redaction stays D-46. The same format is the hosted ↔ self-hosted transfer and the backup/restore path.

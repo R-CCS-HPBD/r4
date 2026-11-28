@@ -32,7 +32,7 @@
     { "name": "health", "owner": "local", "aliases": [], "intercept": "wave", "companionRow": "omit" },
     { "name": "save", "owner": "bare-local-args-forward", "aliases": [], "intercept": "wave", "slashRow": false },
     { "name": "admin", "owner": "local", "aliases": [], "intercept": "owned" },
-    { "name": "rag", "owner": "local", "aliases": [], "intercept": "owned", "forwardVerbs": ["upload", "docs", "documents", "list"] },
+    { "name": "rag", "owner": "local", "aliases": [], "intercept": "owned", "forwardVerbs": ["upload", "docs", "documents", "list", "router"] },
     { "name": "traces", "owner": "local", "aliases": [], "intercept": "owned", "forwardVerbs": ["list", "show", "lineage", "children"], "forwardAs": "trace" },
     { "name": "checkpoint", "owner": "local", "aliases": ["ckpt"], "intercept": "owned", "canon": { "ckpt": "" } },
     { "name": "provenance", "owner": "local", "aliases": [], "intercept": "owned" },
@@ -41,6 +41,7 @@
     { "name": "usage", "owner": "local", "aliases": [], "intercept": "catalog", "ignoresArgs": true },
     { "name": "circles", "owner": "local", "aliases": [], "intercept": "owned" },
     { "name": "files", "owner": "local", "aliases": [], "intercept": "builtin" },
+    { "name": "bucket", "owner": "local", "aliases": [], "intercept": "builtin" },
     { "name": "explain", "owner": "local", "aliases": [], "intercept": "builtin" },
     { "name": "sweep", "owner": "local", "aliases": [], "intercept": "builtin" },
     { "name": "evidence", "owner": "local", "aliases": [], "intercept": "builtin" },
@@ -82,7 +83,7 @@
     { "name": "project", "owner": "local", "aliases": [], "intercept": "wave", "companionRow": "ignore" },
     { "name": "undo", "owner": "local", "aliases": [], "intercept": "builtin", "slashRow": false },
     { "name": "compact", "owner": "local", "aliases": [], "intercept": "builtin", "slashRow": false },
-    { "name": "workflow", "owner": "local", "aliases": [], "intercept": "pane", "slashRow": false, "localVerbs": ["", "on", "off", "list", "ls", "show", "describe", "info", "status", "state", "results", "output", "graph"] },
+    { "name": "workflow", "owner": "local", "aliases": [], "intercept": "pane", "slashRow": false, "localVerbs": ["", "on", "off", "list", "ls", "show", "describe", "info", "status", "state", "results", "output", "graph", "versions", "logs"] },
     { "name": "session", "owner": "local", "aliases": [], "intercept": "managed", "slashRow": false },
     { "name": "graph", "owner": "local", "aliases": [], "intercept": "managed", "slashRow": false }
   ]

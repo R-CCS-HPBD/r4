@@ -7,12 +7,66 @@
  * wire shapes around them are bridge_server's (server.ts).
  */
 
+import { failingTurn, quotaTurn, richTurn, streamingTurn } from "./rich";
+
+/** One tool call of a canned turn: the call's wire id, the registry tool
+ * name, its arguments (sent as the JSON string the model wrote) and the
+ * executor's result text. `approval` is the ask's description when the call
+ * waits for a person first (bridge_server._on_tool_approval). */
+export interface ToolFixture {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  result: string;
+  /** Scripted run time: the pause between the call and its result. */
+  ms?: number;
+  approval?: string;
+  /** The sub-agent this call starts (agent_spawn goes out before its result). */
+  spawn?: AgentFixture;
+}
+
+/** A sub-agent with the lineage its spawn and result events carry
+ * (subagent_sessions.event_data). */
+export interface AgentFixture {
+  agentId: string;
+  /** The spawning (lead) agent's id: the session's root agent. */
+  parentAgentId: string;
+  childSessionId: string;
+  task: string;
+  model: string;
+  result: string;
+  durationMs: number;
+}
+
+/** One model call's usage (client.session_cost TurnCost). */
+export interface UsageFixture {
+  prompt: number;
+  completion: number;
+  usd: number;
+}
+
 export type TurnStep =
   | { wait: number }
   | { chunk: string }
   | { round: true }
   | { thinking: string | null }
-  | { approval: { tool: string; description: string } };
+  | { approval: { tool: string; description: string } }
+  /** The pre-retrieval router's line (thinking event, kind context_pack). */
+  | { context: { n: number; status: string } }
+  /** The per-step tool_selection record (canonical envelope + legacy event). */
+  | { selection: Record<string, unknown> }
+  /** One model call's usage; the next tool start and the turn end report it. */
+  | { usage: UsageFixture }
+  /** tool_call … tool_result (with an approval ask in between when set). */
+  | { tool: ToolFixture }
+  /** tool_call, then the executor raised: an `error` event and an error result. */
+  | { toolError: ToolFixture }
+  /** tool_call, then the permission policy denied it (tool_blocked). */
+  | { blocked: Omit<ToolFixture, "result"> }
+  /** The ask_user tool: a question the turn waits on. */
+  | { ask: { id: string; question: string; options: string[] } }
+  /** A background sub-agent finished (agent_result with its lineage). */
+  | { agentResult: AgentFixture };
 
 /** One `dispatch_slash_command` output line (bridge_server CollectingRenderer). */
 export interface SlashLine {
@@ -21,11 +75,17 @@ export interface SlashLine {
 }
 
 export interface TurnScript {
+  /** What happens before the model's first round starts (retrieval, the
+   * first tool selection): the real order, tool_selection → response_start. */
+  preamble?: TurnStep[];
   steps: TurnStep[];
   reply: string;
   citations?: Array<{ sid: string; artifact_id: string; title: string; kind: string; preview: string }>;
   /** In plan mode, leave the session awaiting plan confirmation (the plan card). */
   plan?: boolean;
+  /** The turn fails after its steps: send_message answers `ok: false` with
+   * this error (bridge_server._bridge_error_response), no reply text. */
+  fail?: { type: string; message: string; hint?: string };
 }
 
 const slowSteps = (): TurnStep[] => {
@@ -35,6 +95,10 @@ const slowSteps = (): TurnStep[] => {
 };
 
 const SCRIPTS: Array<[string, () => TurnScript]> = [
+  ["fx rich", richTurn],
+  ["fx fail", failingTurn],
+  ["fx quota", quotaTurn],
+  ["fx stream", streamingTurn],
   ["fx slow", () => ({ steps: slowSteps(), reply: "SLOW-TURN-DONE" })],
   [
     // A multi-line command (heredoc-style script): the card must keep its
@@ -59,6 +123,15 @@ const SCRIPTS: Array<[string, () => TurnScript]> = [
       // registry's "Run shell command: <cmd>" description.
       steps: [{ approval: { tool: "shell_exec", description: "Run shell command: echo fixture-approval-probe" } }],
       reply: "APPROVAL-TURN-END",
+    }),
+  ],
+  [
+    // One ask_user question with two options (bridge_server._on_ask_user):
+    // the turn waits for the answer, which becomes the tool's result.
+    "fx ask",
+    () => ({
+      steps: [{ ask: { id: "call_fx_ask", question: "Which velocity model?", options: ["1-D ak135", "3-D local"] } }],
+      reply: "ASK-TURN-END",
     }),
   ],
   [

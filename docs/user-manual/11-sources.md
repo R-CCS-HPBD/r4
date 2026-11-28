@@ -436,27 +436,33 @@ r4 chat "Hello" --model gpt-4o
 r4 chat "Hello" --model gemini-2.0-flash
 ```
 
-## Service models are used automatically (2026-11-03)
+## Role-specific service models (2026-11-03; boundary clarified 2026-11-20)
 
-You only choose your chat model. Everything else a prompt needs runs on the
-platform's service models, picked for you, even when your chat model comes
-from your own public endpoint:
+You choose your chat model. Three client-side roles can additionally resolve
+to live `svc-*` platform aliases, even when chat uses your own public endpoint:
 
-- **decisions**: the gates that judge plans and choices;
-- **sub-agents**: delegated sub-tasks, on the platform's fast model;
-- **images** (VS Code): attached images are described by the platform's
-  vision model when your chat model cannot read images;
-- **retrieval and document reading**: embeddings, reranking and OCR run on
-  the platform side.
+- **decision**: plan/choice gates and `decision_evaluate` use `svc-decision`;
+- **fast**: sub-agents without an explicit model use `svc-fast`;
+- **vision**: VS Code describes an attached image with `svc-vision` when the
+  chat model cannot read images.
 
-R4 always tells you which model did the work: sub-agent lines read
-"Delegating to Qwen3.8-27B-NVFP4 (svc-fast, rccs-cloud): …", decision
-questions end with "Read by …", and VS Code says "image described by …".
+Resolution prefers an explicit choice, then a `svc-*` role that the platform
+reports as READY or DEGRADED, then the previous chat-model behavior or a
+feature-off fallback. Liveness comes from `connect-info.default_models`, not
+the aggregate `/v1/models` list. When these paths emit model information,
+sub-agent lines name the delegation, decision output says "Read by …", and
+VS Code names the image-description model.
 
-R4 uses a service only while the platform is serving it. To pin a different
-model for one of these jobs, set `R4_FAST_MODEL` or `R4_DECISION_MODEL` (for
-example `R4_FAST_MODEL=my-small@my-openai`), or in VS Code the
+To override these roles, set `R4_FAST_MODEL` or `R4_DECISION_MODEL` (for
+example `R4_FAST_MODEL=my-small@my-openai`), or use VS Code's
 `r4.visionProxyModel` setting.
+
+Not every server-side model consumer is a service-model (`svc-*`) role. Compaction
+keeps the chat model; research loops do not automatically move to `svc-chat`;
+and ingestion's Docling/GLiNER models run in the separate local
+`umrs-docmodels` service. Retrieval embeddings, reranking and OCR use the
+front's own model configuration, which may name service aliases only when
+those roles are actually served.
 
 ## Several HPC sites in one session (2026-10-24)
 

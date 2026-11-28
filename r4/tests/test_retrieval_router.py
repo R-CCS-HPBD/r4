@@ -202,21 +202,66 @@ def test_auto_mode_retrieves_for_small_models_only():
     assert rr.skip_reason(QUESTION, mode="auto", size_class="small") is None
 
 
+def test_an_auto_skip_is_announced_with_its_reason(monkeypatch):
+    """Auto with a medium model skipped silently (re-verification 2026-11-23)."""
+    monkeypatch.setenv("R4_RAG_ROUTER", "auto")
+    skipped = rr.RouteDecision(message=QUESTION, action="skip", reason="auto: medium model")
+    monkeypatch.setattr(rr, "route_turn_decision", lambda *a, **k: skipped)
+    session = MagicMock()
+    assert rr.route_session_turn(session, QUESTION) == QUESTION
+    session.agent._emit.assert_called_once()
+    kind, line, data = session.agent._emit.call_args.args
+    assert kind is CompanionEventType.THINKING
+    assert line == "Retrieval skipped (auto: medium model)"
+    assert (data["kind"], data["action"]) == ("context_pack", "skip")
+
+
+def test_router_off_announces_no_skip(monkeypatch):
+    monkeypatch.delenv("R4_RAG_ROUTER", raising=False)
+    session = MagicMock()
+    session.metadata = {}
+    rr.route_session_turn(session, QUESTION)
+    assert not [c for c in session.agent._emit.call_args_list if "skipped" in str(c)]
+
+
 def test_no_project_skips():
     router, fake, _ = _router(_three())
     assert _route(router, project_id=None).reason == "no project"
     assert fake.calls == []
 
 
-def test_a_project_with_nothing_to_search_is_not_asked_for_ten_minutes():
+def test_a_project_with_nothing_to_search_is_asked_again_after_a_minute():
+    """Hunt #33 (2026-11-23): the mark lasted 600 s, so documents uploaded
+    right after an empty first question were not searched for ten minutes."""
     now = [0.0]
     router, fake, _ = _router(_result("insufficient", searched=0), clock=lambda: now[0])
     assert _route(router).action == "none"
-    now[0] = 599.0
+    now[0] = 59.0
     assert _route(router).reason == "project had nothing to search"
-    now[0] = 601.0
+    now[0] = 61.0
     assert _route(router).action == "none"
     assert len(fake.calls) == 2
+
+
+def test_switching_the_session_router_forgets_the_empty_project():
+    """Hunt #33: ``/rag router off|on`` asks the project again at once."""
+    router, fake, _ = _router(_result("insufficient", searched=0))
+    _route(router)
+    session = SimpleNamespace(metadata={}, **{rr.SESSION_ROUTER_ATTR: router})
+    rr.set_session_router_mode(session, "on")
+    assert _route(router).reason != "project had nothing to search"
+    assert len(fake.calls) == 2
+
+
+def test_forget_empty_drops_one_project_or_all():
+    router, _, _ = _router(_result("insufficient", searched=0))
+    _route(router, project_id="a")
+    _route(router, project_id="b")
+    router.forget_empty("a")
+    assert _route(router, project_id="a").reason != "project had nothing to search"
+    assert _route(router, project_id="b").reason == "project had nothing to search"
+    router.forget_empty()
+    assert _route(router, project_id="b").reason != "project had nothing to search"
 
 
 # ------------------------------------------------------------- injection ---

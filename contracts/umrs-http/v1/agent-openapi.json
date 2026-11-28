@@ -281,8 +281,24 @@
         "type": "object"
       },
       "JobListResponse": {
-        "description": "Response for job listing.",
+        "description": "Response for job listing.\n\nADR-105 D-6 (S6a) read shaping, additive: ``items`` carries the\n``fields=`` projection (``jobs`` is then empty), ``next_cursor`` the\nposition after this page, ``summary`` the ``summary=true`` aggregates\n(``jobs`` empty, ``total`` = every matching job).",
         "properties": {
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With fields=: the projected rows (job_id plus the asked fields)",
+            "title": "Items"
+          },
           "jobs": {
             "items": {
               "$ref": "#/components/schemas/JobResponse"
@@ -294,9 +310,32 @@
             "title": "Limit",
             "type": "integer"
           },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor= for the next page; null on the last page",
+            "title": "Next Cursor"
+          },
           "offset": {
             "title": "Offset",
             "type": "integer"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present with summary=true"
           },
           "total": {
             "title": "Total",
@@ -310,6 +349,120 @@
           "offset"
         ],
         "title": "JobListResponse",
+        "type": "object"
+      },
+      "JobReceiptResponse": {
+        "description": "A job's results as references (ADR-105 D-10).",
+        "properties": {
+          "a2l_artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptA2LArtifact"
+            },
+            "title": "A2L Artifacts",
+            "type": "array"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptArtifact"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "commit_attempt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptAttempt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "job_type": {
+            "title": "Job Type",
+            "type": "string"
+          },
+          "knowledge_artifact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Artifact Ids",
+            "type": "array"
+          },
+          "knowledge_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptKnowledgeJob"
+            },
+            "title": "Knowledge Jobs",
+            "type": "array"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptOutput"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "workflow_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Name"
+          },
+          "workflow_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Version"
+          }
+        },
+        "required": [
+          "job_id",
+          "job_type",
+          "status",
+          "project_id"
+        ],
+        "title": "JobReceiptResponse",
         "type": "object"
       },
       "JobResponse": {
@@ -622,6 +775,269 @@
         "title": "RAGSource",
         "type": "object"
       },
+      "ReadSummary": {
+        "description": "``summary=true`` aggregates over every row the read's filters match.",
+        "properties": {
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Row count per status",
+            "title": "By Status",
+            "type": "object"
+          },
+          "by_type": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Row count per job type (jobs) or workflow name (executions)",
+            "title": "By Type",
+            "type": "object"
+          },
+          "newest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest creation/submit time (ISO 8601)",
+            "title": "Newest"
+          },
+          "oldest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Earliest creation/submit time (ISO 8601)",
+            "title": "Oldest"
+          },
+          "total": {
+            "description": "Rows matched (all pages)",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "title": "ReadSummary",
+        "type": "object"
+      },
+      "ReceiptA2LArtifact": {
+        "description": "One a2l artifact recorded for the job.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "uri": {
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "uri",
+          "status"
+        ],
+        "title": "ReceiptA2LArtifact",
+        "type": "object"
+      },
+      "ReceiptArtifact": {
+        "description": "One artifact-registry row the job registered.",
+        "properties": {
+          "checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checksum"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "registry_id": {
+            "title": "Registry Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "uri": {
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry_id",
+          "name",
+          "uri"
+        ],
+        "title": "ReceiptArtifact",
+        "type": "object"
+      },
+      "ReceiptAttempt": {
+        "description": "The attempt whose results the job committed.",
+        "properties": {
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "attempt_no": {
+            "title": "Attempt No",
+            "type": "integer"
+          },
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "attempt_no",
+          "status",
+          "backend"
+        ],
+        "title": "ReceiptAttempt",
+        "type": "object"
+      },
+      "ReceiptKnowledgeJob": {
+        "description": "A knowledge ingest or understand job the run chained.",
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "job_type": {
+            "title": "Job Type",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "job_type",
+          "status"
+        ],
+        "title": "ReceiptKnowledgeJob",
+        "type": "object"
+      },
+      "ReceiptOutput": {
+        "description": "One stored output of the commit attempt.",
+        "properties": {
+          "content_hash": {
+            "default": "",
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "ingest": {
+            "default": true,
+            "description": "False: outside the steps' declared ingest selection",
+            "title": "Ingest",
+            "type": "boolean"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "source_ref": {
+            "default": "",
+            "title": "Source Ref",
+            "type": "string"
+          }
+        },
+        "title": "ReceiptOutput",
+        "type": "object"
+      },
+      "ReceiptWarning": {
+        "description": "A section that could not be read, and why.",
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "reason"
+        ],
+        "title": "ReceiptWarning",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -752,6 +1168,30 @@
             "description": "True when this plan was already committed: the payload names that run",
             "title": "Existing Run"
           },
+          "grant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The standing grant the run executes under (ADR-112 wave C)",
+            "title": "Grant Id"
+          },
+          "intent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of the signed intent of a run under your own HPC account (ADR-112)",
+            "title": "Intent Id"
+          },
           "message": {
             "anyOf": [
               {
@@ -785,6 +1225,18 @@
               }
             ],
             "title": "Plan Id"
+          },
+          "run_spec_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of the run spec the server composed under the grant",
+            "title": "Run Spec Id"
           },
           "source_path": {
             "anyOf": [
@@ -1201,6 +1653,59 @@
         "title": "WorkflowExecution",
         "type": "object"
       },
+      "WorkflowExecutionListResponse": {
+        "description": "``GET /umrs/workflows/executions`` (operation ``workflow_executions``).",
+        "properties": {
+          "count": {
+            "description": "Rows in this page (0 with summary=true)",
+            "title": "Count",
+            "type": "integer"
+          },
+          "executions": {
+            "description": "Rows, newest first: execution_id, workflow_name, workflow_version, user_id, status, progress, submitted_at, started_at, finished_at (epoch seconds), error, steps_done, steps_total, durable_job_id; only the fields= names (and execution_id) when fields= is given",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Executions",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor= for the next page; null on the last page",
+            "title": "Next Cursor"
+          },
+          "status": {
+            "description": "'ok'",
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present with summary=true"
+          }
+        },
+        "required": [
+          "status",
+          "count"
+        ],
+        "title": "WorkflowExecutionListResponse",
+        "type": "object"
+      },
       "WorkflowExecutionResponse": {
         "additionalProperties": true,
         "description": "Execution status and cancel (``workflow_status``, ``workflow_cancel``).",
@@ -1412,6 +1917,18 @@
             "title": "Gpu Steps",
             "type": "integer"
           },
+          "grant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one standing grant of yours that covers this run (ADR-112 wave C), else null; a grant is not a per-run approval: plan and commit still apply",
+            "title": "Grant Id"
+          },
           "lane": {
             "description": "The run's lane (the uploaded-code lane when any)",
             "title": "Lane",
@@ -1450,6 +1967,12 @@
           "require_plan": {
             "description": "Whether the project refuses direct triggers",
             "title": "Require Plan",
+            "type": "boolean"
+          },
+          "requires_intent": {
+            "default": false,
+            "description": "The run executes under your own HPC account (ADR-112): it starts only from a signed intent (r4 workflow trigger --site), never from a commit",
+            "title": "Requires Intent",
             "type": "boolean"
           },
           "signed": {
@@ -1827,6 +2350,30 @@
             ],
             "title": "Execution Id"
           },
+          "grant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The standing grant the run executes under (ADR-112 wave C)",
+            "title": "Grant Id"
+          },
+          "intent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of the signed intent of a run under your own HPC account (ADR-112)",
+            "title": "Intent Id"
+          },
           "message": {
             "anyOf": [
               {
@@ -1849,6 +2396,18 @@
               }
             ],
             "title": "Params"
+          },
+          "run_spec_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of the run spec the server composed under the grant",
+            "title": "Run Spec Id"
           },
           "source_path": {
             "anyOf": [
@@ -1971,14 +2530,14 @@
     "version": "0.3.0",
     "x-generated-with": {
       "fastapi": "0.138.0",
-      "pydantic": "2.13.4"
+      "pydantic": "2.14.2"
     }
   },
   "openapi": "3.1.0",
   "paths": {
     "/umrs/jobs": {
       "get": {
-        "description": "List jobs with optional filters by project, status, and type.",
+        "description": "List jobs with optional filters by project, status, and type, newest first. Read shaping (ADR-105 D-6): `fields=` returns only those columns in `items`; `next_cursor` is passed back as `cursor=` for the next page; `summary=true` returns counts by status and type instead of rows.",
         "operationId": "job_list",
         "parameters": [
           {
@@ -2060,6 +2619,54 @@
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page (not with offset)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "next_cursor of the previous page (not with offset)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Comma-separated columns to return (job_id always kept)",
+            "in": "query",
+            "name": "fields",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated columns to return (job_id always kept)",
+              "title": "Fields"
+            }
+          },
+          {
+            "description": "Counts by status and type instead of rows",
+            "in": "query",
+            "name": "summary",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Counts by status and type instead of rows",
+              "title": "Summary",
+              "type": "boolean"
             }
           }
         ],
@@ -2301,6 +2908,49 @@
           }
         },
         "summary": "Cancel a job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/umrs/jobs/{job_id}/receipt": {
+      "get": {
+        "description": "ADR-105 D-10: the job, its commit attempt's stored outputs (and whether each is ingested), its artifact-registry and a2l rows, and the knowledge ingest and understand jobs it chained, joined at read time. References only (ids, URIs, hashes), never content; a section that cannot be read is named in warnings. Another user's job answers 404 like an unknown id.",
+        "operationId": "job_receipt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobReceiptResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A job's results as references",
         "tags": [
           "jobs"
         ]
@@ -2579,6 +3229,120 @@
           }
         },
         "summary": "List Workflows",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/umrs/workflows/executions": {
+      "get": {
+        "description": "The caller's workflow executions since this UMRS started, newest first (admins: every owner, or one with user_id). Read shaping (ADR-105 D-6): `fields=` returns only those keys; `next_cursor` is passed back as `cursor=`; `summary=true` returns counts by status and workflow instead of rows.",
+        "operationId": "workflow_executions",
+        "parameters": [
+          {
+            "description": "submitted|running|succeeded|failed|cancelled",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "submitted|running|succeeded|failed|cancelled",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Max rows",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Max rows",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "next_cursor of the previous page",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Comma-separated keys to return (execution_id always kept)",
+            "in": "query",
+            "name": "fields",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated keys to return (execution_id always kept)",
+              "title": "Fields"
+            }
+          },
+          {
+            "description": "Counts instead of rows",
+            "in": "query",
+            "name": "summary",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Counts instead of rows",
+              "title": "Summary",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowExecutionListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List workflow executions",
         "tags": [
           "workflows"
         ]
@@ -2882,7 +3646,7 @@
     },
     "/umrs/workflows/{workflow_name}/trigger": {
       "post": {
-        "description": "Start a run. Refused (typed 403 ``workflows.plan_required``) when the\nproject requires plan -> commit (ADR-105 D-4); a work level's request\nneeds its scope's ``workflow:<name>`` grant (ADR-108 D-3).\n# auth: verified",
+        "description": "Start a run. Refused (typed 403 ``workflows.plan_required``) when the\nproject requires plan -> commit (ADR-105 D-4); a work level's request\nneeds its scope's ``workflow:<name>`` grant (ADR-108 D-3). A trigger that\ncarries a signed intent (ADR-112 B2) is not refused ``plan_required``:\nthe person's signature over the exact run is the explicit approval a\nplan asks for, and the dispatch admits the intent or refuses it (plan\n\u00a75 B2.0 \u00a710.3, fixer amendment 2026-11-08; a plan cannot carry one).\n# auth: verified",
         "operationId": "workflow_run",
         "parameters": [
           {

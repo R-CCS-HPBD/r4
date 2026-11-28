@@ -94,7 +94,7 @@ services:
     # podman VM never returns; repo-rename plan P4). standalone.sh pulls it
     # before compose runs. STANDALONE_BUILD=1 builds it from this checkout
     # instead (compose.build.yaml); UMRS_IMAGE overrides both.
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:70332826aa110b284d44f795e520cd5ef79dfe2689563b1e4b650a41ffe0d04d}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:257766764b1f51b1f9d31c1657dec58ab9459cd49a35a52b4f78586f70c63b52}
     networks: [standalone-net, standalone-models, standalone-docmodels]
     depends_on:
       postgres: {condition: service_healthy}
@@ -111,7 +111,15 @@ services:
       - "127.0.0.1:5556-5563:5556-5563"  # ZeroMQ data range (source.py:223-224)
     environment:
       PYTHONUNBUFFERED: "1"
+      # No __pycache__ in the immutable workflow version dirs (tutorial dry
+      # run 2026-11-23, when the dev profile still ran uploaded steps
+      # in-process; UMRS also skips caches in the version digest now).
+      PYTHONDONTWRITEBYTECODE: "1"
       UMRS_SITE_CONFIG: /etc/umrs/site.yaml
+      # U3 S6e: UMRS packages no institutional provider host; this stack
+      # declares RIKEN's Rikyu as before. Set the variable to replace it ("" =
+      # none) before ./r4-local up.
+      UMRS_INSTITUTIONAL_PROVIDER_HOSTS: ${UMRS_INSTITUTIONAL_PROVIDER_HOSTS-api.rikyu.r-ccs.riken.jp}
       DB_HOST: postgres
       DB_USER: ${POSTGRES_USER:?}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -179,6 +187,29 @@ services:
       # Step settings come from the profile (env/profile.<name>.env). An env
       # file only interpolates ${...}; unmapped, a profile value never arrives.
       UMRS_STEP_EXECUTOR: ${UMRS_STEP_EXECUTOR:-podman}
+      # Uploaded step code: the staged podman lane (ADR-091, slice S-D64-3).
+      # site.yaml opts in (step_executor.uploaded_code_lane: podman, both
+      # profiles); each step is a sibling container the HOST's rootless
+      # podman runs: no network, no capability, no credential, files only.
+      # standalone.sh exports the four STANDALONE_STEP_* / socket values
+      # (lib/steplane.sh); the defaults below are inert placeholders for a
+      # bare `compose config`. The podman CLI in this image talks to the
+      # socket mounted below (CONTAINER_HOST implies --remote).
+      CONTAINER_HOST: unix:///run/podman/podman.sock
+      # The per-step workdir parent: an IDENTICAL host/container path
+      # (mounted below), because the sibling's `-v <workdir>/in:...` is
+      # resolved by the podman host, not by this container (ADR-090 D-7,
+      # DEC-064-WD).
+      UMRS_STEP_WORKDIR: ${STANDALONE_STEP_ROOT:-/var/tmp/r4-standalone-steps}
+      # This container is root in its own user namespace, but its files
+      # belong to the host user that runs rootless podman; the step must run
+      # as that uid under --userns=keep-id (umrs UMRS_STEP_USER, S-D64-3).
+      UMRS_STEP_USER: ${STANDALONE_STEP_USER:-}
+      # The platform step image (UMRS_STEP_IMAGE) is NOT mapped here:
+      # compose.steplane-image.yaml maps it on P1 only. On P2 site.hpc.yaml
+      # names the cluster's step image, and any value here, even an empty
+      # one, would replace it (UMRS reads a site value only where the
+      # environment does not set it).
       # Knowledge text embedder. Empty = the e5-base-v2 the image bundles
       # (knowledge/text_embedder.py); a model staged with `embedder pull`
       # is /models/<dir>.
@@ -313,6 +344,18 @@ services:
       - ./conf_umrs.json:/etc/umrs/conf_umrs.json:ro,z
       - ./s3cfg:/etc/umrs/s3cfg:ro,z
       - ./user_files:/etc/umrs/user_files:ro,z
+      # The staged step lane (S-D64-3): the host's ROOTLESS podman socket
+      # (standalone.sh: `podman info` RemoteSocket.Path; /dev/null on Docker,
+      # where the lane is off, compose.docker.yaml) and the identical-path
+      # step root. Whoever holds this socket can start containers as the
+      # host user: this service already runs the platform for that user, and
+      # it hands steps none of it (ADR-091 D-1).
+      - ${STANDALONE_PODMAN_SOCKET:-/dev/null}:/run/podman/podman.sock
+      - ${STANDALONE_STEP_ROOT:-/var/tmp/r4-standalone-steps}:${STANDALONE_STEP_ROOT:-/var/tmp/r4-standalone-steps}:z
+    # SELinux: a container_t process may not connect to the user's podman
+    # socket (EACCES, measured 2026-11-27 on an enforcing host); the label is
+    # lifted for this service only. No effect where SELinux is off.
+    security_opt: ["label=disable"]
     mem_limit: 6g
     cpus: 4
     healthcheck:
@@ -335,7 +378,7 @@ services:
     # healthcheck is liveness (/livez): a service whose models do not load
     # answers 503 at /readyz and umrs falls back, but `up --wait` does not
     # fail on it. Profile docmodels (see the header).
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:70332826aa110b284d44f795e520cd5ef79dfe2689563b1e4b650a41ffe0d04d}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:257766764b1f51b1f9d31c1657dec58ab9459cd49a35a52b4f78586f70c63b52}
     command: ["python", "-m", "umrs.knowledge.docmodels_server"]
     profiles: [docmodels]
     user: "65534:65534"
@@ -382,7 +425,7 @@ services:
     # image, config and stores as umrs; reads the endpoint registry, never
     # writes it (rag_service.main sets UMRS_REGISTRY_READ_ONLY).
     <<: *restart
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:70332826aa110b284d44f795e520cd5ef79dfe2689563b1e4b650a41ffe0d04d}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:257766764b1f51b1f9d31c1657dec58ab9459cd49a35a52b4f78586f70c63b52}
     pull_policy: missing
     command: ["python", "-m", "umrs.api.rag_service"]
     networks: [standalone-net]
@@ -486,6 +529,18 @@ services:
       # "umrs": "unreachable" and the r4 client refuses to chat.
       UMRS_BASE_URL: http://umrs:8082
       PRESIGNED_TTL_SECONDS: "3600"
+      # ADR-097 live membership (decisions-2026-11-24 DEC-A115-ORDER): the
+      # request's project is checked against the caller's live UMRS
+      # memberships, so a removed member loses access within the cache TTL
+      # (30 s) instead of at token expiry. ADR-115 media routes require
+      # live/enforce and refuse with media.membership_mode_required otherwise.
+      GATEWAY_PROJECT_MEMBERSHIP: live
+      # MB-ORIGIN (ADR-115 D-10): a cookie-only POST/PUT/PATCH/DELETE must
+      # come from one of these origins (the console at the published
+      # 127.0.0.1:8080). Reaching the stack another way (an SSH tunnel on a
+      # different local port, a reverse proxy) needs that origin here, e.g.
+      # GATEWAY_ALLOWED_ORIGINS=http://localhost:9080 in env/local.env.
+      GATEWAY_ALLOWED_ORIGINS: ${GATEWAY_ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
     mem_limit: 512m
     cpus: 2
     healthcheck:

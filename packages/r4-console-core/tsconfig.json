@@ -1,0 +1,19 @@
+{
+  "//": "src is framework-free: no DOM lib and no ambient types, so a `Bun`, `process`, `document` or node import fails the type check. tests/view/purity.test.ts bans the imports by name, and the ways around this file: reference directives, ambient declares, ts-ignore comments, globalThis outside two named files.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedIndexedAccess": false,
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules"]
+}

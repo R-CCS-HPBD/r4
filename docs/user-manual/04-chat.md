@@ -21,42 +21,32 @@ r4 chat "Summarize this code" --system "You are a code reviewer"
 r4 chat "Write a haiku" --temperature 0.9 --max-tokens 100
 ```
 
-## Interactive Chat
+## Interactive Console v3
 
-```bash
-# Start interactive session (launches JS companion TUI)
-r4 chat -i
-
-# Or equivalently
-r4 chat --interactive
-```
-
-In interactive mode, type your messages and press Enter. Type `exit` or `Ctrl-D` to quit.
-
-## Companion TUI
-
-The companion is a JS (Ink) interactive assistant with tool use and session management.
+The companion's primary interactive surface is Console v3, with tool use and session management. The former JavaScript (Ink) TUI was removed.
 
 ### Launch
 
 ```bash
-r4
+r4 tui install   # once per machine or client update
+r4 console
+
+# Equivalent companion entry point
 r4 companion
-r4 chat --companion
-r4 chat -i              # interactive mode (same JS TUI)
 ```
 
-**Requirements:** Node.js ≥ 18; JS bundle at `r4/companion-tui-js/dist/`.
+The installed Console v3 binary does not require Node.js. If Console v3 is unavailable, R4 can fall back to its simpler Rich REPL (`--legacy-tui` forces this fallback).
+
+Inside Console v3, type `/help` to inspect commands. Use `/models` to select a model, `/mode` to change interaction mode, `/trust` to adjust tool approval, and `/quit` (or Ctrl+Q twice) to exit. Plain `exit` is a prompt, not an exit command.
 
 ### One-Shot Mode
 
 ```bash
-# Run a single prompt and exit
+# Run a single prompt and exit without opening the console
 r4 -p "Summarize this project"
-
-# With auto-approved tool calls
-r4 -p "Find all Python files" --yolo
 ```
+
+The Console v3 launch path does not consume root `--mode`, `--allow-all-tools`/`--yolo`, `--fs-root`, `--secure`, or interactive `--model` flags. Configure these concerns inside the session. The headless launcher does not consume the tool/filesystem/security flags either.
 
 ### Interaction Modes
 
@@ -66,13 +56,7 @@ r4 -p "Find all Python files" --yolo
 | `plan` | Planning and reasoning | Complex multi-step tasks |
 | `autopilot` | Auto-execute tool calls | Automated workflows |
 
-```bash
-r4 --mode chat
-r4 --mode plan
-r4 --mode autopilot
-```
-
-Switch modes during a session with the `/mode` slash command.
+Switch modes during a session with `/mode chat`, `/mode plan`, `/mode autopilot`, or Shift+Tab while the draft is empty.
 
 ### Slash Commands
 
@@ -105,33 +89,18 @@ Dozens more live in the shared registry — research (`/research`, `/project`,
 (`/agent`, `/team`, `/search`), and utility commands.
 See [15. TUI Reference](15-tui-reference.md) for the full table.
 
-### Root-Level Flags
+### Console Controls
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `-p / --prompt TEXT` | — | One-shot prompt and exit |
-| `-m / --model NAME` | profile default | Override model |
-| `--mode chat\|plan\|autopilot` | `chat` | Interaction mode |
-| `--allow-all-tools / --yolo` | off | Auto-approve tool calls |
-| `--fs-root [PATH]` | — | Enable local filesystem tools |
-| `--secure` | off | Content scan and per-file consent |
+| Control | Purpose |
+|---------|---------|
+| `-p / --prompt TEXT` (root CLI) | One-shot prompt and exit; does not open Console v3 |
+| `/models` | Show or switch the active model |
+| `/mode <mode>` | Select `chat`, `plan`, or `autopilot` |
+| `/trust` | Select autopilot and its audited approval behavior |
+| `/tools` | Inspect tools available to this session |
+| `/sandbox` | Inspect or change the local tool sandbox |
 
-### Filesystem Tools
-
-Enable the companion to read and navigate local files:
-
-```bash
-r4 --fs-root .                # Current directory
-r4 --fs-root /path/to/data    # Specific directory
-```
-
-### Secure Mode
-
-Pre-send content scanning and per-file attachment consent:
-
-```bash
-r4 --secure
-```
+Console v3 tool availability and approvals still obey project policy, sandbox restrictions and server-side gates. Do not infer access from an unused root flag.
 
 ## Session Management
 

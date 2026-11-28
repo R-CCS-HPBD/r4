@@ -69,8 +69,8 @@ def nginx_image():
         subprocess.run([runtime, "image", "rm", "-f", image_tag], cwd=REPO_ROOT, check=False)
 
 
-def _upstream_env(umrs_port: int) -> list[str]:
-    """`-e` pairs for the upstreams; only UMRS_PORT varies between fixtures."""
+def _upstream_env(umrs_port: int, extra: dict[str, str] | None = None) -> list[str]:
+    """`-e` pairs for the upstreams; UMRS_PORT (and ``extra``) vary per fixture."""
     env = {
         "LITELLM_HOST": "127.0.0.1",
         "LITELLM_PORT": "11434",
@@ -80,12 +80,17 @@ def _upstream_env(umrs_port: int) -> list[str]:
         "A2L_PORT": "8002",
         "SIDECAR_HOST": "127.0.0.1",
         "SIDECAR_PORT": "8081",
+        **(extra or {}),
     }
     return [arg for key, value in env.items() for arg in ("-e", f"{key}={value}")]
 
 
 def _gateway_container(
-    image: tuple[str, str], suffix: str, umrs_port: int, app_conf: Path | None = None
+    image: tuple[str, str],
+    suffix: str,
+    umrs_port: int,
+    app_conf: Path | None = None,
+    extra_env: dict[str, str] | None = None,
 ):
     """Run the gateway image; yield (runtime, container name, service URL).
 
@@ -97,7 +102,7 @@ def _gateway_container(
     host_port = _free_port()
     subprocess.run(
         [runtime, "create", "--name", container_name, "-p", f"127.0.0.1:{host_port}:8080"]
-        + _upstream_env(umrs_port)
+        + _upstream_env(umrs_port, extra_env)
         + [image_tag],
         cwd=REPO_ROOT,
         check=True,
@@ -156,6 +161,28 @@ def nginx_container_badge_stub(nginx_image, tmp_path_factory):
     conf = tmp_path_factory.mktemp("badge-stub") / "badge-stub.conf"
     conf.write_text(_BADGE_STUB_CONF)
     yield from _gateway_container(nginx_image, "badge-stub", 8080, conf)
+
+
+# A stub of umrs-infer's workstation route, served by the gateway itself
+# (UMRS_INFER = its own :8080): it echoes the URI and the headers that
+# reached "umrs-infer", so the relay's rewrite and header blanking show.
+_INFER_STUB_CONF = """
+location /w/ {
+    default_type application/json;
+    return 200 '{"uri":"$request_uri","xff":"$http_x_forwarded_for",\
+"rip":"$http_x_real_ip","uid":"$http_x_user_id","hmac":"$http_x_verified_hmac",\
+"cookie":"$http_cookie","auth":"$http_authorization"}';
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def nginx_container_infer_stub(nginx_image, tmp_path_factory):
+    """UMRS_INFER upstream = the gateway's own :8080 with /w/ stubbed."""
+    conf = tmp_path_factory.mktemp("infer-stub") / "infer-stub.conf"
+    conf.write_text(_INFER_STUB_CONF)
+    extra = {"UMRS_INFER_HOST": "127.0.0.1", "UMRS_INFER_PORT": "8080"}
+    yield from _gateway_container(nginx_image, "infer-stub", 8082, conf, extra)
 
 
 def _wait_for_health(service_url: str) -> None:
@@ -232,6 +259,74 @@ def test_health_backend_fails_closed_when_umrs_is_down(nginx_container):
     assert response.status_code == 503
     assert response.json()["status"] == "unavailable"
     assert response.json()["service"] == "backend"
+
+
+@pytest.mark.integration
+@pytest.mark.e2e
+def test_infer_relay_without_umrs_infer_is_a_typed_503(nginx_container):
+    """S-D37-3: no UMRS_INFER_HOST/PORT set (a graph without umrs-infer):
+    nginx still starts and /gw/infer/ answers a typed 503, never another
+    route; lease minting stays behind auth_request (sidecar down: no 200)."""
+    _, _, service_url = nginx_container
+
+    relay = httpx.post(
+        f"{service_url}/gw/infer/ws-x/v1/chat/completions",
+        json={"model": "m"},
+        headers={"authorization": "Bearer not-a-lease"},
+        timeout=10,
+    )
+    assert relay.status_code == 503
+    assert relay.json() == {"error": "infer_relay_unavailable"}
+    minting = httpx.post(f"{service_url}/gw/infer/leases", json={}, timeout=10)
+    assert minting.status_code != 200
+
+
+@pytest.mark.integration
+@pytest.mark.e2e
+def test_infer_relay_lands_on_w_and_carries_no_caller_identity(nginx_container_infer_stub):
+    """S-D37-3: the relay rewrites to umrs-infer's /w/ and blanks the
+    forwarding chain, identity claims and cookies; only the lease token
+    (Authorization) rides on, for umrs-infer to check and strip."""
+    _, _, service_url = nginx_container_infer_stub
+
+    response = httpx.post(
+        f"{service_url}/gw/infer/ws-1/v1/chat/completions?x=1",
+        json={},
+        headers={
+            "authorization": "Bearer lease-token",
+            "x-forwarded-for": "198.51.100.7",
+            "x-real-ip": "198.51.100.7",
+            "x-user-id": "mallory",
+            "x-verified-hmac": "forged",
+            "cookie": "session=1",
+        },
+        timeout=10,
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "uri": "/w/ws-1/v1/chat/completions?x=1",
+        "xff": "",
+        "rip": "",
+        "uid": "",
+        "hmac": "",
+        "cookie": "",
+        "auth": "Bearer lease-token",
+    }
+
+
+@pytest.mark.integration
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "path", ["/gw/infer/x/..%2F..%2Fs%2Fy", "/gw/infer/x/%2e%2e/%2e%2e/s/y", "/gw/infer/../s/y"]
+)
+def test_infer_relay_traversal_never_leaves_w(nginx_container_infer_stub, path):
+    """Adversarial review (S-D37-3): an encoded or dotted path either stays
+    under /w/ upstream or never reaches the relay at all."""
+    _, _, service_url = nginx_container_infer_stub
+
+    response = httpx.get(f"{service_url}{path}", timeout=10)
+    if response.status_code == 200:
+        assert response.json()["uri"].startswith("/w/")
 
 
 @pytest.mark.integration

@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="R4 Platform — Admin Guide · R4 + UMRS documentation manual"><title>R4 Platform — Admin Guide · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" aria-current="page" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">R4 Platform — Admin Guide</span></nav><div class="source-note source-note--dated"><a href="../../docs/admin/admin-guide.md"><span data-i18n="source.original">Original source</span>: docs/admin/admin-guide.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>R4 Platform — Admin Guide</h1><blockquote>
+<p><strong>Audience:</strong> Operators, administrators
+<strong>Status:</strong> Current as of 2026-06-07</p>
+</blockquote>
+<p>This guide covers installation, configuration, deployment, and administration
+of R4 platform deployments.</p>
+<hr />
+<h2 id="table-of-contents">Table of Contents</h2>
+<ol>
+<li><a href="#architecture-overview">Architecture Overview</a></li>
+<li><a href="#deployment-modes">Deployment Modes</a></li>
+<li><a href="#prerequisites">Prerequisites</a></li>
+<li><a href="#installation">Installation</a></li>
+<li><a href="#configuration">Configuration</a></li>
+<li><a href="#authentication-setup">Authentication Setup</a></li>
+<li><a href="#user-management">User Management</a></li>
+<li><a href="#model-management">Model Management</a></li>
+<li><a href="#monitoring--operations">Monitoring &amp; Operations</a></li>
+<li><a href="#backup--recovery">Backup &amp; Recovery</a></li>
+<li><a href="#security-hardening">Security Hardening</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+</ol>
+<hr />
+<h2 id="architecture-overview">Architecture Overview</h2>
+<pre><code>External Users → Gateway (NGINX + Auth Sidecar) → UMRS → Mini-RiVault
+                                                           (per-job container)
+                                                              ├── vLLM
+                                                              ├── LiteLLM
+                                                              ├── RAG
+                                                              └── MCP Servers
+</code></pre>
+<p>Components:</p>
+<ul>
+<li><strong>Gateway</strong>: NGINX reverse proxy + Auth sidecar (JWT validation, rate limiting, audit)</li>
+<li><strong>UMRS</strong>: Orchestration service (job lifecycle, endpoint management, RAG, model registry)</li>
+<li><strong>Mini-RiVault</strong>: Per-job container with vLLM, LiteLLM, RAG engine, MCP servers</li>
+<li><strong>PostgreSQL</strong>: Durable state (jobs, models, users, audit logs, context storage)</li>
+<li><strong>MinIO/S3</strong>: Object storage (files, model weights, RAG indexes)</li>
+</ul>
+<p>For detailed architecture, see <a href="../../docs/architecture/design/architecture.md">Design: Architecture</a>.</p>
+<hr />
+<h2 id="deployment-modes">Deployment Modes</h2>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Scheduler</th>
+<th>Runtime</th>
+<th>Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>HPC (Slurm)</strong></td>
+<td>Slurm</td>
+<td>Singularity/Apptainer</td>
+<td>Production HPC clusters</td>
+</tr>
+<tr>
+<td><strong>Kubernetes</strong></td>
+<td>K8s</td>
+<td>K8s Pods</td>
+<td>Cloud/server deployments</td>
+</tr>
+<tr>
+<td><strong>Docker Compose</strong></td>
+<td>Compose</td>
+<td>Docker</td>
+<td>Development and testing</td>
+</tr>
+</tbody>
+</table>
+<h3 id="deployment-profiles">Deployment Profiles</h3>
+<p>Pre-configured deployment profiles in <code>deploy/ansible/</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Profile</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>umrs-front</code></td>
+<td>Dual-cluster gateway (RCCS Cloud + AI4S)</td>
+</tr>
+<tr>
+<td><code>rccs-cloud</code></td>
+<td>Single-cluster RCCS Cloud deployment</td>
+</tr>
+<tr>
+<td><code>atom-k8s</code></td>
+<td>Kubernetes-based deployment</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="prerequisites">Prerequisites</h2>
+<h3 id="all-deployments">All Deployments</h3>
+<ul>
+<li>Python 3.10+</li>
+<li>PostgreSQL 14+ with pgvector extension</li>
+<li>MinIO or S3-compatible object storage</li>
+<li>Container runtime (Singularity/Podman/Docker)</li>
+</ul>
+<h3 id="hpc-slurm-deployments">HPC (Slurm) Deployments</h3>
+<ul>
+<li>Slurm cluster with GPU partition</li>
+<li>Singularity/Apptainer on all compute nodes</li>
+<li>Shared filesystem for model weights</li>
+<li>SSH access to compute nodes</li>
+</ul>
+<h3 id="kubernetes-deployments">Kubernetes Deployments</h3>
+<ul>
+<li>Kubernetes 1.25+</li>
+<li>Helm 3+</li>
+<li>GPU operator (NVIDIA)</li>
+<li>PersistentVolume for model storage</li>
+</ul>
+<hr />
+<h2 id="installation">Installation</h2>
+<h3 id="ansible-deployment-recommended">Ansible Deployment (Recommended)</h3>
+<p>All production deployments use Ansible. <strong>Never use ad-hoc SSH.</strong></p>
+<pre><code class="language-bash">cd deploy/ansible
+
+# Full deployment
+./bootstrap.sh --profile umrs-front
+
+# Dry run first
+./bootstrap.sh --profile umrs-front --check --diff
+
+# Specific cluster only
+./bootstrap.sh --profile umrs-front -e 'umrs_front_clusters=[&quot;rccs&quot;]'
+
+# Teardown
+./bootstrap.sh --profile umrs-front --teardown
+</code></pre>
+<p>For detailed deployment instructions:</p>
+<ul>
+<li><a href="hpc.html">User Manual: HPC Deployment</a></li>
+<li><a href="kubernetes.html">User Manual: K8s Deployment</a></li>
+<li><a href="docker.html">User Manual: Docker Deployment</a></li>
+<li><a href="../../docs/admin/deployment/STANDALONE_UMRS_DEPLOYMENT_GUIDE.md">Standalone UMRS Deployment Guide</a></li>
+</ul>
+<h3 id="code-sync-before-deployment">Code Sync Before Deployment</h3>
+<ol>
+<li>Commit and push changes locally</li>
+<li>Pull on the remote: <code>ssh umrs-front 'cd ~/deploy/ai4s-platform &amp;&amp; git pull --ff-only'</code></li>
+<li>Run the Ansible playbook</li>
+</ol>
+<p>For uncommitted testing changes:</p>
+<pre><code class="language-bash">rsync -avz --exclude='__pycache__' \
+  umrs/src/umrs/ umrs-front:deploy/ai4s-platform/umrs/src/umrs/
+cd deploy/ansible &amp;&amp; ./bootstrap.sh --profile umrs-front
+</code></pre>
+<hr />
+<h2 id="configuration">Configuration</h2>
+<h3 id="site-configuration-site-yaml">Site Configuration (<code>site.yaml</code>)</h3>
+<pre><code class="language-yaml"># Example site configuration
+scheduler:
+  type: slurm
+  partition: gpu
+  account: default        # Master Slurm account
+  require_user_slurm_account: false
+
+network:
+  gateway_port: 8080
+  litellm_port: 11434
+  vllm_port: 8000
+  litellm_master_key: &quot;&quot;  # Set via .env, never in site.yaml
+
+storage:
+  s3_endpoint: &quot;http://minio:9000&quot;
+  s3_bucket: &quot;rivault&quot;
+  s3_access_key: &quot;&quot;       # Set via .env
+  s3_secret_key: &quot;&quot;       # Set via .env
+
+database:
+  host: &quot;localhost&quot;
+  port: 5432
+  name: &quot;umrs&quot;
+  user: &quot;umrs&quot;
+  password: &quot;&quot;            # Set via .env
+
+models:
+  base_path: &quot;/shared/models&quot;
+  pre_staged: true
+</code></pre>
+<h3 id="environment-variables-env">Environment Variables (<code>.env</code>)</h3>
+<pre><code class="language-bash"># Critical secrets — never commit
+JWT_SECRET=&lt;strong-random-value&gt;
+LITELLM_MASTER_KEY=sk-ll-&lt;random&gt;
+MINIO_ROOT_USER=admin
+MINIO_ROOT_PASSWORD=&lt;random&gt;
+POSTGRES_PASSWORD=&lt;random&gt;
+
+# Deployment mode
+GATEWAY_ENVIRONMENT=production
+RIVAULT_ORCHESTRATOR=slurm
+
+# Container runtime
+CONTAINER_RUNTIME=singularity
+
+# Security
+TRANSFORMERS_OFFLINE=1
+HF_HUB_OFFLINE=1
+UMRS_TUNNEL_MODE=true
+
+# Project data classes (2026-10-16)
+# UMRS_INSTITUTIONAL_PROVIDER_HOSTS=llm.example.ac.jp # outside RIKEN: your institution's inference hosts
+#                                  (on umrs-front: the inventory variable below, not this line)
+# UMRS_PROJECT_DEFAULT_DATA_CLASS=sensitive           # the default; new projects only
+</code></pre>
+<p><strong>Project data classes (2026-10-16).</strong> A <code>sensitive</code> project may use the
+platform's models, your institution's inference provider and models on the
+user's own machine; public and commercial providers are refused for it.
+<code>UMRS_INSTITUTIONAL_PROVIDER_HOSTS</code> lists your institution's provider hosts
+(bare host names, separated by commas or spaces):</p>
+<ul>
+<li><strong>unset</strong>: the packaged list applies, which names RIKEN's Rikyu
+(<code>api.rikyu.r-ccs.riken.jp</code>). A site outside RIKEN should set the
+variable explicitly;</li>
+<li><strong>set but empty</strong>: the site has no institutional provider.</li>
+</ul>
+<p>The same value must reach the UMRS servers (remote-session starts, and the
+list r4 receives at login) and the inference proxy (<code>umrs-infer</code>, every
+proxied request). Otherwise the checks disagree. On umrs-front, set the
+inventory variable <code>umrs_front_institutional_provider_hosts</code> and converge:
+the converge writes the <code>.env</code> line itself. While the variable is undefined,
+a converge that finds a hand-written line stops rather than delete it
+(deleting a narrower list would widen it back to the packaged one); move the
+value into the variable, or delete the line on purpose.
+<code>UMRS_PROJECT_DEFAULT_DATA_CLASS</code> sets the class of newly created projects
+only; existing projects keep theirs. Details:
+<a href="../reference/environment.html#umrs-project-data-classes-2026-10-16">Appendix B</a>.</p>
+<hr />
+<h2 id="authentication-setup">Authentication Setup</h2>
+<h3 id="jwt-configuration">JWT Configuration</h3>
+<pre><code class="language-bash"># Generate strong JWT secret
+openssl rand -hex 64
+
+# Set in .env
+JWT_SECRET=&lt;generated-value&gt;
+
+# Enforce in production
+# Ensure GATEWAY_ALLOW_INSECURE_DEV_AUTH is NOT set
+</code></pre>
+<h3 id="oidc-setup">OIDC Setup</h3>
+<p>Configure OIDC provider in Gateway sidecar. See <a href="../../docs/admin/deployment/UMRS_FRONT_OIDC_DEPLOYMENT.md">UMRS Front OIDC Deployment</a>.</p>
+<h3 id="admin-tokens">Admin Tokens</h3>
+<blockquote>
+<p><strong>Corrected 2026-10-22 (RS-0):</strong> the <code>token create|list|revoke</code> commands
+this section showed do not exist in <code>umrs-server admin token</code>. It has two:
+<code>generate NAME</code> (an opaque token for the umrs ZMQ control plane) and
+<code>generate-jwt</code> (a JWT for HTTP: r4, the Gateway, and the admin HTTP
+commands below).</p>
+</blockquote>
+<pre><code class="language-bash"># Opaque token for the ZMQ control plane (umrs --admin-token / $UMRS_ADMIN_TOKEN)
+umrs-server admin token generate ops-token
+
+# JWT for HTTP; with --roles admin it is an admin credential
+umrs-server admin token generate-jwt --user ADMIN --project PROJECT --roles admin --days 1
+</code></pre>
+<h3 id="admin-http-commands-endpoint-and-session-rs-0-2026-10-22">Admin HTTP commands: <code>endpoint</code> and <code>session</code> (RS-0, 2026-10-22)</h3>
+<p><code>umrs-server admin endpoint …</code> and <code>umrs-server admin session …</code> call the
+running UMRS API (<code>--umrs-url</code> or <code>$UMRS_BASE_URL</code>, default
+<code>http://localhost:8000</code>). They send an admin JWT as <code>Authorization: Bearer</code>
+and refuse to run without one. Before RS-0 the endpoint commands sent no
+credential, so strict mode refused them.</p>
+<pre><code class="language-bash">export UMRS_ADMIN_JWT=&quot;$(umrs-server admin token generate-jwt --user ADMIN \
+    --project PROJECT --roles admin --days 1 --json | jq -r .token)&quot;
+
+umrs-server admin endpoint list                     # every project (all_projects=true)
+umrs-server admin session list --state running      # filters: --user --project --state --host
+umrs-server admin session show SESSION_ID
+umrs-server admin session stop SESSION_ID --note &quot;reason&quot; -y
+</code></pre>
+<p>Prefer the environment variable over <code>--admin-jwt</code>: anyone on the host can
+read argv in <code>ps</code>. The opaque <code>token generate</code> token is refused here.</p>
+<p>The routes behind <code>session</code> are <code>GET /umrs/admin/sessions</code>,
+<code>GET /umrs/admin/sessions/{sid}</code> and <code>POST /umrs/admin/sessions/{sid}/stop</code>
+(<code>umrs/src/umrs/api/admin_sessions.py</code>). They accept an admin JWT or a
+gateway-signed admin identity. No gateway location serves <code>/umrs/admin</code>, so
+run the CLI where it reaches UMRS directly. An admin stop tears the sandbox
+down, revokes its lease and settles its job. Admin views leave out the
+worker's live text. Pause, resume and host drain arrive in RS-2.</p>
+<p>Venue lifecycle events go to <code>audit_events</code> (event <code>venue.*</code>): session start,
+stop (<code>details.cause</code>: owner, admin, idle, lease_end, exit, done, cancel,
+provision_failed), pause, resume, lease issue and revoke, and the admin list,
+show and denied events.</p>
+<h3 id="session-policy-rules-policy-adr-099-rs-1-lane-p-2026-10-23">Session policy rules: <code>policy</code> (ADR-099, RS-1 lane P, 2026-10-23)</h3>
+<p>Every remote session stores a resolved policy (<code>admin session show</code> prints
+it under <code>policy</code>, with an <code>origin</code> map naming the layer that set each value;
+<code>admin session list</code> has a <code>WEB</code> column). The user chooses the web access at
+session open; a start without a choice is refused
+(<code>sessionpolicy.web_choice_required</code>) while <code>UMRS_SESSION_WEB_CHOICE_REQUIRED</code>
+is true, the default. Limits come from the site defaults, replaced by admin
+rules (the strictest of a project and a user rule wins) and narrowed by the
+project owner's rule:</p>
+<pre><code class="language-bash">umrs-server admin policy list
+umrs-server admin policy set --scope user --subject alice budget.tokens_per_day_user=2000000
+umrs-server admin policy set --scope project --subject example \
+    web.allow=none,allowlist web.domains=.arxiv.org,pypi.org
+umrs-server admin policy set --scope site sessions.concurrent_user=8   # this site only
+umrs-server admin policy set --scope site --all-sites lifetime.idle_s=3600
+umrs-server admin policy effective --user alice --project example
+umrs-server admin policy unset --scope user --subject alice
+</code></pre>
+<p><code>set</code> merges <code>KEY=VALUE</code> pairs into the stored rule (<code>--replace</code> or <code>--file</code>
+replaces it); an empty value or <code>null</code> means &quot;no limit at this layer&quot;. A
+project owner writes the owner layer with
+<code>PUT /umrs/projects/{id}/session-policy</code>, which refuses anything wider than
+the admin rules. Writes are audited as <code>venue.policy.set</code> and
+<code>venue.policy.delete</code>.</p>
+<hr />
+<h2 id="user-management">User Management</h2>
+<h3 id="create-users">Create Users</h3>
+<pre><code class="language-bash"># Create a new user
+umrs-server admin user create alice --email alice@example.com
+
+# Set Slurm account for per-user accounting
+umrs-server admin user update alice --slurm-account alice_lab
+
+# List users
+umrs-server admin user list
+
+# Show user details
+umrs-server admin user show alice
+</code></pre>
+<h3 id="ssh-key-enrollment-per-user-ssh-delegation">SSH Key Enrollment (Per-User SSH Delegation)</h3>
+<p>Users can enroll SSH keys for direct compute node access:</p>
+<pre><code class="language-bash">r4 auth ssh enroll --public-key ~/.ssh/id_ed25519.pub
+</code></pre>
+<p>Admin view:</p>
+<pre><code class="language-bash">umrs-server admin user list-ssh-keys
+umrs-server admin user revoke-ssh-key &lt;key-id&gt;
+</code></pre>
+<h3 id="project-management">Project Management</h3>
+<pre><code class="language-bash"># Create project for user
+r4 project create alice-research --owner alice
+
+# Add member
+r4 project member add alice-research bob
+
+# List members
+r4 project member list alice-research
+</code></pre>
+<hr />
+<h2 id="model-management">Model Management</h2>
+<h3 id="pre-stage-models">Pre-Stage Models</h3>
+<p>Models must be pre-staged on the filesystem before use:</p>
+<pre><code class="language-bash"># Models go in /shared/models/ (from site.yaml models.base_path)
+ls /shared/models/
+# Qwen2.5-7B-Instruct/  Qwen2.5-32B-Instruct/  ...
+
+# Register model in UMRS
+r4 model register Qwen2.5-7B-Instruct \
+  --type filesystem_path \
+  --value /shared/models/Qwen2.5-7B-Instruct \
+  --scope system
+</code></pre>
+<h3 id="download-models-controlled-egress">Download Models (Controlled Egress)</h3>
+<pre><code class="language-bash"># Stage from HuggingFace (creates a durable job)
+r4 model stage Qwen/Qwen2.5-7B-Instruct
+
+# Check download job status
+r4 job list --type model-download
+
+# Model downloads are the ONLY jobs with public egress
+# Inference containers always run offline (TRANSFORMERS_OFFLINE=1)
+</code></pre>
+<h3 id="model-scope-management">Model Scope Management</h3>
+<table>
+<thead>
+<tr>
+<th>Scope</th>
+<th>Owner</th>
+<th>Access</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>system</code></td>
+<td>Admin</td>
+<td>All users (read)</td>
+</tr>
+<tr>
+<td><code>project</code></td>
+<td>Project admin</td>
+<td>Project members</td>
+</tr>
+<tr>
+<td><code>user</code></td>
+<td>User</td>
+<td>Owner only</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="monitoring-operations">Monitoring &amp; Operations</h2>
+<h3 id="health-checks">Health Checks</h3>
+<pre><code class="language-bash"># Gateway health
+curl https://gateway:8080/health
+
+# Direct LiteLLM check (admin only, from within cluster)
+curl -H &quot;Authorization: Bearer $LITELLM_MASTER_KEY&quot; \
+  http://&lt;compute-node&gt;:11434/v1/models
+
+# Check endpoints
+r4 endpoint list -A
+
+# Check Slurm jobs
+squeue -p gpu
+</code></pre>
+<h3 id="database-migrations">Database Migrations</h3>
+<pre><code class="language-bash"># Check migration status
+umrs-server admin migrate --check
+
+# Run pending migrations
+umrs-server admin migrate
+</code></pre>
+<h3 id="logs">Logs</h3>
+<pre><code class="language-bash"># Gateway logs (on gateway host)
+tail -f /var/log/r4-gateway/access.log
+tail -f /var/log/r4-gateway/error.log
+
+# UMRS logs (on UMRS host)
+journalctl -u umrs-server -f
+
+# Mini-RiVault logs (per-job)
+# Check endpoint job output through UMRS
+r4 endpoint show &lt;endpoint-id&gt; --logs
+</code></pre>
+<h3 id="metrics">Metrics</h3>
+<pre><code class="language-bash"># Prometheus metrics endpoint
+curl http://umrs:8001/metrics
+</code></pre>
+<p>For detailed operations, see:</p>
+<ul>
+<li><a href="../../docs/admin/operations/OPERATOR_RUNBOOK.md">Operator Runbook</a></li>
+<li><a href="../../docs/admin/operations/DIAGNOSTICS.md">Operations: Diagnostics</a></li>
+<li><a href="../../docs/admin/operations/ERRORS.md">Operations: Errors</a></li>
+</ul>
+<hr />
+<h2 id="backup-recovery">Backup &amp; Recovery</h2>
+<h3 id="what-to-back-up">What to Back Up</h3>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Location</th>
+<th>Frequency</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PostgreSQL database</td>
+<td><code>pg_dump</code></td>
+<td>Daily + WAL archiving</td>
+</tr>
+<tr>
+<td>MinIO/S3 buckets</td>
+<td><code>mc mirror</code></td>
+<td>Daily</td>
+</tr>
+<tr>
+<td>Model weights</td>
+<td><code>/shared/models/</code></td>
+<td>On change</td>
+</tr>
+<tr>
+<td>Configuration files</td>
+<td><code>site.yaml</code>, <code>.env</code>, Ansible inventory</td>
+<td>On change</td>
+</tr>
+<tr>
+<td>JWT secrets</td>
+<td><code>.env</code></td>
+<td>On rotation</td>
+</tr>
+</tbody>
+</table>
+<h3 id="backup-commands">Backup Commands</h3>
+<pre><code class="language-bash"># PostgreSQL
+pg_dump -Fc umrs &gt; umrs_$(date +%Y%m%d).dump
+
+# MinIO
+mc mirror minio/rivault backup/rivault_$(date +%Y%m%d)/
+
+# Config
+tar czf config_backup_$(date +%Y%m%d).tar.gz \
+  site.yaml .env deploy/ansible/inventory/
+</code></pre>
+<h3 id="recovery">Recovery</h3>
+<p>See <a href="../../docs/admin/operations/DISASTER_RECOVERY.md">Disaster Recovery</a> for complete procedures.</p>
+<hr />
+<h2 id="security-hardening">Security Hardening</h2>
+<h3 id="production-checklist">Production Checklist</h3>
+<p>See <a href="readiness.html">Production Readiness Gate</a> for full sign-off.</p>
+<p>Key items:</p>
+<ul>
+<li>[ ] <code>JWT_SECRET</code> is strong and unique</li>
+<li>[ ] <code>GATEWAY_ENVIRONMENT=production</code></li>
+<li>[ ] Dev auth disabled</li>
+<li>[ ] Admin tokens created with unique names</li>
+<li>[ ] PostgreSQL reachable, migrations current</li>
+<li>[ ] S3/MinIO reachable and writable</li>
+<li>[ ] Container runtime installed on all compute nodes</li>
+<li>[ ] Model weights pre-staged</li>
+<li>[ ] EgressGuard proxy reachable from containers</li>
+<li>[ ] Network egress blocked on compute nodes (iptables/nftables)</li>
+<li>[ ] Backups configured and tested</li>
+</ul>
+<h3 id="egress-containment">Egress Containment</h3>
+<p>Inference containers are offline by design:</p>
+<pre><code class="language-bash">TRANSFORMERS_OFFLINE=1
+HF_HUB_OFFLINE=1
+</code></pre>
+<p>For Slurm deployments, block direct TCP egress at the network level:</p>
+<pre><code class="language-bash"># Example iptables rules on compute nodes
+iptables -A OUTPUT -p tcp --dport 443 -j DROP
+iptables -A OUTPUT -p tcp --dport 80 -j DROP
+# Allow EgressGuard proxy
+iptables -I OUTPUT -p tcp --dport 8888 -d &lt;egress-guard-ip&gt; -j ACCEPT
+</code></pre>
+<p>See <a href="../../docs/admin/security/EGRESS_INFRASTRUCTURE.md">Egress Infrastructure</a> for details.</p>
+<hr />
+<h2 id="troubleshooting">Troubleshooting</h2>
+<h3 id="common-admin-issues">Common Admin Issues</h3>
+<p><strong>Gateway won't start</strong></p>
+<ul>
+<li>Check <code>GATEWAY_ENVIRONMENT</code> is set</li>
+<li>Check JWT secret is configured</li>
+<li>Check auth sidecar logs</li>
+</ul>
+<p><strong>UMRS can't reach PostgreSQL</strong></p>
+<ul>
+<li>Verify PostgreSQL is running: <code>pg_isready</code></li>
+<li>Check connection string in <code>site.yaml</code> and <code>.env</code></li>
+<li>Check network/firewall rules</li>
+</ul>
+<p><strong>Endpoints stuck provisioning</strong></p>
+<ul>
+<li>Check Slurm queue: <code>squeue -p gpu</code></li>
+<li>Check UMRS reconciler logs</li>
+<li>Verify Singularity is available on compute nodes</li>
+</ul>
+<p><strong>Models not found</strong></p>
+<ul>
+<li>Check model path in <code>site.yaml</code></li>
+<li>Verify model weights are pre-staged: <code>ls /shared/models/</code></li>
+<li>Register model in UMRS: <code>r4 model register ...</code></li>
+</ul>
+<p><strong>S3/MinIO issues</strong></p>
+<ul>
+<li>Check the object store is running: <code>curl -sf http://127.0.0.1:9000/status</code> (SeaweedFS, umrs-front) or <code>mc admin info minio</code> (MinIO profiles)</li>
+<li>Verify bucket exists: <code>mc ls minio/</code></li>
+<li>Check S3 credentials in <code>.env</code></li>
+</ul>
+<p>For detailed troubleshooting, see <a href="../start/troubleshooting.html">Troubleshooting Guide</a> and <a href="../../docs/admin/operations/ERRORS.md">Operations: Errors</a>.</p>
+<hr />
+<h2 id="related-documents">Related Documents</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="platform-contract.html">PLATFORM_CONTRACT.md</a></td>
+<td>Operator-facing invariants</td>
+</tr>
+<tr>
+<td><a href="readiness.html">Production Readiness Gate</a></td>
+<td>Deployment sign-off checklist</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/DISASTER_RECOVERY.md">Disaster Recovery</a></td>
+<td>Backup and restore procedures</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/OPERATOR_RUNBOOK.md">Operator Runbook</a></td>
+<td>Failure detection and remediation</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/deployment/STANDALONE_UMRS_DEPLOYMENT_GUIDE.md">Standalone UMRS Deployment Guide</a></td>
+<td>Operator deployment reference</td>
+</tr>
+<tr>
+<td><a href="deployment.html">User Manual: Deployment</a></td>
+<td>Deployment overview</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../operations/umrs.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">21. UMRS Operations</strong></a>
+      <a class="next" href="../operations/readiness.html"><span data-i18n="source.next">Next →</span><strong lang="en">Production Readiness Gate</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#table-of-contents">Table of Contents</a><a class="toc-h2" href="#architecture-overview">Architecture Overview</a><a class="toc-h2" href="#deployment-modes">Deployment Modes</a><a class="toc-h3" href="#deployment-profiles">Deployment Profiles</a><a class="toc-h2" href="#prerequisites">Prerequisites</a><a class="toc-h3" href="#all-deployments">All Deployments</a><a class="toc-h3" href="#hpc-slurm-deployments">HPC (Slurm) Deployments</a><a class="toc-h3" href="#kubernetes-deployments">Kubernetes Deployments</a><a class="toc-h2" href="#installation">Installation</a><a class="toc-h3" href="#ansible-deployment-recommended">Ansible Deployment (Recommended)</a><a class="toc-h3" href="#code-sync-before-deployment">Code Sync Before Deployment</a><a class="toc-h2" href="#configuration">Configuration</a><a class="toc-h3" href="#site-configuration-site-yaml">Site Configuration ( site.yaml )</a><a class="toc-h3" href="#environment-variables-env">Environment Variables ( .env )</a><a class="toc-h2" href="#authentication-setup">Authentication Setup</a><a class="toc-h3" href="#jwt-configuration">JWT Configuration</a><a class="toc-h3" href="#oidc-setup">OIDC Setup</a><a class="toc-h3" href="#admin-tokens">Admin Tokens</a><a class="toc-h3" href="#admin-http-commands-endpoint-and-session-rs-0-2026-10-22">Admin HTTP commands: endpoint and session (RS-0, 2026-10-22)</a><a class="toc-h3" href="#session-policy-rules-policy-adr-099-rs-1-lane-p-2026-10-23">Session policy rules: policy (ADR-099, RS-1 lane P, 2026-10-23)</a><a class="toc-h2" href="#user-management">User Management</a><a class="toc-h3" href="#create-users">Create Users</a><a class="toc-h3" href="#ssh-key-enrollment-per-user-ssh-delegation">SSH Key Enrollment (Per-User SSH Delegation)</a><a class="toc-h3" href="#project-management">Project Management</a><a class="toc-h2" href="#model-management">Model Management</a><a class="toc-h3" href="#pre-stage-models">Pre-Stage Models</a><a class="toc-h3" href="#download-models-controlled-egress">Download Models (Controlled Egress)</a><a class="toc-h3" href="#model-scope-management">Model Scope Management</a><a class="toc-h2" href="#monitoring-operations">Monitoring &amp; Operations</a><a class="toc-h3" href="#health-checks">Health Checks</a><a class="toc-h3" href="#database-migrations">Database Migrations</a><a class="toc-h3" href="#logs">Logs</a><a class="toc-h3" href="#metrics">Metrics</a><a class="toc-h2" href="#backup-recovery">Backup &amp; Recovery</a><a class="toc-h3" href="#what-to-back-up">What to Back Up</a><a class="toc-h3" href="#backup-commands">Backup Commands</a><a class="toc-h3" href="#recovery">Recovery</a><a class="toc-h2" href="#security-hardening">Security Hardening</a><a class="toc-h3" href="#production-checklist">Production Checklist</a><a class="toc-h3" href="#egress-containment">Egress Containment</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h3" href="#common-admin-issues">Common Admin Issues</a><a class="toc-h2" href="#related-documents">Related Documents</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>

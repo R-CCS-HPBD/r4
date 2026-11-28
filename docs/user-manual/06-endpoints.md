@@ -215,17 +215,18 @@ from r4 import Client
 
 client = Client()
 
-# List endpoints
-endpoints = client.endpoints.list()
+# Endpoint methods are on Client itself and return dictionaries
+endpoints = client.list_endpoints()["endpoints"]
 
 # Provision
-endpoint = client.endpoints.up(model="my-qwen", wait=True)
+endpoint = client.provision_endpoint(model="my-qwen", wait=True)
+endpoint_id = endpoint["instance_id"]
 
 # Status
-status = client.endpoints.status(endpoint.id)
+status = client.get_endpoint_status(endpoint_id)
 
 # Teardown
-client.endpoints.down(endpoint.id)
+client.stop_endpoint(endpoint_id)
 ```
 
 ## Next Steps

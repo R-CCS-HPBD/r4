@@ -8,7 +8,12 @@ import { getCompanionBridge } from "../bridge";
 import { rpc } from "../bridge/rpc";
 import { palette } from "../themes";
 import { truncate } from "../lib/text";
-import { formatCostChip, formatToolSchemaSuffix, formatTtftSuffix } from "../lib/cost-chip";
+import {
+  chipToolSchemaTokens,
+  formatCostChip,
+  formatToolSchemaSuffix,
+  formatTtftSuffix,
+} from "../lib/cost-chip";
 import { chipifyFileDisplayText } from "../lib/file-chip";
 import { collapseChipsOnBackspace } from "../lib/mention-chips";
 import { diffHeader, isDiffShaped } from "../lib/diff-highlight";
@@ -1766,7 +1771,7 @@ export function ChatPanel() {
           <box height={1} width="100%" overflow="hidden">
             <text fg={palette.fgDim}>
               {formatCostChip(cost()) +
-                formatToolSchemaSuffix(activeTab().toolSelection?.schema_tokens_estimate?.after) +
+                formatToolSchemaSuffix(chipToolSchemaTokens(activeTab().toolSelection)) +
                 formatTtftSuffix(activeTab().lastTurnTtftMs)}
             </text>
           </box>

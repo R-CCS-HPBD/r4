@@ -2,11 +2,78 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
 from r4.companion.skills import Skill, SkillRegistry
+
+_TUTORIAL_SKILLS = Path(__file__).resolve().parents[1].parent / "docs/tutorial/data/skills"
 
 
 def _skill(*keywords: str) -> Skill:
     return Skill(name="s", description="d", system_prompt="", keywords=list(keywords))
+
+
+def _tutorial_registry() -> SkillRegistry:
+    """Builtin skills plus the tutorial's project skill residual-report."""
+    registry = SkillRegistry()
+    registry.load_user_skills(_TUTORIAL_SKILLS)
+    return registry
+
+
+def _triggers(text: str) -> dict[str, str]:
+    activated = _tutorial_registry().auto_activate(text)
+    return {str(name): getattr(name, "trigger", "") for name in activated}
+
+
+class TestGenericKeywords:
+    """Tutorial final check 2026-11-23 (qwen2.5:7b, 32k window): everyday words
+    switched on unrelated skills, each adding 3-5 tool schemas."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Which models are available on the platform?",
+            "check the reference solution",
+            "What is the reference for this result?",
+            "Is it ready?",
+            "Explain the project layout.",
+            "Which model should I pick for this task?",
+            "With python_exec, label the farthest station.",
+        ],
+    )
+    def test_everyday_prompts_switch_on_no_skill(self, text: str) -> None:
+        assert _triggers(text) == {}
+
+    def test_residual_still_switches_on_the_tutorial_skill(self) -> None:
+        triggers = _triggers("Write the residual report for the Kii Channel event.")
+        assert triggers == {"residual-report": 'keyword "residual"'}
+
+    def test_a_specific_keyword_still_activates_alone(self) -> None:
+        assert _triggers("Submit it with sbatch.") == {"hpc": 'keyword "sbatch"'}
+        assert "model_management" in _triggers("stage a huggingface model")
+
+    def test_two_generic_words_activate_and_the_trigger_names_both(self) -> None:
+        triggers = _triggers("list models in the registry")
+        assert triggers["model_management"] == 'keywords "model" + "registry"'
+
+    def test_a_specific_keyword_still_counts_inside_a_file_name(self) -> None:
+        """Review 2026-11-23: the underscore rule must not hide an author's
+        keyword in ``residual_report.py`` or a builtin one in ``slurm_job.sh``."""
+        assert _triggers("run residual_report.py") == {"residual-report": 'keyword "residual"'}
+        assert _triggers("Is my slurm_job.sh ok?") == {"hpc": 'keyword "slurm"'}
+
+    def test_underscore_joins_generic_words_and_core_tool_names(self) -> None:
+        registry = SkillRegistry()
+        registry.register(_skill("pick", "python"))
+        assert registry.auto_activate("open fetch_isc_picks.py with python_exec") == []
+
+    def test_an_authors_generic_keyword_needs_a_partner(self) -> None:
+        registry = SkillRegistry()
+        registry.register(_skill("pick", "travel time"))
+        assert registry.auto_activate("pick one") == []
+        assert registry.auto_activate("the travel time of each pick") == ["s"]
 
 
 class TestWholeWordKeywords:

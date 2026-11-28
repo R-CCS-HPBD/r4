@@ -1,0 +1,24 @@
+ › Sessions
+ RECENT (4)
+ ▌ ◦ fixture session                                                   on screen
+   ◦ fixture session 0 with a…                                            3h ago
+   ✓ fixture session 1 with a…                                            6h ago
+   ✓ fixture session 2 with a…                                            9h ago
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ › type to filter
+ › Message R4…
+ enter open · ^N new · ^R rename · ^E project · esc close

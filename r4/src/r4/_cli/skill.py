@@ -28,7 +28,21 @@ from r4.skills import SkillLoader
 
 logger = logging.getLogger(__name__)
 
-_SKILL_DIR = Path.home() / ".config" / "r4" / "skills"
+# None: ``skills`` under r4's config home, read at each use (``_skill_dir``),
+# so ``r4 skill install`` writes where the agent and ``r4 skill list`` scan
+# (SkillRegistry.user_skill_roots). It was fixed at import to
+# ``~/.config/r4/skills`` whatever XDG_CONFIG_HOME said
+# (re-verification 2026-11-23). A path overrides it (tests).
+_SKILL_DIR: Path | None = None
+
+
+def _skill_dir() -> Path:
+    """Where ``r4 skill install`` puts skills, read now."""
+    if _SKILL_DIR is not None:
+        return _SKILL_DIR
+    from r4.companion.config_paths import config_path
+
+    return config_path(None, "skills")
 
 
 class _SuiteTimeout(Exception):
@@ -117,7 +131,7 @@ def _print_no_skills(as_json: bool) -> None:
         print("[]")
         return
     print("No skills found.")
-    print(f"  Install skills to: {_SKILL_DIR}")
+    print(f"  Install skills to: {_skill_dir()}")
 
 
 def _print_skill_table(skills) -> None:
@@ -127,6 +141,15 @@ def _print_skill_table(skills) -> None:
         mcp = "yes" if skill.has_mcp else ""
         desc = (skill.description[:35] + "…") if len(skill.description) > 35 else skill.description
         print(f"{skill.name:<30} {skill.source:<10} {mcp:<5} {desc}")
+
+
+def _print_installed_files(info: dict[str, Any]) -> None:
+    """What a GitHub install wrote (the whole tree, hunt #34) and what it skipped."""
+    files = list(info.get("installed_files") or [])
+    print(f"  {len(files)} file(s): {', '.join(files)}")
+    skipped = list(info.get("skipped") or [])
+    if skipped:
+        print(f"  skipped (symlink or submodule): {', '.join(skipped)}")
 
 
 @command
@@ -191,7 +214,9 @@ class SkillCommand(CommandHandler):
 
         # install
         install_p = sub.add_parser("install", help="Install a skill")
-        install_p.add_argument("name", help="Skill name or path to skill directory")
+        install_p.add_argument(
+            "name", help="Skill name, path to a skill directory, or a github.com URL"
+        )
 
         # uninstall
         uninstall_p = sub.add_parser("uninstall", help="Remove an installed skill")
@@ -244,7 +269,10 @@ class SkillCommand(CommandHandler):
         )
         gh_install.add_argument(
             "source",
-            help="GitHub source (owner/repo or owner/repo/skills/name)",
+            help=(
+                "GitHub source: owner/repo, owner/repo/skills/name, or a github.com URL "
+                "(https://github.com/owner/repo/tree/<ref>/<path>; the ref is kept)"
+            ),
         )
 
         gh_list = github_sub.add_parser(
@@ -557,6 +585,10 @@ class SkillCommand(CommandHandler):
         if source.is_dir():
             return self._install_from_dir(source)
 
+        # A github.com repo / tree / blob URL (ref kept; tutorial 2026-11-23)
+        if name.startswith(("https://github.com/", "http://github.com/")):
+            return self._github_install(name)
+
         # Install from NVIDIA catalog (nvidia/<skill-name>)
         if name.startswith("nvidia/"):
             skill_name = name[len("nvidia/") :]
@@ -580,7 +612,7 @@ class SkillCommand(CommandHandler):
         if not name:
             print("Registry response missing skill name")
             return 1
-        target = _SKILL_DIR / name
+        target = _skill_dir() / name
         if target.exists():
             print(f"Skill '{name}' already installed at {target}")
             return 1
@@ -595,7 +627,7 @@ class SkillCommand(CommandHandler):
                 print(f"  [{finding.severity.value}] {finding.category}: {finding.message}")
             return 1
 
-        _SKILL_DIR.mkdir(parents=True, exist_ok=True)
+        _skill_dir().mkdir(parents=True, exist_ok=True)
         target.mkdir()
         (target / "config.json").write_text(json.dumps(manifest, indent=2) + "\n")
         if skill_md:
@@ -619,8 +651,8 @@ class SkillCommand(CommandHandler):
             return 1
         _print_scan_warnings(name, result)
 
-        target = _SKILL_DIR / name
-        _SKILL_DIR.mkdir(parents=True, exist_ok=True)
+        target = _skill_dir() / name
+        _skill_dir().mkdir(parents=True, exist_ok=True)
         if target.exists():
             print(f"Skill '{name}' already installed. Remove first: r4 skill uninstall {name}")
             return 1
@@ -631,7 +663,7 @@ class SkillCommand(CommandHandler):
 
     def _uninstall(self, args: Namespace) -> int:
         name = args.name
-        target = _SKILL_DIR / name
+        target = _skill_dir() / name
         # A plain directory name only: "" removed every installed skill and
         # ".." the whole r4 config dir (shutil.rmtree below).
         if not name or Path(name).name != name or name in (".", ".."):
@@ -680,7 +712,7 @@ class SkillCommand(CommandHandler):
         return 0
 
     @staticmethod
-    def _update_one(skill_name: str, info: dict) -> bool:
+    def _update_one(skill_name: str, info: dict[str, Any]) -> bool:
         """Re-install one skill from its source; True when updated."""
         source_type = info.get("sourceType", "")
         source = info.get("source", "")
@@ -688,13 +720,14 @@ class SkillCommand(CommandHandler):
         if source_type not in ("github", "nvidia"):
             print(f"Skipping '{skill_name}' (source: {source_type})")
             return False
-        repo = source.replace("github:", "") if source.startswith("github:") else source
-        from r4.github_skills import install_from_github
+        from r4.github_skills import install_from_github, split_source_label
 
-        target_dir = _SKILL_DIR / skill_name
-        if target_dir.exists():
-            shutil.rmtree(target_dir)
-        result = install_from_github(repo, skill_path, target_dir)
+        repo, branch = split_source_label(source)  # github:owner/repo[@ref]
+        target_dir = _skill_dir() / skill_name
+        # No rmtree first (follow-up 2026-11-24): install_from_github stages
+        # the new tree beside target_dir and swaps it in only when the whole
+        # download succeeded, so a refused or failed update keeps the old skill.
+        result = install_from_github(repo, skill_path, target_dir, branch)
         if not result:
             return False
         from r4.skill_lockfile import record_install
@@ -735,16 +768,17 @@ class SkillCommand(CommandHandler):
             return 1
 
         repo = parsed["repo"]
+        branch = parsed.get("branch") or "main"
         skill_path = parsed["skill_path"]
         skill_name = parsed["skill_name"] or skill_path.split("/")[-1]
 
-        target = _SKILL_DIR / skill_name
+        target = _skill_dir() / skill_name
         if target.exists():
             print(f"Skill '{skill_name}' already installed at {target}")
             return 1
 
-        print(f"Installing skill '{skill_name}' from {repo}…")
-        info = install_from_github(repo, skill_path, target)
+        print(f"Installing skill '{skill_name}' from {repo}@{branch}…")
+        info = install_from_github(repo, skill_path, target, branch)
         if not info:
             print(f"Failed to install skill '{skill_name}'", file=sys.stderr)
             return 1
@@ -763,7 +797,7 @@ class SkillCommand(CommandHandler):
         # Record in lockfile
         record_install(
             skill_name=skill_name,
-            source=f"github:{repo}",
+            source=str(info.get("source") or f"github:{repo}"),
             source_type="github",
             skill_path=skill_path,
             hash_val=info.get("hash", ""),
@@ -772,6 +806,7 @@ class SkillCommand(CommandHandler):
         )
 
         print(f"Installed skill '{skill_name}' to {target}")
+        _print_installed_files(info)
         return 0
 
     def _github_list(self, repo: str) -> int:
@@ -867,7 +902,7 @@ class SkillCommand(CommandHandler):
         from r4.skills_sh import install_skill as install_skills_sh
 
         skill_name = args.name
-        target = _SKILL_DIR / skill_name
+        target = _skill_dir() / skill_name
         if target.exists():
             print(f"Skill '{skill_name}' already installed at {target}")
             return 1
@@ -994,7 +1029,7 @@ class SkillCommand(CommandHandler):
         """Install a skill from the NVIDIA/skills GitHub repository."""
         from r4.nvidia_skills import install_skill as install_nvidia_skill
 
-        target = _SKILL_DIR / f"nvidia-{skill_name}"
+        target = _skill_dir() / f"nvidia-{skill_name}"
         if target.exists():
             print(f"Skill 'nvidia-{skill_name}' already installed at {target}")
             return 1

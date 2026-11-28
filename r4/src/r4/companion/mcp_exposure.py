@@ -42,8 +42,13 @@ restarted, but only when it is identified as the r4-mcp remote-proxy this
 module started (``GET /`` identity, the pid file and the process's command
 line all agree; a daemon from before ADR-101, which reports no identity, is
 recognised by its command line, owner and port). An unidentified listener on
-the port is never killed: the result says so, and while the sandbox is
-wanted no server is registered through it. Starting and stopping the daemon
+the port is never killed, and never used either (2026-11-23 hunt #47): a
+running daemon is reused only when it is ours (that identification, this
+uid, the pid file's or legacy argv's ``--config`` equal to the file served
+now); anything else answers ``failed`` with the reason, and no server is
+registered through it. Before, a matching sandbox digest was enough, so on a
+shared login node another user's proxy on the fixed port was accepted and
+the agent's calls went to it. Starting and stopping the daemon
 is serialised by a lock file, and the pid file is written only once the new
 daemon answers with its own pid.
 
@@ -138,8 +143,7 @@ def _proxy_health_url() -> str:
 
 
 def _log_path() -> Path:
-    config_dir = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    log_dir = Path(config_dir) / "r4" / "logs"
+    log_dir = _resolve_config_dir() / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     return log_dir / "remote-proxy.log"
 
@@ -523,7 +527,7 @@ def _await_daemon(proc: Any, port: int, sandbox: McpSandbox, config: Path) -> di
         if identity and _legacy_start(identity, proc, sandbox):
             return {"state": "started", "port": port, "log": log}
         if identity and proc.poll() is not None:  # another daemon holds the port
-            return _another_daemon(identity, port, sandbox)
+            return _another_daemon(identity, port, sandbox, config)
         time.sleep(0.3)
     return {"state": "failed", "reason": "proxy did not answer within 8s", "log": log}
 
@@ -540,8 +544,12 @@ def _legacy_start(identity: dict[str, Any], proc: Any, sandbox: McpSandbox) -> b
     return "service" not in identity
 
 
-def _another_daemon(identity: dict[str, Any], port: int, sandbox: McpSandbox) -> dict[str, Any]:
+def _another_daemon(
+    identity: dict[str, Any], port: int, sandbox: McpSandbox, config: Path
+) -> dict[str, Any]:
     """Ours lost the port: report the winner as it is, never restart it from here."""
+    if not _accepts_running(identity, port, config):
+        return _foreign(port, config)
     if str(identity.get("sandbox_digest") or "") == sandbox.digest:
         return {"state": "running", "port": port}
     reason = f"another process took port {port} first; its sandbox state was not changed"
@@ -558,18 +566,67 @@ def _stale(port: int, sandbox: McpSandbox, reason: str) -> dict[str, Any]:
     }
 
 
+def _foreign(port: int, config: Path) -> dict[str, Any]:
+    """The port answers, but not as this user's proxy for ``config``: never used.
+
+    Registering ``http://<fqdn>:<port>/<name>`` there would send the agent's
+    tool calls to another user's proxy (their servers, their tokens) or to
+    whatever else listens (2026-11-23 hunt #47). It is not killed either.
+    """
+    reason = (
+        f"port {port} answers, but not as your r4-mcp remote-proxy serving {config}; "
+        "it was left alone and nothing is registered through it. Stop it, or set "
+        "R4_REMOTE_PROXY_PORT to a free port (and R4_REMOTE_PROXY_PUBLIC_URL to "
+        "match, if set), then toggle the server again in /mcp"
+    )
+    return {"state": "failed", "port": port, "reason": reason}
+
+
+def _pid_uid(pid: int) -> int:
+    """The uid that owns ``pid`` (/proc, else ``ps``); -1 when unknown."""
+    try:
+        return Path(f"/proc/{pid}").stat().st_uid
+    except OSError:
+        pass
+    try:
+        out = subprocess.run(  # noqa: S603 — fixed argv, numeric pid
+            ["ps", "-o", "uid=", "-p", str(pid)], capture_output=True, text=True, timeout=5
+        )
+        return int(out.stdout.strip()) if out.returncode == 0 else -1
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return -1
+
+
+def _legacy_config(pid: int) -> str:
+    argv = _proc_argv(pid)
+    at = argv.index("--config") if "--config" in argv else -1
+    return argv[at + 1] if 0 <= at < len(argv) - 1 else ""
+
+
+def _daemon_config(identity: dict[str, Any], pid: int) -> str:
+    """The config the daemon serves: its pid file's record, or a legacy argv's."""
+    if identity.get("service") == _SERVICE:
+        return str(_read_pid_file().get("config") or "")
+    return _legacy_config(pid)
+
+
+def _accepts_running(identity: dict[str, Any], port: int, config: Path) -> bool:
+    """A running daemon is used only when it is ours: our r4-mcp remote-proxy
+    (service name, pid file and command line agree, or a legacy one found
+    under /proc), owned by this uid, serving this config."""
+    pid = _owned_daemon_pid(identity, port)
+    if not pid or _pid_uid(pid) != os.getuid():
+        return False
+    return _daemon_config(identity, pid) == str(config)
+
+
 def _reconcile_running(port: int, sandbox: McpSandbox, config: Path) -> dict[str, Any]:
     identity = _proxy_identity()
+    if not _accepts_running(identity, port, config):
+        return _foreign(port, config)
     if str(identity.get("sandbox_digest") or "") == sandbox.digest:
         return {"state": "running", "port": port}
     pid = _owned_daemon_pid(identity, port)
-    if not pid:
-        reason = (
-            f"the process on port {port} is not an r4-mcp remote-proxy this r4 started, "
-            "so it was not restarted; its MCP servers keep their old sandbox state "
-            f"(stop it and toggle the server again in /mcp; want sandbox {sandbox.digest or 'off'})"
-        )
-        return _stale(port, sandbox, reason)
     if not _stop_daemon(pid):
         reason = f"the r4-mcp remote-proxy (pid {pid}) did not stop; its sandbox state is stale"
         return _stale(port, sandbox, reason)
@@ -626,9 +683,20 @@ def _owned_daemon_pid(identity: dict[str, Any], port: int) -> int:
     if identity.get("service") != _SERVICE:
         return _legacy_daemon_pid(identity, port)
     pid = _as_pid(identity.get("pid"))
-    if pid <= 1 or pid == os.getpid() or _as_pid(_read_pid_file().get("pid")) != pid:
+    if pid <= 1 or pid == os.getpid() or not _pid_file_names(pid, port):
         return 0
     return pid if _DAEMON_MODULE in _command_line(pid) else 0
+
+
+def _pid_file_names(pid: int, port: int) -> bool:
+    """The pid file records this daemon on this port.
+
+    The pid a listener reports about itself is readable by anyone (``ps``):
+    without the port check, a listener on another port that echoes our
+    daemon's pid would pass as ours (2026-11-23 review of hunt #47).
+    """
+    record = _read_pid_file()
+    return _as_pid(record.get("pid")) == pid and _as_pid(record.get("port")) == port
 
 
 def _proc_pids() -> list[int]:
@@ -736,14 +804,32 @@ def register_for_agent(client: Any, name: str, description: str = "") -> dict[st
             description=description or f"local MCP {name} via r4-mcp remote-proxy",
         )
     except Exception as exc:  # noqa: BLE001 — surface the exact blocker
-        return {"state": "blocked", "reason": str(exc), "url": _slice_url(name)}
+        return {"state": "blocked", "reason": _blocked_reason(name, exc), "url": _slice_url(name)}
     return {"state": "registered", "server_id": (result or {}).get("server_id")}
+
+
+def _blocked_reason(name: str, exc: Exception) -> str:
+    """The registry's refusal, with the way out when it is a scope refusal.
+
+    A front from before UMRS migration 0140 keeps MCP names unique across
+    all projects and refuses (403) a name another project or the global
+    registry holds (2026-11-23 review of hunt #26).
+    """
+    reason = str(exc)
+    if "403" not in reason and "scope_denied" not in reason:
+        return reason
+    return (
+        f"{reason}. The UMRS front refused {name!r} for your project: another "
+        "project or the global registry may already hold that name there. "
+        "Rename the server in your MCP config (/mcp) and toggle it again, or "
+        "ask the front's admin"
+    )
 
 
 def _exposure_blocker(proxy: dict[str, Any]) -> str:
     """Why a server must not be registered through this proxy ("" when it may)."""
     if proxy.get("state") == "failed":
-        return "no proxy"
+        return f"no proxy: {proxy['reason']}" if proxy.get("reason") else "no proxy"
     if proxy.get("sandbox") == "stale" and proxy.get("want_sandbox"):
         reason = proxy.get("reason", "")
         return f"the MCP sandbox is on but the running remote-proxy is not under it: {reason}"

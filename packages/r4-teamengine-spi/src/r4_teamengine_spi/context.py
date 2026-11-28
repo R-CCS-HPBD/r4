@@ -207,3 +207,6 @@ class RuntimeServices:
     agents: AgentBroker | None = None
     # ADR-092 slice 7: the run's durable record home (UMRS), when it has one.
     records: RecordBroker | None = None
+    # ADR-108 W4 (S-W4a): the client's level scopes (``r4.scopes.LevelScopes``)
+    # when the run has a platform; the run opens its own scope through it.
+    scopes: Any = None

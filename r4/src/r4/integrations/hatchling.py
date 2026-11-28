@@ -163,7 +163,7 @@ def _unsandboxed_alive(state_path: Path) -> bool:
 def unsandboxed_hatch_runtimes(packages_dir: Path | None = None) -> list[str]:
     """ADR-101 D-9: hatch runtimes still running unconfined (started before the
     MCP sandbox went on; they stay so until disconnected and reconnected)."""
-    root = packages_dir or HATCH_PACKAGES_DIR
+    root = packages_dir or hatch_packages_dir()
     try:
         dirs = [entry for entry in root.iterdir() if entry.is_dir()]
     except OSError:
@@ -177,13 +177,44 @@ HATCH_REGISTRY_URL = os.environ.get(
     "https://github.com/CrackingShells/Hatch-Registry",
 )
 
-# Package storage location
-HATCH_PACKAGES_DIR = Path(
-    os.environ.get(
-        "R4_HATCH_PACKAGES_DIR",
-        os.path.expanduser("~/.config/r4/hatch_packages"),
-    )
-)
+# Package storage location: an explicit override (tests set it); None means
+# resolve per call with :func:`hatch_packages_dir`.
+HATCH_PACKAGES_DIR: Optional[Path] = None
+
+
+def hatch_packages_dir() -> Path:
+    """Where Hatch packages live: ``R4_HATCH_PACKAGES_DIR``, else
+    ``hatch_packages`` under r4's config home (``$XDG_CONFIG_HOME/r4``, as
+    r4/config.py resolves it).
+
+    This was fixed at import to ``~/.config/r4/hatch_packages`` whatever
+    XDG_CONFIG_HOME said, so a scratch-config run (the tutorial dry run of
+    2026-11-23) installed into the real config and rewrote its hatch.json.
+    """
+    if HATCH_PACKAGES_DIR is not None:
+        return HATCH_PACKAGES_DIR
+    return _r4_config_subdir("R4_HATCH_PACKAGES_DIR", "hatch_packages")
+
+
+def _r4_config_subdir(env_var: str, name: str) -> Path:
+    """``$<env_var>`` when set, else ``<name>`` under r4's config home
+    (``$XDG_CONFIG_HOME/r4``, falling back to ``~/.config/r4``), resolved
+    now rather than at import."""
+    explicit = os.environ.get(env_var, "").strip()
+    if explicit:
+        return Path(explicit).expanduser()
+    from ..config import _resolve_config_dir
+
+    return _resolve_config_dir() / name
+
+
+def default_trusted_keys_dir() -> Path:
+    """Where trusted signing keys live: ``R4_TRUSTED_KEYS_DIR``, else
+    ``trusted_keys`` under r4's config home. Was fixed at import to
+    ``~/.config/r4/trusted_keys``, so a scratch-config run with
+    ``require_signature`` created it in the real config (dry run 2026-11-23)."""
+    return _r4_config_subdir("R4_TRUSTED_KEYS_DIR", "trusted_keys")
+
 
 HATCH_RUNTIME_STATE_FILE = ".r4_hatch_runtime.json"
 
@@ -701,7 +732,7 @@ class HatchlingBridge:
             security_policy: Security policy for package management
         """
         self.client = client
-        self.packages_dir = packages_dir or HATCH_PACKAGES_DIR
+        self.packages_dir = packages_dir or hatch_packages_dir()
         self.security_policy = security_policy or HatchSecurityPolicy()
         self._installed_packages: dict[str, HatchPackageInfo] = {}
         self._connected_packages: set[str] = set()
@@ -1690,13 +1721,9 @@ class SignatureVerifier:
     - ECDSA (.p256sig)
     """
 
-    # Trusted public keys (admin-configured)
-    TRUSTED_KEYS_DIR = Path(
-        os.environ.get(
-            "R4_TRUSTED_KEYS_DIR",
-            os.path.expanduser("~/.config/r4/trusted_keys"),
-        )
-    )
+    # Trusted public keys (admin-configured): an explicit override; None
+    # means resolve per instance with :func:`default_trusted_keys_dir`.
+    TRUSTED_KEYS_DIR: Optional[Path] = None
 
     # Hatch-Registry official key ID
     REGISTRY_KEY_ID = os.environ.get(
@@ -1706,7 +1733,9 @@ class SignatureVerifier:
 
     def __init__(self, trusted_keys_dir: Optional[Path] = None):
         """Initialize verifier."""
-        self.trusted_keys_dir = trusted_keys_dir or self.TRUSTED_KEYS_DIR
+        self.trusted_keys_dir = (
+            trusted_keys_dir or self.TRUSTED_KEYS_DIR or default_trusted_keys_dir()
+        )
         self.trusted_keys_dir.mkdir(parents=True, exist_ok=True)
 
     async def verify(

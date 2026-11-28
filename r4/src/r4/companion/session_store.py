@@ -15,22 +15,32 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from . import journal_reconcile
 from .agent_mode import migrate_metadata, permission_for
+from .journal_loser import JOURNAL_CONFLICT_REASON, loser_copy_metadata
+from .journal_revision import (
+    MIRROR_REVISION_KEY,
+    is_revision_conflict,
+    metadata_revision,
+    newer_revision,
+    reply_revision,
+    with_base_revision,
+)
 from .private_db import ensure_private_db
 from .session import CompanionSession, _now_marker
 from .session_models import SessionConflictError as SessionConflictError  # re-exported
 from .session_models import SessionMessage, metadata_project_id
+from .skills import USER_OFF_METADATA_KEY
 
 _logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from r4.client import Client
 
-DB_PATH = Path(
-    os.environ.get("R4_COMPANION_DB")
-    or os.environ.get("R4_COMPANION_DB")
-    or os.path.expanduser("~/.config/r4/companion/sessions.db")
-)
+# An override of the session database (tests, embedders); None resolves
+# config_paths.companion_db_path() when a store opens, so XDG_CONFIG_HOME and
+# R4_COMPANION_DB set after import still count.
+DB_PATH: Path | None = None
 
 # Session venue grammar (plan: session-venue-selection-and-unified-listing,
 # 2026-09-09). local | frontend | cluster:<name>. '' = absent (never
@@ -107,6 +117,14 @@ class SessionCorruptError(ValueError):
         self.data = {"code": "session_corrupt", "session_id": session_id, "column": column}
 
 
+class SessionExistsError(ValueError):
+    """A fork named a new id that another session already holds."""
+
+    def __init__(self, session_id: str) -> None:
+        super().__init__(f"session id already exists: {session_id}")
+        self.session_id = session_id
+
+
 # The row columns load() decodes, with the JSON type each must hold.
 _ROW_JSON_TYPES: dict[str, type] = {
     "messages": list,
@@ -162,6 +180,45 @@ def _loaded_revision(session: Any) -> int | None:
 def _str_attr(session: Any, name: str) -> str:
     value = getattr(session, name, "")
     return value if isinstance(value, str) else ""
+
+
+# 2026-11-23 (hunt 16/17): fields other commands write straight into the row
+# while a console holds the session (conclude, rename, archive). A metadata
+# change does not move the revision, so the live copy's next save used to
+# write its own stale values over them. save() now merges them 3-way against
+# what this copy last read or wrote (``_owned_base``): a field this copy did
+# not change since takes the stored value; a field it changed keeps its own.
+_OWNED_METADATA_KEYS = ("state", "archived_at", "named_at")
+
+
+def _owned_snapshot(name: Any, metadata: dict[str, Any]) -> dict[str, str]:
+    """The user-owned fields of one row (or one live copy) as plain strings."""
+    snapshot = {key: str(metadata.get(key) or "") for key in _OWNED_METADATA_KEYS}
+    snapshot["name"] = str(name or "")
+    return snapshot
+
+
+def _adopt_stored(live: str, stored: str, base: str | None) -> bool:
+    """Whether the stored value replaces the live one.
+
+    With a base: when the live copy left the field as it last saw it and the
+    store holds something else. Without one (a fresh object over an existing
+    row): only to fill a field the live copy lacks (the older F18 rule).
+    """
+    if base is None:
+        return not live and bool(stored)
+    return live == base and stored != live
+
+
+def _set_owned(session: Any, key: str, value: str) -> None:
+    if key == "name":
+        if value:
+            session.name = value
+        return
+    if value:
+        session.metadata[key] = value
+    else:
+        session.metadata.pop(key, None)
 
 
 # Compare-and-swap of one live save (T1). Every SET expression reads the OLD
@@ -232,6 +289,50 @@ def _display_title(stored_name: Any, messages: list[dict[str, Any]]) -> str:
     return derive_session_title(messages) or str(stored_name)
 
 
+# 2026-11-23 (lane C): a console start saves its fresh session before the
+# user says anything, and every launch without a resume left a "0 msgs" row.
+# The row stays (resume by id, tab restore, the journal mirror and the remote
+# venue worker all expect it); listings hide it until it holds a message.
+#
+# Keys whose presence is a user choice. ``system_prompt_override`` (/system,
+# --system-prompt), ``chat_queue`` (a queued prompt) and ``sandbox`` (the
+# sandbox command) can be set in a fresh console before the first message.
+# ``web_access`` and ``interaction_mode`` are left out on purpose: launch
+# presets write them on every start. As of 2026-11-23 no code path writes a
+# top-level ``project_id``/``project``; those two cover journal-pulled or
+# older rows only. The profile stamp ``config.project_id`` is not a choice.
+_USER_CHOSEN_KEYS = (
+    "project_id",
+    "project",
+    "state",
+    "archived_at",
+    "system_prompt_override",
+    "chat_queue",
+    "sandbox",
+)
+
+
+def is_empty_draft(
+    stored_name: Any, message_count: int, metadata: dict[str, Any], pinned: Any
+) -> bool:
+    """True for an untouched console start: no message and nothing the user chose.
+
+    A rename (name no longer the create-time placeholder), a pin, a top-level
+    project binding, a recorded state or archive stamp, a session setting
+    (system prompt, queued prompt, sandbox), a non-local venue or a
+    subagent row keeps the session visible even with zero messages. The
+    profile stamp ``metadata.config.project_id`` is written on every save and
+    is not a user choice.
+    """
+    chosen = any(metadata.get(key) for key in _USER_CHOSEN_KEYS)
+    venue = str(metadata.get("venue") or DEFAULT_VENUE)
+    if message_count or pinned or chosen or venue != DEFAULT_VENUE:
+        return False
+    if metadata.get("session_kind") == "subagent":
+        return False
+    return AUTO_SESSION_NAME_RE.match(str(stored_name or "")) is not None
+
+
 def journal_prefix(client: "Client") -> str:
     """HTTP path prefix for the snapshot journal routes.
 
@@ -277,6 +378,49 @@ def _local_fork_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
         metadata.pop(key, None)
     metadata["venue"] = DEFAULT_VENUE
     return metadata
+
+
+# A fork is a new session (hunt 18, 2026-11-23): it is not archived (a fork of
+# an archived session was born hidden), it was never mirrored (the parent's
+# base marker made an offline delete of it leave a journal tombstone), and it
+# is not anyone's conflict copy. Its name is the user's only when given.
+_FORK_RESET_KEYS = (
+    "archived_at",
+    "_mirror_marker",
+    MIRROR_REVISION_KEY,
+    "_mirror_conflicts",
+    "conflict_copy_of",
+)
+
+
+def _fork_metadata(metadata_json: str, session_id: str, new_name: str, now: str) -> dict[str, Any]:
+    """The fork row's metadata, from the source row's."""
+    metadata = json.loads(metadata_json)
+    _refuse_subagent_write(metadata, session_id)
+    metadata = _local_fork_metadata(metadata)
+    for key in _FORK_RESET_KEYS:
+        metadata.pop(key, None)
+    metadata.pop("named_at", None)
+    if new_name:
+        metadata["named_at"] = now
+    metadata["forked_from"] = session_id
+    return metadata
+
+
+def _fork_slice(metadata: dict[str, Any], messages_json: str, from_turn: str) -> str:
+    """ADR-057 D-4: the fork's messages cut after ``from_turn`` (JSON text)."""
+    sliced = _slice_messages_to_turn(json.loads(messages_json), from_turn)
+    metadata["forked_from_turn"] = from_turn
+    # F6: fork-copied prefix keeps original ids for audit; but the
+    # fork's own turn sequence must continue from the last slice turn
+    # (NOT restart at t1) so server-side turns accessors never see
+    # duplicate ids inside the forked session.
+    last_turn = _turn_seq_of_last_row(sliced)
+    if last_turn and last_turn.isdigit():
+        metadata["turn_seq"] = int(last_turn)
+    else:
+        metadata.pop("turn_seq", None)
+    return json.dumps(sliced)
 
 
 def _slice_messages_to_turn(messages: list[dict[str, Any]], from_turn: str) -> list[dict[str, Any]]:
@@ -371,6 +515,60 @@ def _journal_refused(reply: Any) -> bool:
     return isinstance(reply, dict) and reply.get("applied") is False
 
 
+def _merge_mirror_revision(live: dict[str, Any], stored: dict[str, Any]) -> None:
+    """A live copy keeps the higher recorded journal revision (SH-J2).
+
+    A state-change mirror records a newer revision in the stored row while a
+    console holds the session; save() writes the live metadata wholesale, so
+    without this the next PUT would carry a stale ``base_revision``.
+    """
+    merged = newer_revision(metadata_revision(stored), metadata_revision(live))
+    if merged is not None:
+        live[MIRROR_REVISION_KEY] = merged
+
+
+def _adopt_mirror_revision(metadata: dict[str, Any], detail: dict[str, Any]) -> None:
+    """An adopted row's journal revision becomes its next CAS base (SH-J2).
+
+    A revision inside the payload is the writer's own, never this copy's: it
+    is dropped, and set again only from the detail's own ``revision``.
+    """
+    metadata.pop(MIRROR_REVISION_KEY, None)
+    revision = reply_revision(detail)
+    if revision is not None:
+        metadata[MIRROR_REVISION_KEY] = revision
+
+
+def _is_journal_loser_of(metadata: dict[str, Any], session_id: str) -> bool:
+    """Whether a row is a journal-conflict loser copy of ``session_id``."""
+    return (
+        metadata.get("conflict_copy_of") == session_id
+        and metadata.get("conflict_reason") == JOURNAL_CONFLICT_REASON
+    )
+
+
+def _loser_covers(kept: list[Any], current: list[Any]) -> bool:
+    """A kept copy stands for ``current``: equal, or a non-empty strict prefix
+    of it (the same unadopted conversation, fewer turns)."""
+    if kept == current:
+        return True
+    return bool(kept) and len(kept) < len(current) and kept == current[: len(kept)]
+
+
+def _mirror_body(body: dict[str, Any], metadata: Any) -> dict[str, Any]:
+    """A snapshot PUT body with the row's journal base, when one is recorded."""
+    return with_base_revision(body, metadata_revision(metadata))
+
+
+def _applied_revision(reply: Any) -> int | None:
+    """The journal revision an APPLIED PUT answered (None when refused/legacy).
+
+    A refused legacy write (``applied: false``) answers the server's current
+    revision; recording it would let the next CAS overwrite the newer row.
+    """
+    return None if _journal_refused(reply) else reply_revision(reply)
+
+
 def _validate_session_kind(session_kind: str | None) -> None:
     if session_kind not in (None, "conversation", "subagent"):
         raise ValueError("session_kind must be conversation or subagent")
@@ -409,7 +607,7 @@ class CompanionSessionStore:
         ensure_private_db(self.db_path)  # owner-only: it holds raw conversations
         self._init_db()
         self._sync_errors: int = 0
-        self._last_sync: dict[str, str] = {"mode": "unwired", "error": ""}
+        self._last_sync: dict[str, Any] = {"mode": "unwired", "error": ""}
         self._reconcile_last: dict[str, Any] = {}
         # One live save at a time per store: the bridge saves the same session
         # from its init thread, the turn and the auto-title worker, and each
@@ -423,7 +621,11 @@ class CompanionSessionStore:
             overridden = getattr(session_module, "DB_PATH", None)
             if overridden is not None:
                 return Path(overridden)
-        return DB_PATH
+        if DB_PATH is not None:
+            return Path(DB_PATH)
+        from .config_paths import companion_db_path
+
+        return companion_db_path()
 
     def _init_db(self) -> None:
         with self._conn() as conn:
@@ -482,24 +684,30 @@ class CompanionSessionStore:
         conn.execute("PRAGMA busy_timeout=5000")
         return conn
 
-    def _merge_archived_at_stamp(self, session: CompanionSession) -> None:
-        """Bring ANY already-stored `archived_at` forward into the live
-        session's metadata (F18 merge-semantics: never silent-stomp an
-        archived()). Never fabricates one when absent."""
-        if "archived_at" in session.metadata:
+    def _merge_owned_fields(self, conn: sqlite3.Connection, session: CompanionSession) -> None:
+        """Bring user-owned fields another command stored since this copy
+        last synced into the live copy (hunt 16/17; F18 archived_at before).
+
+        3-way against ``session._owned_base`` (see :func:`_adopt_stored`);
+        the mirror base marker takes the newer of the two. Never fabricates
+        a value the store does not hold."""
+        row = conn.execute(
+            "SELECT name, metadata FROM sessions WHERE id = ?", (session.session_id,)
+        ).fetchone()
+        if row is None:
             return
-        with self._conn() as conn:
-            row = conn.execute(
-                "SELECT metadata FROM sessions WHERE id = ?", (session.session_id,)
-            ).fetchone()
-        if row:
-            try:
-                prior = json.loads(row[0])
-            except Exception:
-                return
-            stamp = prior.get("archived_at")
-            if stamp:
-                session.metadata["archived_at"] = stamp
+        stored_metadata = self._decode_json_object(row[1])
+        stored = _owned_snapshot(row[0], stored_metadata)
+        live = _owned_snapshot(session.name, session.metadata)
+        base = getattr(session, "_owned_base", None)
+        for key, value in stored.items():
+            prior = base.get(key) if isinstance(base, dict) else None
+            if _adopt_stored(live[key], value, prior):
+                _set_owned(session, key, value)
+        marker = _metadata_text(stored_metadata, "_mirror_marker")
+        if self._ts_newer(marker, _metadata_text(session.metadata, "_mirror_marker")):
+            session.metadata["_mirror_marker"] = marker
+        _merge_mirror_revision(session.metadata, stored_metadata)
 
     def save(self, session: CompanionSession) -> None:
         """Save a session to the database.
@@ -510,14 +718,12 @@ class CompanionSessionStore:
         overwritten: this copy's unsaved conversation is kept as a separate
         session and :class:`SessionConflictError` names both.
         """
-        # F18 audit fix (2026-09-21): merge the remote-stamped `archived_at`
-        # into THIS live session's metadata BEFORE the upsert (an archive
-        # stamped by another process must never be stomped by a live save's
-        # own fresh `json.dumps(session.metadata)`).
-        self._merge_archived_at_stamp(session)
+        # F18 audit fix (2026-09-21), widened 2026-11-23 (hunt 16/17): the
+        # user-owned fields another command stored (archive, conclude,
+        # rename) merge into THIS live copy inside the write transaction,
+        # BEFORE the row is built, so a live save never stomps them.
         with self._save_lock:
-            row = self._row_for_save(session)
-            copy_id = self._write_row(session, row)
+            row, copy_id = self._write_row(session)
         if copy_id is not None:
             raise SessionConflictError(session.session_id, copy_id=copy_id)
         # ADR-036 F2 (WP-04 first leg): mirror the save to the server journal
@@ -591,6 +797,7 @@ class CompanionSessionStore:
             "gateway_url": self._config_attr(config, "gateway_url", ""),
             "project_id": self._config_attr(config, "project_id", ""),
         }
+        _save_user_off(session)
         return {
             "id": session.session_id,
             "name": session.name,
@@ -605,22 +812,26 @@ class CompanionSessionStore:
             "model": session.agent.model or "",
         }
 
-    def _write_row(self, session: CompanionSession, row: dict[str, Any]) -> str | None:
-        """CAS-write one row; None when written, else the conflict copy's id ("" = none)."""
+    def _write_row(self, session: CompanionSession) -> tuple[dict[str, Any], str | None]:
+        """CAS-write one row: (row, None) when written, else (row, the
+        conflict copy's id; "" = none)."""
         with self._conn() as conn:
-            # IMMEDIATE: the revision read and the write share one write lock,
-            # so a second bridge cannot slip a save in between.
+            # IMMEDIATE: the merge read, the revision read and the write share
+            # one write lock, so a second bridge cannot slip a save in between.
             conn.execute("BEGIN IMMEDIATE")
+            self._merge_owned_fields(conn, session)
+            row = self._row_for_save(session)
             # Upsert WITHOUT touching pinned_at (C2-class). F18 audit fix
             # (2026-09-21): same class: name+archived_at are metadata-merge
             # fields — a rename/archived_at stamped from another process must
             # survive whatever live process next saves.
             revision = self._swap_row(conn, _loaded_revision(session), row)
             if revision is None:
-                return self._keep_conflict_copy(conn, session, row)
+                return row, self._keep_conflict_copy(conn, session, row)
         session._store_revision = revision
         session._store_digest = _digest(row["messages"])
-        return None
+        session._owned_base = _owned_snapshot(row["name"], session.metadata)
+        return row, None
 
     def _swap_row(
         self, conn: sqlite3.Connection, expected: int | None, row: dict[str, Any]
@@ -725,6 +936,9 @@ class CompanionSessionStore:
     def _copy_metadata(session: CompanionSession, archived_at: str = "") -> str:
         metadata = _local_fork_metadata(dict(session.metadata))
         metadata.pop("_mirror_marker", None)
+        # A copy is a new session id: the original's journal base would make
+        # its first CAS PUT a revision conflict forever (SH-J2).
+        metadata.pop(MIRROR_REVISION_KEY, None)
         metadata["conflict_copy_of"] = session.session_id
         if archived_at:
             metadata["archived_at"] = archived_at
@@ -741,12 +955,17 @@ class CompanionSessionStore:
         if stored is not None and stored != expected:
             raise SessionConflictError(session.session_id)
 
-    def _record_mirror_marker(self, session: CompanionSession) -> None:
-        """Persist last-mirrored update_marker (3-way base for reconcile())."""
-        self._write_mirror_marker(session.session_id, session.updated_at)
+    def _record_mirror_marker(self, session: CompanionSession, revision: int | None = None) -> None:
+        """Persist last-mirrored update_marker (3-way base for reconcile())
+        and, when the journal answered one, its revision (SH-J2 CAS base)."""
+        self._write_mirror_marker(session.session_id, session.updated_at, revision)
         session.metadata["_mirror_marker"] = session.updated_at
+        if revision is not None:
+            session.metadata[MIRROR_REVISION_KEY] = revision
 
-    def _write_mirror_marker(self, session_id: str, marker: str) -> None:
+    def _write_mirror_marker(
+        self, session_id: str, marker: str, revision: int | None = None
+    ) -> None:
         """UPDATE-only write of the base marker (lives outside the payload)."""
         with self._conn() as conn:
             row = conn.execute(
@@ -756,6 +975,8 @@ class CompanionSessionStore:
                 return
             metadata = self._decode_json_object(row[0])
             metadata["_mirror_marker"] = marker
+            if revision is not None:
+                metadata[MIRROR_REVISION_KEY] = revision
             conn.execute(
                 "UPDATE sessions SET metadata = ? WHERE id = ?",
                 (json.dumps(metadata), session_id),
@@ -821,15 +1042,16 @@ class CompanionSessionStore:
                 }
             )
             prefix = journal_prefix(client)
+            body = {
+                "name": session.name,
+                "updated_at": marker,
+                "payload": blob,
+                "venue": str(session.metadata.get("venue") or DEFAULT_VENUE),
+                "state": str(session.metadata.get("state") or ""),
+            }
             reply = poster(
                 f"{prefix}/companion/sessions/{session.session_id}/snapshot",
-                json={
-                    "name": session.name,
-                    "updated_at": marker,
-                    "payload": blob,
-                    "venue": str(session.metadata.get("venue") or DEFAULT_VENUE),
-                    "state": str(session.metadata.get("state") or ""),
-                },
+                json=_mirror_body(body, session.metadata),
             )
             if _journal_refused(reply):
                 # The journal kept a newer row: this save is NOT mirrored, and
@@ -844,10 +1066,108 @@ class CompanionSessionStore:
                 return
             self._sync_errors = 0
             self._last_sync = {"mode": "mirrored", "error": ""}
-            self._record_mirror_marker(session)
+            self._record_mirror_marker(session, _applied_revision(reply))
         except Exception as exc:  # noqa: BLE001 — mirror must not break save()
-            self._sync_errors += 1
+            self._mirror_failed(session, exc)
+
+    def _mirror_failed(self, session: CompanionSession, exc: Exception) -> None:
+        """Record a failed mirror; a stale ``base_revision`` keeps a loser copy.
+
+        ADR-057 D-6/D-7 (SH-J2): the journal row is the authority. On the typed
+        409 ``companionsessions.revision_conflict`` this save's conversation is
+        kept as a new local session (the loser copy, never lost) and the sync
+        state says ``journal_newer``, so the caller adopts the journal row the
+        way it adopts a refused legacy write (bridge ``_save_adopting_newer``,
+        ``r4 sessions start``). The copy is never posted here: the venue
+        worker's rail poster ignores the path and would overwrite this row.
+        """
+        self._sync_errors += 1
+        if not is_revision_conflict(exc):
             self._last_sync = {"mode": "degraded", "error": str(exc)[:200]}
+            return
+        try:
+            with self._save_lock, self._conn() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                copy_id = self._insert_journal_loser(conn, session.session_id)
+        except Exception as copy_exc:  # noqa: BLE001 — never adopt over an uncopied row
+            # No journal_newer: an adoption now would overwrite the only copy.
+            self._last_sync = {
+                "mode": "degraded",
+                "error": f"journal revision conflict; conflict copy failed: {copy_exc}"[:200],
+            }
+            return
+        self._last_sync = {
+            "mode": "degraded",
+            "error": "journal revision conflict: the journal row wins",
+            "journal_newer": True,
+            "conflict_copy": copy_id,
+        }
+
+    def _insert_journal_loser(self, conn: sqlite3.Connection, session_id: str) -> str:
+        """Keep the stored row ``session_id`` as a journal loser copy; its id.
+
+        Idempotent: a copy of this session with the same messages already
+        stored is reused (a repeated stale save keeps one copy). "" when the
+        row is absent.
+        """
+        row = conn.execute(
+            "SELECT name, created_at, updated_at, messages, active_skills, memory,"
+            " metadata, model FROM sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            return ""
+        name, created_at, updated_at, messages, skills, memory, metadata, model = row
+        kept = self._kept_loser_id(conn, session_id, messages, updated_at)
+        if kept:
+            return kept
+        copy_id = str(uuid.uuid4())
+        copy_metadata = loser_copy_metadata(self._decode_json_object(metadata), session_id)
+        conn.execute(
+            _ROW_INSERT_SQL,
+            {
+                "id": copy_id,
+                "name": f"{name or 'session'} (journal conflict copy)",
+                "created_at": created_at,
+                "updated_at": updated_at,
+                "messages": messages,
+                "active_skills": skills,
+                "memory": memory,
+                "metadata": json.dumps(copy_metadata),
+                "model": model,
+                "revision": 1,
+            },
+        )
+        return copy_id
+
+    def _kept_loser_id(
+        self, conn: sqlite3.Connection, session_id: str, messages: str, updated_at: str
+    ) -> str:
+        """The id of a journal loser copy of ``session_id`` kept for ``messages``, else "".
+
+        A copy holding exactly ``messages`` is reused. A copy whose messages are
+        a strict prefix of ``messages`` is the same unadopted conversation one
+        or more stale saves ago (a 409 storm: a console saving on a stale base
+        each turn): it is extended to ``messages`` instead of a copy per turn.
+        """
+        current = self._decode_json_list(messages)
+        rows = conn.execute(
+            "SELECT id, metadata, messages FROM sessions WHERE id <> ?", (session_id,)
+        ).fetchall()
+        for copy_id, metadata, copy_messages in rows:
+            if not _is_journal_loser_of(self._decode_json_object(metadata), session_id):
+                continue
+            kept = self._decode_json_list(copy_messages)
+            if not _loser_covers(kept, current):
+                continue
+            if len(kept) < len(current):
+                conn.execute(
+                    "UPDATE sessions SET messages = ?, updated_at = ?, revision = revision + 1"
+                    " WHERE id = ?",
+                    (messages, updated_at, copy_id),
+                )
+            return str(copy_id)
+        return ""
 
     def adopt_newer_journal(self, session: CompanionSession, client: "Client"):
         """After a save the journal refused as older, adopt the journal row.
@@ -877,6 +1197,9 @@ class CompanionSessionStore:
             # A refused PUT (the journal holds a newer copy, e.g. a remote turn
             # never watched here) — adoptable, unlike an unreachable journal.
             "journal_newer": bool(self._last_sync.get("journal_newer")),
+            # SH-J2: the local session that kept a save the journal refused
+            # on a stale base_revision ("" when none).
+            "conflict_copy": str(self._last_sync.get("conflict_copy") or ""),
         }
 
     def rebuild_from_remote(self, client: "Client") -> int:
@@ -965,26 +1288,20 @@ class CompanionSessionStore:
             return
         row = local.get(sid)
         if row is None:
-            # WP-04 G-P6-1 round 2: tombstoned deletes never resurrect.
-            if sid in self._tombstoned_ids(conn):
-                try:
-                    self._delete_journal_row(client, sid)
-                    conn.execute(
-                        "DELETE FROM session_delete_tombstones WHERE session_id = ?",
-                        (sid,),
-                    )
-                    counters["tombstones_resolved"] = counters.get("tombstones_resolved", 0) + 1
-                except Exception:  # noqa: BLE001 — journal optional, retry next pass
-                    conn.execute(
-                        (
-                            "UPDATE session_delete_tombstones SET retries = retries + 1"
-                            " WHERE session_id = ?"
-                        ),
-                        (sid,),
-                    )
-                return
-            counters["restored"] += self._restore_snapshot_row(conn, client, sid)
+            self._reconcile_absent(conn, client, sid, counters)
             return
+        self._reconcile_present(conn, client, snap, row, counters)
+
+    def _reconcile_present(
+        self,
+        conn: sqlite3.Connection,
+        client: "Client",
+        snap: dict[str, Any],
+        row: tuple[str, dict[str, Any]],
+        counters: dict[str, int],
+    ) -> None:
+        """One journal row against its local row: revision pass, else markers."""
+        sid = str(snap.get("session_id") or "")
         local_updated, metadata = row
         base = str(metadata.get("_mirror_marker") or "")
         remote_marker = str(snap.get("updated_at") or "")
@@ -992,10 +1309,109 @@ class CompanionSessionStore:
             return
         moved_remote = remote_marker != base
         moved_local = local_updated != base
+        action = self._revision_action(snap, metadata, moved_local)
+        if action is not None:
+            self._apply_revision_action(
+                conn, client, sid, action, counters, (local_updated, remote_marker)
+            )
+            return
         if moved_remote and moved_local:
             self._reconcile_conflict(conn, client, sid, local_updated, remote_marker, counters)
             return
         self._reconcile_clean(conn, client, sid, moved_remote, moved_local, counters)
+
+    def _reconcile_absent(
+        self, conn: sqlite3.Connection, client: "Client", sid: str, counters: dict[str, int]
+    ) -> None:
+        """A journal row with no local row: restore it, unless tombstoned."""
+        # WP-04 G-P6-1 round 2: tombstoned deletes never resurrect.
+        if sid not in self._tombstoned_ids(conn):
+            counters["restored"] += self._restore_snapshot_row(conn, client, sid)
+            return
+        try:
+            self._delete_journal_row(client, sid)
+            conn.execute(
+                "DELETE FROM session_delete_tombstones WHERE session_id = ?",
+                (sid,),
+            )
+            counters["tombstones_resolved"] = counters.get("tombstones_resolved", 0) + 1
+        except Exception:  # noqa: BLE001 — journal optional, retry next pass
+            conn.execute(
+                "UPDATE session_delete_tombstones SET retries = retries + 1 WHERE session_id = ?",
+                (sid,),
+            )
+
+    @staticmethod
+    def _revision_action(
+        snap: dict[str, Any], metadata: dict[str, Any], moved_local: bool
+    ) -> str | None:
+        """ADR-057 D-7 (SH-J2): the revision decides when both sides carry one.
+
+        None = a journal without revisions or a row never mirrored against one:
+        the legacy marker 3-way pass decides (feature detection).
+        """
+        remote = reply_revision(snap)
+        base = metadata_revision(metadata)
+        if remote is None or base is None:
+            return None
+        return journal_reconcile.reconcile_action(
+            local_moved=moved_local, remote_revision=remote, base_revision=base
+        )
+
+    def _apply_revision_action(
+        self,
+        conn: sqlite3.Connection,
+        client: "Client",
+        sid: str,
+        action: str,
+        counters: dict[str, int],
+        markers: tuple[str, str],
+    ) -> None:
+        """Run one revision-decided reconcile action (counters mutated in place).
+
+        Both moved: the journal row wins (D-6) and the local conversation is
+        kept as a loser copy first, so neither side's turns are lost.
+        """
+        if action == journal_reconcile.CONFLICT_COPY:
+            self._reconcile_revision_conflict(conn, client, sid, counters, markers)
+        elif action == journal_reconcile.ADOPT:
+            counters["adopted"] += self._apply_snapshot_row(conn, client, sid)
+        elif action == journal_reconcile.REUPLOAD:
+            counters["reuploaded"] += self._mirror_row_up(conn, client, sid)
+        else:
+            counters["skipped"] += 1
+
+    def _reconcile_revision_conflict(
+        self,
+        conn: sqlite3.Connection,
+        client: "Client",
+        sid: str,
+        counters: dict[str, int],
+        markers: tuple[str, str],
+    ) -> None:
+        """Both moved: keep the local row as a loser copy, then adopt the journal.
+
+        A copy that cannot be written leaves the row alone (no adoption over
+        the only copy); the next pass retries.
+        """
+        counters["conflicts"] += 1
+        try:
+            copy_id = self._insert_journal_loser(conn, sid)
+        except Exception:  # noqa: BLE001 — never adopt over an uncopied row
+            _logger.warning("reconcile: conflict copy of %s failed", sid, exc_info=True)
+            counters["skipped"] += 1
+            return
+        counters["conflict_copies"] = counters.get("conflict_copies", 0) + 1
+        try:
+            adopted = self._apply_snapshot_row(conn, client, sid)
+        except Exception:  # noqa: BLE001 — copy kept; the next pass adopts
+            _logger.warning("reconcile: adopting %s failed", sid, exc_info=True)
+            adopted = 0
+        if not adopted:
+            counters["skipped"] += 1
+            return
+        counters["adopted"] += adopted
+        self._record_conflict_entry(conn, sid, *markers, "server", copy_id=copy_id)
 
     def _reconcile_clean(
         self,
@@ -1066,7 +1482,7 @@ class CompanionSessionStore:
         self._record_conflict_entry(conn, sid, local_updated, remote_marker, winner)
 
     def _record_conflict_entry(
-        self, conn, sid: str, local_ts: str, remote_ts: str, winner: str
+        self, conn, sid: str, local_ts: str, remote_ts: str, winner: str, *, copy_id: str = ""
     ) -> None:
         """Append a surface-visible conflict record to the row's metadata."""
         row = conn.execute("SELECT metadata FROM sessions WHERE id = ?", (sid,)).fetchone()
@@ -1080,6 +1496,7 @@ class CompanionSessionStore:
                 "local_updated_at": local_ts,
                 "remote_update_marker": remote_ts,
                 "winner": winner,
+                **({"conflict_copy": copy_id} if copy_id else {}),
             }
         )
         metadata["_mirror_conflicts"] = entries[-20:]
@@ -1127,6 +1544,7 @@ class CompanionSessionStore:
         marker = str(detail.get("updated_at") or body.get("updated_at") or "")
         if marker:
             metadata["_mirror_marker"] = marker
+        _adopt_mirror_revision(metadata, detail)
         if detail.get("venue"):
             metadata["venue"] = str(detail["venue"])
         if str(detail.get("state") or "") == "archived":
@@ -1293,22 +1711,25 @@ class CompanionSessionStore:
         poster = getattr(client, "post", None)
         if poster is None:
             return 0
+        body = {
+            "name": name,
+            "updated_at": updated_at,
+            "payload": blob,
+            "venue": str(meta_obj.get("venue") or DEFAULT_VENUE),
+            "state": str(meta_obj.get("state") or ""),
+        }
         try:
             reply = poster(
                 f"{journal_prefix(client)}/companion/sessions/{sid}/snapshot",
-                json={
-                    "name": name,
-                    "updated_at": updated_at,
-                    "payload": blob,
-                    "venue": str(meta_obj.get("venue") or DEFAULT_VENUE),
-                    "state": str(meta_obj.get("state") or ""),
-                },
+                json=_mirror_body(body, meta_obj),
             )
         except Exception:
+            # A revision conflict here means the journal moved since the
+            # summary list: the next reconcile pass sees it as both-moved.
             return 0
         if _journal_refused(reply):
             return 0
-        self._write_mirror_marker(sid, updated_at)
+        self._write_mirror_marker(sid, updated_at, _applied_revision(reply))
         return 1
 
     def load(self, session_id: str, client: "Client") -> CompanionSession | None:
@@ -1346,6 +1767,7 @@ class CompanionSessionStore:
         session.updated_at = updated
         session._store_revision = int(revision or 0)
         session._store_digest = _digest(_messages_json(session))
+        session._owned_base = _owned_snapshot(name, session.metadata)
         return session
 
     def _session_from_row(
@@ -1375,6 +1797,7 @@ class CompanionSessionStore:
         # ADR-111 M0: an older row's memory snapshot is ignored; restoring it
         # brought back facts deleted since and wrote them out for everyone.
         session.metadata = metadata
+        _restore_user_off(session)
         _sync_untrusted_mark(session)
         session._load_usage_state_from_metadata()
         session.reload_permission_rules()  # the restored project's rule file
@@ -1395,6 +1818,13 @@ class CompanionSessionStore:
             )
 
     def _restore_skills(self, session: CompanionSession, active_skills: list[Any]) -> None:
+        """The saved set exactly (hunt 30): the constructor applied the
+        defaults, and a default the user turned off stays off on resume."""
+        for skill_name in list(session.skills._active):
+            # Not a user turn-off: that set is restored on its own
+            # (_restore_user_off), so a default merely absent here (a
+            # platform skill skipped while offline) may still auto-activate.
+            session.skills.deactivate(skill_name, by_user=False)
         for skill_name in active_skills:
             session.skills.activate(skill_name)
 
@@ -1422,12 +1852,15 @@ class CompanionSessionStore:
         parent_session_id: str | None = None,
         agent_id: str | None = None,
         subagent_status: str | None = None,
+        include_empty: bool = False,
     ) -> list[dict[str, Any]]:
         """List sessions: pinned first (newest pin first), then most recently updated.
 
         Ordinary listings still exclude child rows. ``session_kind='subagent'``
         opts into the read-only child inventory; lineage filters then select
         its immediate parent or backend agent without loading live sessions.
+        Empty drafts (:func:`is_empty_draft`) are hidden unless
+        ``include_empty`` is set; the row itself is kept.
         """
         _validate_session_kind(session_kind)
         with self._conn() as conn:
@@ -1449,6 +1882,7 @@ class CompanionSessionStore:
                 parent_session_id=parent_session_id,
                 agent_id=agent_id,
                 subagent_status=subagent_status,
+                include_empty=include_empty,
             ):
                 continue
             if venue is not None and summary["venue"] != venue:
@@ -1472,10 +1906,12 @@ class CompanionSessionStore:
         parent_session_id: str | None = None,
         agent_id: str | None = None,
         subagent_status: str | None = None,
+        include_empty: bool = True,
     ) -> bool:
         """Compose ordinary and opt-in child predicates without constructing a session."""
         return all(
             (
+                include_empty or not summary.get("empty_draft"),
                 _summary_kind_accepted(summary["session_kind"] == "subagent", session_kind),
                 include_archived or not summary["archived_at"],
                 not endpoint or cls._matches_endpoint(summary["endpoints"], endpoint),
@@ -1483,6 +1919,16 @@ class CompanionSessionStore:
                 _summary_lineage_accepted(summary, parent_session_id, agent_id, subagent_status),
             )
         )
+
+    def empty_draft_ids(self) -> set[str]:
+        """Ids of the rows ordinary listings hide as empty drafts.
+
+        A listing that merges the server journal needs them: the init save
+        mirrors the draft, so the journal knows an id the local listing hid,
+        and without this set it would come back as a 'remote-only' row.
+        """
+        rows = self.list_sessions(limit=0, include_archived=True, include_empty=True)
+        return {str(row["id"]) for row in rows if row.get("empty_draft")}
 
     def get_session_record(self, session_id: str) -> dict[str, Any] | None:
         """Return a stored session record without constructing a live session."""
@@ -1530,8 +1976,10 @@ class CompanionSessionStore:
 
     def rename_record(self, session_id: str, name: str) -> bool:
         """Rename a session record without loading the live session (C2,
-        bridge calls). Stomping on a live session's name is tolerated — the
-        next save of that session re-writes name from memory anyway."""
+        bridge calls). A console holding the session keeps the new name on
+        its next save (hunt 17: it used to write its old name back). The
+        rename stamps ``named_at``: bulk removal by age leaves a session the
+        user named alone (hunt 14)."""
         cleaned = (name or "").strip()
         if not cleaned:
             raise ValueError("session name cannot be empty")
@@ -1541,10 +1989,13 @@ class CompanionSessionStore:
             ).fetchone()
             if row is None:
                 return False
-            _refuse_subagent_write(self._decode_json_object(row[1]), session_id)
+            metadata = self._decode_json_object(row[1])
+            _refuse_subagent_write(metadata, session_id)
+            marker = _now_marker(str(row[0] or ""))
+            metadata["named_at"] = marker
             cursor = conn.execute(
-                "UPDATE sessions SET name = ?, updated_at = ? WHERE id = ?",
-                (cleaned[:120], _now_marker(str(row[0] or "")), session_id),
+                "UPDATE sessions SET name = ?, updated_at = ?, metadata = ? WHERE id = ?",
+                (cleaned[:120], marker, json.dumps(metadata), session_id),
             )
             return cursor.rowcount > 0
 
@@ -1594,11 +2045,46 @@ class CompanionSessionStore:
         """
         with self._conn() as conn:
             row = conn.execute(
-                "SELECT updated_at FROM sessions WHERE id = ?", (session_id,)
+                "SELECT updated_at, metadata FROM sessions WHERE id = ?", (session_id,)
             ).fetchone()
         detail = self._journal_detail_or_none(session_id) if row is not None else None
-        if detail and self._ts_newer(str(detail.get("updated_at") or ""), str(row[0] or "")):
+        if not detail or not self._journal_is_ahead(detail, str(row[0] or ""), row[1]):
+            return
+        if self._keep_unsynced_turns(session_id, str(row[0] or ""), row[1]):
             self.adopt_remote_detail(session_id, detail)
+
+    def _keep_unsynced_turns(self, session_id: str, updated_at: str, metadata: Any) -> bool:
+        """Before a server-wins adoption, keep this row's unmirrored turns.
+
+        A row saved since its last mirror (``updated_at`` past the
+        ``_mirror_marker`` base, e.g. an offline turn) is kept as a journal
+        loser copy first (SH-J2 integration fix: the catch-up adopted over
+        it). False when that copy cannot be written: no adoption then.
+        """
+        base = _metadata_text(self._decode_json_object(metadata), "_mirror_marker")
+        if updated_at == base:
+            return True
+        try:
+            with self._save_lock, self._conn() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                self._insert_journal_loser(conn, session_id)
+        except Exception:  # noqa: BLE001 — never adopt over an uncopied row
+            _logger.warning("catch-up: conflict copy of %s failed", session_id, exc_info=True)
+            return False
+        return True
+
+    @classmethod
+    def _journal_is_ahead(cls, detail: dict[str, Any], updated_at: str, metadata: Any) -> bool:
+        """The journal row holds a write this local row never saw.
+
+        SH-J2: by revision when both the detail and the row carry one; by the
+        timestamp marker otherwise (a journal without revisions).
+        """
+        remote = reply_revision(detail)
+        base = metadata_revision(cls._decode_json_object(metadata))
+        if remote is not None and base is not None:
+            return journal_reconcile.journal_ahead(remote_revision=remote, base_revision=base)
+        return cls._ts_newer(str(detail.get("updated_at") or ""), updated_at)
 
     def _journal_detail_or_none(self, session_id: str) -> dict[str, Any] | None:
         """This session's journal detail via the mirror client; None when there
@@ -1638,13 +2124,17 @@ class CompanionSessionStore:
         try:
             reply = poster(
                 f"{journal_prefix(client)}/companion/sessions/{session_id}/snapshot",
-                json=_state_change_body(session_id, record, marker),
+                json=_mirror_body(
+                    _state_change_body(session_id, record, marker), record.get("metadata")
+                ),
             )
         except Exception:
+            # A revision conflict included: the journal moved since the
+            # catch-up read; the next save or reconcile resolves it.
             _logger.debug("mirror of state change skipped", exc_info=True)
             return
         if not _journal_refused(reply):
-            self._write_mirror_marker(session_id, marker)
+            self._write_mirror_marker(session_id, marker, _applied_revision(reply))
 
     def fork(
         self,
@@ -1667,62 +2157,45 @@ class CompanionSessionStore:
         the first entry whose turn_id differs from the matched one and comes
         after it). An unknown turn id raises ``KeyError(turn_id)`` — the
         named failure (``fork.turn_not_found`` class); callers translate it.
+
+        The fork starts unarchived and unmirrored (``_FORK_RESET_KEYS``); a
+        ``new_session_id`` that already exists raises
+        :class:`SessionExistsError` and writes nothing.
         """
         with self._conn() as conn:
             row = conn.execute(
-                """SELECT name, created_at, updated_at, messages,
-                    active_skills, memory, metadata, model
+                """SELECT name, updated_at, messages, active_skills, memory, metadata, model
                    FROM sessions WHERE id = ?""",
                 (session_id,),
             ).fetchone()
             if row is None:
                 return None
-            (
-                name,
-                _created,
-                source_updated,
-                messages,
-                active_skills,
-                memory,
-                metadata_json,
-                model,
-            ) = row
-            metadata = json.loads(metadata_json)
-            _refuse_subagent_write(metadata, session_id)
-            metadata = _local_fork_metadata(metadata)
-            metadata["forked_from"] = session_id
-            if from_turn:
-                sliced = _slice_messages_to_turn(json.loads(messages), from_turn)
-                metadata["forked_from_turn"] = from_turn
-                # F6: fork-copied prefix keeps original ids for audit; but the
-                # fork's own turn sequence must continue from the last slice turn
-                # (NOT restart at t1) so server-side turns accessors never see
-                # duplicate ids inside the forked session.
-                last_turn = _turn_seq_of_last_row(sliced)
-                if last_turn and last_turn.isdigit():
-                    metadata["turn_seq"] = int(last_turn)
-                else:
-                    metadata.pop("turn_seq", None)
-                messages = json.dumps(sliced)
-            fork_name = new_name or f"{name} (fork)"
+            name, source_updated, messages, active_skills, memory, metadata_json, model = row
             now = _now_marker(str(source_updated or ""))
-            conn.execute(
-                """INSERT INTO sessions (
-                     id, name, created_at, updated_at, messages,
-                     active_skills, memory, metadata, model)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    new_session_id,
-                    fork_name,
-                    now,
-                    now,
-                    messages,
-                    active_skills,
-                    memory,
-                    json.dumps(metadata),
-                    model,
-                ),
-            )
+            metadata = _fork_metadata(metadata_json, session_id, new_name, now)
+            if from_turn:
+                messages = _fork_slice(metadata, messages, from_turn)
+            fork_name = new_name or f"{name} (fork)"
+            try:
+                conn.execute(
+                    """INSERT INTO sessions (
+                         id, name, created_at, updated_at, messages,
+                         active_skills, memory, metadata, model)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        new_session_id,
+                        fork_name,
+                        now,
+                        now,
+                        messages,
+                        active_skills,
+                        memory,
+                        json.dumps(metadata),
+                        model,
+                    ),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise SessionExistsError(new_session_id) from exc
         return {
             "session_id": new_session_id,
             "name": fork_name,
@@ -1742,6 +2215,12 @@ class CompanionSessionStore:
             NOT be deleted (offline or mirror call failed); a tombstone is
             recorded and reconcile retries the journal delete (no
             resurrection across reconnects).
+
+        Hunt 15 (2026-11-23): the session's subagent child rows (and theirs)
+        go in the same transaction; they are local-only and held the child
+        transcripts after the parent was gone. A child row whose parent
+        still exists stays read-only; an orphaned one (parent deleted before
+        this fix) may be deleted by id.
         """
         with self._conn() as conn:
             row = conn.execute(
@@ -1750,10 +2229,43 @@ class CompanionSessionStore:
             if row is None:
                 return None
             metadata = self._decode_json_object(row[0])
-            _refuse_subagent_write(metadata, session_id)
+            if not self._is_orphan_child(conn, metadata):
+                _refuse_subagent_write(metadata, session_id)
             outcome = self._delete_session_journal_row(conn, session_id, client, metadata)
             cursor = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            self._delete_child_rows(conn, session_id)
             return outcome if cursor.rowcount > 0 else None
+
+    @staticmethod
+    def _is_orphan_child(conn: sqlite3.Connection, metadata: dict[str, Any]) -> bool:
+        """A subagent row whose parent session row no longer exists."""
+        if metadata.get("session_kind") != "subagent":
+            return False
+        parent = str(metadata.get("parent_session_id") or "")
+        found = conn.execute("SELECT 1 FROM sessions WHERE id = ?", (parent,)).fetchone()
+        return found is None
+
+    def _child_index(self, conn: sqlite3.Connection) -> dict[str, list[str]]:
+        """parent session id → its subagent child row ids."""
+        index: dict[str, list[str]] = {}
+        for row_id, raw in conn.execute("SELECT id, metadata FROM sessions").fetchall():
+            metadata = self._decode_json_object(raw)
+            if metadata.get("session_kind") == "subagent":
+                parent = str(metadata.get("parent_session_id") or "")
+                index.setdefault(parent, []).append(str(row_id))
+        return index
+
+    def _delete_child_rows(self, conn: sqlite3.Connection, parent_id: str) -> int:
+        """Delete every subagent row below ``parent_id`` (any depth); the count."""
+        index = self._child_index(conn)
+        pending, doomed = [parent_id], set()
+        while pending:
+            for child in index.get(pending.pop(), []):
+                if child not in doomed:
+                    doomed.add(child)
+                    pending.append(child)
+        conn.executemany("DELETE FROM sessions WHERE id = ?", [(c,) for c in sorted(doomed)])
+        return len(doomed)
 
     def _delete_session_journal_row(
         self,
@@ -1886,10 +2398,28 @@ class CompanionSessionStore:
         if days <= 0:
             return counters
         cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=days)
-        for record in self.list_sessions(limit=10_000, include_archived=True):
+        for record in self.list_sessions(limit=10_000, include_archived=True, include_empty=True):
             counters["scanned"] += 1
             self._sweep_apply_one(record, cutoff, client, include_archived, counters)
+        self._sweep_orphan_children(cutoff, counters)
         return counters
+
+    def _sweep_orphan_children(self, cutoff: datetime, counters: dict[str, int]) -> None:
+        """Expire subagent rows whose parent is gone (hunt 15): ordinary
+        listings never show child rows, so the sweep above never saw them."""
+        children = self.list_sessions(limit=0, include_archived=True, session_kind="subagent")
+        with self._conn() as conn:
+            ids = {str(row[0]) for row in conn.execute("SELECT id FROM sessions").fetchall()}
+        for record in children:
+            if record["parent_session_id"] in ids:
+                continue
+            counters["scanned"] += 1
+            updated = self._parse_iso(record.get("updated_at"))
+            if updated is None or updated >= cutoff:
+                continue
+            counters["expired"] += 1
+            if self.delete(record["id"]):
+                counters["deleted"] += 1
 
     @staticmethod
     def _parse_iso(value: Any) -> datetime | None:
@@ -1947,6 +2477,7 @@ class CompanionSessionStore:
             "archived_at": _metadata_text(metadata, "archived_at"),
             "pinned": bool(pinned_at),
             "pinned_at": str(pinned_at or ""),
+            "named": bool(metadata.get("named_at")),
             "venue": str(metadata.get("venue") or DEFAULT_VENUE),
             "state": _metadata_text(metadata, "state"),
             "turn_count": cls._turn_count_of(metadata),
@@ -1958,6 +2489,7 @@ class CompanionSessionStore:
             "execution_kind": _metadata_text(metadata, "execution_kind"),
             "started_at": _metadata_text(metadata, "started_at"),
             "ended_at": _metadata_text(metadata, "ended_at"),
+            "empty_draft": is_empty_draft(row[1], len(messages), metadata, pinned_at),
         }
 
     @staticmethod
@@ -2056,6 +2588,24 @@ class CompanionSessionStore:
         # advanced the server's filtered lists).
         self._mirror_state_change(session_id)
         return True
+
+
+def _save_user_off(session: Any) -> None:
+    """Keep the skills the user turned off in the session metadata, so the
+    turn-off survives a resume (hunt #29 re-review, 2026-11-23)."""
+    off = sorted(getattr(session.skills, "user_disabled", ()))
+    if off:
+        session.metadata[USER_OFF_METADATA_KEY] = off
+    else:
+        session.metadata.pop(USER_OFF_METADATA_KEY, None)
+
+
+def _restore_user_off(session: Any) -> None:
+    """Turn the saved user turn-offs off again (see :func:`_save_user_off`)."""
+    saved = session.metadata.get(USER_OFF_METADATA_KEY)
+    restore = getattr(session.skills, "restore_user_disabled", None)
+    if isinstance(saved, list) and restore is not None:
+        restore(saved)
 
 
 def _sync_untrusted_mark(session: Any) -> None:

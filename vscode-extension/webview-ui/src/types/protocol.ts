@@ -172,7 +172,8 @@ export type InboundEvent =
       arguments?: Record<string, unknown>;
       /** Sanitized one-line summary from the server (canonical T1). */
       argsSummary?: string;
-      status: 'pending' | 'completed' | 'error';
+      /** `cancelled`: a Stop cut the call short (shown as "Stopped"). */
+      status: 'pending' | 'completed' | 'error' | 'cancelled';
       resultPreview?: string;
       durationMs?: number;
       /** Wire preview was bounded and a full result exists in the journal. */

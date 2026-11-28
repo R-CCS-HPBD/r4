@@ -1,0 +1,12 @@
+ NEEDS YOU (1)
+   ? reviewer write results/fit.md?  21s
+ RUNNING (3)
+   ▶ paper-review ⠋ 1/4 ?          3m12s
+     ⤷ experiment ⠋ sbatch fit_ar… 2m58s
+       ▣ job 468124 ⠋ rccs ng-dgx… 2m10s
+     ⤷ writer ◦ waiting
+   ↻ loop tune-lr ◦ sleeping until 0… 2h
+   ▶ wf video-ai ⠋ 3/7 detect (rc… 6m00s
+ DONE (2)
+   ☑ plan ✓ 3/5 to-dos
+     ⤷ literature ✓ 9 tools        1m40s

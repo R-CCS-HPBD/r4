@@ -16,6 +16,8 @@
 # ... and umrs-protocol (U2.0, ADR-117 D-2): r4/Dockerfile and
 # mcp-servers/Dockerfile install it from here now, Dockerfile.server from U-A1.
 !umrs/protocol/
+# ... and the umrs-r4 extension (ADR-117 §6, U3 S4a): Dockerfile.server installs it.
+!umrs/packages/umrs-r4/
 # ... and the image locks (ADR-100: images install only from these;
 # scripts/deps/lockctl.py writes them).
 !umrs/docker/server-image/

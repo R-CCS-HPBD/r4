@@ -18,10 +18,11 @@ import json
 import sys
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Mapping
 
 from r4_contracts.workflows import resolve_workflow_ref, workflow_ref_label
 
+from ..errors import R4Error
 from .base import CommandHandler
 from .registry import command
 
@@ -298,6 +299,21 @@ class WorkflowCommand(CommandHandler):
         )
         sub_watch.add_argument("--json", "-j", action="store_true", dest="as_json")
 
+        sub_logs = sub.add_parser(
+            "logs",
+            help="Show what an execution recorded per step: status, timing, the error tail",
+        )
+        sub_logs.add_argument("execution_id")
+        sub_logs.add_argument("--step", metavar="NAME", help="Only this step")
+        sub_logs.add_argument(
+            "--tail",
+            type=int,
+            default=_LOG_TAIL_LINES,
+            metavar="N",
+            help=f"Last N lines of each error (default {_LOG_TAIL_LINES}; 0 = all)",
+        )
+        sub_logs.add_argument("--json", "-j", action="store_true", dest="as_json")
+
         sub_lint = sub.add_parser(
             "lint",
             help=(
@@ -361,10 +377,14 @@ class WorkflowCommand(CommandHandler):
             print(
                 "Usage: r4 workflow "
                 "<list|versions|show|triggers|access|export|trigger|run|upload|adopt|delete|"
-                "definition|status|watch|approve|reject|cancel|lint>",
+                "definition|status|watch|logs|approve|reject|cancel|lint>",
                 file=sys.stderr,
             )
             return 1
+        if sub == "lint":
+            # Client-side lint is offline: no credentials, no client (only
+            # --server builds one, inside _cmd_lint). Tutorial 2026-11-23.
+            return _cmd_lint(args)
 
         from ._helpers import _preflight_check
 
@@ -402,6 +422,7 @@ def _subcommands() -> dict:
         "export": _cmd_export,
         "show": _cmd_show,
         "watch": _cmd_watch,
+        "logs": _cmd_logs,
         "lint": lambda _wf, args: _cmd_lint(args),
         "definition": _cmd_definition,
     }
@@ -492,10 +513,14 @@ _VERSION_ERROR_HINTS = {
 
 
 def _print_error(exc: BaseException) -> None:
-    """``Error: ...`` plus the next step for a workflow-version error code."""
+    """``Error: ...``, the typed error code when the server sent one, and the
+    next step for a workflow-version code (the dry run of 2026-11-23 saw a
+    bare 409 with no ``workflows.version_exists``)."""
     print(f"Error: {exc}", file=sys.stderr)
     details = getattr(exc, "details", None)
     code = details.get("code") if isinstance(details, dict) else None
+    if code:
+        print(f"code : {code}", file=sys.stderr)
     hint = _VERSION_ERROR_HINTS.get(str(code or ""))
     if hint:
         print(f"hint : {hint}", file=sys.stderr)
@@ -864,11 +889,14 @@ def _print_graph(steps: list[Any], title: str, *, mermaid: bool) -> int:
     """``show --graph`` (ASCII layers) or ``--mermaid``."""
     from ..workflow_graph import WorkflowGraphError, render_ascii, render_mermaid
 
+    graph = _graph_steps(steps)
     try:
-        print(render_mermaid(steps, title=title) if mermaid else render_ascii(steps))
+        print(render_mermaid(graph, title=title) if mermaid else render_ascii(graph))
     except WorkflowGraphError as exc:
         _print_error(exc)
         return 1
+    if _deps_missing(steps):
+        print(_DEPS_MISSING_NOTE, file=sys.stderr)
     return 0
 
 
@@ -1335,7 +1363,11 @@ def _print_trigger_summary(
 
 def _cmd_upload(wf, args: Namespace) -> int:
     # F-001: SDK uses ``workflow_path`` (not ``path``).
-    result = wf.upload(workflow_path=args.path, workflow_name=args.name)
+    try:
+        result = wf.upload(workflow_path=args.path, workflow_name=args.name)
+    except R4Error as exc:
+        _print_error(exc)
+        return 1
     if args.as_json:
         print(json.dumps(_status_to_dict(result), indent=2, default=str))
         return 0
@@ -1398,8 +1430,11 @@ def _watch_frame(wf, detail: dict, execution_id: str) -> str:
     if steps:
         from ..workflow_graph import render_ascii
 
-        statuses = _step_status_map(detail)
-        lines.append(render_ascii(steps, statuses=statuses, show_action=False))
+        graph = _graph_steps(steps)
+        statuses = _statuses_by_step_id(graph, _step_status_map(detail))
+        lines.append(render_ascii(graph, statuses=statuses, show_action=False))
+        if _deps_missing(steps):
+            lines.append(_DEPS_MISSING_NOTE)
     else:
         progress = detail.get("progress")
         if progress is not None:
@@ -1420,15 +1455,162 @@ def _execution_step_defs(wf, detail: dict) -> list:
     return desc.get("steps") or []
 
 
-def _step_status_map(detail: dict) -> dict:
-    """Map step-id -> status from execution results payload."""
-    results = detail.get("results") or {}
-    steps = results.get("steps") or {}
-    out: dict = {}
-    for sid, info in steps.items():
-        if isinstance(info, dict):
-            out[str(sid)] = str(info.get("status", "pending"))
+#: UMRS StepProgress statuses -> the graph's glyph keys (workflow_graph).
+_STEP_STATUS_ALIASES = {
+    "succeeded": "completed",
+    "success": "completed",
+    "done": "completed",
+    "queued": "pending",
+    "submitted": "pending",
+    "error": "failed",
+    "cancelled": "skipped",
+}
+
+
+def _step_status_map(detail: dict[str, Any]) -> dict[str, str]:
+    """Map step name -> graph status over the execution's step records.
+
+    The execution detail carries a top-level ``steps`` list (UMRS
+    StepProgress.to_dict) with ``results`` None; reading only the old
+    ``results.steps`` map left every step at ``○`` in watch (dry run
+    2026-11-23). :func:`_execution_steps` reads both shapes."""
+    out: dict[str, str] = {}
+    for step in _execution_steps(detail):
+        name = str(step.get("id") or step.get("name") or "")
+        if name:
+            status = str(step.get("status") or "pending").lower()
+            out[name] = _STEP_STATUS_ALIASES.get(status, status)
     return out
+
+
+def _statuses_by_step_id(steps: list[Mapping[str, Any]], by_name: dict[str, str]) -> dict[str, str]:
+    """Statuses keyed the way the graph keys a step (its ``id``, else its
+    ``name``); the execution records name steps, a definition may add an id."""
+    out = dict(by_name)
+    for step in steps:
+        sid, name = step.get("id"), step.get("name")
+        if sid and str(sid) not in out and name and str(name) in by_name:
+            out[str(sid)] = by_name[str(name)]
+    return out
+
+
+def _step_deps_list(raw: object) -> list[str]:
+    """``depends_on`` as a list of names (a lone string, a list, or absent)."""
+    if isinstance(raw, str):
+        return [raw] if raw.strip() else []
+    if isinstance(raw, (list, tuple)):
+        return [str(d) for d in raw if str(d).strip()]
+    return []
+
+
+def _graph_steps(steps: list[Any]) -> list[Mapping[str, Any]]:
+    """Step definitions with ``depends_on`` normalised to a list of names, so
+    the graph draws levels from it whichever shape the describe sends."""
+    return [
+        {**step, "depends_on": _step_deps_list(step.get("depends_on"))}
+        for step in steps
+        if isinstance(step, dict)
+    ]
+
+
+def _deps_missing(steps: list[Any]) -> bool:
+    """True when the describe carries no ``depends_on`` at all (servers
+    before the 2026-11-23 describe fix): every step then draws at L0."""
+    return len(steps) > 1 and not any(isinstance(s, dict) and "depends_on" in s for s in steps)
+
+
+_DEPS_MISSING_NOTE = (
+    "note: this server's describe sends no depends_on, so every step shows at L0; "
+    "the order is in the bundle's workflow.json"
+)
+
+
+#: Error lines ``r4 workflow logs`` shows per step by default.
+_LOG_TAIL_LINES = 40
+_LOGS_NOTE = (
+    "UMRS records each step's status and error (an exception's traceback when the "
+    "step raised); it keeps no stdout. An in-process step's prints are in the server "
+    "log (stand-alone stack: ./r4-local logs umrs)."
+)
+
+
+def _execution_steps(detail: dict[str, Any]) -> list[dict[str, Any]]:
+    """The per-step records of an execution (``execution.steps``, UMRS
+    StepProgress.to_dict); a ``results.steps`` map from older servers."""
+    steps = detail.get("steps")
+    if isinstance(steps, list):
+        return [s for s in steps if isinstance(s, dict)]
+    by_name = (detail.get("results") or {}).get("steps") or {}
+    return [{"name": str(k), **v} for k, v in by_name.items() if isinstance(v, dict)]
+
+
+def _tail(text: str, lines: int) -> list[str]:
+    rows = text.rstrip("\n").splitlines()
+    return rows[-lines:] if lines > 0 else rows
+
+
+def _duration(step: dict[str, Any]) -> str:
+    started, finished = step.get("started_at"), step.get("finished_at")
+    if isinstance(started, (int, float)) and isinstance(finished, (int, float)):
+        return f"  {max(0.0, finished - started):.1f}s"
+    return ""
+
+
+def _print_step_log(step: dict[str, Any], tail: int) -> None:
+    print(f"── {step.get('name', '?')}  {step.get('status', 'unknown')}{_duration(step)}")
+    error = step.get("error")
+    for line in _tail(str(error), tail) if error else []:
+        print(f"   {line}")
+
+
+def _pick_steps(steps: list[dict[str, Any]], name: str | None) -> list[dict[str, Any]] | None:
+    """*steps* (all, or the one named); None after naming the steps there are."""
+    if not name:
+        return steps
+    picked = [s for s in steps if s.get("name") == name]
+    if not picked:
+        known = ", ".join(str(s.get("name")) for s in steps) or "none recorded"
+        print(f"Error: no step {name!r} in this execution (steps: {known})", file=sys.stderr)
+        return None
+    return picked
+
+
+def _cmd_logs(wf: Any, args: Namespace) -> int:
+    """Per-step status, timing and error tail of an execution, from the
+    execution record (GET …/executions/<id>; tutorial 2026-11-23)."""
+    detail = wf.get_execution_detail(args.execution_id)
+    steps = _pick_steps(_execution_steps(detail), getattr(args, "step", None))
+    if steps is None:
+        return 1
+    if args.as_json:
+        payload = {
+            "execution_id": detail.get("execution_id") or args.execution_id,
+            "status": detail.get("status"),
+            "error": detail.get("error"),
+            "steps": steps,
+        }
+        print(json.dumps(payload, indent=2, default=str))
+        return 0
+    print(f"execution_id : {detail.get('execution_id') or args.execution_id}")
+    print(f"status       : {detail.get('status', 'unknown')}")
+    tail = int(getattr(args, "tail", _LOG_TAIL_LINES))
+    for step in steps:
+        _print_step_log(step, tail)
+    if not getattr(args, "step", None):
+        _print_run_error(detail, steps, tail)
+    print(f"\n{_LOGS_NOTE}")
+    return 0
+
+
+def _print_run_error(detail: dict[str, Any], steps: list[dict[str, Any]], tail: int) -> None:
+    """The run's own error when no listed step carries it (a refusal before
+    any step ran, a deadline, a cancel)."""
+    error = detail.get("error")
+    if not error or any(s.get("error") == error for s in steps):
+        return
+    print("── run error")
+    for line in _tail(str(error), tail):
+        print(f"   {line}")
 
 
 def _watch_exit_code(detail: dict) -> int:

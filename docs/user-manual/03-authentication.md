@@ -89,11 +89,31 @@ r4 auth login \
 OIDC tokens never carry a gateway URL, so `--gateway-url` stays required here.
 This opens a browser for interactive login. The token is cached locally.
 
-Provider presets fill issuer/scope automatically:
+Provider presets fill issuer/scope automatically, but **you must still supply
+that provider's public client ID** and the gateway/project:
 
 ```bash
-r4 login --oidc --provider gakunin    # or: orcid, github
+r4 login --gateway-url "https://HOST/SITE" \
+  --project PROJECT_ID \
+  --provider gakunin \
+  --oidc-client-id "<public-client-id>"
 ```
+
+The `orcid` and `github` presets also require `--oidc-client-id`; a preset
+alone is not a configured OIDC client.
+
+**SSH / headless hosts:** the current browser flow opens a browser and runs its
+callback listener on the CLI host. If that machine has no usable browser and
+loopback callback path, do not leave the command waiting. Use an administrator-
+issued JWT instead (its embedded gateway is adopted during login):
+
+```bash
+printf '%s' "$TOKEN" | r4 auth login --api-key-stdin
+r4 auth status
+```
+
+Keep the token in a protected environment variable or secret manager; do not
+paste it into shell history, issue text, or documentation.
 
 ## Profile Management
 
@@ -220,7 +240,7 @@ This means a single `r4 login` is sufficient for both tools.
 |----------|---------|
 | `R4_GATEWAY_URL` | Gateway URL (overrides profile) |
 | `R4_API_KEY` | API key (overrides profile) |
-| `R4_PROJECT` | Default project ID |
+| `R4_PROJECT_ID` | Default project ID |
 | `R4_OIDC_ISSUER` | OIDC issuer URL |
 | `R4_OIDC_CLIENT_ID` | OIDC client ID |
 | `R4_PROFILE` | Active profile name (also used by umrs as fallback) |

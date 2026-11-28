@@ -1496,7 +1496,7 @@ def _render_mcp_help(app: "UnifiedTUI") -> None:
     app.renderer.info("  /mcp tools      — list all available tools")
     app.renderer.info("  /mcp connect    — connect to all servers")
     app.renderer.info("  /mcp status     — connection summary")
-    app.renderer.info("  /mcp register   — register a server (use r4 mcp register)")
+    app.renderer.info("  /mcp register <name> --url <url> — register a server")
 
 
 def _mcp_list_gateway_servers(app: "UnifiedTUI") -> None:
@@ -1548,9 +1548,52 @@ def _cmd_mcp(app: "UnifiedTUI", args: List[str]) -> None:
     elif sub == "status":
         app.renderer.info(f"MCP: {app.mcp_manager.summary()}")
     elif sub == "register":
-        app.renderer.info("use `r4 mcp register <name> --command ...` for server registration")
+        _mcp_register(app, args[1:])
     else:
         app.renderer.error(f"unknown mcp sub-command: {sub}")
+
+
+_MCP_REGISTER_USAGE = "usage: /mcp register <name> --url <url> [--description <text>]"
+_MCP_REGISTER_FLAGS = {
+    "--url": "url",
+    "-u": "url",
+    "--description": "description",
+    "-d": "description",
+}
+
+
+def _mcp_register_plan(args: List[str]) -> dict[str, str] | None:
+    """``<name> --url U [--description D]`` → fields, or ``None`` when malformed."""
+    fields: dict[str, str] = {}
+    rest = list(args)
+    while rest:
+        word = rest.pop(0)
+        key = _MCP_REGISTER_FLAGS.get(word)
+        if key is not None and rest:
+            fields[key] = rest.pop(0)
+        elif not word.startswith("-") and "name" not in fields:
+            fields["name"] = word
+        else:
+            return None
+    return fields if fields.get("name") and fields.get("url") else None
+
+
+def _mcp_register(app: "UnifiedTUI", args: List[str]) -> None:
+    """``/mcp register <name> --url U``: the same call as ``r4 mcp register``
+    (it printed a hint naming a ``--command`` flag that does not exist)."""
+    plan = _mcp_register_plan(args)
+    if plan is None:
+        app.renderer.info(_MCP_REGISTER_USAGE)
+        return
+    try:
+        result = app.client.mcp.register_server(
+            name=plan["name"], url=plan["url"], description=plan.get("description", "")
+        )
+    except Exception as exc:
+        app.renderer.error(f"MCP register failed: {exc}")
+        return
+    server_id = result.get("server_id", "N/A") if isinstance(result, dict) else "N/A"
+    app.renderer.system(f"registered MCP server: {plan['name']} (id {server_id})")
 
 
 def _cmd_trust(app: "UnifiedTUI", args: List[str]) -> None:
@@ -1563,7 +1606,8 @@ def _cmd_trust(app: "UnifiedTUI", args: List[str]) -> None:
 def _render_rag_help(app: "UnifiedTUI") -> None:
     app.renderer.info("RAG commands:")
     app.renderer.info("  /rag query <text>    — query documents")
-    app.renderer.info("  /rag upload <file>   — upload a document")
+    app.renderer.info("  /rag upload <file|dir> [-r] — upload a document or a folder")
+    app.renderer.info("  /rag router [off|auto|on|default] — pre-retrieval for this session")
     app.renderer.info("  /rag docs [project]  — list indexed documents")
     app.renderer.info("  /rag docs delete <id> --yes — delete a document")
 
@@ -1608,32 +1652,100 @@ def _rag_citation_line(index: int, source: object) -> str:
     return f"[{index}] {name} (score: {score})"
 
 
+_RAG_UPLOAD_USAGE = "usage: /rag upload <file|dir> [-r|--recursive]"
+_RAG_RECURSIVE_FLAGS = ("-r", "--recursive")
+
+
 def _cmd_rag_upload(app: "UnifiedTUI", args: List[str]) -> None:
-    """Upload one file into the project's knowledge (K1.3 F1: it printed
-    "uploading" and a hint, and uploaded nothing)."""
-    if len(args) <= 1:
-        app.renderer.info("usage: /rag upload <file>")
+    """Upload one file, or every supported file of a folder, into the
+    project's knowledge (K1.3 F1: it printed "uploading" and a hint, and
+    uploaded nothing). A human action: the upload carries no agent mark, so
+    the server asks for no graph-extension proposal (the agent's
+    knowledge_ingest runs under agent_mutation and does)."""
+    words = [word for word in args[1:] if word not in _RAG_RECURSIVE_FLAGS]
+    if not words:
+        app.renderer.info(_RAG_UPLOAD_USAGE)
         return
-    path = os.path.expanduser(" ".join(args[1:]))
+    path = os.path.expanduser(" ".join(words))
     project_id = _tui_project_id(app)
+    if os.path.isdir(path):
+        recursive = len(words) < len(args) - 1
+        _rag_upload_dir(app, path, project_id, recursive=recursive)
+        return
     app.renderer.info(f"uploading: {path} → project {project_id}")
     try:
         result = app.client.rag.upload(path, project_id=project_id)
     except Exception as exc:
         app.renderer.error(f"RAG upload failed: {exc}")
         return
+    app.renderer.info(_rag_upload_receipt(result))
+
+
+def _rag_upload_receipt(result: object) -> str:
     status = str(getattr(result, "status", "") or "")
+    job = getattr(result, "document_id", "")
     if status.startswith("queued"):
         # The id a queued upload returns is the ingest job's, not the
         # document's; the item lists once that job has stored it (review of
         # K1 part B, 2026-10-24).
-        app.renderer.info(
-            f"queued for knowledge ingest (job {getattr(result, 'document_id', '')}) — "
+        return (
+            f"queued for knowledge ingest (job {job}) — "
             "it lists in /rag docs once the job has stored it; retrieval finds it "
             "once embedding finishes"
         )
+    return f"uploaded: {job} ({status or 'ok'})"
+
+
+def _rag_upload_dir(app: "UnifiedTUI", path: str, project_id: str, *, recursive: bool) -> None:
+    """Folder ingest: the files ``r4 rag bulk-upload`` picks, one upload each."""
+    from pathlib import Path
+
+    from .._cli.rag import _collect_bulk_upload_files
+
+    files = _collect_bulk_upload_files(Path(path), recursive)
+    if not files:
+        app.renderer.info(f"no supported files in {path}")
         return
-    app.renderer.info(f"uploaded: {getattr(result, 'document_id', '')} ({status or 'ok'})")
+    app.renderer.info(f"uploading {len(files)} file(s) from {path} → project {project_id}")
+    failed = 0
+    for file_path in files:
+        try:
+            result = app.client.rag.upload(str(file_path), project_id=project_id)
+        except Exception as exc:
+            failed += 1
+            app.renderer.error(f"  ✗ {file_path.name}: {exc}")
+            continue
+        app.renderer.info(f"  ✓ {file_path.name}: {getattr(result, 'status', '') or 'ok'}")
+    app.renderer.system(
+        f"folder upload: {len(files) - failed} sent, {failed} failed — "
+        "they list in /rag docs once their ingest jobs have stored them"
+    )
+
+
+def _cmd_rag_router(app: "UnifiedTUI", args: List[str]) -> None:
+    """``/rag router [off|auto|on|default]``: the pre-retrieval router for this
+    session, read before ``R4_RAG_ROUTER`` on the next turn (no restart)."""
+    from r4.companion.retrieval_router import router_mode_label, set_session_router_mode
+
+    session = getattr(app, "_companion_session", None)
+    if session is None:
+        app.renderer.error("/rag router needs a companion chat session")
+        return
+    choice = args[1].strip().lower() if len(args) > 1 else ""
+    if choice:
+        try:
+            set_session_router_mode(session, "" if choice == "default" else choice)
+        except ValueError:
+            app.renderer.info("usage: /rag router [off|auto|on|default]")
+            return
+    app.renderer.info(f"rag router: {router_mode_label(session)}")
+
+
+def _rag_router_line(app: "UnifiedTUI") -> str:
+    """``rag router: <mode> (<source>)`` for /context and /knowledge."""
+    from r4.companion.retrieval_router import router_mode_label
+
+    return f"rag router: {router_mode_label(getattr(app, '_companion_session', None))}"
 
 
 def _first_doc_value(doc: dict, keys: tuple[str, ...], default: object) -> object:
@@ -1706,13 +1818,14 @@ def _cmd_rag(app: "UnifiedTUI", args: List[str]) -> None:
     handlers = {
         "query": _cmd_rag_query,
         "upload": _cmd_rag_upload,
+        "router": _cmd_rag_router,
         "docs": _cmd_rag_docs,
         "documents": _cmd_rag_docs,
         "list": _cmd_rag_docs,
     }
     handler = handlers.get(args[0])
     if handler is None:
-        app.renderer.info("usage: /rag query|upload|docs")
+        app.renderer.info("usage: /rag query|upload|router|docs")
         return
     handler(app, args)
 
@@ -1968,8 +2081,11 @@ def _cmd_workflow_trigger(app: "UnifiedTUI", args: List[str]) -> None:
     if not callable(method):
         app.renderer.info("workflow trigger requires the workflow client")
         return
-    # --wait is bounded: the bridge serves one request at a time, so an
-    # unbounded poll would hang every later RPC until the HPC run ends.
+    # --wait is bounded: v3 gives dispatch_slash_command 60 s, so a longer
+    # poll would report "bridge request timed out" while the run went on.
+    # (2026-11-23: slash commands run off the stdin thread since 2026-10-17,
+    # `_run_shared_slash`; reads and cancel are answered meanwhile, but the
+    # next turn or mutation still waits for this command to end.)
     wait_kwargs = {"timeout": _workflow_wait_timeout()} if plan["wait"] else {}
     try:
         result = method(
@@ -2196,7 +2312,14 @@ def _cmd_workflow_upload(app: "UnifiedTUI", args: List[str]) -> None:
         app.renderer.system(f"workflow uploaded: {_record_value(result, 'workflow_id', 'name')}")
         app.renderer.info(_workflow_line(result))
     except Exception as exc:
-        app.renderer.error(f"could not upload workflow: {exc}")
+        app.renderer.error(f"could not upload workflow: {exc}{_error_code_suffix(exc)}")
+
+
+def _error_code_suffix(exc: BaseException) -> str:
+    """`` [code: workflows.version_exists]`` when the server sent a typed code."""
+    details = getattr(exc, "details", None)
+    code = details.get("code") if isinstance(details, dict) else None
+    return f" [code: {code}]" if code else ""
 
 
 _RESEARCH_USAGE = (
@@ -2439,17 +2562,108 @@ def _context_window_lines(app: "UnifiedTUI") -> list[str]:
     return lines
 
 
-def _cmd_context(app: "UnifiedTUI", args: List[str]) -> None:
+_WINDOW_VS_BUDGET = (
+    "  (window: what the model server accepts; budget: what R4 fits each request "
+    "into, leaving headroom for the reply)"
+)
+
+
+def _instruction_file_note(entry: dict[str, Any]) -> str:
+    """``R4.md ~610 tok (2,439 ch)``; chars only when no token estimate;
+    ``CLAUDE.md skipped (not UTF-8 text)`` for a file that could not be read."""
+    if entry.get("skipped"):
+        return f"{entry.get('name')} skipped ({entry['skipped']})"
+    chars = f"{int(entry.get('chars') or 0):,} ch"
+    tokens = entry.get("tokens")
+    if isinstance(tokens, int):
+        return f"{entry.get('name')} ~{tokens:,} tok ({chars})"
+    return f"{entry.get('name')} {chars}"
+
+
+def _instruction_files_note(files: Any, cap: Any = None) -> str:
+    """``R4.md ~610 tok (2,439 ch) · AGENTS.md ~980 tok (3,919 ch); cap
+    8,000 ch`` (sizes as loaded, after the caps)."""
+    if not isinstance(files, list) or not files:
+        return "none found"
+    note = " · ".join(_instruction_file_note(f) for f in files)
+    return f"{note}; cap {cap:,} ch" if isinstance(cap, int) and cap > 0 else note
+
+
+def _last_request_total_line(req: dict[str, Any]) -> str:
+    """The total, marked as an estimate (``~``): the parts are char-based
+    estimates, about 10% off the server's count (re-verification 2026-11-23)."""
+    total, budget, window = req.get("total_tokens", 0), req.get("budget", 0), req.get("window")
+    if isinstance(window, int) and window > 0:
+        return f"  last request:    ~{total:,} / {window:,} window (budget {budget:,}; estimate)"
+    return f"  last request:    ~{total:,} tokens (budget {budget:,}; estimate)"
+
+
+def _last_request_lines(req: dict[str, Any]) -> list[str]:
+    """The composition of the last request (estimated tokens), part by part."""
+    files = _instruction_files_note(req.get("instruction_files"), req.get("instruction_cap_chars"))
+    rows = [
+        ("system prompt", req.get("system_tokens", 0), ""),
+        ("instructions", req.get("instruction_tokens", 0), files),
+        ("turn_context", req.get("turn_context_tokens", 0), "per-turn state"),
+        ("  skills", req.get("skill_body_tokens", 0), "active skill bodies, in turn_context"),
+        (
+            "tool schemas",
+            req.get("tool_tokens", 0),
+            f"{req.get('tool_schemas', 0)} schemas in request, "
+            f"{req.get('tool_callable', 0)} callable",
+        ),
+        (
+            "history",
+            req.get("history_tokens", 0),
+            f"kept {req.get('history_kept', 0)} of {req.get('history_total', 0)} messages",
+        ),
+        ("retrieval", req.get("retrieval_tokens", 0), ""),
+        ("your message", req.get("message_tokens", 0), ""),
+        ("reserve", req.get("reserve_tokens", 0), "room kept for the reply, not sent"),
+    ]
+    lines = [_last_request_total_line(req)]
+    for label, value, note in rows:
+        suffix = f"  ({note})" if note else ""
+        lines.append(f"    {label + ':':<16}{int(value or 0):>7,}{suffix}")
+    return lines
+
+
+def _context_request_lines(app: "UnifiedTUI") -> list[str]:
+    """The ``Last request`` block of /context (tutorial dry run 2026-11-23)."""
+    req = getattr(getattr(app, "context_manager", None), "last_request", None)
+    if not isinstance(req, dict):
+        return ["  last request:     none yet (send a message, then run /context)"]
+    return _last_request_lines(req)
+
+
+def _session_total_lines(app: "UnifiedTUI") -> list[str]:
     s = app.session
     total = s.total_prompt_tokens + s.total_completion_tokens
-    app.renderer.system("Context Usage")
-    app.renderer.info(f"  turns:            {len(s.turns)}")
-    app.renderer.info(f"  prompt tokens:    {s.total_prompt_tokens}")
-    app.renderer.info(f"  completion tokens: {s.total_completion_tokens}")
-    app.renderer.info(f"  total tokens:     {total}")
-    app.renderer.info(f"  messages:         {len(s.messages)}")
-    for line in _context_window_lines(app):
+    return [
+        f"  turns:            {len(s.turns)}",
+        f"  prompt tokens:    {s.total_prompt_tokens}",
+        f"  completion tokens: {s.total_completion_tokens}",
+        f"  total tokens:     {total}",
+        f"  messages:         {len(s.messages)}",
+    ]
+
+
+def _cmd_context(app: "UnifiedTUI", args: List[str]) -> None:
+    """What fills the window: the window and budget, the last request part by
+    part, then the session totals (summed over every call, so they can exceed
+    the window; tutorial dry run 2026-11-23)."""
+    app.renderer.system("Context")
+    window_lines = _context_window_lines(app)
+    for line in window_lines:
         app.renderer.info(line)
+    if window_lines:
+        app.renderer.info(_WINDOW_VS_BUDGET)
+    for line in _context_request_lines(app):
+        app.renderer.info(line)
+    app.renderer.system("Session totals (all calls; see /cost)")
+    for line in _session_total_lines(app):
+        app.renderer.info(line)
+    app.renderer.info(f"  {_rag_router_line(app)}")
 
 
 def _usage_duration_label(seconds: int) -> str:
@@ -2880,6 +3094,83 @@ def _code_run_lsp(
     app.renderer.info(impls["detect_language_servers_text"](path, language=language))
 
 
+#: /code verbs that run local processes: (default --timeout in seconds, the
+#: most steps one call runs for a compiled source, each bounded by --timeout:
+#: companion/coding.py runs the steps one after another). compile/build/check
+#: in a CMake root without build/ is configure + build (``_cmake_steps``); run
+#: of a compiled source not built yet is that compile + the binary
+#: (``_compiled_run_steps``), so 3. A Python or R source runs one step.
+#: v3 mirrors this table in packages/r4-tui-v3/src/lib/slash-timeout.ts
+#: (CODE_DEFAULT_TIMEOUT_S / CODE_MAX_STEPS): change both together.
+CODE_PROCESS_VERBS: dict[str, tuple[int, int]] = {
+    "compile": (120, 2),
+    "build": (120, 2),
+    "check": (120, 2),
+    "run": (60, 3),
+    "test": (180, 1),
+    "tests": (180, 1),
+}
+#: v3's dispatch_slash_command timeout for every other command.
+CODE_RPC_FLOOR_SEC = 60
+CODE_RPC_SLACK_SEC = 10
+_INTERPRETED_SUFFIXES = (".py", ".r")
+_INTERPRETED_LANGUAGES = frozenset({"python", "py", "r"})
+
+
+def _code_own_words(words: List[str]) -> List[str]:
+    """The words before a ``--`` passthrough (the script's own args follow it)."""
+    return words[: words.index("--")] if "--" in words else words
+
+
+def _code_option_value(head: List[str], *flags: str) -> str:
+    """The value after the last of ``flags`` in ``head`` ("" when absent)."""
+    at = max((i for i, word in enumerate(head) if word in flags), default=-1)
+    return head[at + 1] if 0 <= at < len(head) - 1 else ""
+
+
+def _code_interpreted(head: List[str]) -> bool:
+    """True when the line names a Python/R source or language: one step."""
+    if any(word.lower().endswith(_INTERPRETED_SUFFIXES) for word in head):
+        return True
+    return _code_option_value(head, "--language", "--lang").lower() in _INTERPRETED_LANGUAGES
+
+
+def _code_step_timeout(head: List[str], default: int) -> int:
+    """The last ``--timeout N`` when a positive integer, else the verb default."""
+    value = _code_option_value(head, "--timeout")
+    return int(value) if value.isdigit() and int(value) > 0 else default
+
+
+def code_rpc_timeout_sec(command: str) -> int:
+    """The dispatch_slash_command timeout a client gives ``command`` (F3).
+
+    ``/code run|compile|build|check|test|tests …`` runs local processes for
+    up to ``steps × --timeout`` seconds (verb default when not given; one
+    step for a ``.py``/``.R`` source or ``--language python|r``). The body
+    runs off the bridge's stdin thread (``_run_shared_slash``), so reads,
+    polls and cancel keep being answered, but dispatch_slash_command is in
+    ``rpc_concurrency.TURN_RPCS``: a chat turn or mutation sent meanwhile
+    queues until this command replies. A client that waits only 60 s reports
+    "bridge request timed out" while the job is still running, so it waits
+    ``max(60, steps × timeout + 10)``. Any other command gets the 60 s floor.
+    Same answer as v3's ``slashRpcTimeoutMs`` (slash-timeout.ts).
+    """
+    words = command.split()
+    if len(words) < 2 or words[0].lstrip("/").lower() not in ("code", "coding"):
+        return CODE_RPC_FLOOR_SEC
+    verb = CODE_PROCESS_VERBS.get(words[1].lower())
+    if verb is None:
+        return CODE_RPC_FLOOR_SEC
+    head = _code_own_words(words[2:])
+    steps = 1 if _code_interpreted(head) else verb[1]
+    budget = steps * _code_step_timeout(head, verb[0])
+    return max(CODE_RPC_FLOOR_SEC, budget + CODE_RPC_SLACK_SEC)
+
+
+def _code_timeout(options: dict[str, Any], verb: str) -> int:
+    return _int_option(options, "timeout", CODE_PROCESS_VERBS[verb][0])
+
+
 def _code_run_compile(app: "UnifiedTUI", path: str, options: dict, impls: dict) -> None:
     app.renderer.info(
         impls["compile_code"](
@@ -2888,7 +3179,7 @@ def _code_run_compile(app: "UnifiedTUI", path: str, options: dict, impls: dict) 
             source_path=_string_option(options, "source_path"),
             target=_string_option(options, "target"),
             output_path=_string_option(options, "output_path"),
-            timeout=_int_option(options, "timeout", 120),
+            timeout=_code_timeout(options, "compile"),
         )
     )
 
@@ -2901,7 +3192,7 @@ def _code_run_run(app: "UnifiedTUI", path: str, options: dict, impls: dict) -> N
             source_path=_string_option(options, "source_path"),
             executable=_string_option(options, "executable"),
             args=_string_option(options, "args"),
-            timeout=_int_option(options, "timeout", 60),
+            timeout=_code_timeout(options, "run"),
         )
     )
 
@@ -2912,7 +3203,7 @@ def _code_run_test(app: "UnifiedTUI", path: str, options: dict, impls: dict) -> 
             path,
             language=_string_option(options, "language"),
             target=_string_option(options, "target"),
-            timeout=_int_option(options, "timeout", 180),
+            timeout=_code_timeout(options, "test"),
         )
     )
 
@@ -3049,7 +3340,26 @@ def _code_handlers(app, path, options, impls):
     }
 
 
+def _code_toggle(app: "UnifiedTUI", verb: str) -> None:
+    """``/code on|off``: the code skill, as the v3 console maps it
+    (slash.ts toggleCodeSkill). The REPL path errored on it (dry run
+    2026-11-23: "unknown code sub-command: on")."""
+    reg = getattr(app, "skill_registry", None)
+    if reg is None:
+        app.renderer.info("(companion skills not available)")
+        return
+    activated = _set_skill_active(app, reg, "code", active=verb == "on")
+    if verb == "on" and activated:
+        app.renderer.info(
+            "coding mode ON — the agent reads/edits/runs files with approval gates. "
+            "Off with /code off."
+        )
+
+
 def _cmd_code(app: "UnifiedTUI", args: List[str]) -> None:
+    if args and args[0].lower() in {"on", "off"}:
+        _code_toggle(app, args[0].lower())
+        return
     from r4.companion.coding import (
         code_plan,
         compile_code,
@@ -3208,19 +3518,21 @@ def _render_skill_list(app: "UnifiedTUI", reg) -> None:
     app.renderer.info("  use /skills <number|name> to toggle, or /skills on|off <number|name>")
 
 
-def _set_skill_active(app: "UnifiedTUI", reg, selector: str, active: bool) -> None:
+def _set_skill_active(app: "UnifiedTUI", reg, selector: str, active: bool) -> bool:
+    """Turn a skill on or off; True when it ended in the asked state."""
     name = _resolve_skill_name(reg, selector)
     if name is None:
         app.renderer.error(f"unknown skill: {selector}")
-        return
+        return False
     if active:
         if reg.activate(name):
             app.renderer.system(f"skill activated: {name}")
-        else:
-            app.renderer.error(f"unknown skill: {selector}")
-        return
+            return True
+        app.renderer.error(f"unknown skill: {selector}")
+        return False
     reg.deactivate(name)
     app.renderer.system(f"skill deactivated: {name}")
+    return True
 
 
 def _toggle_skill(app: "UnifiedTUI", reg, selector: str) -> None:
@@ -4337,8 +4649,9 @@ def _cmd_knowledge(app: "UnifiedTUI", args: List[str]) -> None:
     a GET-only route, and every search failed with 405 (2026-10-17).
     """
     query = " ".join(args) if args else None
-    if not query:
+    if not query or query == "status":
         app.renderer.info("usage: /knowledge <query>")
+        app.renderer.info(_rag_router_line(app))
         return
 
     try:

@@ -1,6 +1,6 @@
 {
   "name": "seismic-model-search",
-  "version": "1.0",
+  "version": "1.0.0",
   "description": "Tutorial Part 2: fit a 1-D P-velocity model to first-P picks with 3-D eikonal solves (fan-out search, gather and rank).",
   "source": {
     "type": "local_path",

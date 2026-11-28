@@ -2,7 +2,7 @@
 
 **Status:** Accepted (declaration; demotions are social, deletions happen per wave)
 **Date:** 2026-09-22 (ROADMAP 5.1, under maintainer proceed authority)
-**Relates to:** ADR-057 (chat-turn authority, Proposed), ADR-046 (remote sessions), gap rows D-25 / D-30 in [docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md](../R4-UMRS-GAP-ANALYSIS-2026-09-22.md)
+**Relates to:** ADR-057 (chat-turn authority, Accepted 2026-11-24), ADR-046 (remote sessions), gap rows D-25 / D-30 in [docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md](../R4-UMRS-GAP-ANALYSIS-2026-09-22.md)
 
 ## Context
 
@@ -34,6 +34,11 @@ problems the gap sweep keeps finding).
    Every action there has a CLI verb that lands no later than its web
    counterpart; the view keeps no job store, review database or credential.
    Everything else about the web console stays demoted.)*
+   *(Amended 2026-11-24 by [ADR-119](119-console-view-contract-and-web-host.md):
+   a web app becomes a third host of the console contract. It is a new app
+   (`packages/r4-app` on the shared view contract), not the web console
+   named here: `packages/r4-web` stays demoted until ADR-119's cut-over
+   removes its shell. The REPL and Jupyter stay as written here.)*
    **Demoted (companion surfaces, no new features):** the Python companion
    REPL (kept as the REPL fallback), the VS Code extension, the web console,
    Jupyter magics. They keep working; improvements flow through the console
@@ -47,7 +52,7 @@ problems the gap sweep keeps finding).
    the durable `frontend_session` lane (suspend + resume with the same
    lease), surfaced identically in console and CLI; it is never a separate
    surface.
-5. **Chat-turn authority** continues under ADR-057 (Proposed): the server
+5. **Chat-turn authority** continues under ADR-057 (Accepted 2026-11-24): the server
    turns accessor is the read authority; the console renders from it.
 
 ## Consequences
@@ -58,3 +63,9 @@ problems the gap sweep keeps finding).
   needs the ADR-amendment conversation.
 - D-25 closes as a declaration; D-30 stays Partial only for ADR-057's
   durable-authority rollout, not for pause/resume verbs (decided against).
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.1 SH-D7):* Kept: no chat-level pause; venue pause stays a job-level verb. D-09 closes with a console venue pause/resume affordance and paused chip (slice SH-V1), a hermetic two-client lifecycle test (SH-V2) and a live receipt (maintainer). Resume on another host stays remote-session plan RS-5. Status unchanged.
+
+*2026-11-24 ([ADR-119](119-console-view-contract-and-web-host.md), console overhaul plan UI-D10):* Decision 3 is amended a third time. The terminal console, the VS Code view and a new web app are three renderers of one view contract (six nouns, one reducer in `packages/r4-console-core`). The web app's agent loop runs in the existing venue session, or in the local bridge for `r4 web`; it adds no job store, scheduler or credential path. The old dashboard (`packages/r4-web`) stays demoted and is removed by ADR-119's cut-over stage 4. The terminal shell itself is rewritten behind `r4 console --shell next` (ADR-119 UI-D1); it stays the entry point. Decisions 1, 2, 4 and 5 are unchanged, and so is the review question "console first?" in Consequences. Status unchanged. Nothing has landed yet. *(Corrected the same day, review of lane UX-ADR: an earlier wording of this note said "console first" now means "in the contract first". The plan does not say that and UI-D10 amends decision 3 only, so the sentence was removed.)*

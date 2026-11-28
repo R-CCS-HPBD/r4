@@ -55,8 +55,9 @@ class SessionBusError(Exception):
 
 def bus_root() -> Path:
     """The bus directory, read now: ``R4_SESSION_BUS_DIR`` else the config home."""
-    raw = os.environ.get(BUS_ENV, "").strip()
-    return Path(raw).expanduser() if raw else Path.home() / ".config" / "r4" / "session-bus"
+    from .config_paths import config_path
+
+    return config_path(BUS_ENV, "session-bus")
 
 
 def clean_label(value: Any, limit: int = 60) -> str:
@@ -159,6 +160,9 @@ class SessionBus:
     root: Path = field(default_factory=bus_root)
     host: str = field(default_factory=socket.gethostname)
     clock: Any = time.time
+    #: The entries this bus registered, so a heartbeat can put back one a
+    #: peer pruned while this process was suspended (hunt 19, 2026-11-23).
+    _mine: dict[str, LiveSession] = field(default_factory=dict, repr=False, compare=False)
 
     # -- layout ---------------------------------------------------------------
 
@@ -185,15 +189,28 @@ class SessionBus:
         self.ensure_private()
         _write_private(self._entry_path(entry.session_id), entry.as_dict())
         self._inbox(entry.session_id)
+        self._mine[entry.session_id] = entry
 
     def heartbeat(self, session_id: str) -> None:
-        """Refresh a registered entry's heartbeat (its mtime)."""
+        """Refresh a registered entry's heartbeat (its mtime).
+
+        An entry this bus registered and a peer pruned since (its heartbeat
+        went stale while the process was stopped or the laptop slept) is
+        registered again, so the session is reachable for the rest of its
+        life instead of invisible."""
         path = self._entry_path(session_id)
         if path.exists():
             os.utime(path, None)
+        elif session_id in self._mine:
+            self.register(self._mine[session_id])
 
     def unregister(self, session_id: str) -> None:
-        """Remove the entry and drop its unread messages."""
+        """Remove the entry and drop its unread messages (the session left)."""
+        self._mine.pop(session_id, None)
+        self._prune(session_id)
+
+    def _prune(self, session_id: str) -> None:
+        """Remove a dead entry and its unread messages."""
         try:
             self._entry_path(session_id).unlink(missing_ok=True)
         except SessionBusError:
@@ -218,16 +235,25 @@ class SessionBus:
             return False
         return entry.host != self.host or _pid_alive(entry.pid)
 
+    def _suspended(self, entry: LiveSession) -> bool:
+        """A stale entry whose process still exists on this host (stopped,
+        or the machine slept): left in place, inbox included, so its next
+        heartbeat makes it live again."""
+        return entry.host == self.host and _pid_alive(entry.pid)
+
     def live_sessions(self) -> list[LiveSession]:
-        """Every live entry, oldest first; dead entries are pruned."""
+        """Every live entry, oldest first; dead entries are pruned (a stale
+        entry whose process is alive on this host is skipped, not pruned)."""
         found: list[LiveSession] = []
         for path in sorted((self.root / "sessions").glob("*.json")):
             data = _read_json(path)
             entry = LiveSession.from_dict(data) if data else None
-            if entry is not None and self._is_live(path, entry):
+            if entry is None:
+                continue
+            if self._is_live(path, entry):
                 found.append(entry)
-            elif entry is not None:
-                self.unregister(entry.session_id)
+            elif not self._suspended(entry):
+                self._prune(entry.session_id)
         return sorted(found, key=lambda e: (e.started_at, e.session_id))
 
     def get(self, session_id: str) -> LiveSession | None:

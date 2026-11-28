@@ -1,0 +1,400 @@
+{
+  "schemaVersion": "1.0",
+  "generatedBy": "website/build_manual.py",
+  "pages": [
+    {
+      "title": "Architecture & contributors",
+      "section": "Architecture & contributors",
+      "url": "developers/index.html",
+      "description": "Code-map orientation, documentation governance, developer onboarding and architecture decisions."
+    },
+    {
+      "title": "Architecture Decision Records",
+      "section": "Architecture & contributors",
+      "url": "developers/adrs.html",
+      "source": "docs/adr/README.md",
+      "description": "Architecture Decision Records, their current status and dated rollout evidence."
+    },
+    {
+      "title": "Developer onboarding — day 1 to first PR",
+      "section": "Architecture & contributors",
+      "url": "developers/onboarding.html",
+      "source": "docs/onboarding/developer.md",
+      "description": "Developer setup, first green gate, test workflow and contribution conventions."
+    },
+    {
+      "title": "Documentation map — R4 + UMRS",
+      "section": "Architecture & contributors",
+      "url": "developers/documentation-map.html",
+      "source": "docs/README.md",
+      "description": "Canonical documentation reading order, source precedence and status vocabulary."
+    },
+    {
+      "title": "13. CLI Reference",
+      "section": "CLI, SDK & API reference",
+      "url": "reference/cli.html",
+      "source": "docs/user-manual/13-cli-reference.md",
+      "description": "Complete R4 command tree, ownership boundaries, flags and task-oriented examples."
+    },
+    {
+      "title": "14. SDK Reference",
+      "section": "CLI, SDK & API reference",
+      "url": "reference/sdk.html",
+      "source": "docs/user-manual/14-sdk-reference.md",
+      "description": "Python SDK installation, client methods, sub-clients and integration examples."
+    },
+    {
+      "title": "Appendix B — Environment Variables",
+      "section": "CLI, SDK & API reference",
+      "url": "reference/environment.html",
+      "source": "docs/user-manual/appendix-b-env-vars.md",
+      "description": "Environment variables grouped by client, server, deployment and runtime component.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "CLI, SDK & API reference",
+      "section": "CLI, SDK & API reference",
+      "url": "reference/index.html",
+      "description": "Exact client commands, Python interfaces, HTTP lanes, protocol, environment variables and function status."
+    },
+    {
+      "title": "Design: APIs",
+      "section": "CLI, SDK & API reference",
+      "url": "reference/api.html",
+      "source": "docs/architecture/design/apis.md",
+      "description": "Edge routes, UMRS families and v1-stable, v1beta and internal lanes."
+    },
+    {
+      "title": "R4 ↔ UMRS Wire Protocol — v1.0",
+      "section": "CLI, SDK & API reference",
+      "url": "reference/protocol.html",
+      "source": "docs/R4-UMRS-PROTOCOL.md",
+      "description": "Versioned R4–UMRS protocol, ZeroMQ handshake, HTTP lanes and bridge contracts."
+    },
+    {
+      "title": "Concepts & architecture",
+      "section": "Concepts & architecture",
+      "url": "concepts/index.html",
+      "description": "The R4/UMRS ownership model, target design, protocol, security boundaries and shared vocabulary."
+    },
+    {
+      "title": "Design: Security",
+      "section": "Concepts & architecture",
+      "url": "concepts/security.html",
+      "source": "docs/architecture/design/security.md",
+      "description": "Security architecture, trust boundaries, transport, isolation, storage and tool access.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "Glossary — Canonical Terminology",
+      "section": "Concepts & architecture",
+      "url": "concepts/glossary.html",
+      "source": "docs/architecture/design/glossary.md",
+      "description": "Canonical platform terms and the relationship between design and implementation vocabulary."
+    },
+    {
+      "title": "R4 + UMRS — Architecture",
+      "section": "Concepts & architecture",
+      "url": "concepts/architecture.html",
+      "source": "ARCHITECTURE.md",
+      "description": "Target architecture and the repository locations that implement each platform pillar."
+    },
+    {
+      "title": "R4 + UMRS — Project Design Overview",
+      "section": "Concepts & architecture",
+      "url": "concepts/platform.html",
+      "source": "docs/R4-UMRS-DESIGN.md",
+      "description": "Canonical target design: R4, UMRS, Scientific Catalog, research loop, MCP and deployment topology.",
+      "notice": "This is the canonical target adopted 2026-09-22, not an implementation-status claim. Use the gap analysis and newest ADR rollouts for current behavior."
+    },
+    {
+      "title": "Current state & design gaps",
+      "section": "Current state & design gaps",
+      "url": "status/index.html",
+      "description": "Current platform evidence, the canonical D-row gap analysis and the distinction between code and rollout."
+    },
+    {
+      "title": "R4 + UMRS Platform — What Runs Today",
+      "section": "Current state & design gaps",
+      "url": "status/current-state.html",
+      "source": "docs/R4-UMRS-PLATFORM-OVERVIEW.md",
+      "description": "Implementation snapshot verified 2026-09-22, where code lives and the durable planes, with later dated notes.",
+      "notice": "This is a named implementation snapshot with a 2026-09-22 basis, not a live-status audit. Use the current gap rows and newest ADR rollout evidence for newer behavior."
+    },
+    {
+      "title": "R4 + UMRS — Design-to-Implementation Gap Analysis",
+      "section": "Current state & design gaps",
+      "url": "status/gap-analysis.html",
+      "source": "docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md",
+      "description": "Canonical D-row comparison between target design and current source-tree evidence.",
+      "notice": "Use row-level statuses and the function catalogue's aggregates. Top-level summary counts can lag later D-row additions and reopenings."
+    },
+    {
+      "title": "0. Account Creation & Onboarding",
+      "section": "Get started",
+      "url": "start/onboarding.html",
+      "source": "docs/user-manual/00-onboarding.md",
+      "description": "Administrator account creation followed by the researcher's first login."
+    },
+    {
+      "title": "2. Quick Start",
+      "section": "Get started",
+      "url": "start/quickstart.html",
+      "source": "docs/user-manual/02-quickstart.md",
+      "description": "Install the client, authenticate and reach a working model in minutes."
+    },
+    {
+      "title": "3. Authentication",
+      "section": "Get started",
+      "url": "start/authentication.html",
+      "source": "docs/user-manual/03-authentication.md",
+      "description": "API-key, OIDC and connection-profile authentication."
+    },
+    {
+      "title": "Get started",
+      "section": "Get started",
+      "url": "start/index.html",
+      "description": "Install R4, understand the platform, authenticate and complete your first research tasks."
+    },
+    {
+      "title": "R4 + UMRS — Introduction",
+      "section": "Get started",
+      "url": "start/introduction.html",
+      "source": "docs/getting-started/introduction.md",
+      "description": "What R4 + UMRS is, who it serves and how a research project moves through the platform."
+    },
+    {
+      "title": "R4 Platform — Troubleshooting Guide",
+      "section": "Get started",
+      "url": "start/troubleshooting.html",
+      "source": "docs/getting-started/troubleshooting.md",
+      "description": "Diagnose common installation, authentication, console, transport and deployment problems.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "R4 + UMRS Documentation Manual",
+      "section": "Home",
+      "url": "index.html"
+    },
+    {
+      "title": "16. Deployment Overview",
+      "section": "Operations & deployment",
+      "url": "operations/deployment.html",
+      "source": "docs/user-manual/16-deployment.md",
+      "description": "Deployment modes, prerequisites and site-profile concepts.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "17. Docker/Compose Deployment",
+      "section": "Operations & deployment",
+      "url": "operations/docker.html",
+      "source": "docs/user-manual/17-docker-deployment.md",
+      "description": "Local Docker or Podman Compose deployment.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "18. HPC Deployment",
+      "section": "Operations & deployment",
+      "url": "operations/hpc.html",
+      "source": "docs/user-manual/18-hpc-deployment.md",
+      "description": "HPC deployment concepts and scheduler integration; legacy Singularity detail is dated.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "19. Kubernetes Deployment",
+      "section": "Operations & deployment",
+      "url": "operations/kubernetes.html",
+      "source": "docs/user-manual/19-k8s-deployment.md",
+      "description": "Kubernetes deployment and operational configuration.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "20. User & Access Management",
+      "section": "Operations & deployment",
+      "url": "operations/users-access.html",
+      "source": "docs/user-manual/20-user-management.md",
+      "description": "Enroll users, issue tokens, bind Slurm accounts and manage project membership."
+    },
+    {
+      "title": "21. UMRS Operations",
+      "section": "Operations & deployment",
+      "url": "operations/umrs.html",
+      "source": "docs/user-manual/21-umrs-operations.md",
+      "description": "UMRS server management, diagnostics, monitoring and maintenance.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "29. Stand-alone Deployment — the platform on one host, registered as an r4 source",
+      "section": "Operations & deployment",
+      "url": "operations/standalone-manual.html",
+      "source": "docs/user-manual/29-standalone-deployment.md",
+      "description": "Detailed prerequisites, one-command bring-up, registration and known stand-alone limitations.",
+      "notice": "Contains dated tests and some older image-availability claims. The stand-alone operator README and newest ADR rollout take precedence; development/evaluation use does not imply sensitive-data readiness."
+    },
+    {
+      "title": "Operations & deployment",
+      "section": "Operations & deployment",
+      "url": "operations/index.html",
+      "description": "Stand-alone bring-up, deployment profiles, user administration, UMRS operations and production readiness."
+    },
+    {
+      "title": "Production Readiness Gate",
+      "section": "Operations & deployment",
+      "url": "operations/readiness.html",
+      "source": "docs/admin/operations/PRODUCTION_READINESS_GATE.md",
+      "description": "Production-readiness checks and the evidence expected before operation.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "R4 Platform Contract",
+      "section": "Operations & deployment",
+      "url": "operations/platform-contract.html",
+      "source": "PLATFORM_CONTRACT.md",
+      "description": "Operational transport, storage, authentication and deployment contracts.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "R4 Platform — Admin Guide",
+      "section": "Operations & deployment",
+      "url": "operations/admin-guide.html",
+      "source": "docs/admin/admin-guide.md",
+      "description": "Administrator deployment, configuration, identity, monitoring and backup guide.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "Stand-alone R4 + UMRS — the whole platform on one host",
+      "section": "Operations & deployment",
+      "url": "operations/standalone.html",
+      "source": "deploy/standalone/README.md",
+      "description": "Run the whole R4 + UMRS platform on one host and register it as an R4 source."
+    },
+    {
+      "title": "Function catalogue",
+      "section": "Reference",
+      "url": "functions.html"
+    },
+    {
+      "title": "26. Autonomous Research — Project → Knowledge → Loop",
+      "section": "Research & knowledge",
+      "url": "research/autonomous-loop.html",
+      "source": "docs/user-manual/26-autonomous-research.md",
+      "description": "Create a project, seed knowledge, start and supervise an autonomous research loop.",
+      "notice": "Refreshed section-by-section on 2026-09-24, not wholly revalidated today. Publication delivery and several governed plan features remain open in the gap register."
+    },
+    {
+      "title": "27. Knowledge Management",
+      "section": "Research & knowledge",
+      "url": "research/knowledge.html",
+      "source": "docs/user-manual/27-knowledge-management.md",
+      "description": "Explore, query, verify, export and restore project knowledge and Scientific Catalog material.",
+      "notice": "Refresh scope is section-specific: export/import sections were revised 2026-09-24 and ingest-model notes added 2026-11-12/13. Earlier sections keep their original verification date."
+    },
+    {
+      "title": "28. Knowledge & Catalogue — Planes, Visibility, and Operation Modes",
+      "section": "Research & knowledge",
+      "url": "research/knowledge-visibility.html",
+      "source": "docs/user-manual/28-knowledge-catalogue-visibility.md",
+      "description": "Knowledge planes, visibility scopes, operation modes, ontology and write flows.",
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+    },
+    {
+      "title": "31. Your Own HPC Accounts (Gated Delegation)",
+      "section": "Research & knowledge",
+      "url": "research/hpc-accounts.html",
+      "source": "docs/user-manual/31-own-hpc-accounts.md",
+      "description": "Use your own HPC login and allocation through signed, gated delegation and grants.",
+      "notice": "This chapter deliberately mixes merged, staged, undeployed and acceptance-pending status lines. Do not present every gated-delegation function as live for every researcher."
+    },
+    {
+      "title": "7. RAG (Retrieval-Augmented Generation)",
+      "section": "Research & knowledge",
+      "url": "research/rag.html",
+      "source": "docs/user-manual/07-rag.md",
+      "description": "Upload documents, build retrieval indexes and ask evidence-grounded questions."
+    },
+    {
+      "title": "Frontend-Venue Sessions (Remote Companion Sessions)",
+      "section": "Research & knowledge",
+      "url": "research/remote-sessions.html",
+      "source": "docs/user-manual/30-frontend-venue.md",
+      "description": "Remote companion workers, sealed sources, web policy, checkpoints and durable approvals.",
+      "notice": "Availability depends on an enabled front-end venue. The chapter's 'available since' statement is not a current deployment receipt."
+    },
+    {
+      "title": "Research & knowledge",
+      "section": "Research & knowledge",
+      "url": "research/index.html",
+      "description": "RAG, knowledge graphs, Scientific Catalogs, autonomous research and remote research sessions."
+    },
+    {
+      "title": "10. Vision",
+      "section": "Researcher guide",
+      "url": "guide/vision.html",
+      "source": "docs/user-manual/10-vision.md",
+      "description": "Vision endpoints, asynchronous tasks and SAM3, MAE and custom model workflows."
+    },
+    {
+      "title": "11. Multi-Source Routing",
+      "section": "Researcher guide",
+      "url": "guide/sources.html",
+      "source": "docs/user-manual/11-sources.md",
+      "description": "Route among institutional, local and explicitly permitted OpenAI-compatible providers."
+    },
+    {
+      "title": "12. Agent, Search & Team",
+      "section": "Researcher guide",
+      "url": "guide/agent-search-teams.html",
+      "source": "docs/user-manual/12-ask.md",
+      "description": "Agentic tasks, multi-step search and multi-agent collaboration."
+    },
+    {
+      "title": "4. Chat & Companion",
+      "section": "Researcher guide",
+      "url": "guide/chat-companion.html",
+      "source": "docs/user-manual/04-chat.md",
+      "description": "One-shot chat, streaming, companion operation and session interaction.",
+      "notice": "Mixed-date chapter. References to the retired JS/Ink companion UI are historical; use the separate Console v3 reference for the current interactive surface."
+    },
+    {
+      "title": "5. Projects & Models",
+      "section": "Researcher guide",
+      "url": "guide/projects-models.html",
+      "source": "docs/user-manual/05-projects-models.md",
+      "description": "Project lifecycle, data classes, model discovery, staging and registration."
+    },
+    {
+      "title": "6. Endpoints",
+      "section": "Researcher guide",
+      "url": "guide/endpoints.html",
+      "source": "docs/user-manual/06-endpoints.md",
+      "description": "Provision, inspect, share and manage institutional and external model endpoints."
+    },
+    {
+      "title": "8. MCP Tools",
+      "section": "Researcher guide",
+      "url": "guide/mcp-tools.html",
+      "source": "docs/user-manual/08-mcp.md",
+      "description": "Discover, register, package and safely invoke Model Context Protocol tools."
+    },
+    {
+      "title": "9. Workflows & Jobs",
+      "section": "Researcher guide",
+      "url": "guide/workflows-jobs.html",
+      "source": "docs/user-manual/09-workflows-jobs.md",
+      "description": "Author workflows, trigger durable runs, inspect jobs and use the pipeline SDK."
+    },
+    {
+      "title": "R4 Console v3 Reference",
+      "section": "Researcher guide",
+      "url": "guide/console.html",
+      "source": "docs/r4/TUI_REFERENCE.md",
+      "description": "Current Console v3 routes, keyboard controls, slash commands, sessions and approvals."
+    },
+    {
+      "title": "Researcher guide",
+      "section": "Researcher guide",
+      "url": "guide/index.html",
+      "description": "Day-to-day console, companion, project, model, workflow, vision and MCP tasks."
+    }
+  ]
+}

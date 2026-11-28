@@ -21,18 +21,18 @@ import { parseThemePickerIntent, themePicker } from "../src/commands/slash-picke
 import { dispatchSlashCommand, localSlashCommands } from "../src/commands/slash";
 
 const tmpHome = mkdtempSync(join(tmpdir(), "r4-theme-test-"));
-const env = { R4_CONFIG_DIR: tmpHome };
+const env = { R4_CONFIG_HOME: tmpHome };
 let savedConfigDir: string | undefined;
 
 beforeAll(() => {
   // Redirect persistence away from the real ~/.config/r4 for this file.
-  savedConfigDir = process.env.R4_CONFIG_DIR;
-  process.env.R4_CONFIG_DIR = tmpHome;
+  savedConfigDir = process.env.R4_CONFIG_HOME;
+  process.env.R4_CONFIG_HOME = tmpHome;
 });
 
 afterAll(() => {
-  if (savedConfigDir === undefined) delete process.env.R4_CONFIG_DIR;
-  else process.env.R4_CONFIG_DIR = savedConfigDir;
+  if (savedConfigDir === undefined) delete process.env.R4_CONFIG_HOME;
+  else process.env.R4_CONFIG_HOME = savedConfigDir;
   // Palette is a process-wide singleton — leave it on the default for others.
   applyTheme("aurora", { persist: false });
   rmSync(tmpHome, { recursive: true, force: true });

@@ -73,7 +73,10 @@ class ProvenanceReader:
     def of(self, path: str) -> Optional[Dict[str, Any]]:
         """The provenance block for ``path``, or None outside a repository."""
         real = os.path.realpath(path)
-        top = _git(os.path.dirname(real) or ".", "rev-parse", "--show-toplevel")
+        # A directory (a workflow bundle, W2c) asks from itself: its parent
+        # may lie outside the repository when it is the repository's root.
+        start = real if os.path.isdir(real) else (os.path.dirname(real) or ".")
+        top = _git(start, "rev-parse", "--show-toplevel")
         if not top:
             return None
         rel = os.path.relpath(real, top)

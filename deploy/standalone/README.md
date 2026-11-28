@@ -96,7 +96,19 @@ It runs these steps, in this order (`lib/quickstart.sh`):
    - ports 8080 and 5555–5563, which must be free or held by this stack.
      A dev debugging port held by another program is moved in
      `env/local.env`, to a port nothing listens on and the stack does not
-     publish.
+     publish;
+   - the deploy profile (since 2026-11-24, `tools/standalone_profile_validator.py`):
+     the active overlay with `env/local.env`, `env/.env.secrets` and your
+     shell's settings layered on top, as compose will see them (`KEY = v`,
+     `KEY: v` and `${VAR}` references are read the way compose reads them).
+     A site-file line written in YAML the check cannot read (a flow mapping,
+     anchor, alias, tag or quoted key) is refused. In any profile a relaxed gate
+     (`UMRS_AUTH_MODE` other than `strict`, `GATEWAY_ALLOW_INSECURE_DEV_AUTH`)
+     is refused; in hardened, so is every dev knob (ZMQ without CURVE or
+     identity binding, a non-production gateway, uploaded code in-process,
+     in-process steps, a development secret). Each refusal names its rule
+     (`REFUSED [SP-...]`). With `STANDALONE_HPC=1` it also checks the shape of
+     `site.hpc.yaml` (profile P2).
 2. **Model by memory** (`lib/model.sh`, D-7). `--model NAME` overrides the
    table, and so does a value you set:
 
@@ -164,8 +176,18 @@ Run it again at any time. On a working stack (umrs answers in its
 container) it only checks, applies pending schema migrations, re-mints the
 token, and re-runs the smoke test. The sample is not uploaded twice, unless
 an earlier upload never got its vectors: then it is uploaded again. It
-never deletes data. `./r4-local down | status | doctor | logs | register`
+never deletes data. `./r4-local down | status | doctor | check | logs | register`
 forward to the verbs below.
+
+`./r4-local check --tutorial` (2026-11-23, `lib/tutorial_check.sh`) answers
+"is this machine ready for the R4 + UMRS tutorial?" in one read-only
+PASS/WARN/FAIL table: the stack doctor, the console (bun + this checkout or
+the release binary), bun ≥ 1.3.14, the labs' Python packages in `.venv`
+(numpy, matplotlib, pandas, pytest; numba optional), the eikonal acceptance
+tests, the ISC Bulletin (WARN only), free disk against the chat model's
+size, the served context window (32,768, what `/context` shows) and the
+files the labs open (skills, `R4.md`/`AGENTS.md`, the Hatch MCP recipe, the
+Part 2 bundle). It installs nothing and exits 1 on any FAIL.
 
 
 ## Requirements
@@ -218,13 +240,18 @@ not built on your machine; only the two small gateway images (`gateway-sidecar`,
 - **Build from your checkout** (UMRS developers): `STANDALONE_BUILD=1`
   (exported or in `env/local.env`) selects `compose.build.yaml`, which builds
   `ai4s-standalone-umrs:latest` the way every install did before. It needs
-  30 GB free.
+  30 GB free. Every `up` with it set rebuilds the image (`compose build umrs`;
+  the layer cache keeps an unchanged checkout quick). Before 2026-11-23 `up`
+  reused any existing local image of that name, however old. `bootstrap` and
+  `migrate` build it first too, so migrations run the checkout's code and the
+  `up` that follows reuses that build (2026-11-23; before, they migrated with
+  the old build).
 
 The edit-run loop:
 
 | You changed | Do |
 |---|---|
-| `umrs/src/**`, `umrs/protocol/**` or `r4-contracts/**` | `./standalone.sh restart umrs` — the dev profile mounts your checkout over the image's code, so no rebuild |
+| `umrs/src/**`, `umrs/protocol/**` or `r4-contracts/**` | `./standalone.sh restart` — the dev profile mounts your checkout over the image's code in `umrs`, `rag` and `umrs-docmodels`, and `restart` with no service restarts all three, so no rebuild (2026-11-23: it said `restart umrs`, which left `rag` and `umrs-docmodels` on the old code). `up` warns (and goes on) when the image has no `umrs.extensions` entry points: then the umrs-r4 extension (2026-11-21) is missing and only a rebuild (`STANDALONE_BUILD=1`) or a newer `UMRS_IMAGE` brings its routes back |
 | `r4/**` | nothing — `r4` runs natively from your checkout |
 | dependencies (`pyproject.toml`) | `STANDALONE_BUILD=1 ./standalone.sh up` builds the image from your checkout (compose.build.yaml; ≈16 GB of transient disk on macOS, never returned by the VM), or use the next published image (`UMRS_IMAGE`) |
 | anything, and you want a clean slate | `./standalone.sh reset --yes` (destroys all volumes, including the embedder choice) |
@@ -239,7 +266,7 @@ The edit-run loop:
 ./standalone.sh register [user] [project]  # the r4 source `standalone`, 30-day token on stdin
 ./standalone.sh token [user]           # manual client login commands with a 30-day JWT
 ./standalone.sh doctor                 # health probes
-./standalone.sh restart [svc]          # restart one service (default umrs); refreshes the gateway
+./standalone.sh restart [svc...]       # restart services (default umrs, rag, umrs-docmodels); refreshes the gateway
 ./standalone.sh logs [svc]             # follow logs
 ./standalone.sh model pull|list|register
 ./standalone.sh embedder pull R D      # stage ANOTHER text embedder into /models/D (e5-base-v2 is bundled)
@@ -271,13 +298,170 @@ in product code (ADR-090 D-2).
 | `UMRS_AUTH_MODE` | `strict` | `strict` — dev relaxes the *credential*, never the gate |
 | `UMRS_ZMQ_AUTH_TYPE` | `session` (CURVE + ZAP) | `none`, loopback-only |
 | `UMRS_STEP_EXECUTOR` | `podman` (sibling containers) | `inproc` |
-| Uploaded step code | refused by name | runs in the UMRS process (`UMRS_STEP_UPLOADED_CODE=legacy_in_process`, ADR-074's transition switch) |
+| Uploaded step code | the staged podman lane (below) | the staged podman lane (below); until 2026-11-27 it ran in the UMRS process |
 | Mocks | absent | absent: `slurm-mock` and `compute-mock` are the `ci` compose profile (`STANDALONE_PROFILES=core,ci`) |
 | Chosen by | the default, and an existing stack with no recorded profile | `STANDALONE_PROFILE=dev`, `up --dev`, or quickstart on a new stack; `up` records it in `env/.state` and later verbs follow it |
 | Banner | none | red `DEV PROFILE` banner on each verb; quickstart says it in one line instead |
 
 Dev is for development and demos. It is not a "lighter install" of the same
 thing, and `standalone.sh` says so every time it starts.
+
+(2026-11-24) With profile P2 on (next section) uploaded step code goes to
+your cluster instead, on either profile: UMRS sends it to an open HPC lane
+before anything else (`umrs/src/umrs/server/step_trust.py`,
+`uploaded_code_lane`).
+
+### Uploaded workflow steps: the staged podman lane (ADR-091)
+
+*(2026-11-27, slice S-D64-3.)* A workflow you upload runs on your own
+machine, one container per step, on both profiles. `site.yaml` opts in
+(`step_executor.uploaded_code_lane: podman`). UMRS stages the step's
+declared inputs as files and runs the container with no network, no
+capability, no credential and a read-only root. The step answers with JSON,
+and UMRS collects its `out/` into your project's output bucket. The step is
+never imported into the UMRS process. The dev profile ran uploaded steps
+there (`legacy_in_process`) until this change; it no longer does.
+
+What `standalone.sh` wires (`lib/steplane.sh`, on every verb):
+
+| Value | What it is |
+|---|---|
+| `STANDALONE_PODMAN_SOCKET` | Your **rootless** podman API socket (`podman info`), mounted into `umrs` at `/run/podman/podman.sock`. Linux: `systemctl --user enable --now podman.socket` |
+| `STANDALONE_STEP_ROOT` | Where per-step workdirs are made: `$XDG_DATA_HOME/r4-standalone/steps` (default `~/.local/share/...`), mounted at the **same path** inside `umrs`, because podman on the host resolves the step's mounts. Set it in `env/local.env` to move it (an absolute path, no `:` or `,`; on macOS a path under your home, which the podman machine shares) |
+| `STANDALONE_STEP_USER` | Your `uid:gid`. The step runs as you under `--userns=keep-id`, so it can read the files UMRS staged |
+| `STANDALONE_STEP_IMAGE` | The step image: the UMRS image the stack runs (or your local build with `STANDALONE_BUILD=1`), mapped by `compose.steplane-image.yaml`. Not on profile P2: there `site.hpc.yaml` names the cluster's step image, and a compose value would replace it |
+
+The `umrs` service runs with `label=disable`: on an SELinux host a confined
+container may not connect to your podman socket. Whoever holds that socket
+can start containers as you. Only `umrs` holds it, and it never passes it,
+your credentials or the network to a step.
+
+**Where the lane is off.** On the Docker engine, under rootful podman, with no
+podman socket, or with a step root podman cannot name, `standalone.sh` says so
+(`! uploaded workflow steps are refused on this host: <why>`). It then adds
+`compose.steplane-off.yaml`, and an uploaded workflow is refused by name
+(ADR-074), never run inside UMRS. `./standalone.sh doctor` shows the lane's
+state. On the dev profile only, with the lane off, you can still put
+`UMRS_STEP_UPLOADED_CODE=legacy_in_process` in `env/local.env` to run your
+own code in the UMRS process, at your own risk; hardened refuses it
+(`standalone.sh preflight`, rule SP-UPLOADED).
+
+**Image.** The published image pinned before 2026-11-27 predates the lane: on
+hardened it ignores the opt-in and refuses uploaded code by name. Until the
+pin moves, use `STANDALONE_BUILD=1`; the dev profile runs the checkout's UMRS
+source and works with the pinned image.
+
+T0 is `tests/test_standalone_step_lane.py`. Its live half (T2: an uploaded
+two-step workflow to `succeeded`, the second step reading the first one's
+output, no network and no credential in either) runs in
+`.github/workflows/standalone-e2e.yaml`; on Docker it asserts the refusal.
+
+## Profile P2 — your own Slurm cluster
+
+The decision record of 2026-11-24 (§1, DEC-090) names three deploy profiles:
+**P1** is this stack on one machine; **P2** is P1 plus a Slurm cluster you
+already have an account on; P3 is an institutional front. P2 needs nothing
+from us: no hosted front, CA, registry or domain.
+
+What changes: the site file becomes `site.hpc.yaml`, an overlay that
+`extends` `site.yaml`, with `scheduler.kind: slurm-remote`. Workflow steps
+that carry uploaded code then run as Slurm jobs on your cluster. This
+machine's UMRS stages their inputs over SSH, submits them through a small
+helper on the login node, and collects the outputs. This is the same lane
+the institutional fronts use (ADR-074). The step gets files only: no storage
+credential and no tunnel to this machine. Everything else stays as in P1
+(database, object store, model, MCP, knowledge). The model stays because
+`compose.hpc.yaml` also sets `RIVAULT_ORCHESTRATOR=compose`: UMRS reads that
+before `scheduler.kind`, so the endpoint orchestrator (and the janitor that
+checks the chat model's row) stays P1's, and only the step lane, which
+`scheduler.kind` switches on by itself, goes to the cluster.
+
+**On the cluster** (once, as your own login):
+
+1. A shared filesystem path that the login node and the compute nodes both
+   see, for the step workdirs, the image archive and the job-info files.
+2. A checkout of the UMRS repository, at the release this stack runs. The
+   lane runs `deploy/_common/umrs_step_helper.py` and
+   `src/umrs/mini-rivault-llm/venue.sh` from it.
+3. podman on the compute nodes, and the platform step image built into the
+   archive, from that checkout on the login node:
+   `deploy/_common/stage_step_image.sh --arch "$(uname -m)" --archive-dir <archive dir>`.
+   It prints one JSON line. Its `image` value (`localhost/umrs-step:<sha12>`)
+   is your `step_executor.image`.
+
+**On this machine:**
+
+```bash
+cp site.hpc.example.yaml site.hpc.yaml       # gitignored; edit every <placeholder>
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/r4-hpc # one key for the cluster only;
+                                             # add ~/.ssh/r4-hpc.pub to the cluster's
+                                             # ~/.ssh/authorized_keys
+ssh -i ~/.ssh/r4-hpc <login host> true       # once by hand: check the host key
+ssh-keygen -F <login host> > ~/.ssh/r4-hpc.known_hosts
+cat >> env/local.env <<'EOF'
+STANDALONE_HPC=1
+STANDALONE_HPC_SSH_KEY=/home/you/.ssh/r4-hpc
+STANDALONE_HPC_KNOWN_HOSTS=/home/you/.ssh/r4-hpc.known_hosts
+EOF
+./standalone.sh up
+```
+
+`STANDALONE_HPC=1` adds `compose.hpc.yaml`, which changes only the umrs
+service. It points `UMRS_SITE_CONFIG` at `site.hpc.yaml` and mounts that
+one key read-only at `/run/secrets/umrs-hpc-ssh-key`. It also mounts your
+known_hosts file read-only. Preflight refuses to start when `site.hpc.yaml`
+is missing, when a required key below is empty, `""` or still its
+`<placeholder>`, when a cluster path is not absolute, when the key file is
+readable by others, or when the known_hosts file has no entry for the login
+node. Remove `STANDALONE_HPC=1` to go back to P1. The site name stays
+`standalone`, so runs and projects stay visible in both profiles.
+
+Keys you fill in (`site.hpc.example.yaml` explains each one):
+
+| Key | What it is |
+|---|---|
+| `scheduler.partition` | A partition your account may submit to |
+| `scheduler.hpc_access.operator` | Who runs this deployment (you) |
+| `scheduler.hpc_access.service_account.login` | Your cluster login; must equal `extra.ssh_user` |
+| `scheduler.hpc_access.service_account.consent_ref` | Your note that the login is yours and you agree to its use. Preflight requires it. It is not enough on its own: see `allowed_projects` below |
+| `step_executor.partition` | The partition the steps run on (a comma list = candidates) |
+| `step_executor.image` | The platform step image, `name:tag` as `stage_step_image.sh` printed it |
+| `step_executor.image_archive_dir` | Cluster path of the image archive |
+| `step_executor.workdir_root` | Cluster path for per-step workdirs |
+| `step_executor.helper_path` | `<umrs checkout>/deploy/_common/umrs_step_helper.py` |
+| `step_executor.venue_script` | `<umrs checkout>/src/umrs/mini-rivault-llm/venue.sh` |
+| `extra.ssh_target` | The login node's host name (not an alias from your own `~/.ssh/config`; the container does not see that file) |
+| `extra.ssh_user` | Your cluster login |
+
+`scheduler.hpc_access.service_account.allowed_projects` is set for you to
+`[default]`, the stack's own project (`lib/client.sh`, `STACK_PROJECT`).
+Keep it: UMRS admits the project `default` only when this list names it, so
+with an empty list every non-admin token, including the one
+`standalone.sh token` mints, is refused `project_not_allowed` (ADR-112 G-8,
+`umrs/src/umrs/orchestrator/hpc_identity.py`). Add any other project you
+create to the list.
+
+Keys set for you, which you may change: `step_executor.remote_enabled: true`
+(the lane's on switch); `step_executor.uploaded_code: refuse`;
+`gpus`/`cpus`/`memory`/`time_limit`/`account`;
+`gpu`/`gpu_form`/`gpu_flag` for GPU steps; `allowed_images`;
+`extra.ssh_port`, `ssh_proxy_jump` (a bastion), `ssh_identity_file` (must
+stay the path `compose.hpc.yaml` mounts) and `ssh_control_path`.
+
+Serving a model on the cluster is not part of P2. `extra.slurm_job_info_dir`
+and `extra.slurm_wrapper_script` stay unset; preflight refuses either one
+set to a `<placeholder>` or a relative path. (2026-11-24 review: the first
+version of this section offered that pair, and left `slurm-remote` as the
+orchestrator of the whole server, whose janitor then deleted the local chat
+model's row.)
+
+Not yet run live (2026-11-24): P2 against a real user cluster is a
+maintainer receipt. The tests (`tests/test_standalone_hpc_profile.py`) check
+the overlay against the site schema and the lane switch
+(`hpc_lane_available()` true with the overlay, false on `site.yaml`). They
+also build the SSH step executor from the overlay with stub engines, and run
+the preflight checks. Session venues on the cluster (`cluster:<name>`) are
+not part of P2.
 
 ## Model backends
 
@@ -341,9 +525,10 @@ created by `POST /umrs/endpoints` then `PUT .../status ready` — stand-alone
 - **`hosted`** — an external API through the existing `infer_proxy` with a squid
   egress sidecar. Requires the project's `data_class` to be `non_sensitive`
   unless the API is an institutional provider (ADR-062 amendment 2026-10-15).
-  On a stand-alone stack the packaged list applies (RIKEN's Rikyu) and
-  cannot be changed yet. Compose passes no `UMRS_INSTITUTIONAL_PROVIDER_HOSTS`
-  to umrs, and `register` never runs `r4 login`, which is how r4 learns a
+  On a stand-alone stack the compose file sets RIKEN's Rikyu; set the variable
+  before `./r4-local up` to replace it. Compose passes
+  `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` to umrs, since UMRS packages no list
+  (2026-11-22); `register` never runs `r4 login`, which is how r4 learns a
   site's list (2026-10-16). `non_sensitive` is the
   stand-alone default for new projects, and `register` creates the stack's
   project with it (2026-10-16); check/change with
@@ -422,7 +607,7 @@ the arms). Every factor is a knob, and the stack never needs an image rebuild
 for one. One turn of the loop:
 
 1. **Code.** Edit `umrs/src/**`. The dev profile mounts it into `umrs` and
-   `rag`, so `./standalone.sh restart umrs rag` runs the new code.
+   `rag` (and `umrs-docmodels`), so `./standalone.sh restart` runs the new code.
 2. **Schema.** A new migration (the lexical lane's 0120, the graph lane's
    label index 0121) applies against the running database: `./standalone.sh migrate --status` lists what is pending,
    `./standalone.sh migrate` applies it. Dev applies the checkout's
@@ -453,7 +638,9 @@ for one. One turn of the loop:
 - WS-06: the `hosted` and `remote` backends. `local` (ollama) is adopted as an
   `EndpointRegistry` row by `up`; the other two are not wired.
 - WS-08 step lane: `UMRS_STEP_WORKDIR` under an identical-path mount — the fix was
-  measured to work inside `podman machine` on 2026-10-08, but is not implemented.
+  measured to work inside `podman machine` on 2026-10-08. *(2026-11-27, S-D64-3:
+  implemented for the staged podman lane; see "Uploaded workflow steps" above.
+  The macOS podman-machine leg of it is not yet measured.)*
 - WS-09 parity suite. **Verified by hand on 2026-10-09:** the knowledge graph,
   artifacts, teamup and research loop each run end to end
   (validation report §9–§12, maintainers' development records). **T0** (deployment truth over these files) is
@@ -461,8 +648,17 @@ for one. One turn of the loop:
   `R4_RUN_E2E=1 STANDALONE_PROFILE=dev pytest tests/test_standalone_live_e2e.py`:
   8 passed in about 2 minutes on the dev profile. Still missing: a T2 run on
   hardened, a CI lane for it (WS-10), and a `doctor` that runs it.
+  *(2026-11-24, S-D62-3:)* the CI lane exists: `.github/workflows/standalone-e2e.yaml`
+  runs T2 on GitHub-hosted runners with docker and podman (hardened on every
+  run, dev nightly), nightly and on a PR labelled `standalone`, from an image
+  built from the checkout. Its model is a canned stub
+  (`./standalone.sh model stub start`, then `model register`: the real POST +
+  PUT registry path), `STANDALONE_PROFILES=core`; never for research. Its first
+  green run, and so the first hardened T2, is still to be recorded.
 - Hardened embeds in the UMRS process, not in the ADR-061 sandbox, and its
   workflow steps cannot launch: both need the podman socket in the umrs container
-  (WS-08).
+  (WS-08). *(2026-11-27: the socket is mounted now (S-D64-3), and uploaded steps
+  run in the staged lane. Platform-template steps (`PodmanExecutor`) and the
+  embedding sandbox through it are not yet verified on the stack.)*
 - Search scores are uncalibrated (ADR-083 D-5), and the knowledge lane has no image
   embedder: see the validation report §7–§8.

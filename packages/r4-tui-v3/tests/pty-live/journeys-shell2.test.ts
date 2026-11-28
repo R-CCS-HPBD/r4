@@ -1,0 +1,857 @@
+/**
+ * shell2 in a real PTY against the fixture bridge (UI overhaul plan
+ * 2026-11-24, lane UX-S1): `R4_TUI_SHELL=next` starts the rewritten shell,
+ * which folds the bridge's lines with `project()` and the core reducer and
+ * draws them with `renderLines`.
+ *
+ * Fixture mode only (`spawnTui({ fixture: true })`): no backend, no `r4`,
+ * no model, a scratch HOME. Opt-in like the rest of this tier:
+ *
+ *   R4_PTY_LIVE=1 bun test tests/pty-live/journeys-shell2.test.ts
+ *   R4_PTY_LIVE=1 R4_UPDATE_GOLDENS=1 bun test tests/pty-live/journeys-shell2.test.ts   # rewrite, then read the diff
+ *
+ * Golden screens are whole frames (tests/shell2/golden/pty/); a missing
+ * golden fails the test (tests/shell2/golden-file.ts). What a real
+ * run cannot hold still is masked on both sides: the spinner frame, and the
+ * digits of a duration (the wire carries no tool duration, so every clock
+ * is the console's own).
+ */
+
+import { afterAll, describe, expect, it } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { goldenText } from "../shell2/golden-file";
+import { KEYS, spawnTui, type TuiProcess } from "./driver";
+
+const RUN = process.env.R4_PTY_LIVE === "1";
+const UPDATE = process.env.R4_UPDATE_GOLDENS === "1";
+const GOLDEN_DIR = join(import.meta.dir, "..", "shell2", "golden", "pty");
+const JOURNEY_MS = 60_000;
+
+/** The PTY sizes of the plan's mockups this lane draws. */
+const SIZES: ReadonlyArray<[number, number]> = [
+  [80, 24],
+  [120, 40],
+];
+
+const CTRL_O = "\x0f";
+const CTRL_C = "\x03";
+const SPINNER = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/gu;
+/** `0.2s`, `3s`, `1m40s`: a duration's digits, kept at their width. */
+const DURATION = /\d+(?:\.\d+)?(?=s\b)|\d+(?=m\d)/gu;
+
+/** The frame with the spinner frozen and the digits of every clock hidden. */
+export function masked(frame: string): string {
+  return frame.replace(SPINNER, "⠋").replace(DURATION, (digits) => digits.replace(/\d/g, "#"));
+}
+
+function checkGolden(name: string, frame: string): void {
+  const text = `${masked(frame)}\n`;
+  // A golden that is not there fails: only R4_UPDATE_GOLDENS=1 writes one.
+  expect(text).toBe(goldenText(join(GOLDEN_DIR, `${name}.txt`), text, UPDATE));
+}
+
+function spawnShell2(cols: number, rows: number, env: Record<string, string> = {}): Promise<TuiProcess> {
+  return spawnTui({ fixture: true, cols, rows, extraEnv: { R4_TUI_SHELL: "next", ...env } });
+}
+
+/** The fixture bridge lists this many older sessions (lane UX-S5). */
+const LISTED = { R4_PTY_FIXTURE_SESSIONS: "3" };
+const CTRL_K = "\x0b";
+/** The Sessions page sizes: the plan's three terminal sizes. */
+const INBOX_SIZES: ReadonlyArray<[number, number]> = [...SIZES, [180, 50]];
+
+async function expectScreen(tui: TuiProcess, text: string, timeoutMs = 15_000): Promise<string> {
+  const frame = await tui.waitFor(text, timeoutMs);
+  expect(frame).toContain(text);
+  return frame;
+}
+
+/** The idle screen once the bridge answered `initialize`. */
+async function idle(tui: TuiProcess): Promise<string> {
+  await expectScreen(tui, "fixture-model via local");
+  return expectScreen(tui, "Message R4…");
+}
+
+async function send(tui: TuiProcess, text: string): Promise<void> {
+  tui.send(text);
+  await expectScreen(tui, `› ${text}`);
+  tui.send(KEYS.enter);
+}
+
+const rowsOf = (frame: string): string[] => frame.split("\n");
+
+const d = RUN ? describe : describe.skip;
+
+d("shell2 golden screens (fixture bridge)", () => {
+  for (const [cols, rows] of SIZES) {
+    it(
+      `idle, new session at ${cols}x${rows} (mockup 80-A)`,
+      async () => {
+        const tui = await spawnShell2(cols, rows);
+        try {
+          const lines = rowsOf(await idle(tui));
+          expect(lines).toHaveLength(rows);
+          // Three rows of fixed chrome: header, composer, footer.
+          expect(lines[0]).toMatch(/^ fixture session\s+idle$/);
+          expect(lines[rows - 2]).toBe(" › Message R4…");
+          expect(lines[rows - 1]).toMatch(/^ fixture-model · chat · ctx 0%\s+\^K sessions · \? help$/);
+          // No pane, no tab strip, no border.
+          expect(lines.join("\n")).not.toMatch(/[│┌└╭╰]|Chat with R4/u);
+          checkGolden(`idle.${cols}x${rows}`, lines.join("\n"));
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+
+    it(
+      `a streaming turn with a thought and two tools at ${cols}x${rows} (mockup 80-B)`,
+      async () => {
+        const tui = await spawnShell2(cols, rows);
+        try {
+          await idle(tui);
+          await send(tui, "fx stream");
+          await expectScreen(tui, "✓ list_dir data");
+          await expectScreen(tui, "esc esc stop");
+          const frame = await expectScreen(tui, "tok · esc esc stop");
+          const lines = rowsOf(frame);
+          expect(lines).toHaveLength(rows);
+          // Four rows of fixed chrome while a turn runs.
+          expect(lines[0]).toMatch(/^ fixture session\s+1 running$/);
+          expect(lines[1]).toBe(" › fx stream");
+          expect(lines[2]).toBe("   · context: 3 passages · skills code, residual-report · 31/125 tools");
+          expect(lines[3]).toMatch(/^   ∴ thought \d/);
+          expect(lines[4]).toBe("   I will look at the data files first.");
+          expect(lines[5]).toMatch(/^   ✓ list_dir data · 2 lines · \d/);
+          expect(lines[6]).toMatch(/^   [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] file_read data\/picks\.csv\s+\d+s$/u);
+          expect(lines[rows - 3]).toMatch(/^ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] file_read data\/picks\.csv · \d+s · 4\.1k tok · esc esc stop$/u);
+          expect(lines[rows - 2]).toBe(" › Message R4…");
+          expect(lines[rows - 1]).toMatch(/^ fixture-model · chat · ctx 3%\s+\? help$/);
+          checkGolden(`streaming.${cols}x${rows}`, frame);
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+  }
+});
+
+d("shell2 Sessions inbox (fixture bridge, lane UX-S5)", () => {
+  it(
+    "the idle screen lists the recent sessions at 80x24",
+    async () => {
+      const tui = await spawnShell2(80, 24, LISTED);
+      try {
+        await idle(tui);
+        const frame = await expectScreen(tui, "Recent");
+        expect(frame).toMatch(/◦ fixture session 0 with a de…\s+3h ago/u);
+        expect(frame).toMatch(/✓ fixture session 1 with a de…\s+6h ago/u);
+        checkGolden("idle-recent.80x24", frame);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  for (const [cols, rows] of INBOX_SIZES) {
+    it(
+      `Ctrl+K: the Sessions page at ${cols}x${rows}`,
+      async () => {
+        const tui = await spawnShell2(cols, rows, LISTED);
+        try {
+          await idle(tui);
+          await expectScreen(tui, "Recent");
+          tui.send(CTRL_K);
+          const frame = await expectScreen(tui, "esc close");
+          const lines = rowsOf(frame);
+          expect(lines).toHaveLength(rows);
+          expect(lines[0]).toBe(" › Sessions");
+          expect(lines[1]).toBe(" RECENT (4)");
+          expect(lines[2]).toMatch(/^ ▌ ◦ fixture session\s+on screen$/u);
+          expect(lines[rows - 3]).toBe(" › type to filter");
+          expect(lines[rows - 1]).toBe(" enter open · ^N new · ^R rename · ^E project · esc close");
+          checkGolden(`sessions.${cols}x${rows}`, frame);
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+  }
+
+  it(
+    "start a second session, switch back and resume the first; a pending question is shown",
+    async () => {
+      const tui = await spawnShell2(80, 24, LISTED);
+      try {
+        await idle(tui);
+        await send(tui, "hello first");
+        await expectScreen(tui, "FIXTURE-REPLY (prior turns: 0)");
+
+        // Switch: filter to one listed session and open it.
+        tui.send(CTRL_K);
+        await expectScreen(tui, "esc close");
+        tui.send("session 1");
+        await expectScreen(tui, "RECENT (1)");
+        tui.send(KEYS.enter);
+        const second = await expectScreen(tui, "FIXTURE-HISTORY of fxsess01");
+        expect(rowsOf(second)[0]).toMatch(/^ fixture session 1 with a deliberately/u);
+        expect(second).not.toContain("hello first");
+
+        // Back: the session left is in the inbox, newest of the rest.
+        tui.send(CTRL_K);
+        const inbox = await expectScreen(tui, "just now");
+        expect(rowsOf(inbox)[3]).toMatch(/^ {3}◦ fixture session\s+just now$/u);
+        tui.send(KEYS.down);
+        tui.send(KEYS.enter);
+        const first = await expectScreen(tui, "› hello first");
+        expect(rowsOf(first)[0]).toMatch(/^ fixture session\s+idle$/u);
+        expect(first).toContain("FIXTURE-REPLY (prior turns: 0)");
+        await send(tui, "and again");
+        await expectScreen(tui, "FIXTURE-REPLY (prior turns: 1)");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "a turn that waits on an approval: the inbox shows what it asks, and a switch is refused",
+    async () => {
+      // At 80 columns the row's right side (counts, on screen, waiting)
+      // leaves no room for the question: 120 is the narrowest that shows it.
+      const tui = await spawnShell2(120, 40, LISTED);
+      try {
+        await idle(tui);
+        await send(tui, "fx approve");
+        await expectScreen(tui, "needs you");
+        tui.send(CTRL_K);
+        const asking = await expectScreen(tui, "NEEDS YOU (1)");
+        expect(asking).toMatch(/▌ \? fixture session\s+Run shell command: echo fixture-app/u);
+        // A switch now is refused: the turn waits on the user.
+        tui.send(KEYS.down);
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "a turn is running");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+});
+
+d("shell2 journeys (fixture bridge)", () => {
+  it(
+    "a navigation verb opens its place and writes no Thread row; ? is help; a path that starts with / is sent as prose",
+    async () => {
+      const tui = await spawnShell2(80, 24);
+      try {
+        await idle(tui);
+        // 2026-11-27 (lane UX-S6c): `/tasks` opens Tasks (a page at 80
+        // columns), never a message or a transcript row.
+        await send(tui, "/tasks");
+        const tasks = await expectScreen(tui, "type to filter");
+        expect(rowsOf(tasks)[0]).toMatch(/idle$/);
+        tui.send(KEYS.esc);
+        await expectScreen(tui, "Type to chat");
+        tui.send("?");
+        const help = await expectScreen(tui, "› Help");
+        expect(help).toContain("EVERYWHERE");
+        tui.send(KEYS.esc);
+        const back = await expectScreen(tui, "Type to chat");
+        expect(back).not.toContain("/tasks");
+        await send(tui, "/data/picks.csv has what columns?");
+        const frame = await expectScreen(tui, "FIXTURE-REPLY");
+        expect(rowsOf(frame)[1]).toBe(" › /data/picks.csv has what columns?");
+        expect(rowsOf(frame)[22]).toBe(" › Message R4…");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "Esc Esc stops the running turn; a message typed while it ran was queued and is sent next",
+    async () => {
+      const tui = await spawnShell2(80, 24);
+      try {
+        await idle(tui);
+        await send(tui, "fx stream");
+        await expectScreen(tui, "tok · esc esc stop");
+        await send(tui, "hello after");
+        await expectScreen(tui, "(queued");
+        tui.send(KEYS.esc);
+        await expectScreen(tui, "press Esc again to stop");
+        tui.send(KEYS.esc);
+        // The queued message runs once the stopped turn answered.
+        const frame = await expectScreen(tui, "FIXTURE-REPLY (prior turns: 1)");
+        expect(frame).toContain("› hello after");
+        expect(frame).not.toContain("(queued");
+        expect(frame).not.toContain("esc esc stop");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "Ctrl+O opens the thought: its body is on screen only then",
+    async () => {
+      const tui = await spawnShell2(80, 24);
+      try {
+        await idle(tui);
+        await send(tui, "fx think");
+        const folded = await expectScreen(tui, "THOUGHT-TURN-DONE");
+        expect(folded).toMatch(/∴ thought \d/);
+        expect(folded).not.toContain("weighing-fixture-hypotheses");
+        tui.send(CTRL_O);
+        const open = await expectScreen(tui, "weighing-fixture-hypotheses");
+        expect(open).toContain("detail on");
+        tui.send(CTRL_O);
+        await tui.waitFor("detail off");
+        expect(tui.screen.dump()).not.toContain("weighing-fixture-hypotheses");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "a rate-limited turn is a typed error row; the bridge is not blamed",
+    async () => {
+      const tui = await spawnShell2(80, 24);
+      try {
+        await idle(tui);
+        await send(tui, "fx fail");
+        const frame = await expectScreen(tui, "✗ Rate limit exceeded: 429 Too Many Requests");
+        expect(frame).toContain("the bridge and your session are fine");
+        expect(frame).toContain("Looking at the picks first.");
+        expect(frame).toContain("✓ file_read data/picks.csv · 40 lines");
+        expect(rowsOf(frame)[0]).toMatch(/error$/);
+        // The footer names a key this shell has, not the verb menu of a later lane.
+        expect(rowsOf(frame)[23]).toMatch(/\^O details · \? help$/);
+        expect(frame).not.toContain("bridge down");
+        expect(frame).not.toContain("bridge exited");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "Ctrl+C clears the draft, then asks once more before it quits",
+    async () => {
+      const tui = await spawnShell2(80, 24);
+      try {
+        await idle(tui);
+        tui.send("draft text");
+        await expectScreen(tui, "› draft text");
+        tui.send(CTRL_C);
+        await expectScreen(tui, "› Message R4…");
+        tui.send(CTRL_C);
+        await expectScreen(tui, "press Ctrl+C again to quit");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+});
+
+// ── the dock (lane UX-S3) ────────────────────────────────────────────────────
+
+/** The approval golden's sizes: the two mockup sizes and the wide tier. */
+const DOCK_SIZES: ReadonlyArray<[number, number]> = [...SIZES, [160, 48]];
+const CARD_KEYS = "1-3 or ↑↓ enter";
+const TAB = "\t";
+
+const wireDir = RUN ? mkdtempSync(join(tmpdir(), "shell2-dock-wire-")) : "";
+afterAll(() => {
+  if (wireDir) rmSync(wireDir, { recursive: true, force: true });
+});
+let wireSeq = 0;
+
+interface Recorded {
+  tui: TuiProcess;
+  /** The approval and ask_user answers the console sent, in order. */
+  answers: () => Record<string, unknown>[];
+}
+
+/** shell2 on the fixture bridge, which records every wire line to a file. */
+async function spawnRecorded(): Promise<Recorded> {
+  wireSeq += 1;
+  const file = join(wireDir, `wire-${wireSeq}.jsonl`);
+  const tui = await spawnTui({ fixture: true, cols: 80, rows: 24, extraEnv: { R4_TUI_SHELL: "next", R4_PTY_FIXTURE_RECORD: file } });
+  return { tui, answers: () => answersIn(file) };
+}
+
+function answersIn(file: string): Record<string, unknown>[] {
+  if (!existsSync(file)) return [];
+  const lines = readFileSync(file, "utf8").split("\n").filter((raw) => raw.trim() !== "");
+  const entries = lines.map((raw) => JSON.parse(raw) as { dir: string; line: Record<string, unknown> });
+  const sent = entries.filter((entry) => entry.dir === "in").map((entry) => entry.line);
+  return sent.filter((line) => "approval_response" in line || "ask_user_response" in line);
+}
+
+/** `fx approve`: the turn asks before its shell command; the card has the keys. */
+async function approvalCard(tui: TuiProcess): Promise<string> {
+  await idle(tui);
+  await send(tui, "fx approve");
+  await expectScreen(tui, "echo fixture-approval-probe");
+  return expectScreen(tui, CARD_KEYS);
+}
+
+d("shell2 dock golden screens (fixture bridge)", () => {
+  for (const [cols, rows] of DOCK_SIZES) {
+    it(
+      `an approval card at ${cols}x${rows} (mockup 80-C / 120-C)`,
+      async () => {
+        const tui = await spawnShell2(cols, rows);
+        try {
+          const lines = rowsOf(await approvalCard(tui));
+          expect(lines).toHaveLength(rows);
+          expect(lines[0]).toMatch(/1 needs you$/);
+          // From 160 columns the Tasks dock (lane UX-S4) is a column beside
+          // the composer (joined 2026-11-27); under 160 the row is the composer's alone.
+          const composerRow = lines[rows - 2] ?? "";
+          expect(cols < 160 ? composerRow : composerRow.slice(0, borderColumn(cols)).trimEnd()).toBe(" › Message R4…");
+          if (cols >= 160) expect(composerRow.charAt(borderColumn(cols))).toBe("│");
+          expect(lines[rows - 1]).toContain(`${CARD_KEYS} · esc reject`);
+          expect(lines.join("\n")).toContain("▸ 1 Yes, once");
+          checkGolden(`approval.${cols}x${rows}`, lines.join("\n"));
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+  }
+});
+
+d("shell2 dock journeys (fixture bridge)", () => {
+  it(
+    "approve once: the digit answers, the turn goes on, the composer types again",
+    async () => {
+      const { tui, answers } = await spawnRecorded();
+      try {
+        await approvalCard(tui);
+        tui.send("1");
+        await expectScreen(tui, "APPROVAL-TURN-END");
+        expect(answers()).toEqual([{ approval_response: { id: "1", decision: "once" } }]);
+        tui.send("after");
+        const frame = await expectScreen(tui, "› after");
+        expect(frame).not.toContain(CARD_KEYS);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "approve always: the arrow moves the selection, Enter answers",
+    async () => {
+      const { tui, answers } = await spawnRecorded();
+      try {
+        await approvalCard(tui);
+        tui.send(KEYS.down);
+        await expectScreen(tui, "▸ 2 Yes, always");
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "APPROVAL-TURN-END");
+        expect(answers()).toEqual([{ approval_response: { id: "1", decision: "always" } }]);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "reject with a note: the reject goes out, the note is the next message",
+    async () => {
+      const { tui, answers } = await spawnRecorded();
+      try {
+        await approvalCard(tui);
+        tui.send(KEYS.down);
+        tui.send(KEYS.down);
+        await expectScreen(tui, "▸ 3 No");
+        tui.send(TAB);
+        await expectScreen(tui, "enter send");
+        tui.send("use the venv");
+        await expectScreen(tui, "use the venv▌");
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "the tool call was rejected");
+        // The note waited behind the turn and is sent when it ends.
+        const frame = await expectScreen(tui, "FIXTURE-REPLY (prior turns: 1)");
+        expect(frame).toContain("› use the venv");
+        expect(answers()).toEqual([{ approval_response: { id: "1", decision: "reject" } }]);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "answer a question: the digit sends the option's label",
+    async () => {
+      const { tui, answers } = await spawnRecorded();
+      try {
+        await idle(tui);
+        await send(tui, "fx ask");
+        await expectScreen(tui, "Which velocity model?");
+        await expectScreen(tui, "1-2 or ↑↓ enter");
+        tui.send("2");
+        await expectScreen(tui, "ASK-TURN-END");
+        expect(answers()).toEqual([{ ask_user_response: { id: "1", answer: "3-D local" } }]);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+});
+
+// ── lane UX-S4: Tasks (plan section 2.2, mockups [80-D], [120-D]) ──────────
+
+const CTRL_T = "\x14";
+/** The fixture's team-up (fixture-bridge/work.ts), listed with R4_PTY_FIXTURE_RICH=1. */
+const TEAM_NAME = "fx-residual-team";
+/** Its row: the kind word is left out in a drawer, the name is cut on a page. */
+const TEAM_ROW = "fx-residual";
+
+/** The PTY sizes of the three placements: page, drawer, dock. */
+const TASK_SIZES: ReadonlyArray<[number, number]> = [
+  [80, 24],
+  [120, 40],
+  [180, 50],
+];
+
+function spawnRich(cols: number, rows: number): Promise<TuiProcess> {
+  return spawnTui({ fixture: true, cols, rows, extraEnv: { R4_TUI_SHELL: "next", R4_PTY_FIXTURE_RICH: "1" } });
+}
+
+/** Tasks on screen once the first task poll folded the fixture's team-up:
+ * Ctrl+T under 160 columns, the dock by itself from 160. */
+async function tasksShown(tui: TuiProcess, cols: number): Promise<string> {
+  await idle(tui);
+  if (cols < 160) tui.send(CTRL_T);
+  return expectScreen(tui, TEAM_ROW, 20_000);
+}
+
+/** The column of the drawer's or the dock's border. */
+function borderColumn(cols: number): number {
+  return cols - (cols < 160 ? 40 : 44);
+}
+
+d("shell2 Tasks golden screens (fixture bridge, background work)", () => {
+  for (const [cols, rows] of TASK_SIZES) {
+    it(
+      `background work at ${cols}x${rows}`,
+      async () => {
+        const tui = await spawnRich(cols, rows);
+        try {
+          const lines = rowsOf(await tasksShown(tui, cols));
+          expect(lines).toHaveLength(rows);
+          expect(lines[0]).toMatch(/^ fixture session/);
+          const side = cols < 120 ? lines[rows - 2] : lines[1]?.charAt(borderColumn(cols));
+          expect(side).toBe(cols < 120 ? " › type to filter" : "│");
+          checkGolden(`tasks.${cols}x${rows}`, lines.join("\n"));
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+  }
+});
+
+d("shell2 Tasks journeys (fixture bridge)", () => {
+  it(
+    "enter a child and return: Enter on the team-up, Esc back to the session",
+    async () => {
+      const tui = await spawnRich(120, 40);
+      try {
+        await tasksShown(tui, 120);
+        tui.send(KEYS.enter);
+        const inside = await expectScreen(tui, "read-only child · esc back");
+        expect(rowsOf(inside)[0]).toContain(TEAM_NAME);
+        expect(inside).not.toContain("type to filter");
+        tui.send(KEYS.esc);
+        const back = await expectScreen(tui, "Message R4…");
+        expect(rowsOf(back)[0]).not.toContain(TEAM_NAME);
+        expect(back).not.toContain("read-only child");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "answer an Ask from the Tasks list: a digit on the Needs you row",
+    async () => {
+      const tui = await spawnShell2(80, 24);
+      try {
+        await idle(tui);
+        await send(tui, "fx approve");
+        await expectScreen(tui, "echo fixture-approval-probe");
+        tui.send(CTRL_T);
+        await expectScreen(tui, "NEEDS YOU (1)");
+        tui.send("1");
+        await expectScreen(tui, "no tasks");
+        // The page covers the Thread: Esc closes it, and the turn went on.
+        tui.send(KEYS.esc);
+        const frame = await expectScreen(tui, "APPROVAL-TURN-END");
+        expect(frame).not.toContain("NEEDS YOU");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "the verb menu: `.` lists the team-up's verbs, a letter runs one, Esc closes the list",
+    async () => {
+      const tui = await spawnRich(80, 24);
+      try {
+        await tasksShown(tui, 80);
+        tui.send(".");
+        const menu = await expectScreen(tui, ` . ${TEAM_NAME}`);
+        expect(menu).toMatch(/▸ s stop/u);
+        tui.send("s");
+        // The fixture bridge has no teamup.cancel: the toast says the RPC failed.
+        await expectScreen(tui, "teamup.cancel");
+        tui.send(KEYS.esc);
+        await expectScreen(tui, "Message R4…");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+});
+
+// ── the dock and Tasks together (the join of UX-S3 and UX-S4) ───────────────
+
+const CTRL_G = "\x07";
+
+d("shell2 dock and Tasks journeys (fixture bridge)", () => {
+  it(
+    "Ctrl+G from the Tasks page closes it and the dock's card takes the keys; a digit answers there",
+    async () => {
+      const { tui, answers } = await spawnRecorded();
+      try {
+        await approvalCard(tui);
+        // Ctrl+G on the card cycles the dock: the one Ask gives the keys back.
+        tui.send(CTRL_G);
+        await expectScreen(tui, "^G to answer");
+        tui.send(CTRL_T);
+        await expectScreen(tui, "NEEDS YOU (1)");
+        // From the list, Ctrl+G opens the oldest Ask's card in the dock.
+        tui.send(CTRL_G);
+        const card = await expectScreen(tui, CARD_KEYS);
+        expect(card).not.toContain("NEEDS YOU");
+        tui.send("1");
+        await expectScreen(tui, "APPROVAL-TURN-END");
+        expect(answers()).toEqual([{ approval_response: { id: "1", decision: "once" } }]);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+});
+
+/** Lane UX-S6a: the pages read canned rows (fixture-bridge/pages.ts). */
+const PAGES_ENV = { R4_PTY_FIXTURE_PAGES: "1" };
+
+/** Type a page verb; the page answers in place of the Thread. */
+async function openPage(tui: TuiProcess, verb: string, shown: string): Promise<string> {
+  await send(tui, verb);
+  return expectScreen(tui, shown);
+}
+
+/** Esc, then wait for the Thread (its header names the session; the
+ * composer row stays on screen, unfocused, under a page). */
+async function closePage(tui: TuiProcess): Promise<void> {
+  tui.send(KEYS.esc);
+  await expectScreen(tui, "fixture session");
+}
+
+d("shell2 pages (fixture bridge, lane UX-S6a)", () => {
+  for (const [cols, rows] of SIZES) {
+    it(
+      `/settings at ${cols}x${rows}: Enter on Mode names its command, Esc gives the composer back`,
+      async () => {
+        const tui = await spawnShell2(cols, rows, PAGES_ENV);
+        try {
+          await idle(tui);
+          const frame = await openPage(tui, "/settings", "Local sandbox");
+          const lines = rowsOf(frame);
+          expect(lines).toHaveLength(rows);
+          expect(lines[0]).toMatch(/› Settings$/u);
+          expect(frame).toMatch(/Model\s+fixture-model/u);
+          expect(frame).toContain("THIS SESSION (6)");
+          // The composer row stays, unfocused; the footer names the page's keys.
+          expect(lines[rows - 1]).toBe(" enter choose · f5 refresh · esc back");
+          checkGolden(`pages-settings.${cols}x${rows}`, frame);
+          tui.send(KEYS.down);
+          tui.send(KEYS.enter);
+          await expectScreen(tui, "Shift+Tab cycles the mode");
+          await closePage(tui);
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+  }
+
+  it(
+    "/library lists every group; typing filters it and never reaches the composer",
+    async () => {
+      const tui = await spawnShell2(80, 24, PAGES_ENV);
+      try {
+        await idle(tui);
+        const frame = await openPage(tui, "/library", "MCP SERVERS (1)");
+        expect(frame).toContain("WORKFLOWS (2)");
+        expect(frame).toContain("SKILLS (1)");
+        checkGolden("pages-library.80x24", frame);
+        tui.send("video");
+        const filtered = await expectScreen(tui, "WORKFLOWS (1)");
+        expect(filtered).toContain("video-track");
+        expect(filtered).not.toContain("fit-residuals");
+        // Esc clears the filter, then (a separate key) closes the page.
+        tui.send(KEYS.esc);
+        await expectScreen(tui, "WORKFLOWS (2)");
+        await closePage(tui);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "/run: pick a workflow, a missing required value is named, Enter starts the run",
+    async () => {
+      const tui = await spawnShell2(80, 24, PAGES_ENV);
+      try {
+        await idle(tui);
+        await openPage(tui, "/run", "WORKFLOWS (2)");
+        tui.send("fit");
+        await expectScreen(tui, "WORKFLOWS (1)");
+        tui.send(KEYS.enter);
+        const form = await expectScreen(tui, "picks*");
+        expect(form).toContain("<string>");
+        expect(form).toMatch(/order\s+1/u);
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "picks is required");
+        tui.send("data.csv");
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "started fit-residuals · wf-fixture-01 · submitted");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "/status and /log are documents of the fixture's replies",
+    async () => {
+      const tui = await spawnShell2(80, 24, PAGES_ENV);
+      try {
+        await idle(tui);
+        const status = await openPage(tui, "/status", "› Status");
+        await expectScreen(tui, "ready");
+        expect(status).not.toContain("credential");
+        await closePage(tui);
+        await openPage(tui, "/log", "session started");
+        const log = await expectScreen(tui, "no such file");
+        expect(log).toMatch(/12:00:03\s+tool_call\s+file_read ok 1\.2s/u);
+        await closePage(tui);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+});
+
+// ── plain mode (lane UX-S7) ─────────────────────────────────────────────────
+
+/** Plain mode in the PTY with the bridge's lines recorded. */
+async function spawnPlain(env: Record<string, string> = {}): Promise<Recorded> {
+  wireSeq += 1;
+  const file = join(wireDir, `wire-${wireSeq}.jsonl`);
+  const extraEnv = { R4_TUI_SHELL: "next", R4_TUI_PLAIN: "1", R4_PTY_FIXTURE_RECORD: file, ...env };
+  const tui = await spawnTui({ fixture: true, cols: 80, rows: 24, extraEnv });
+  return { tui, answers: () => answersIn(file) };
+}
+
+/** Plain mode draws no chrome (header, composer, footer) and never spins. */
+function expectNoChrome(frame: string): void {
+  expect(frame).not.toContain("Message R4…");
+  expect(frame).not.toContain("? help");
+  expect(frame).not.toMatch(SPINNER);
+}
+
+d("plain mode (fixture bridge, lane UX-S7)", () => {
+  it(
+    "a turn and an Ask as plain lines; a digit answers; /quit ends",
+    async () => {
+      const { tui, answers } = await spawnPlain();
+      try {
+        tui.send(`hello first${KEYS.enter}`);
+        const first = await expectScreen(tui, "FIXTURE-REPLY (prior turns: 0)");
+        expect(first).toMatch(/^ › hello first$/mu);
+        expectNoChrome(first);
+        tui.send(`fx ask${KEYS.enter}`);
+        const asking = await expectScreen(tui, "  type 1-2 and enter, or /reject");
+        expect(asking).toMatch(/^\? Which velocity model\?$/mu);
+        expect(asking).toMatch(/^ {2}1 1-D ak135$/mu);
+        expect(asking).toMatch(/^ {2}2 3-D local$/mu);
+        tui.send(`2${KEYS.enter}`);
+        const done = await expectScreen(tui, "ASK-TURN-END");
+        expectNoChrome(done);
+        expect(answers()).toHaveLength(1);
+        tui.send(`/quit${KEYS.enter}`);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "NO_COLOR: the ASCII state set, and a /command is refused",
+    async () => {
+      const { tui } = await spawnPlain({ NO_COLOR: "1" });
+      try {
+        tui.send(`fx stream${KEYS.enter}`);
+        const done = await expectScreen(tui, "list_dir data", 30_000);
+        expect(done).toMatch(/^ {3}\+ list_dir data/mu);
+        expect(done).toMatch(/^ {3}└ \+ /mu);
+        expect(done).not.toContain("✓");
+        tui.send(`/help${KEYS.enter}`);
+        await expectScreen(tui, "· commands are not in plain mode: /quit, /stop, /reject");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+});

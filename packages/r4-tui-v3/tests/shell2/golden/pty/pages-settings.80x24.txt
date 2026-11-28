@@ -1,0 +1,24 @@
+ › Settings
+ THIS SESSION (6)
+ ▌ Model          fixture-model                                      enter picks
+   Mode           chat                                          shift+tab cycles
+   Web access     unknown                                           /web changes
+   Local sandbox  unknown                                       /sandbox changes
+   Venue          local
+   Project        none                                               enter picks
+
+
+
+
+
+
+
+
+
+
+
+
+
+ › type to filter
+ › Message R4…
+ enter choose · f5 refresh · esc back

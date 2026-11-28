@@ -263,7 +263,7 @@ PATTERNS_NOTES = (
     "network without outside access), Postgres + pgvector (vectors) and SeaweedFS (an "
     "S3-compatible file store) as containers on your PC (deploy/standalone/compose.yaml); "
     "sessions are a SQLite file, ~/.config/r4/companion/sessions.db "
-    "(r4/src/r4/companion/session_store.py:32). The commands in the check row are in the "
+    "(r4/src/r4/companion/session_store.py::DB_PATH). The commands in the check row are in the "
     "handbook (01-part1-labs). Commercial services: the optional slide in the appendix.",
     "7 分。「モデルがどこで動くか」で 3 つに分ける。コンテキストを誰が見られるかはそれで決まる。"
     "自分の研究室がどれかを会場に聞く(多くは 1 か 2)。どれも間違いではない。分かった上で選ぶ。"
@@ -277,7 +277,7 @@ PATTERNS_NOTES = (
     "3 の R4 の設定:stand-alone スタックが Ollama(モデル。外部に出られない内部ネットワーク上)、"
     "Postgres + pgvector(ベクトル)、SeaweedFS(S3 互換のファイル置き場)を PC 上のコンテナとして"
     "動かす(deploy/standalone/compose.yaml)。セッションは SQLite ファイル "
-    "~/.config/r4/companion/sessions.db(r4/src/r4/companion/session_store.py:32)。"
+    "~/.config/r4/companion/sessions.db(r4/src/r4/companion/session_store.py::DB_PATH)。"
     "確認のコマンドはハンドブック(01-part1-labs)にある。商用サービスは付録の任意スライド。",
 )
 
@@ -352,10 +352,10 @@ OVERVIEW_NOTES = (
     "it explains in amber and framed in red (review 2026-11-05), and a full-size 'Next' map "
     "opens each block: the model (next four slides), harness ↔ model (tool calling), the "
     "loop, the context, the gate, skills, MCP, knowledge.\n"
-    "Code: the turn is _run_agentic_turn (r4/src/r4/companion/agent.py:3131-3242); the "
-    "context is built by send() (agent.py:2695) and _system_message (4609-4633); the gate is "
-    "PermissionManager.decide (companion/permissions.py:823); MCP tools are "
-    "mcp_first_class.py; knowledge is search_docs (companion/tools.py:2556) asking UMRS.",
+    "Code: the turn is _run_agentic_turn (r4/src/r4/companion/agent.py); the "
+    "context is built by send() (agent.py) and _system_message; the gate is "
+    "PermissionManager.decide (companion/permissions.py); MCP tools are "
+    "mcp_first_class.py; knowledge is search_docs (companion/tools.py::_search_docs) asking UMRS.",
     "5 分。このブロックで何度も戻ってくる全体図(2026-11-01 のレビュー:まず全体像を見せ、"
     "同じ図で各部分を説明する)。オレンジの番号で 1 ターンをたどる。1 ハーネスがコンテキストを"
     "組み立てる。2 1 回の HTTP リクエストで、それとツールの定義をモデルへ送る。3 モデルは文章で"
@@ -366,10 +366,10 @@ OVERVIEW_NOTES = (
     "して赤い枠で囲む(2026-11-05 のレビュー)。各ブロックの最初には全体図の「次は」スライドを"
     "置く:モデル(次の 4 枚)、ハーネス ↔ モデル(ツール呼び出し)、ループ、コンテキスト、"
     "許可ゲート、スキル、MCP、ナレッジ。\n"
-    "コード:1 ターンは _run_agentic_turn(r4/src/r4/companion/agent.py:3131-3242)。"
-    "コンテキストは send()(agent.py:2695)と _system_message(4609-4633)が組み立てる。"
-    "ゲートは PermissionManager.decide(companion/permissions.py:823)。MCP のツールは "
-    "mcp_first_class.py。ナレッジは search_docs(companion/tools.py:2556)が UMRS に問い合わせる。",
+    "コード:1 ターンは _run_agentic_turn(r4/src/r4/companion/agent.py)。"
+    "コンテキストは send()(agent.py)と _system_message が組み立てる。"
+    "ゲートは PermissionManager.decide(companion/permissions.py)。MCP のツールは "
+    "mcp_first_class.py。ナレッジは search_docs(companion/tools.py::_search_docs)が UMRS に問い合わせる。",
 )
 
 

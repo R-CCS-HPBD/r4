@@ -276,6 +276,21 @@ def test_the_real_patterns_catch_their_samples() -> None:
     assert not missed
 
 
+def test_public_package_and_website_examples_stay_generic() -> None:
+    real = CONFIG / "private-patterns.txt"
+    if not real.is_file():
+        pytest.skip("private-patterns.txt is absent (a public export)")
+    private_demo = export.load_patterns(CONFIG)["private-demo"]
+    roots = (ROOT / "packages", ROOT / "website")
+    hits = [
+        path.relative_to(ROOT).as_posix()
+        for root in roots
+        for path in sorted(root.rglob("*"))
+        if path.is_file() and private_demo.search(path.read_text(encoding="utf-8", errors="ignore"))
+    ]
+    assert not hits
+
+
 def test_the_first_push_findings_stay_excluded() -> None:
     rules = export.load_list(CONFIG / "exclude.txt")
     for private in (
@@ -315,12 +330,20 @@ def test_real_exclude_list_keeps_the_private_records_out() -> None:
         "ops/watchdog/watchdog.py",
         "deploy/ansible/inventory/umrs-front/hosts.yaml",
         "tests/test_umrs_front_model_allowed_paths.py",
+        "tests/test_standalone_hpc_profile.py",
         ".github/workflows/ci.yaml",
         "reports/r.md",
         ".claude/settings.json",
     ):
         assert export.is_excluded(private, rules), private
-    for public in ("r4/src/r4/cli.py", "README.md", "LICENSE", "deploy/standalone/compose.yaml"):
+    for public in (
+        "r4/src/r4/cli.py",
+        "README.md",
+        "LICENSE",
+        "deploy/standalone/compose.yaml",
+        "packages/r4-console-core/src/render/chrome.ts",
+        "packages/r4-tui-v3/src/shell2/help/page.ts",
+    ):
         assert not export.is_excluded(public, rules), public
 
 
@@ -358,6 +381,13 @@ def test_export_workflow_guards_the_push() -> None:
     assert 'CONFIRM" = "$PUBLIC_REPO"' in guard
     assert "RELEASABLE" in guard
     # No status function in `if`: the step runs only after every gate passed.
+    assert _step(wf, "Push one sync commit")["if"] == "inputs.push"
+
+
+def test_real_push_does_not_wait_for_review_artifact_uploads() -> None:
+    wf = _export_workflow()
+    for prefix in ("Upload the export report", "Upload the export tree"):
+        assert "!inputs.push" in _step(wf, prefix)["if"]
     assert _step(wf, "Push one sync commit")["if"] == "inputs.push"
 
 

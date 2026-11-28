@@ -101,9 +101,9 @@ class Source:
 
 
 def _resolve_sources_path() -> Path:
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(xdg) / "r4" if xdg else Path.home() / ".config" / "r4"
-    return base / "sources.json"
+    from .config import _resolve_config_dir
+
+    return _resolve_config_dir() / "sources.json"
 
 
 class SourceStore:

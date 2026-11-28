@@ -1,0 +1,24 @@
+ fixture session                                         1 running · 1 needs you
+ › fx approve
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ⠋ working · #s · esc esc stop
+ ┌ Run shell command: echo fixture-approval-probe ────────────────────────────┐
+ │ ▸ 1 Yes, once                                                              │
+ │   2 Yes, always for shell_exec this session                                │
+ │   3 No                                                     tab adds a note │
+ └────────────────────────────────────────────────────────────────────────────┘
+ › Message R4…
+ fixture-model · chat · ctx 0%             1-3 or ↑↓ enter · esc reject · ? help

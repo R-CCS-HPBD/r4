@@ -111,3 +111,6 @@ tests/samples/tj-047/journey_report.json
 
 # Generated per machine by demos/tiers/*/setup.sh (holds a LiteLLM master key); never tracked (2026-11-06).
 demos/tiers/*/env.local
+
+# scripts/dev/r4-worker.sh output (reports and patches of headless R4 workers)
+.r4-workers/

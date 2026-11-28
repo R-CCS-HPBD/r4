@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -60,4 +60,45 @@ test('whitespace-only entries skipped; legacy plain-text rows tolerated', () => 
   appendPromptHistory('   ');
   appendPromptHistory('kept');
   assert.deepEqual(promptHistory(), ['legacy row', 'kept']);
+});
+
+test('without R4_CONFIG_HOME the tape follows XDG_CONFIG_HOME/r4; HOME stays empty', () => {
+  // Hunt item 49 (2026-11-23): this module ignored XDG_CONFIG_HOME and wrote
+  // ~/.config/r4 while auth.ts (sources.json) followed XDG.
+  const base = mkdtempSync(join(tmpdir(), 'r4-history-xdg-'));
+  const saved = { HOME: process.env.HOME, XDG: process.env.XDG_CONFIG_HOME };
+  process.env.HOME = join(base, 'sentinel-home');
+  process.env.XDG_CONFIG_HOME = join(base, 'xdg');
+  process.env.R4_CONFIG_HOME = '';
+  _resetPromptHistoryCache();
+  try {
+    appendPromptHistory('xdg prompt');
+    const rows = readFileSync(join(base, 'xdg', 'r4', 'prompt-history.jsonl'), 'utf8');
+    assert.equal(JSON.parse(rows.trim()).text, 'xdg prompt');
+    assert.equal(existsSync(join(base, 'sentinel-home')), false);
+  } finally {
+    process.env.HOME = saved.HOME;
+    if (saved.XDG === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = saved.XDG;
+  }
+});
+
+test('a quoted "~/x" R4_CONFIG_HOME lands under HOME, not in a literal "~" dir', () => {
+  // Review 2026-11-23: Python expands "~" (Path.expanduser) and the extension
+  // did not, so it wrote ./~/x relative to its cwd.
+  const base = mkdtempSync(join(tmpdir(), 'r4-history-tilde-'));
+  const saved = { HOME: process.env.HOME, cwd: process.cwd() };
+  process.env.HOME = join(base, 'home');
+  process.env.R4_CONFIG_HOME = '~/r4x';
+  process.chdir(base);
+  _resetPromptHistoryCache();
+  try {
+    appendPromptHistory('tilde prompt');
+    const rows = readFileSync(join(base, 'home', 'r4x', 'prompt-history.jsonl'), 'utf8');
+    assert.equal(JSON.parse(rows.trim()).text, 'tilde prompt');
+    assert.equal(existsSync(join(base, '~')), false);
+  } finally {
+    process.chdir(saved.cwd);
+    process.env.HOME = saved.HOME;
+  }
 });

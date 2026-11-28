@@ -103,3 +103,15 @@ def test_description_comes_from_the_front_matter(roots):
     loader.scan_local()
     assert loader.get("my-fit").description == "Fit a peak with a Voigt profile"
     assert all(s.description != "---" for s in loader.list_skills())
+
+
+def test_a_hidden_install_leftover_is_listed_by_neither(roots):
+    """A staging dir left by a killed install (``.<name>.partial-*``) is not
+    a skill: the agent skips it, so the CLI must too (review 2026-11-23)."""
+    user, _project = roots
+    _skill(user, ".half.partial-0a1b", "an install in progress")
+    registry = agent_skills.SkillRegistry()
+    registry.load_user_skills()
+    cli_names = {s.name for s in skills_mod.SkillLoader().scan_local()}
+    assert ".half.partial-0a1b" not in cli_names
+    assert cli_names == {s.name for s in registry.list_all()}

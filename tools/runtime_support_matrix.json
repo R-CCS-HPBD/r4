@@ -1,6 +1,6 @@
 {
   "version": "2026-05-15",
-  "blessed_envelopes": ["hpc", "k8s", "dev-server"],
+  "blessed_envelopes": ["hpc", "k8s", "dev-server", "standalone"],
   "slo_definitions": {
     "gateway_p99_latency_ms": {
       "description": "Gateway proxy overhead (excluding upstream) p99 latency",
@@ -134,6 +134,25 @@
       "auth_model": "jwt-gateway-sidecar",
       "ha": "none",
       "readiness_gate": "docs/PRODUCTION_READINESS_GATE.md#dev-server"
+    },
+    {
+      "id": "standalone-hardened",
+      "envelope": "standalone",
+      "profile": "standalone-hardened",
+      "gateway": "nginx-sidecar",
+      "transport": "http+zmq",
+      "execution_authority": "compose",
+      "runtime_wrapper": "podman-compose",
+      "storage": "postgres+seaweedfs-local",
+      "egress": "local-with-internet",
+      "support_level": "supported",
+      "validation": "Integration (ADR-090 stage (i) local with internet only; decisions-2026-11-24 DEC-090-ENV)",
+      "smoke_command": "./deploy/standalone/standalone.sh doctor",
+      "rollback": "./deploy/standalone/standalone.sh down (volumes kept), restore the previous env/local.env and image digests, then ./deploy/standalone/standalone.sh up --hardened.",
+      "required_services": ["postgres", "seaweedfs", "gateway", "umrs", "models"],
+      "auth_model": "jwt-gateway-sidecar",
+      "ha": "none",
+      "readiness_gate": "deploy/standalone/README.md#profiles"
     },
     {
       "id": "local-dev-compose",

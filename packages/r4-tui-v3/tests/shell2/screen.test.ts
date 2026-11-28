@@ -1,0 +1,150 @@
+/**
+ * One frame of shell2 by region (lane UX-S1). The rows are the core's
+ * `renderLines` rows: at the PTY sizes the frame must be the text golden of
+ * the core, row for row, for the fx-rich recording folded by the runtime.
+ */
+
+import { describe, expect, it } from "bun:test";
+import { renderText, rowText } from "../../../r4-console-core/src/render/index";
+import { initialNav, withToast } from "../../src/shell2/state/nav";
+import { SessionRuntime } from "../../src/shell2/state/runtime";
+import { type ScreenInput, composeScreen, maxScroll, screenRows, threadUi } from "../../src/shell2/state/screen";
+import { FakeBridge, T0, clock, initResult, playRecording, recording } from "./helpers";
+
+const NOW = T0 + 60_000;
+
+async function richRuntime(): Promise<SessionRuntime> {
+  const bridge = new FakeBridge();
+  const time = clock();
+  const runtime = new SessionRuntime({ bridge, now: time.now });
+  await runtime.start();
+  await playRecording(recording("fx-rich"), bridge, runtime, (ms) => (time.state.at = ms));
+  return runtime;
+}
+
+async function idleRuntime(): Promise<SessionRuntime> {
+  const bridge = new FakeBridge();
+  bridge.initResult = initResult();
+  const runtime = new SessionRuntime({ bridge, now: () => T0 });
+  await runtime.start();
+  return runtime;
+}
+
+function input(runtime: SessionRuntime, over: Partial<ScreenInput> = {}): ScreenInput {
+  return {
+    view: runtime.view(),
+    width: 80,
+    height: 24,
+    now: NOW,
+    spinnerFrame: 0,
+    nav: initialNav(),
+    queued: [],
+    exceptions: [],
+    ...over,
+  };
+}
+
+const textOf = (rows: ReturnType<typeof screenRows>): string[] => rows.map(rowText);
+
+describe("composeScreen", () => {
+  for (const [width, height] of [[80, 24], [120, 40], [180, 50]] as const) {
+    it(`is renderLines row for row at ${width}x${height}`, async () => {
+      const runtime = await richRuntime();
+      const frame = input(runtime, { width, height });
+      const rows = screenRows(composeScreen(frame));
+      expect(rows).toHaveLength(height);
+      expect(`${textOf(rows).join("\n")}\n`).toBe(renderText(frame.view, width, threadUi(frame)));
+    });
+  }
+
+  it("idle: three rows of fixed chrome, the Thread takes the rest", async () => {
+    const screen = composeScreen(input(await idleRuntime()));
+    expect(screen.header).toHaveLength(1);
+    expect(screen.live).toHaveLength(0);
+    expect(screen.dock).toHaveLength(0);
+    expect(screen.composer).toHaveLength(1);
+    expect(screen.footer).toHaveLength(1);
+    expect(screen.thread).toHaveLength(21);
+    expect(rowText(screen.header[0]!)).toMatch(/^ example · fixture session\s+idle$/);
+    expect(rowText(screen.composer[0]!)).toBe(" › Message R4…");
+  });
+
+  it("a toast replaces the left half of the footer until it is over", async () => {
+    const runtime = await idleRuntime();
+    const nav = withToast(initialNav(), "detail on: every fold open", NOW);
+    expect(rowText(composeScreen(input(runtime, { nav })).footer[0]!)).toMatch(/^ detail on: every fold open/);
+    expect(rowText(composeScreen(input(runtime, { nav, now: NOW + 2_000 })).footer[0]!)).toMatch(/^ fixture-model · chat/);
+  });
+
+  it("an exception is on the footer's right; a healthy bridge shows none", async () => {
+    const runtime = await idleRuntime();
+    expect(rowText(composeScreen(input(runtime)).footer[0]!)).not.toContain("bridge");
+    expect(rowText(composeScreen(input(runtime, { exceptions: ["✗ bridge down"] })).footer[0]!)).toContain("✗ bridge down");
+  });
+
+  it("the queue is drawn by the core as dim dock rows; the composer row is a place holder", async () => {
+    const screen = composeScreen(input(await idleRuntime(), { queued: ["the histogram"] }));
+    expect(rowText(screen.composer[0]!)).toBe(" › Message R4…");
+    expect(textOf(screen.dock).join("\n")).toContain("the histogram");
+    expect(screenRows(screen)).toHaveLength(24);
+  });
+
+  it("a composer taller than one row takes its extra rows from the Thread", async () => {
+    const runtime = await richRuntime();
+    const one = composeScreen(input(runtime));
+    const four = composeScreen(input(runtime, { composerRows: 4 }));
+    expect(four.thread).toHaveLength(one.thread.length - 3);
+    expect(four.composer).toHaveLength(1);
+    expect(screenRows(four)).toHaveLength(21);
+    // The tail stays on screen: the rows lost are the oldest.
+    expect(textOf(four.thread)).toEqual(textOf(one.thread).slice(3));
+    expect(textOf(four.footer)).toEqual(textOf(one.footer));
+    expect(composeScreen(input(runtime, { composerRows: 0 })).thread).toHaveLength(one.thread.length);
+  });
+
+  it("Ctrl+O detail opens the thought of the canonical turn", async () => {
+    const runtime = await richRuntime();
+    const folded = textOf(screenRows(composeScreen(input(runtime, { height: 200 })))).join("\n");
+    const open = textOf(screenRows(composeScreen(input(runtime, { height: 200, nav: { ...initialNav(), detail: true } })))).join("\n");
+    expect(folded).not.toContain("then one fit per station.");
+    expect(open).toContain("then one fit per station.");
+  });
+
+  it("after a failed turn the footer names the key this shell has", async () => {
+    const bridge = new FakeBridge();
+    const time = clock();
+    const runtime = new SessionRuntime({ bridge, now: time.now });
+    await runtime.start();
+    await playRecording(recording("fx-fail"), bridge, runtime, (ms) => (time.state.at = ms));
+    const footer = rowText(composeScreen(input(runtime)).footer[0]!);
+    expect(footer).toContain("^O details");
+    expect(footer).not.toContain("retry");
+  });
+
+  it("a terminal smaller than the smallest layout is drawn as the smallest", async () => {
+    const rows = screenRows(composeScreen(input(await idleRuntime(), { width: 3, height: 1 })));
+    expect(rows).toHaveLength(4);
+  });
+});
+
+describe("scrolling the Thread", () => {
+  it("shows a window further back, the same size, and stops at the top", async () => {
+    const runtime = await richRuntime();
+    const tail = composeScreen(input(runtime));
+    const most = maxScroll(input(runtime));
+    expect(most).toBeGreaterThan(0);
+    const up = composeScreen(input(runtime, { nav: { ...initialNav(), scroll: 5 } }));
+    expect(up.thread).toHaveLength(tail.thread.length);
+    expect(textOf(up.thread).slice(5)).toEqual(textOf(tail.thread).slice(0, -5));
+    const top = composeScreen(input(runtime, { nav: { ...initialNav(), scroll: most } }));
+    expect(rowText(top.thread[0]!)).toBe(" › fx rich");
+    expect(textOf(top.thread)).toEqual(textOf(composeScreen(input(runtime, { nav: { ...initialNav(), scroll: most + 50 } })).thread));
+  });
+
+  it("a Thread that fits has nowhere to scroll", async () => {
+    const runtime = await idleRuntime();
+    expect(maxScroll(input(runtime))).toBe(0);
+    const scrolledUp = composeScreen(input(runtime, { nav: { ...initialNav(), scroll: 9 } }));
+    expect(textOf(scrolledUp.thread)).toEqual(textOf(composeScreen(input(runtime)).thread));
+  });
+});

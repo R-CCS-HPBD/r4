@@ -53,7 +53,9 @@ The collaborator asked to merge the two branches and suggested a plugin system f
   - `umrs_protocol` imports only the standard library.
   - import-linter contracts in umrs CI enforce both.
 - **D-4 r4 support is an extension.**
-  - The distribution `umrs-r4` (`plugins/umrs-r4`, import `umrs_r4`) registers through the entry-point group `umrs.extensions`.
+  - The distribution `umrs-r4` (`packages/umrs-r4`, import `umrs_r4`) registers through the entry-point group `umrs.extensions`.
+
+*(2026-11-21: the extension directory is `packages/umrs-r4`, not `plugins/umrs-r4` as first drafted. In CI a top-level `plugins/` shadowed core `umrs.plugins` (ledger 345); guard `umrs/tests/test_checkout_root_shadowing.py`.)*
   - Core provides an `ExtensionContext` with hooks for:
     - HTTP routers (by family; a name collision fails at boot);
     - ZMQ commands (through `build_registry`);
@@ -86,7 +88,7 @@ The collaborator asked to merge the two branches and suggested a plugin system f
   - r4 keeps the submodule until ADR-107 O-2/O-3 lands, then pins artifacts (`umrs.lock`). At that point `UMRS_DEPLOY_KEY` and `UMRS_HTTPS_TOKEN` are removed (a maintainer leg).
 - **D-9 Shared rule, effective now.**
   - No new `r4_contracts` or `r4_mcp` import modules, `R4_*` env names, `x-r4-*` headers or site defaults in umrs.
-  - Once U3 lands, new R4-runtime code goes into `plugins/umrs-r4`.
+  - Once U3 lands, new R4-runtime code goes into `packages/umrs-r4`.
 
 ### Why
 
@@ -158,3 +160,25 @@ U3a, the read-only dependency map, is done: umrs-u3a-dependency-map-2026-11-13.m
   - Deviations: the fence requires exactly one `>=` clause; the golden test compiles the three sidecar signers via AST; the `--flipped` proof runs in test-umrs, test-r4 and test-root only; `cut.sh` does not yet bump the floor in `umrs/src/pyproject.toml` or re-derive `umrs/src/uv.lock` (follow-up before the next cut).
   - PyPI holds 0.0.0 name reservations for `umrs-protocol`, `r4-contracts` and `umrs` (maintainer account), so no index install can pick a squatted package.
 - **Next: U3** (after U2.0b merges and the staged converge), then U4–U7.
+
+## Rollout-status (2026-11-27, canonical converge)
+
+The maintainer confirmed that `UMRS-org/umrs` `main` is the development head
+for current sessions. The umrs-front inventory and Ansible role now fetch
+that repository and branch directly, including the pin recorded by the parent
+commit. This completes the one-branch transition at the deployment boundary:
+`ai4s-platform` remains archived at `bd53fb08`, and the former fork mirror is
+not a deployment input. Contributor and maintainer work lands on canonical
+`main` through reviewed PRs; no UMRS source, pin or migration changes belong
+to this configuration correction.
+
+## Rollout-status (2026-11-28, canonical deployment)
+
+PR #1006 landed at parent `ccec539c7`. Exact-main CI and all four ordered
+`check → apply` stages passed: bdrt `46015554434` / `46016719241`, rccs
+`46020544439` / `46021106101`, ai4s `46022564412` / `46023343487`, and
+octopus `46025300300` / `46025831114`. Every apply ended with `failed=0` and
+`rescued=0`, and every strict canary returned health 200 plus authenticated
+workflow-list success. The host deployment record names canonical UMRS
+`1b19cf8d`; read-only database inspection confirms migrations `0140` through
+`0152`. The old fork mirror is no longer a managed deployment dependency.

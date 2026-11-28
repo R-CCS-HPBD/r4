@@ -150,8 +150,9 @@ def _search_project_configs() -> List[Path]:
 
 def _user_config_path() -> Path:
     """User-level MCP server configuration."""
-    config_dir = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(config_dir) / "r4" / "mcp-servers.json"
+    from ..config import _resolve_config_dir
+
+    return _resolve_config_dir() / "mcp-servers.json"
 
 
 def load_mcp_configs() -> List[MCPServerConfig]:

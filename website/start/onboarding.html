@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="0. Account Creation &amp; Onboarding · R4 + UMRS documentation manual"><title>0. Account Creation &amp; Onboarding · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html" aria-current="page">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group is-current"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" aria-current="page" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../start/index.html" data-i18n-section="start">Get started</a><span>›</span><span lang="en">0. Account Creation &amp; Onboarding</span></nav><div class="source-note"><a href="../../docs/user-manual/00-onboarding.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/00-onboarding.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>0. Account Creation &amp; Onboarding</h1><p>This guide walks through creating a user account and completing first-time login,
+from the administrator's perspective and the new user's perspective.</p>
+<p>Both roles are covered in sequence — an admin completes Part A, then sends the
+credentials to the new user who follows Part B.</p>
+<hr />
+<h2 id="part-a-admin-create-the-account">Part A — Admin: Create the Account</h2>
+<p>These steps run on the UMRS server (or on any machine that can read the
+server-side <code>user_files/</code> directory).</p>
+<h3 id="a1-locate-the-admin-cli">A1. Locate the admin CLI</h3>
+<pre><code class="language-bash"># SSH into the server, then activate the server environment
+ssh &lt;umrs-host&gt;
+
+# In the deployment directory:
+cd &lt;r4-checkout&gt;/umrs/deploy/rccs-cloud   # adjust to your site
+set -o allexport &amp;&amp; source .env &amp;&amp; set +o allexport
+export PYTHONPATH=&quot;$(cd ../.. &amp;&amp; pwd)/src${PYTHONPATH:+:$PYTHONPATH}&quot;
+
+# Verify the CLI is available
+umrs-server admin --help
+</code></pre>
+<h3 id="a2-register-the-user">A2. Register the user</h3>
+<pre><code class="language-bash">umrs-server admin user add &lt;username&gt; \
+  --fullname &quot;Firstname Lastname&quot; \
+  --email &lt;user@example.org&gt; \
+  --role user \
+  --project &lt;project-id&gt;
+</code></pre>
+<p>For HPC deployments (Slurm), also set the Slurm accounting name so the user can
+provision endpoints:</p>
+<pre><code class="language-bash">umrs-server admin user add &lt;username&gt; \
+  --fullname &quot;Firstname Lastname&quot; \
+  --email &lt;user@example.org&gt; \
+  --role user \
+  --project &lt;project-id&gt; \
+  --slurm-account &lt;slurm-account-name&gt;
+</code></pre>
+<blockquote>
+<p><strong>Tip:</strong> Run with <code>--issue-token</code> to create the account and generate a login
+token in a single command (see A3 below for the one-liner).</p>
+</blockquote>
+<h3 id="a3-generate-a-login-token">A3. Generate a login token</h3>
+<p>Run the minting command where the server runs — on the server host inside the
+site's server container, e.g. <code>podman exec &lt;server-container&gt; umrs-server admin token generate-jwt ...</code>. From the converge that ships the 2026-10-03 change
+on, the token then embeds that site's public gateway URL
+(<code>UMRS_PUBLIC_GATEWAY_URL</code>, which the converge sets in each site's server
+container), so the user logs in with <code>r4 auth login --api-key TOKEN</code> alone.
+Tokens minted before that converge carry no URL and still need
+<code>--gateway-url</code>.
+Pass <code>--gateway-url URL</code> to embed another URL, <code>--no-gateway-url</code> to embed
+none. Below, <code>USERNAME</code>, <code>PROJECT_ID</code>, <code>ACCOUNT</code> stand for your values.</p>
+<pre><code class="language-bash"># Option 1: Re-generate separately (if user was already added without --issue-token)
+umrs-server admin token generate-jwt \
+  --user USERNAME \
+  --project PROJECT_ID \
+  --days 90
+</code></pre>
+<p>Or use the combined one-liner:</p>
+<pre><code class="language-bash"># Option 2: Create account + token in one step
+umrs-server admin user add USERNAME \
+  --fullname &quot;Firstname Lastname&quot; \
+  --email user@example.org \
+  --role user \
+  --project PROJECT_ID \
+  --slurm-account ACCOUNT \
+  --issue-token \
+  --token-days 90
+</code></pre>
+<p>The token is printed to stdout, followed by the login line to send with it.
+Copy both — you will send them to the new user.</p>
+<p><strong>Example output</strong> (<code>user add ... --issue-token</code> in the server container):</p>
+<pre><code>...
+  Onboarding token (valid 90d):
+    eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+  Onboarding steps for the new user:
+  1. (recommended) r4 via Gateway HTTP (the token carries the gateway URL https://data0.ai.r-ccs.riken.jp/rccs, so no other flag is needed):
+       r4 auth login --api-key eyJhbGci...
+  2. (alternative) umrs direct ZMQ — requires CURVE keys if CURVE auth is enabled:
+       umrs login --host HOST --api-key eyJhbGci...
+...
+</code></pre>
+<p>A token minted where <code>UMRS_PUBLIC_GATEWAY_URL</code> is unset carries no gateway
+URL; its login line then reads
+<code>r4 auth login --gateway-url https://HOST/SITE --api-key ...</code> — replace
+<code>https://HOST/SITE</code> with the site's public URL before sending it (the minting
+commands themselves refuse the literal example).</p>
+<h3 id="a4-verify-the-user-record">A4. Verify the user record</h3>
+<pre><code class="language-bash">umrs-server admin user list
+umrs-server admin user show &lt;username&gt;
+</code></pre>
+<h3 id="a5-optional-generate-a-client-config-template">A5. (Optional) Generate a client config template</h3>
+<pre><code class="language-bash">umrs-server admin user generate-template &lt;username&gt; \
+  --fullname &quot;Firstname Lastname&quot; \
+  -o user_&lt;username&gt;.json
+</code></pre>
+<p>Send <code>user_&lt;username&gt;.json</code> to the new user alongside the token. They can import
+it directly (see B3 below).</p>
+<hr />
+<h2 id="part-b-user-first-login">Part B — User: First Login</h2>
+<p>These steps run on the <strong>user's machine</strong> (laptop, login node, container).</p>
+<h3 id="b1-install-the-client">B1. Install the client</h3>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/scripts/install-r4.sh | bash
+export PATH=&quot;$HOME/.local/bin:$PATH&quot;
+</code></pre>
+<p>The client is not on PyPI, so <code>pip install r4</code> would fetch an unrelated
+package (corrected 2026-11-07); use the installer above, or a clone (see
+<a href="quickstart.html">the quickstart</a>). It works on macOS and Linux, and on
+Windows inside WSL2. To upgrade, re-run the installer; to uninstall,
+<code>uv tool uninstall r4</code>.</p>
+<p>For a richer experience install extras from a clone, into the active
+virtual environment:</p>
+<pre><code class="language-bash">pip install -e &quot;./r4[chat]&quot;         # Chat command extras
+pip install -e &quot;./r4[companion]&quot;    # JS companion TUI extras
+pip install -e &quot;./r4[umrs]&quot;         # ZeroMQ transport (required for file/data ops)
+</code></pre>
+<p>Check the installation:</p>
+<pre><code class="language-bash">r4 --version
+</code></pre>
+<h3 id="b2-authenticate">B2. Authenticate</h3>
+<p>Use the token provided by the admin (replace <code>TOKEN</code> with it):</p>
+<pre><code class="language-bash">r4 login --api-key TOKEN
+</code></pre>
+<p><code>r4 login</code> saves a named <strong>profile</strong> in <code>~/.config/r4/</code> and validates the token
+against the gateway. When the token is a JWT, it auto-extracts your username,
+project, gateway URL, and expiry — so no other flags are needed.</p>
+<p><strong>SSH tunnel example</strong> (gateway reachable only from its host):</p>
+<pre><code class="language-bash"># First open the SSH tunnel (once per session)
+ssh -fN \
+  -L &lt;gateway-port&gt;:127.0.0.1:&lt;gateway-port&gt; \
+  &lt;gateway-host&gt;
+
+# Then log in — override gateway_url to use tunnel endpoint
+r4 login --gateway-url http://127.0.0.1:&lt;gateway-port&gt; --api-key TOKEN
+</code></pre>
+<p><strong>OIDC / Okta example</strong> (shared deployments):</p>
+<pre><code class="language-bash">r4 login \
+  --gateway-url http://&lt;gateway-host&gt;:&lt;port&gt; \
+  --project &lt;project-id&gt; \
+  --oidc \
+  --oidc-issuer https://&lt;okta-domain&gt;/oauth2/v1 \
+  --oidc-client-id &lt;client-id&gt;
+</code></pre>
+<h3 id="b3-optional-import-a-config-template-from-the-admin">B3. (Optional) Import a config template from the admin</h3>
+<p>If the admin provided a <code>user_&lt;username&gt;.json</code> template:</p>
+<pre><code class="language-bash">umrs config init \
+  --template user_&lt;username&gt;.json \
+  --username &lt;username&gt;
+</code></pre>
+<p>This pre-populates server endpoints and S3 bucket paths so you do not need to
+configure them manually.</p>
+<h3 id="b4-verify-the-connection">B4. Verify the connection</h3>
+<pre><code class="language-bash">r4 config show          # Active profile (gateway URL, project, username)
+r4 health               # Platform readiness check
+r4 model list           # First authenticated API call
+</code></pre>
+<p>Expected output for <code>r4 health</code> (shape may vary slightly by version):</p>
+<pre><code>✓ Gateway is ready
+  gateway     ok
+  auth_sidecar ok
+  umrs        ok
+Checked context: profile=default project=&lt;project&gt;
+</code></pre>
+<p>The <code>gateway</code>, <code>auth_sidecar</code>, and <code>umrs</code> lines verify the edge chain and
+that platform-side UMRS is reachable through your credentials.</p>
+<p>If <code>r4 model list</code> returns <code>Authentication failed</code>, the token may be expired or
+the gateway URL is wrong. Ask the admin to regenerate the token.</p>
+<hr />
+<h2 id="part-c-quick-smoke-test">Part C — Quick Smoke Test</h2>
+<p>After successful login, run one command end-to-end to confirm the platform is
+working for your account:</p>
+<pre><code class="language-bash">r4 chat &quot;Hello from &lt;username&gt;. What is 2 + 2?&quot;
+</code></pre>
+<p>If the model responds, your account is fully onboarded.</p>
+<hr />
+<h2 id="reference-common-admin-scenarios">Reference: Common Admin Scenarios</h2>
+<h3 id="reset-a-user-s-token">Reset a user's token</h3>
+<pre><code class="language-bash">umrs-server admin token generate-jwt \
+  --user USERNAME \
+  --project PROJECT_ID \
+  --days 90
+</code></pre>
+<h3 id="add-a-user-to-an-additional-project">Add a user to an additional project</h3>
+<pre><code class="language-bash">umrs-server admin user add-to-project &lt;username&gt; &lt;project-id&gt;
+</code></pre>
+<h3 id="set-or-change-the-slurm-account">Set or change the Slurm account</h3>
+<pre><code class="language-bash">umrs-server admin user set-slurm-account &lt;username&gt; &lt;slurm-account-name&gt;
+</code></pre>
+<h3 id="disable-re-enable-a-user">Disable / re-enable a user</h3>
+<pre><code class="language-bash">umrs-server admin user disable &lt;username&gt;
+umrs-server admin user enable &lt;username&gt;
+</code></pre>
+<h3 id="oidc-login-okta-bind-an-existing-user-to-an-idp-subject">OIDC login (Okta) — bind an existing user to an IdP subject</h3>
+<pre><code class="language-bash"># Find the OIDC subject from the identity provider (e.g. Okta user ID &quot;00u1a2b3&quot;)
+umrs-server admin user set-oidc-subject &lt;username&gt; &lt;oidc-subject&gt;
+</code></pre>
+<hr />
+<h2 id="troubleshooting">Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Authentication failed</code> on <code>r4 model list</code></td>
+<td>Expired or wrong token</td>
+<td>Regenerate with <code>umrs-server admin token generate-jwt</code></td>
+</tr>
+<tr>
+<td><code>Connection refused</code> on <code>r4 health</code></td>
+<td>SSH tunnel not open</td>
+<td>Open tunnel: <code>ssh -fN -L &lt;gateway-port&gt;:127.0.0.1:&lt;gateway-port&gt; &lt;gateway-host&gt;</code></td>
+</tr>
+<tr>
+<td><code>Cannot provision endpoint</code></td>
+<td>Missing Slurm account</td>
+<td>Admin runs <code>umrs-server admin user set-slurm-account</code></td>
+</tr>
+<tr>
+<td><code>OIDC login fails</code></td>
+<td>Subject not bound</td>
+<td>Admin runs <code>umrs-server admin user set-oidc-subject</code></td>
+</tr>
+<tr>
+<td><code>r4 login</code> succeeds but no models</td>
+<td>Models not staged</td>
+<td>Run <code>r4 model list --scope system</code>; ask admin to stage models</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="quickstart.html">Chapter 2 — Quick Start</a> — First chat, RAG, and endpoint workflow</li>
+<li><a href="authentication.html">Chapter 3 — Authentication</a> — Profile management, multiple deployments</li>
+<li><a href="../guide/endpoints.html">Chapter 6 — Endpoints</a> — Provision and manage model endpoints</li>
+<li><a href="../operations/users-access.html">Chapter 20 — User &amp; Access Management</a> — Full admin reference</li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../start/introduction.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">R4 + UMRS — Introduction</strong></a>
+      <a class="next" href="../start/quickstart.html"><span data-i18n="source.next">Next →</span><strong lang="en">2. Quick Start</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#part-a-admin-create-the-account">Part A — Admin: Create the Account</a><a class="toc-h3" href="#a1-locate-the-admin-cli">A1. Locate the admin CLI</a><a class="toc-h3" href="#a2-register-the-user">A2. Register the user</a><a class="toc-h3" href="#a3-generate-a-login-token">A3. Generate a login token</a><a class="toc-h3" href="#a4-verify-the-user-record">A4. Verify the user record</a><a class="toc-h3" href="#a5-optional-generate-a-client-config-template">A5. (Optional) Generate a client config template</a><a class="toc-h2" href="#part-b-user-first-login">Part B — User: First Login</a><a class="toc-h3" href="#b1-install-the-client">B1. Install the client</a><a class="toc-h3" href="#b2-authenticate">B2. Authenticate</a><a class="toc-h3" href="#b3-optional-import-a-config-template-from-the-admin">B3. (Optional) Import a config template from the admin</a><a class="toc-h3" href="#b4-verify-the-connection">B4. Verify the connection</a><a class="toc-h2" href="#part-c-quick-smoke-test">Part C — Quick Smoke Test</a><a class="toc-h2" href="#reference-common-admin-scenarios">Reference: Common Admin Scenarios</a><a class="toc-h3" href="#reset-a-user-s-token">Reset a user&#x27;s token</a><a class="toc-h3" href="#add-a-user-to-an-additional-project">Add a user to an additional project</a><a class="toc-h3" href="#set-or-change-the-slurm-account">Set or change the Slurm account</a><a class="toc-h3" href="#disable-re-enable-a-user">Disable / re-enable a user</a><a class="toc-h3" href="#oidc-login-okta-bind-an-existing-user-to-an-idp-subject">OIDC login (Okta) — bind an existing user to an IdP subject</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Get started</footer></body></html>

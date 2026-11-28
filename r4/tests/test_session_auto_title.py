@@ -49,7 +49,10 @@ def _store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CompanionSessionS
 
 
 def _summary(store: CompanionSessionStore, session_id: str) -> dict[str, Any]:
-    return [s for s in store.list_sessions() if s["id"] == session_id][0]
+    # include_empty: some cases read a placeholder row with no message yet,
+    # which ordinary listings hide as an empty draft (lane C, 2026-11-23).
+    rows = store.list_sessions(include_empty=True)
+    return [s for s in rows if s["id"] == session_id][0]
 
 
 # ── derive_session_title (pure) ────────────────────────────────────────────

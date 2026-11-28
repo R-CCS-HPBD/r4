@@ -152,7 +152,7 @@ def test_logout_deletes_session_files_when_the_login_is_only_on_the_row(xdg, tra
 
 @pytest.mark.parametrize("argv", [[], ["--profile", "default"]])
 def test_logout_removes_the_legacy_s3cfg_of_the_profile_user(xdg, argv):
-    """The R4_WRITE_S3CFG=1 login path writes ``<umrs cfg>/s3cfg_<user>`` (c2-transport #3)."""
+    """An older r4 (``R4_WRITE_S3CFG=1``, removed by DEC-016) wrote ``<umrs cfg>/s3cfg_<user>``."""
     from r4.config import ProfileConfigStore
 
     _login("default", ALICE, GW)

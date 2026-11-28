@@ -208,8 +208,80 @@ landed, as has a bdrt entry. Compared with Qwen-AgentWorld-35B-A3B BF16:
 
 The same model is the fleet plan's in-site chat model (§7 Q2), so the watch adds no GB10 node of its own.
 
+## Rollout-status (2026-11-24) — W0 first tranche
+
+The audit families of D-3 now reach the stream, except `step.refused`. The
+Context bullet "Several kinds of event never reach it" describes the state
+before this date.
+
+- **Schema and redaction:** `umrs/src/umrs/audit/security_events.py`. Each
+  family names its fields and each field's kind. Unknown fields are dropped,
+  and values of the wrong kind are redacted, so no content, token, secret or
+  address reaches a row. The `security.*` names (`security.incident`,
+  `security.action`, `security.watch_degraded`) are reserved for the watch;
+  nothing emits them yet.
+- **Call sites:**
+  - `auth.failed`: the UMRS identity resolver, the ZMQ session route, and the
+    edge (`gateway_audit_log`, with a keyed fingerprint of the client's
+    address instead of the address; nginx forwards `X-Real-IP` to the
+    validate locations and the sidecar trusts it only from
+    `GATEWAY_TRUSTED_PROXIES`, so the D-4 per-IP burst rule can key on it).
+  - `zmq.session_minted` / `zmq.session_revoked`: `SessionCredentialsProvider`.
+  - `egress.denied`: `egress_fetch.fetch_url`.
+  - `mcp.invoke_refused`: the call-time trust-class refusal.
+  - `scanner.finding`: `RecipeScanner` and `SkillScanner`. Still inert, since
+    nothing calls the scanner.
+  - `export.requested` / `export.refused`: the knowledge export route.
+  - `admin.role_changed` / `admin.account_state_changed` /
+    `admin.quota_changed`: `UserStore.update` and the project budget `PUT`.
+  - `admin.access_system`: derived in `emit_audit` from every
+    `*access_changed` row that grants `system`.
+- **Read-only role:** a documented `NOLOGIN` grant,
+  audit-reader-role.md. It is not a
+  migration. Creating it is an owner leg.
+- **Deferred:**
+  - `step.refused`: its refusal sites are in modules another lane owns.
+  - ZAP handshake rejects: they need a rate-limited counter before they get a
+    synchronous database write.
+
+## Rollout-status (2026-11-27) — W1 first slice (S-D61a)
+
+The rules engine of D-4.1 exists as code; nothing runs it yet.
+
+- **Module:** `umrs/src/umrs/security_watch/` (foundation: no `umrs.api` /
+  `umrs.server` import, fenced in umrs `.importlinter`).
+- **Rules pack:** `rules.py` loads the packaged default
+  (`security_watch/rules/default.yaml`, package data) and an optional site
+  overlay (`UMRS_SECURITY_WATCH_RULES`). The overlay changes a rule by id,
+  field by field, or adds a rule; `rules_version` names both packs.
+  Validation is closed: a rule may only watch events `AUDIT_FAMILIES`
+  carries (D-3), never the watch's own `security.*` events; an edge rule
+  only `auth.failed` (the one action stored with a fingerprint and a route
+  family); `group_by` on a details field only an id or code kind, never an
+  object key. A malformed rule is refused with the file and the rule id.
+- **Detectors:** `detectors.py` builds one parameterised `SELECT` per rule
+  (detector kinds `burst` and `match`, over `audit_events` or
+  `gateway_audit_log`), runs it in a read-only transaction, and refuses a
+  connection whose role may write the table it reads, checked inside that
+  same transaction (D-6). Hits carry rule id,
+  group (actor, project or edge `ipfp:` fingerprint), counts and evidence
+  ids only.
+- **Default rules:** auth-failure bursts (UMRS per surface, edge per client
+  fingerprint), egress-deny spike per host, MCP refusal burst, `access → system`,
+  raw knowledge export, export-refusal burst, scanner finding, role change.
+  "Outside admin hours", GPU hoarding and repeated `step.refused` have no
+  rule: the first needs a site calendar, the other two have no audit row.
+  UMRS `auth.failed` and `egress.denied` rows carry no actor, so neither
+  rule groups by actor (review, 2026-11-27).
+- **Next (S-D61b):** incident rows, site-config sinks, shadow T1, the kill
+  switch, the runner in the server lifespan, admin route and CLI.
+
 ## Related
 
 - [ADR-076](076-decision-model-role.md), [ADR-062](062-model-locality-data-class.md), [ADR-039](039-untrusted-content-provenance-taint.md), [ADR-061](061-mini-rivault-sandbox-profiles.md), [ADR-074](074-uploaded-step-code-runs-sandboxed.md), [ADR-080](080-one-access-guard-shareable-resources.md), [ADR-046](046-remote-session-credential-egress.md)
 - dgx-spark-fleet-plan-2026-10-08.md — where triage and investigation run
 - `.github/instructions/mutation-safety.instructions.md` (security invariants this ADR must not weaken)
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.4 DEC-A115-AUDIT, §2.5 DEC-D61-088W1):* W1 proceeds with two amendments to the 2026-10-08 answers. **Q2:** notification sinks are site configuration: the incident row and an admin notice are always on; webhook, Grafana and GitHub-issue sinks are opt-in per site. **Q4:** the triage model is a role alias (`svc-decision`, else `svc-chat`), not a fixed model. A default rules pack ships as package data, with site overlays by rule id and a `rules_version`. T1 stays shadow until per-site thresholds are met; each T1 action's converge is owner-dispatched. Media access audit (ADR-115) uses a new `data.*` family on the existing `emit_audit` → `audit_events` stream (D-3), with family names in one constants block shared with the wave-374 W0 lane. Slices S-D61a, S-D61b. Status unchanged.

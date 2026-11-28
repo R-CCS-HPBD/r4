@@ -54,6 +54,15 @@ from .registry import command
 logger = logging.getLogger(__name__)
 
 
+def _knowledge_root() -> Path:
+    """Local knowledge bundles: ``knowledge`` under r4's config home, resolved
+    now (it was ``~/.config/r4/knowledge`` whatever XDG_CONFIG_HOME said until
+    2026-11-23)."""
+    from ..config import _resolve_config_dir
+
+    return _resolve_config_dir() / "knowledge"
+
+
 def _print_json(data: Any) -> None:
     print(json.dumps(data, indent=2, default=str))
 
@@ -345,7 +354,7 @@ def _persist_bundle_to_local_store(
     catalog/) so a re-import of the persisted directory roundtrips through
     ``KnowledgeBundleReader`` without loss.
     """
-    local_kb_dir = Path.home() / ".config" / "r4" / "knowledge" / manifest.project_id
+    local_kb_dir = _knowledge_root() / manifest.project_id
     local_kb_dir.mkdir(parents=True, exist_ok=True)
     (local_kb_dir / "manifest.json").write_text(manifest.to_json(), encoding="utf-8")
     if chunks:
@@ -509,7 +518,7 @@ class KnowledgeCommand(CommandHandler):
         sub.add_parser(
             "bundles",
             aliases=["list"],
-            help="List local knowledge bundles (.kb) under ~/.config/r4/knowledge",
+            help="List local knowledge bundles (.kb) under <r4 config home>/knowledge",
         )
 
         # ---- info -----------------------------------------------------------
@@ -1578,8 +1587,8 @@ class KnowledgeCommand(CommandHandler):
     def _handle_list(self, args: argparse.Namespace) -> int:
         """List local knowledge bundles (``bundles``; ``list`` is its alias:
         the project's own knowledge is ``ls``, K1.3)."""
-        # List bundles in ~/.config/r4/knowledge/
-        kb_root = Path.home() / ".config" / "r4" / "knowledge"
+        # List bundles in <config home>/knowledge/
+        kb_root = _knowledge_root()
         if not kb_root.exists():
             print("No knowledge bundles found.")
             print(f"  Expected location: {kb_root}")

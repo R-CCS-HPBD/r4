@@ -34,6 +34,14 @@
 スライド番号は 51 枚の版に合わせています。R4 には選択式の OS サンドボックスが
 入りました（ADR-101、§11）。）
 
+（2026-11-23、チュートリアルの W5：4 ビットのサイズを `model.sh` に合わせました（§5）。
+RAG のルータがオンのときは、コンテキストパックが依頼文そのものに置き換わり、検索で
+得た文章が先に、質問は終わり近くに来ます（§9、§14）。記憶は ADR-111 の保存メモリ（1 件の事実ごとに 1 ファイル）
+です（§9）。許可の段は記憶と転送のフェンスを加えて 14 段になりました（§11）。§7〜8 の
+ずれた行番号は関数名などのシンボル名にしました。コンテキストパックと検索プロファイルの
+コードは `umrs/protocol/src/umrs_protocol/` に移りました。それ以外の行番号は引き続き
+`d1569ef38` 時点のものです。）
+
 ## 印の読み方：一般的な仕組みか、R4 独自か
 
 ハーネスの仕事の多くは R4 の発明ではありません。以下の各仕組みには、スライドの
@@ -211,7 +219,14 @@ LangChain）。サーバ側に状態を持たせる方式でも、送り直し�
 - 50 MB の CSV は入りません。全部を読ませるのではなく、計算を頼みます。
 - このウィンドウの中身こそ、外部の AI サービスに見えるものです。
 
-コンソールで `/context` と入力すると、自分のセッションの実際の値が表示されます。
+コンソールの `/context` は、ウィンドウ、予算、そして直前のリクエストの内訳
+（システムプロンプト、指示ファイル、スキル、ツールのスキーマ、残した履歴、
+検索結果、応答用の予約）を表示し、そのあとにセッションの合計を出します
+（2026-11-23）。ウィンドウが 32k 以下だと最も大きいのはツールのスキーマなので、
+R4 はそのときメッセージが名指ししたツール群だけを送ります
+（`tool_selection.resolve_strategy`。`R4_TOOL_SELECTION_STRATEGY` で上書き
+できます）。約 125 個のスキーマ（約 19k トークン）をすべて送ると、25,395 トークンの
+予算に会話の履歴が 1 つも入りませんでした（チュートリアルのドライラン、2026-11-23）。
 
 > **補足：** R4 はウィンドウの大きさを、まずモデルサーバがエンドポイントに登録した値から
 > 取ります（単体版スタックは `max_model_len` = 32,768 を登録します。
@@ -239,7 +254,8 @@ Responses API は `function_call` / `function_call_output`)。クラウドの AP
 どうかを決め、実行し、結果をモデルに見せるのはハーネスです。実際の形は次の
 とおりです（OpenAI 互換の `/v1/chat/completions`。既定ではゲートウェイ
 `<gateway>/gw/llm` 経由。エージェントのラウンドはストリーム（少しずつ届く形式）で
-受け取って組み立てます。`client.py:1444-1535`。内容は短縮。2026-11-07 確認）：
+受け取って組み立てます。`client.py` の `Client._stream_request_collect`。内容は短縮。
+2026-11-07 確認）：
 
 ```text
 ① ハーネス → モデル
@@ -286,11 +302,11 @@ R4 がこの周りに加えているもの：
   で読み取ります。
 - **【R4 独自】引数の修復と null の除去。** 壊れた JSON は、拒否する前に修復を
   試みます（制御文字、文字列として送られた配列や辞書、末尾の余計な文。
-  `_repair_tool_arguments`、`agent.py:1721-1751`）。省略可能な引数に明示的な
-  `null` が入っていれば外し、ツールの既定値を使わせます（`_without_null_optionals`、
-  `agent.py:980-990`。`llama3.2:3b` はこれで `file_read` を失敗させていました）。
+  `agent.py` の `_repair_tool_arguments`）。省略可能な引数に明示的な
+  `null` が入っていれば外し、ツールの既定値を使わせます（`agent.py` の
+  `_without_null_optionals`。`llama3.2:3b` はこれで `file_read` を失敗させていました）。
   修復できない呼び出しや存在しないツールは、許可ゲートの前にエラーとしてモデルに
-  返します（`agent.py:5204-5221`）。推測で補うことはしません。
+  返します（`agent.py` の `_prepare_tool_call`）。推測で補うことはしません。
 
 ## 8. R4 のエージェントループ（スライド 19）
 
@@ -329,7 +345,7 @@ return wrap_up_round()               # ツールなしで 1 ラウンド
 | `range(1000)` と `wrap_up_round()` | 上限は `DEFAULT_TOTAL_TOOL_ROUNDS = 1000`（`agent.py:80`）。上限に達すると、**ツールなし**でもう 1 ラウンドだけ呼び、分かったことをモデル自身にまとめさせます。失敗したときは決まった形の要約で代えます（`_wrap_up_summary`、`agent.py:3699-3720`）。 | 一般的な仕組み・R4 の設定 | OpenAI Agents SDK の `max_turns`（既定 10、超えると例外）、LangGraph の `recursion_limit`（25 で強制停止）。opencode はステップ上限でまとめを促し、R4 はこれにならいました |
 | `finished_background_agents()` | 終わったバックグラウンドエージェントの結果を、次のラウンドで user の `<subagent-notification>` メッセージとして 1 つ加えます。終わったものがなければ何も加えないので、キャッシュされた先頭部分は崩れません（G9、`agent.py:3242-3253`）。同時に動かせるのは 4 つまで（`async_agents.py:24`）。 | 一般的な仕組み・R4 の設定 | Claude Code のバックグラウンドエージェントと `<task-notification>` |
 | `fit(messages)` | ターン内の古いツール結果を短くします（§10）。 | 一般的な仕組み・R4 の設定 | Claude Code のマイクロコンパクト、Anthropic API のコンテキスト編集 |
-| `model(...)` | `/v1/chat/completions` をストリームで 1 回呼びます（`client.py:1426-1450`）。思考（推論過程）が 16,000 トークンか 600 秒を超えると、ハーネスが打ち切ります（`agent.py:237, 277`）。 | R4 独自（思考の予算） | Claude の `budget_tokens` や OpenAI の `reasoning_effort` は、サービス側が制限します |
+| `model(...)` | `/v1/chat/completions` をストリームで 1 回呼びます（`client.py` の `Client._stream_request_collect`）。思考（推論過程）が 16,000 トークンか 600 秒を超えると、ハーネスが打ち切ります（`agent.py:237, 277`）。 | R4 独自（思考の予算） | Claude の `budget_tokens` や OpenAI の `reasoning_effort` は、サービス側が制限します |
 | `parse_tags` | 本文からの読み取り（§7）。 | 一般的な仕組み・R4 の設定 | — |
 | 促し | **空の返答**には「続けて」と促します（最大 2 回、`_EMPTY_REPLY_MAX_NUDGES`、`agent.py:141`）。「Let me …:」のように**次の手順を宣言しただけで何も呼ばない**返答にも促します（最大 3 回、`agent.py:143-150`）。 | R4 独自 | 他の実装では、テキストだけの返答でターンが終わります |
 | 出力上限 | `finish_reason = length`（出力上限で途中終了）のとき、まず出力上限を max(2 倍, +8,192) トークン、最大 131,072 まで引き上げて 1 回だけやり直します（G19a、`_escalate_output_budget`、`agent.py:3343-3372`）。それでも足りなければ、途中で切れた思考の末尾 12,000 字を添えて「続けて」と最大 4 回促し（`agent.py:110-128, 196-205`）、最後は理由を示して止めます。 | 一般的な仕組み・R4 の設定 | Claude Code も出力上限を 1 回引き上げ、その後「続きから」と最大 3 回促します |
@@ -384,11 +400,15 @@ user のメッセージ（`<system-reminder>` ブロック）に入れますが�
 2. **history**：これまでの質問と回答。**テキストのみ**で、古いツールの呼び出しと
    結果は送り直しません（`session_turns.py:92-93`）。
 3. **user**：今回の依頼。その**末尾**に `<turn_context>` ブロックが付きます。
-   中身は、有効なスキルの本文、記憶（`~/.config/r4/companion/memory.json` に
-   保存されたキーと値のメモ）、プロジェクトの状態、`UserPromptSubmit` フックの
-   出力です（`session.py:1137-1151`、`turn_context.py`）。RAG のルータ（§14）が
-   オンのときは、検索で得た文章 `[S1] [S2] …` が依頼文の**前**に付きます
-   （`retrieval_router.py:968-995`）。
+   中身は、有効なスキルの本文、保存メモリ（ADR-111。`~/.config/r4/memory/` の
+   ユーザ用とプロジェクト用の事実を 1 件 1 行にした索引。`/memory` や `r4 memory`
+   で編集し、本文は `memory_read` で読む）、セッションのメモ、プロジェクトの状態、
+   `UserPromptSubmit` フックの出力です（`session.py` の `CompanionSession._turn_parts`、
+   `turn_context.py` の `with_turn_context`）。RAG のルータ（§14）がオンのときは、
+   依頼文そのものがコンテキストパックに置き換わります。検索で得た文章
+   `[S1] [S2] …` が先に並び、答え方の指示、質問、引用の指示が続きます。
+   `<turn_context>` ブロックは
+   その後ろに付きます（`retrieval_router.py` の `route_session_turn`）。
 4. **tools**：全ツールの JSON スキーマ（ツールの定義）を名前順に並べたもの。
    **毎ターン同じ配列**です（`_tools_to_openai_schema`、`agent.py:620-634`）。
 
@@ -466,19 +486,21 @@ LangChain には要約用のミドルウェアがあります。Claude Code も�
 | 2 | 自分のルールファイルが deny を指定しているか？ | 拒否 | 一般的な仕組み・R4 の設定 | `_rung_deny_rule`、`permission_rules.py` |
 | 3 | chat・plan で確認するツール（ナレッジグラフや研究ループの判断、チームの計画と計画のゲート）か？ | chat・plan は確認。autopilot は記録して実行（サーバ側の許可はそのまま） | R4 独自 | `_rung_never_auto` |
 | 4 | 引数に、`search_docs`・RAG・`web_*`・MCP・`lab_*` ツールの結果か、コマンドでダウンロードしたデータからの 24 字以上の写しがあるか？（汚染フェンス：外部由来の「汚れた」文字列を見張る柵） | 確認（chat・plan。autopilot では実行して記録） | R4 独自 | `_rung_taint`、`r4-contracts/src/r4_contracts/taint.py`、`companion/taint_exec.py` |
-| 5 | 認証情報や本人確認に関わるシェルコマンドやパス（`~/.ssh`、鍵、トークン、強制 push）か？（認証情報フェンス） | chat・plan は確認。autopilot は記録して実行 | R4 独自 | `_rung_fence` |
-| 6 | 自分のルールファイルが ask を指定しているか？ | chat・plan は確認。autopilot は記録して実行（deny は常に拒否） | 一般的な仕組み・R4 の設定 | `_rung_ask_rule` |
-| 7 | 保護パス（`.git/`、`.bashrc`、`.ssh/`、`.mcp.json`、`.r4/hooks.json`、ルールファイル自身など。`apply_patch` はパッチの中身から読む）への書き込みか？ | 確認（chat・plan。autopilot では実行して記録） | 一般的な仕組み・R4 の設定 | `_rung_protected_path`、`permission_rules.dangerous_path_reason` |
-| 8 | テンプレートのチームの `teamup_start`（計画カードが確認する）か？ | 実行 | R4 独自 | `_rung_plan_card` |
-| 9 | 自分のルールファイルが allow を指定しているか？ | 実行 | 一般的な仕組み・R4 の設定 | `_rung_allow_rule` |
-| 10 | 読み取り専用のツールか？（chat・plan・autopilot） | 実行 | 一般的な仕組み | `_rung_safe` |
-| 11 | このセッションでこのツールに **a** と答えたか？ | 実行 | 一般的な仕組み・R4 の設定 | `_rung_session` |
-| 12 | autopilot か？（すべて実行。組織の方針によるローカルな確認も記録して自動回答） | 実行 | 一般的な仕組み・R4 の設定 | `_rung_trust` |
-| 13 | それ以外（例：まだ承認していない書き込みやコマンド） | 確認 | 一般的な仕組み | `decide()` の既定 |
+| 5 | このセッションに外部由来の内容（文書、RAG、Web、MCP、ラボのファイル）が入った後で、保存メモリに書き込む呼び出し（`memory_write`、`memory_forget`、メモリのフォルダへのファイル操作、シェルでの `r4 memory`）か？（記憶フェンス、ADR-111） | 確認（chat・plan。autopilot では実行して記録） | R4 独自 | `_rung_memory_taint`、`touches_memory` |
+| 6 | このセッションに外部由来の内容が入った後で、自分の別のセッションへ新しいメッセージ（返信ではないもの）を送る呼び出し（`session_send`）か？（転送フェンス、ADR-114） | 確認（chat・plan。autopilot では実行して記録） | R4 独自 | `_rung_relay_taint`、`relays_untrusted` |
+| 7 | 認証情報や本人確認に関わるシェルコマンドやパス（`~/.ssh`、鍵、トークン、強制 push）か？（認証情報フェンス） | chat・plan は確認。autopilot は記録して実行 | R4 独自 | `_rung_fence` |
+| 8 | 自分のルールファイルが ask を指定しているか？ | chat・plan は確認。autopilot は記録して実行（deny は常に拒否） | 一般的な仕組み・R4 の設定 | `_rung_ask_rule` |
+| 9 | 保護パス（`.git/`、`.bashrc`、`.ssh/`、`.mcp.json`、`.r4/hooks.json`、ルールファイル自身など。`apply_patch` はパッチの中身から読む）への書き込みか？ | 確認（chat・plan。autopilot では実行して記録） | 一般的な仕組み・R4 の設定 | `_rung_protected_path`、`permission_rules.dangerous_path_reason` |
+| 10 | テンプレートのチームの `teamup_start`（計画カードが確認する）か？ | 実行 | R4 独自 | `_rung_plan_card` |
+| 11 | 自分のルールファイルが allow を指定しているか？ | 実行 | 一般的な仕組み・R4 の設定 | `_rung_allow_rule` |
+| 12 | 読み取り専用のツールか？（chat・plan・autopilot） | 実行 | 一般的な仕組み | `_rung_safe` |
+| 13 | このセッションでこのツールに **a** と答えたか？ | 実行 | 一般的な仕組み・R4 の設定 | `_rung_session` |
+| 14 | autopilot か？（すべて実行。組織の方針によるローカルな確認も記録して自動回答） | 実行 | 一般的な仕組み・R4 の設定 | `_rung_trust` |
+| — | それ以外（例：まだ承認していない書き込みやコマンド） | 確認 | 一般的な仕組み | `decide()` の既定 |
 
-1〜7 段目は分類の下限です。deny は全モードで拒否されます。2026-11-09 の改訂 3 以降、
-autopilot は削除以外のローカルな確認（3〜7 段目）を監査メモ付きで自動回答し、そのあと
-8〜12 段目の許可を適用します。サーバ側の認可は別の境界で、そのまま有効です。スライドでは 13 段を 7 行にまとめています：下限
+1〜9 段目は分類の下限です。deny は全モードで拒否されます。2026-11-09 の改訂 3 以降、
+autopilot は削除以外のローカルな確認（3〜9 段目）を監査メモ付きで自動回答し、そのあと
+10〜14 段目の許可を適用します。サーバ側の認可は別の境界で、そのまま有効です。スライドでは 14 段を 7 行にまとめています：下限
 （1〜4 行）、「以前に許可済み」（allow ルールと以前の「常に」、5 行）、「モードが
 許す」（6 行）、それ以外は確認（7 行）。
 
@@ -496,7 +518,7 @@ autopilot は削除以外のローカルな確認（3〜7 段目）を監査メ�
   削除を含む merge-back だけ確認。`ask_user` は仮定を明示して継続。ADR-104 の改訂 3）。
   `R4_AUTOPILOT_SERVER_POLICY=1` の組織方針も参照できます（`autopilot(policy)` と表示）が、
   そのローカルな確認も自動回答され、サーバ側の認可はそのまま有効です。*（2026-11-03、ADR-104 の
-  改訂 1：以前は autopilot が 10〜11 段目より先にあり、サインイン中はすべてのツールを
+  改訂 1：以前は autopilot が読み取り専用とセッションの段（今の 12〜13 段目）より先にあり、サインイン中はすべてのツールを
   サーバに問い合わせたので、`autopilot(server)` は `file_read` でも確認していた。）***Shift+Tab** で切り替えます。許可モード
   （`AUTO_SAFE` / `TRUST`）はモードから決まり、単独では設定しません。
   他の実装では：Claude Code の default / acceptEdits / plan / bypassPermissions、
@@ -508,6 +530,11 @@ autopilot は削除以外のローカルな確認（3〜7 段目）を監査メ�
   ことはできない、という考え方です。書き方はツール名（`mcp.*` のようなワイルド
   カードも可）か、コマンドの先頭部分の指定です（例：
   `"allow": ["shell_exec(prefix:pytest)"]`）。どのルールにも出どころが記録されます。
+  `shell_exec` の先頭部分の *allow* が対象にするのは単純なコマンド 1 つだけです。
+  `;`、`&&`、`||`、パイプ、`&`、`$( )`、バッククォート、リダイレクト、改行を
+  含むものはモードの確認に回り、カードには一致しなかったルールが表示されます
+  （`permission_rules.single_simple_command`。2026-11-23 より前は単なる
+  「〜で始まる」の判定だったので、`pytest x; touch y` が通っていました）。
   Claude Code の `settings.json` も同じ仕組みですが、プロジェクトのファイルでも
   許可できます。
 - **確認への答え方**：**y** 今回だけ · **a** このツールをこのセッション中は許可
@@ -518,7 +545,7 @@ autopilot は削除以外のローカルな確認（3〜7 段目）を監査メ�
   **a** は表示されません。「このプロジェクトで常に」という答えはありません（ADR-104 の
   改訂 1 で廃止）：1 回のキー操作で、引数を見ない永続のルールが書かれていたため
   （`shell_exec` に **p** = どんなコマンドでも許可）。常設のルールはルールファイルに書きます。
-- **【R4 独自】フェンスによる確認**（4〜7 段目）：カードに
+- **【R4 独自】フェンスによる確認**（4〜9 段目）：カードに
   `fenced: <reason> — this call only`（フェンスの理由と、今回の呼び出しだけに
   効くという意味）と表示され、**y** と **n** だけが出ます。以前の答えやルールでは
   答えられず、「常に」と送っても今回だけの許可として扱われます（`permissions.py`
@@ -531,13 +558,16 @@ autopilot は削除以外のローカルな確認（3〜7 段目）を監査メ�
   データを取得する `shell_exec`・`python_exec` の呼び出し（curl、wget、
   `git clone`、urllib、requests など）の結果は Web 由来の内容として記録されます。
   その呼び出しが保存したファイルも記録され、あとでそのファイルを読む呼び出しの
-  結果も Web 由来になります（`r4-contracts/src/r4_contracts/taint.py:54-70`、
+  結果も Web 由来になります（`r4-contracts/src/r4_contracts/taint.py` の `TOOL_TAINT_PREFIXES`、
   `companion/taint.py:131-305`、`companion/taint_exec.py`）。*（2026-10-30 に
   修正。それまでは、ダウンロードしたデータと `mcp.*` の結果は追跡
   されませんでした。）* フェンスは確認を求めるだけです。データが正しいかを
   確かめるのは、引き続き自分です。
 - 承認する人がいなければ「拒否」になります（フェイルクローズ：判断できないときは
-  安全側に倒す）。
+  安全側に倒す）。ヘッドレスの `r4 -p` は `--mode`（既定は chat）で動くので、
+  読むだけのツールは実行され、確認が必要な呼び出しは stderr にヒントを出して
+  拒否されます。`r4 --yolo -p` は autopilot で動き、stderr にそう表示します
+  （`companion/ui/__init__.py`、2026-11-23）。
 - **任意の機能【R4 独自】：判定モデル。** 小さな採点用のモデル
   （Bespoke-Nimble-9B）に、決まった場面で決まった質問をします。このモデルは
   自動承認を確認に変えることしかできず、確認をなくすことはありません
@@ -607,7 +637,7 @@ opencode、LangChain のどれもが対応しています。R4 の違いは、�
 仕組みです。
 
 スライド 24 は、ツール呼び出しと同じ 4 段階で 1 回の呼び出しをたどります。① サーバ
-のツールがツール一覧に入る（`mcp.platform-tools.list_jobs`、説明は
+のツールがツール一覧に入る（`mcp.hatch-platform-tools.list_jobs`、説明は
 `[first-class MCP] …`、引数の定義はサーバの入力スキーマそのまま）。② モデルはその
 名前で普通のツール呼び出しを書く。③ 許可ゲートの後、ハーネスが
 `{"tool": "list_jobs", "arguments": {...}}` をゲートウェイに POST し、UMRS が
@@ -706,9 +736,9 @@ Lab 1.4 の質問について、英語のナレッジパックを節ごとに 1 
 ターンごとに使い分けるルータは R4 独自です。
 
 **`[S1]` のラベルは R4 独自の書式**（ADR-093 D-4）で、OpenAI の決まりではありま
-せん。まとめは `<passages>` の中に `[S1] 出典 › 節` を並べ、そのあとに
-「cite passages as [S1]」という指示と質問を置きます
-（`r4-contracts/src/r4_contracts/context_pack.py`）。番号はセッションを通して
+せん。まとめは `<passages>` の中に `[S1] 出典 › 節` を並べ、そのあとに答え方の
+指示、質問、「cite passages as [S1]」の順に置きます（`umrs/protocol/src/umrs_protocol/context_pack.py`
+の `build_pack`。読み手ごとの量は `umrs_protocol/models.py` の `RETRIEVAL_PROFILES`）。番号はセッションを通して
 続きます（`evidence_ledger.py`）。OpenAI の Chat Completions API には引用の決まり
 がなく、Responses API の `file_search` は `file_citation` という注釈を返し、
 Anthropic の API には文書の引用機能があります。どちらも構造化された項目で、本文中
@@ -757,12 +787,12 @@ Anthropic の API には文書の引用機能があります。どちらも構�
 
 | 節 | コンソール（`r4`）で |
 |---|---|
-| 1、6、10：トークンとウィンドウ | `/context`（合計）、`/cost`（ターン数、プロンプトと応答のトークン数） |
+| 1、6、10：トークンとウィンドウ | `/context`（ウィンドウ、予算、直前のリクエストの内訳、そのあとセッションの合計）、`/cost`（ターン数、プロンプトと応答のトークン数） |
 | 2〜4：モデル | `/models`（どのモデルが答えているか）。同じ質問を 2 回して比べる |
 | 7〜8：ツール呼び出しとループ | **Ctrl+O**（詳細なトレース）、**F9** でアクティビティ・トレイ（Agent / Tools / Events） |
 | 11：許可ゲート | **y / a / n** の確認。**Shift+Tab** でモードを切り替え。`/settings rules` |
 | 12：スキル、MCP | `/skills`、`/skills on <name>`。`/mcp`、`/mcp tools` |
-| 13〜14：ナレッジ | `/rag docs`、`/knowledge <検索語>`（検索で得た断片）、`/rag <質問>`（出典付きの回答）。ルータは `R4_RAG_ROUTER=on r4` で起動し直すしかない |
+| 13〜14：ナレッジ | `/rag docs`、`/knowledge <検索語>`（検索で得た断片）、`/rag <質問>`（出典付きの回答）。`/rag router on`（このセッションのみ。既定値は `R4_RAG_ROUTER` で決まる） |
 
 ## 16. R4 のどこに何があるか
 

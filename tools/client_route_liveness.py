@@ -73,8 +73,11 @@ NGINX_CONF = REPO_ROOT / "gateway" / "nginx" / "conf.d" / "server.conf"
 ROUTE_BASELINE = REPO_ROOT / "tools" / "route_inventory.base.json"
 
 #: Paths relative to ``r4/src/r4``. venue_rail.py speaks the venue rail's own
-#: worker routes, not the platform edge (plan H-10.2).
-EXEMPT_FILES = frozenset({"venue_rail.py"})
+#: worker routes, not the platform edge (plan H-10.2). web_local/seam.py names
+#: the routes ``r4 web`` SERVES on 127.0.0.1 (the hosted browser paths, kept
+#: identical so one web client talks to either; lane UX-W3, 2026-11-27): a
+#: server route table, not a client call.
+EXEMPT_FILES = frozenset({"venue_rail.py", "web_local/seam.py"})
 #: (file, top-level function) whose path literals are not HTTP calls.
 NOT_HTTP: dict[tuple[str, str], str] = {
     ("_cli/doctor.py", "_check_gateway_auth_middleware"): "searches server.conf text",

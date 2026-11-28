@@ -85,10 +85,29 @@ def test_mcp_list_tools_shows_compact_input_schema():
 
     out = _execute("mcp_list_tools", client)()
 
-    assert "- read_file: Read a file" in out
+    assert "- mcp.mcp.read_file: Read a file" in out
     assert 'input schema: {"properties":{"path":{"type":"string"}}' in out
     assert '"required":["path"]' in out
-    assert "- ping: No args" in out and out.count("input schema:") == 1
+    assert "- mcp.mcp.ping: No args" in out and out.count("input schema:") == 1
+
+
+def test_mcp_list_tools_prints_the_callable_name_not_the_bare_one():
+    """An MCP ``list_models`` printed as ``- list_models``, so the agent called
+    the builtin ``list_models`` (tutorial re-verification 2026-11-23)."""
+    client = MagicMock()
+    client.mcp.list_tools.return_value = [
+        MCPTool(name="list_models", description="Hatch models", server="hatch-platform-tools"),
+    ]
+
+    out = _execute("mcp_list_tools", client)()
+
+    assert "- mcp.hatch-platform-tools.list_models: Hatch models" in out
+    assert "- list_models:" not in out
+
+
+def test_builtin_list_models_points_at_the_mcp_name():
+    by_name = {t["name"]: t for t in tools_mod.get_builtin_tools(client=MagicMock())}
+    assert "mcp.<server>.list_models" in by_name["list_models"]["description"]
 
 
 def test_mcp_list_tools_bounds_schema_length():

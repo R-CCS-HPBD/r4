@@ -311,3 +311,9 @@ Wave ledger (200), `wave/vscode-parity-vp4c`.
 - [ADR-042](042-acp-transport-honesty.md) — the frozen rail
 - Plan: VS Code ↔ console parity
 - [Console reference](../r4/TUI_REFERENCE.md), [extension implementation map](../../vscode-extension/ARCHITECTURE.md)
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.5 DEC-VP3C):* The VS Code default backend (`r4.agent.backend`, today `acp` in `vscode-extension/package.json`) flips to `bridge` once an automated extension-host acceptance (slice S-VP2f, a bridge turn with an approval card) replaces the maintainer's manual try as the gate (slice S-VP3c). `acp` stays selectable for one release with a deprecation notice; the manual try becomes post-flip feedback. Status unchanged.
+
+*2026-11-24 ([ADR-119](119-console-view-contract-and-web-host.md) UI-D8, console overhaul plan):* The webview is to be reworked onto the shared components (`packages/r4-console-ui`) and the view-contract reducer (`packages/r4-console-core`); its own store and message vocabulary are retired. The pure modules D-3 imports from `packages/r4-tui-v3/src/lib` and `src/bridge` move to the core with re-export shims, and the host's imports are repointed (lanes UX-X1, UX-W5). The Task tree becomes a native TreeView on the same projection (D-5). The D-4 matrix becomes a contract-coverage matrix (which Block, Task and Ask kinds each client renders); until it does, `missing_max` keeps its only-down rule. D-2 (the extension speaks the console's bridge) and D-6 are unchanged. Status unchanged. Nothing has landed yet.

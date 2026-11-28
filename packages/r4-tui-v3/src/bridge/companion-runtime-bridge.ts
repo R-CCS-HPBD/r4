@@ -111,71 +111,185 @@ export function clearTurnPinSlices(): void {
 
 /** Build the honest roll-up line from the record alone (no extra claims). */
 export function toolSelectionRollupLine(record: ToolSelectionRecord): string {
-  const skills = record.selected_skills?.length ?? 0;
-  const skillSuffix = skills > 0 ? ` · ${skills} skill${skills === 1 ? "" : "s"}` : "";
+  const skillSuffix = skillsSuffix(record.selected_skills ?? []);
   if (record.strategy === "passthrough" && record.candidate_tools === record.available_tools) {
     return `⚙ all ${record.available_tools} tools offered (no selection)${skillSuffix}`;
   }
   return `⚙ ${record.candidate_tools} of ${record.available_tools} tools offered (${record.strategy})${skillSuffix}`;
 }
 
-/** Detail lines behind the roll-up row's ↵ expand (B1 pattern). */
-function toolSelectionDetailLines(record: ToolSelectionRecord): string[] {
-  const lines: string[] = [];
-  for (const [source, value] of Object.entries(record.discovered ?? {})) {
-    lines.push(`discovered ${source}: ${typeof value === "number" ? value : "true"}`);
-  }
-  for (const [reason, bucket] of Object.entries(record.filtered_out ?? {})) {
-    if (!bucket || typeof bucket !== "object") continue;
-    const count = (bucket as { count?: number }).count ?? 0;
-    const sample = ((bucket as { sample?: string[] }).sample ?? []).join(", ");
-    lines.push(`filtered ${reason}: ${count}${sample ? ` — ${sample}` : ""}`);
-  }
-  lines.push(
-    `schema ~${record.schema_tokens_estimate?.after ?? "?"} tok (was ~${record.schema_tokens_estimate?.before ?? "?"})`,
+/** " · skills: code, residual-report" — the active skill NAMES (tutorial
+ *  dry run 2026-11-23: a bare count taught nothing). */
+function skillsSuffix(names: readonly string[]): string {
+  const shown = names.filter((n) => typeof n === "string" && n.length > 0);
+  return shown.length > 0 ? ` · skills: ${shown.join(", ")}` : "";
+}
+
+/** One discovered-source value as text: a count, the names, or the scalar
+ *  itself (a name list used to print as "true"). */
+export function discoveredValueText(value: unknown): string {
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) return value.length > 0 ? value.map(String).join(", ") : "none";
+  if (typeof value === "string" && value) return value;
+  return value ? "true" : "false";
+}
+
+function discoveredLines(record: ToolSelectionRecord): string[] {
+  return Object.entries(record.discovered ?? {}).map(
+    ([source, value]) => `discovered ${source}: ${discoveredValueText(value)}`,
   );
-  const skillTok = record.schema_tokens_estimate?.skill_bodies;
-  if (typeof skillTok === "number" && skillTok > 0) {
-    lines.push(`skill bodies ~${skillTok} tok`);
-  }
-  for (const [reason, bucket] of Object.entries(record.would_filter ?? {})) {
-    if (!bucket || typeof bucket !== "object") continue;
-    const count = (bucket as { count?: number }).count ?? 0;
-    if (count > 0) {
-      const sample = ((bucket as { sample?: string[] }).sample ?? []).join(", ");
-      lines.push(`would filter ${reason}: ${count}${sample ? ` — ${sample}` : ""}`);
-    }
-  }
-  for (const warning of record.warnings ?? []) {
-    lines.push(`⚠ ${warning}`);
-  }
-  lines.push(`latency ${record.selection_latency_ms ?? 0} ms · strategy ${record.strategy}`);
+}
+
+type SelectionBuckets = ToolSelectionRecord["filtered_out"] | undefined;
+
+type SelectionBucket = { count?: number; sample?: string[] };
+
+/** "<label> <reason>: <count> — <sample>", or null for a malformed bucket or
+ *  (with `skipEmpty`) a zero count. */
+function bucketLine(label: string, reason: string, bucket: unknown, skipEmpty: boolean): string | null {
+  if (!bucket || typeof bucket !== "object") return null;
+  const { count = 0, sample = [] } = bucket as SelectionBucket;
+  if (skipEmpty && count <= 0) return null;
+  const tail = sample.length > 0 ? " — " + sample.join(", ") : "";
+  return `${label} ${reason}: ${count}${tail}`;
+}
+
+function bucketLines(label: string, buckets: SelectionBuckets, skipEmpty: boolean): string[] {
+  return Object.entries(buckets ?? {})
+    .map(([reason, bucket]) => bucketLine(label, reason, bucket, skipEmpty))
+    .filter((line): line is string => line !== null);
+}
+
+function schemaLines(record: ToolSelectionRecord): string[] {
+  const est = record.schema_tokens_estimate ?? {};
+  const lines = [`schema ~${est.after ?? "?"} tok (was ~${est.before ?? "?"})`];
+  const wire = wireSchemaLine(record);
+  if (wire) lines.push(wire);
+  const skillTok = est.skill_bodies;
+  if (typeof skillTok === "number" && skillTok > 0) lines.push(`skill bodies ~${skillTok} tok`);
   return lines;
 }
 
-/** tool_selection control envelope → store + status label + turn roll-up. */
-export function onToolSelection(p: Record<string, unknown>): void {
-  const record: ToolSelectionRecord = {
-    version: Number(p.version ?? 1),
-    session_id: String(p.session_id ?? ""),
-    turn_id: String(p.turn_id ?? ""),
-    step_index: Number(p.step_index ?? 0),
-    available_tools: Number(p.available_tools ?? 0),
-    discovered: (p.discovered as Record<string, unknown>) ?? {},
-    filtered_out: (p.filtered_out as ToolSelectionRecord["filtered_out"]) ?? {},
-    candidate_tools: Number(p.candidate_tools ?? 0),
-    selected_tools: (p.selected_tools as string[]) ?? [],
-    selected_skills: (p.selected_skills as string[]) ?? [],
-    strategy: (p.strategy as ToolSelectionRecord["strategy"]) ?? "passthrough",
-    ranking: p.ranking ?? null,
-    selection_latency_ms: Number(p.selection_latency_ms ?? 0),
-    schema_tokens_estimate:
-      (p.schema_tokens_estimate as { before?: number; after?: number; skill_bodies?: number }) ?? {},
-    warnings: (p.warnings as string[]) ?? [],
-    would_filter: (p.would_filter as ToolSelectionRecord["would_filter"]) ?? {},
+/** Detail lines behind the roll-up row's ↵ expand (B1 pattern). */
+function toolSelectionDetailLines(record: ToolSelectionRecord): string[] {
+  return [
+    ...discoveredLines(record),
+    ...bucketLines("filtered", record.filtered_out, false),
+    ...schemaLines(record),
+    ...bucketLines("would filter", record.would_filter, true),
+    ...(record.warnings ?? []).map((warning) => `⚠ ${warning}`),
+    `latency ${record.selection_latency_ms ?? 0} ms · strategy ${record.strategy}`,
+  ];
+}
+
+/** "wire ~18900 tok · 125 schemas in the request" when the companion
+ *  measured the schemas actually sent ("" when it did not). */
+function wireSchemaLine(record: ToolSelectionRecord): string {
+  if (record.wire_tool_tokens == null && record.wire_tool_count == null) return "";
+  const tokens = record.wire_tool_tokens == null ? "?" : String(record.wire_tool_tokens);
+  const count = record.wire_tool_count == null ? "" : ` · ${record.wire_tool_count} schemas`;
+  const callable = record.callable_tools == null ? "" : ` · ${record.callable_tools} callable`;
+  return `wire ~${tokens} tok${count} in the request${callable}`;
+}
+
+function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+type WireToolFields = Pick<ToolSelectionRecord, "wire_tool_tokens" | "wire_tool_count" | "callable_tools">;
+
+/** The first field that holds a non-negative number. */
+function firstCount(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    const n = nonNegativeNumber(value);
+    if (n !== undefined) return n;
+  }
+  return undefined;
+}
+
+/**
+ * Tolerant reader for the WIRE tool-schema measure (tutorial dry run
+ * 2026-11-23: the chip showed the permitted subset, ~4.1k, while every
+ * session schema, ~18.6k, went on the wire). Tokens: `wire_tool_tokens`,
+ * `wire_schema_tokens` (what the companion sends, tool_selection.py
+ * `_add_wire_fields`) or `schema_tokens_estimate.wire`; count: `wire_tool_count`, `wire_tools` or
+ * `schema_tokens_estimate.wire_count`; `callable_tools` as sent. Absent →
+ * omitted, so the chip falls back to the after-estimate.
+ */
+export function readWireToolFields(p: Record<string, unknown>): WireToolFields {
+  const est = (p.schema_tokens_estimate ?? {}) as Record<string, unknown>;
+  const fields: WireToolFields = {
+    wire_tool_tokens: firstCount(p.wire_tool_tokens, p.wire_schema_tokens, est.wire),
+    wire_tool_count: firstCount(p.wire_tool_count, p.wire_tools, est.wire_count),
+    callable_tools: firstCount(p.callable_tools),
   };
+  const out: WireToolFields = {};
+  for (const [key, value] of Object.entries(fields) as [keyof WireToolFields, number | undefined][]) {
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+/** One skill activation as the companion reports it: a bare name, or
+ *  {name, trigger|reason|keyword}. */
+export function skillActivationLine(entry: unknown): string | null {
+  if (typeof entry === "string") return entry ? `✦ skill on: ${entry}` : null;
+  if (!entry || typeof entry !== "object") return null;
+  const row = entry as Record<string, unknown>;
+  const name = typeof row.name === "string" ? row.name : "";
+  if (!name) return null;
+  const why = [row.trigger, row.reason, row.keyword].find((v) => typeof v === "string" && v);
+  return why ? `✦ skill on: ${name} (${String(why)})` : `✦ skill on: ${name}`;
+}
+
+/** A notice per skill the companion turned on this step, with its trigger
+ *  when the record carries one (`skills_activated` / `activated_skills`). */
+function announceSkillActivations(p: Record<string, unknown>): void {
+  const raw = p.skills_activated ?? p.activated_skills;
+  if (!Array.isArray(raw)) return;
+  for (const entry of raw) {
+    const line = skillActivationLine(entry);
+    if (line) actions.sendSystemNotice(line);
+  }
+}
+
+/** tool_selection control envelope → store + status label + turn roll-up. */
+/** `value`, or `fallback` when it is null/undefined (typed as the fallback). */
+function orDefault<T>(value: unknown, fallback: T): T {
+  return (value ?? fallback) as T;
+}
+
+/** The tool_selection envelope as a record (missing fields default). */
+function toolSelectionRecordFrom(p: Record<string, unknown>): ToolSelectionRecord {
+  return {
+    version: Number(orDefault(p.version, 1)),
+    session_id: String(orDefault(p.session_id, "")),
+    turn_id: String(orDefault(p.turn_id, "")),
+    step_index: Number(orDefault(p.step_index, 0)),
+    available_tools: Number(orDefault(p.available_tools, 0)),
+    discovered: orDefault<Record<string, unknown>>(p.discovered, {}),
+    filtered_out: orDefault<ToolSelectionRecord["filtered_out"]>(p.filtered_out, {}),
+    candidate_tools: Number(orDefault(p.candidate_tools, 0)),
+    selected_tools: orDefault<string[]>(p.selected_tools, []),
+    selected_skills: orDefault<string[]>(p.selected_skills, []),
+    strategy: orDefault<ToolSelectionRecord["strategy"]>(p.strategy, "passthrough"),
+    ranking: orDefault<unknown>(p.ranking, null),
+    selection_latency_ms: Number(orDefault(p.selection_latency_ms, 0)),
+    schema_tokens_estimate: orDefault<ToolSelectionRecord["schema_tokens_estimate"]>(
+      p.schema_tokens_estimate,
+      {},
+    ),
+    warnings: orDefault<string[]>(p.warnings, []),
+    would_filter: orDefault<NonNullable<ToolSelectionRecord["would_filter"]>>(p.would_filter, {}),
+    ...readWireToolFields(p),
+  };
+}
+
+export function onToolSelection(p: Record<string, unknown>): void {
+  const record = toolSelectionRecordFrom(p);
   actions.applyToolSelection(record);
   acc().turnToolSelection.push(record);
+  announceSkillActivations(p);
   // Phase label: only while streaming (the phase is brief by design — the
   // roll-up record is the durable artifact, the label is the live hint).
   // Cleared at the round's response_start (below) — never outlives the
@@ -379,137 +493,157 @@ function onAgentResult(raw: Record<string, unknown>): void {
   agentActions.refreshMissionControl();
 }
 
+/** The chat line for a context_pack event: the retrieval result, or — when
+ *  the router skipped the turn and says why — "retrieval skipped: <reason>"
+ *  (tutorial dry run 2026-11-23: auto skipped silently). */
+export function contextPackLine(data: Record<string, unknown>, message: string): string | null {
+  if (data.kind !== "context_pack") return null;
+  if (data.action === "skip") {
+    const reason = typeof data.reason === "string" ? data.reason.trim() : "";
+    return reason ? `⌕ retrieval skipped: ${reason}` : null;
+  }
+  return message ? `⌕ ${message}` : null;
+}
+
+/** B6: the companion rewrote earlier turns into a summary — tell the user
+ *  exactly what changed under the model's memory. */
+function onContextCompact(raw: Record<string, unknown>): void {
+  const message = String(raw.message ?? "Conversation compacted").trim();
+  const data = toolEventData(raw);
+  const summary = typeof data.summary === "string" ? data.summary.trim() : "";
+  const kept = typeof data.kept_messages === "number" ? data.kept_messages : null;
+  const keptNote = kept === null ? "" : ` (kept ${kept} msgs)`;
+  actions.upsertExchangeNotice(
+    COMPACTION_NOTICE_KEY,
+    `⇅ context compacted${keptNote} — ${message.replace(/\.+$/, "")}`.replace(/\s+/g, " ").trim(),
+  );
+  if (summary) {
+    actions.setNoticeDetails(COMPACTION_NOTICE_KEY, summary.split("\n").filter(Boolean));
+  }
+}
+
+function onThinkingEvent(raw: Record<string, unknown>): void {
+  // ADR-093 D-8: the harness pre-retrieved passages before round 1
+  // ("Retrieved 3 passages (sufficient)"). The bridge forwards only the
+  // context_pack kind; the line goes to chat so the user sees what evidence
+  // the model was given (review r4-harness-9, 2026-10-10).
+  const data = toolEventData(raw);
+  const message = String(raw.message ?? "").trim();
+  const packLine = contextPackLine(data, message);
+  if (packLine) actions.sendSystemNotice(packLine);
+  // ADR-093 D-14 (C22): once per session, the session model's scale is
+  // unknown, so it reads with the medium retrieval profile; the notice says
+  // how to set it (`r4 model scale set`).
+  if (data.kind === "model_scale" && message) {
+    actions.sendSystemNotice(`⚖ ${message}`);
+  }
+}
+
+function onResponseStart(): void {
+  // Round boundary: CLOSE the tool-activity slice. The chat stream's
+  // roundBreak chunk pins the accumulated lines under the text round that
+  // triggered them; the slice FIFO (stage 4) pairs every flush with its
+  // own pin in arrival order, even when a backgrounded tab's pump only
+  // resumes after several flushes (TUI audit r2 #33).
+  flushTurnSummary();
+  // Phase honesty (2026-10-06 report): the round's model stream has
+  // started, so the pre-call phase is over — "selecting tools" (set
+  // per round in onToolSelection) and any stale tool label from the
+  // previous round must drop here, or the status line pins
+  // "selecting tools" for the whole generation (phase truth order:
+  // tool_selection → response_start → chunks/tool_call).
+  actions.setChatTurnStatus(null);
+}
+
+function onToolProblem(raw: Record<string, unknown>, type: string): void {
+  const tool = toolEventName(raw);
+  const data = toolEventData(raw);
+  const entry = formatToolActivityEntry({
+    type,
+    message: String(raw.message ?? ""),
+    data: { name: tool, arguments: data.arguments },
+  });
+  if (entry) {
+    acc().turnLines.push(entry);
+  }
+  if (type === "tool_blocked") {
+    // Chat-visible marker (2026-10-06 report): a policy denial otherwise
+    // shows ONLY in the activity console — from chat the agent looks
+    // silently stopped until its next text round lands.
+    const msg = String(raw.message ?? "").trim() || `Tool ${tool} blocked`;
+    actions.sendSystemNotice(
+      `⛔ ${msg} — the agent was told not to retry it and to explain how to proceed.`,
+    );
+  }
+  agentActions.refreshMissionControl();
+}
+
+/** Todo mirror: todowrite rewrites the whole list — mirror it verbatim. */
+function mirrorTodoCall(tool: string, args: ToolArgs): void {
+  if (!isTodoToolName(tool)) return;
+  const todos = parseTodoPayload(args);
+  if (todos) {
+    actions.setSessionTodos(todos);
+    focusTodosTab();
+  }
+}
+
+function setStreamingToolStatus(tool: string, liveLabel: string): void {
+  if (!eventScopedTab().chatStreaming) return;
+  actions.setChatTurnStatus(iconizeToolLabel(tool, liveLabel));
+  // ask_user shows a dedicated overlay when ask_user_request arrives;
+  // surface a clearer mid-status until then.
+  if (/ask_user/i.test(tool)) {
+    actions.setChatTurnStatus("Waiting for your answer (ask_user)…");
+  }
+}
+
+function onToolCall(raw: Record<string, unknown>): void {
+  const tool = toolEventName(raw);
+  const data = toolEventData(raw);
+  const args = parseToolArgs(data.arguments);
+  const callId = String(data.tool_call_id ?? "");
+  if (callId) acc().pendingToolCalls.set(callId, { name: tool, args });
+  mirrorTodoCall(tool, args);
+  const liveLabel = humanizeToolInProgress(tool, args);
+  ensureCompanionAgent(tool);
+  agentActions.addTimelineEntry(
+    "hypothesis_created",
+    iconizeToolLabel(tool, liveLabel),
+    undefined,
+    acc().companionAgentId ?? undefined,
+  );
+  actions.addEvent({
+    id: ulid(),
+    timestamp: new Date().toISOString(),
+    type: "tool",
+    actor: "companion",
+    action: "tool_call",
+    detail: liveLabel.slice(0, 80),
+  });
+  setStreamingToolStatus(tool, liveLabel);
+  agentActions.refreshMissionControl();
+}
+
+/** One handler per bridge event type (a table, so the dispatcher stays flat). */
+const BRIDGE_EVENT_HANDLERS: Record<string, (raw: Record<string, unknown>, type: string) => void> = {
+  context_compact: (raw) => onContextCompact(raw),
+  thinking: (raw) => onThinkingEvent(raw),
+  response_start: () => onResponseStart(),
+  tool_blocked: (raw, type) => onToolProblem(raw, type),
+  tools_disabled: (raw, type) => onToolProblem(raw, type),
+  error: (raw, type) => onToolProblem(raw, type),
+  tool_call: (raw) => onToolCall(raw),
+  tool_result: (raw) => onToolResult(raw),
+  agent_spawn: (raw) => onAgentSpawn(raw),
+  agent_result: (raw) => onAgentResult(raw),
+};
+
 /** Exported so bridge-level tests can drive the event state machine directly. */
 export function onBridgeEvent(raw: Record<string, unknown>): void {
   const type = String(raw.type ?? "");
-  if (type === "context_compact") {
-    // B6: the companion rewrote earlier turns into a summary — tell the user
-    // exactly what changed under the model's memory.
-    const message = String(raw.message ?? "Conversation compacted").trim();
-    const data = toolEventData(raw);
-    const summary = typeof data.summary === "string" ? data.summary.trim() : "";
-    const kept = typeof data.kept_messages === "number" ? data.kept_messages : null;
-    const keptNote = kept === null ? "" : ` (kept ${kept} msgs)`;
-    actions.upsertExchangeNotice(
-      COMPACTION_NOTICE_KEY,
-      `⇅ context compacted${keptNote} — ${message.replace(/\.+$/, "")}`.replace(/\s+/g, " ").trim(),
-    );
-    if (summary) {
-      actions.setNoticeDetails(COMPACTION_NOTICE_KEY, summary.split("\n").filter(Boolean));
-    }
-    return;
-  }
-  if (type === "thinking") {
-    // ADR-093 D-8: the harness pre-retrieved passages before round 1
-    // ("Retrieved 3 passages (sufficient)"). The bridge forwards only the
-    // context_pack kind; the line goes to chat so the user sees what evidence
-    // the model was given (review r4-harness-9, 2026-10-10).
-    const data = toolEventData(raw);
-    const message = String(raw.message ?? "").trim();
-    if (data.kind === "context_pack" && message) {
-      actions.sendSystemNotice(`⌕ ${message}`);
-    }
-    // ADR-093 D-14 (C22): once per session, the session model's scale is
-    // unknown, so it reads with the medium retrieval profile; the notice says
-    // how to set it (`r4 model scale set`).
-    if (data.kind === "model_scale" && message) {
-      actions.sendSystemNotice(`⚖ ${message}`);
-    }
-    return;
-  }
-  if (type === "response_start") {
-    // Round boundary: CLOSE the tool-activity slice. The chat stream's
-    // roundBreak chunk pins the accumulated lines under the text round that
-    // triggered them; the slice FIFO (stage 4) pairs every flush with its
-    // own pin in arrival order, even when a backgrounded tab's pump only
-    // resumes after several flushes (TUI audit r2 #33).
-    flushTurnSummary();
-    // Phase honesty (2026-10-06 report): the round's model stream has
-    // started, so the pre-call phase is over — "selecting tools" (set
-    // per round in onToolSelection) and any stale tool label from the
-    // previous round must drop here, or the status line pins
-    // "selecting tools" for the whole generation (phase truth order:
-    // tool_selection → response_start → chunks/tool_call).
-    actions.setChatTurnStatus(null);
-    return;
-  }
-  if (type === "tool_blocked" || type === "tools_disabled" || type === "error") {
-    const tool = toolEventName(raw);
-    const data = toolEventData(raw);
-    const entry = formatToolActivityEntry({
-      type,
-      message: String(raw.message ?? ""),
-      data: { name: tool, arguments: data.arguments },
-    });
-    if (entry) {
-      acc().turnLines.push(entry);
-    }
-    if (type === "tool_blocked") {
-      // Chat-visible marker (2026-10-06 report): a policy denial otherwise
-      // shows ONLY in the activity console — from chat the agent looks
-      // silently stopped until its next text round lands.
-      const msg = String(raw.message ?? "").trim() || `Tool ${tool} blocked`;
-      actions.sendSystemNotice(
-        `⛔ ${msg} — the agent was told not to retry it and to explain how to proceed.`,
-      );
-    }
-    agentActions.refreshMissionControl();
-    return;
-  }
-  if (type === "tool_call") {
-    const tool = toolEventName(raw);
-    const data = toolEventData(raw);
-    const args = parseToolArgs(data.arguments);
-    const callId = String(data.tool_call_id ?? "");
-    if (callId) acc().pendingToolCalls.set(callId, { name: tool, args });
-    // Todo mirror: todowrite rewrites the whole list — mirror it verbatim.
-    if (isTodoToolName(tool)) {
-      const todos = parseTodoPayload(args);
-      if (todos) {
-        actions.setSessionTodos(todos);
-        focusTodosTab();
-      }
-    }
-    const liveLabel = humanizeToolInProgress(tool, args);
-    ensureCompanionAgent(tool);
-    agentActions.addTimelineEntry(
-      "hypothesis_created",
-      iconizeToolLabel(tool, liveLabel),
-      undefined,
-      acc().companionAgentId ?? undefined,
-    );
-    actions.addEvent({
-      id: ulid(),
-      timestamp: new Date().toISOString(),
-      type: "tool",
-      actor: "companion",
-      action: "tool_call",
-      detail: liveLabel.slice(0, 80),
-    });
-    if (eventScopedTab().chatStreaming) {
-      actions.setChatTurnStatus(iconizeToolLabel(tool, liveLabel));
-      // ask_user shows a dedicated overlay when ask_user_request arrives;
-      // surface a clearer mid-status until then.
-      if (/ask_user/i.test(tool)) {
-        actions.setChatTurnStatus("Waiting for your answer (ask_user)…");
-      }
-    }
-    agentActions.refreshMissionControl();
-    return;
-  }
-
-  if (type === "tool_result") {
-    onToolResult(raw);
-    return;
-  }
-
-  if (type === "agent_spawn") {
-    onAgentSpawn(raw);
-    return;
-  }
-  if (type === "agent_result") {
-    onAgentResult(raw);
-  }
+  const handler = Object.hasOwn(BRIDGE_EVENT_HANDLERS, type) ? BRIDGE_EVENT_HANDLERS[type] : undefined;
+  handler?.(raw, type);
 }
 
 /**

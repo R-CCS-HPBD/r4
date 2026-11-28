@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -18,11 +17,19 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-PROGRESS_DIR = Path(
-    os.environ.get("R4_COMPANION_PROGRESS_DIR")
-    or os.environ.get("R4_COMPANION_PROGRESS_DIR")
-    or os.path.expanduser("~/.config/r4/companion/progress")
-)
+# An override of the progress dir (tests, embedders); None resolves
+# ``R4_COMPANION_PROGRESS_DIR``, else ``companion/progress`` under r4's
+# config home (XDG_CONFIG_HOME aware), when a tracker opens.
+PROGRESS_DIR: Path | None = None
+
+
+def default_progress_dir() -> Path:
+    """Where ``current.json`` lives, read now."""
+    if PROGRESS_DIR is not None:
+        return PROGRESS_DIR
+    from ..config_paths import config_path
+
+    return config_path("R4_COMPANION_PROGRESS_DIR", "companion", "progress")
 
 
 @dataclass
@@ -52,7 +59,7 @@ class ProgressTracker:
     """Track progress within and across sessions."""
 
     def __init__(self, progress_dir: Path | None = None):
-        self._dir = progress_dir or PROGRESS_DIR
+        self._dir = progress_dir or default_progress_dir()
         self._dir.mkdir(parents=True, exist_ok=True)
         self._state = self._load()
 

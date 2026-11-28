@@ -114,32 +114,117 @@ def _zip_manifest(path: Path) -> Optional[bytes]:
         return zf.read(names[0]) if names else None
 
 
+def _manifest_name(raw: Optional[bytes]) -> str:
+    """The ``name`` workflow.json declares, or "" when unreadable or unset.
+
+    2026-11-23 dry run: uploads registered the folder name, so a bundle in
+    ``x-wf/`` declaring ``"name": "x"`` was not runnable as ``x``."""
+    if not raw:
+        return ""
+    try:
+        manifest = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return ""
+    name = manifest.get("name") if isinstance(manifest, dict) else None
+    return name.strip() if isinstance(name, str) else ""
+
+
+def _dir_upload_archive(
+    path: Path, origin: str, workflow_name: Optional[str]
+) -> tuple[str, str, bool]:
+    """(zip to upload, name to register, cleanup) for a bundle directory.
+
+    The name is the caller's, else workflow.json's ``name``, else the folder
+    name (the console passes none: it registered the folder name)."""
+    workflow_json = path / "workflow.json"
+    if not workflow_json.is_file():
+        raise R4Error(f"No workflow.json found in {path}")
+    raw = workflow_json.read_bytes()
+    _check_upload_contract(raw, str(origin))
+    name = workflow_name or _manifest_name(raw) or path.name
+    return _zip_directory(path), name, True
+
+
+def _zip_upload_archive(
+    path: Path, origin: str, workflow_name: Optional[str]
+) -> tuple[str, str, bool]:
+    """(zip, name to register, cleanup) for a ready zip; the name falls back
+    to its workflow.json ``name``, then the file stem."""
+    manifest = _zip_manifest(path)
+    if manifest is not None:
+        _check_upload_contract(manifest, str(origin))
+    return str(path), workflow_name or _manifest_name(manifest) or path.stem, False
+
+
+def upload_provenance(workflow_path: str) -> Optional[Dict[str, Any]]:
+    """Where the uploaded tree comes from in git (ADR-108 D-6): its path in
+    the repository, the repository, branch, commit and whether it has
+    uncommitted changes. None outside a repository or when git fails: the
+    upload goes ahead without it."""
+    from .git_provenance import ProvenanceReader
+
+    try:
+        return ProvenanceReader().of(str(Path(workflow_path).expanduser()))
+    except (OSError, ValueError):
+        return None
+
+
+def _upload_form(workflow_name: str, provenance: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    """The upload's form fields; ``provenance`` as JSON when there is one."""
+    form = {"workflow_name": workflow_name}
+    if provenance:
+        form["provenance"] = json.dumps(provenance, sort_keys=True)
+    return form
+
+
 def _check_upload_contract(raw: bytes, origin: str) -> None:
     """Refuse before the round trip what UMRS would refuse (2026-10-02):
     the upload contract (r4_contracts.workflow_package) makes a description
-    and every step's ``depends_on`` mandatory. All errors in one message;
-    warnings come back in the server's upload notice."""
+    and every step's ``depends_on`` mandatory, and UMRS refuses a ``version``
+    that is not SemVer (ADR-113, ``workflows.invalid_version``). All errors
+    in one message; warnings come back in the server's upload notice."""
     from r4_contracts.workflow_package import errors_of, format_problems, workflow_package_problems
+
+    from .workflow_lint import version_problem
 
     try:
         manifest = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise R4Error(f"{origin}: workflow.json is not valid JSON: {exc}") from exc
     errors = errors_of(workflow_package_problems(manifest))
-    if errors:
+    listed = [format_problems(errors)] if errors else []
+    problem = version_problem(manifest.get("version") if isinstance(manifest, dict) else None)
+    if problem:
+        listed.append(problem)
+    if listed:
         raise R4Error(
             f"{origin}: workflow.json does not meet the upload contract — "
-            f"{format_problems(errors)}. `r4 workflow lint {origin}` lists them with line numbers."
+            f"{'; '.join(listed)}. `r4 workflow lint {origin}` lists them with line numbers."
         )
 
 
+#: Never packed: interpreter caches and Finder litter would change the
+#: version's digest (ADR-113 D-4) with no source edit.
+_ZIP_SKIP_DIRS = frozenset({"__pycache__"})
+_ZIP_SKIP_FILES = frozenset({".DS_Store"})
+_ZIP_SKIP_SUFFIXES = (".pyc", ".pyo")
+
+
+def _zip_skips(file_name: str) -> bool:
+    return file_name in _ZIP_SKIP_FILES or file_name.endswith(_ZIP_SKIP_SUFFIXES)
+
+
 def _zip_directory(path: Path) -> str:
-    """Pack a workflow directory into a temp ZIP; return the archive path."""
+    """Pack a workflow directory into a temp ZIP; return the archive path.
+    ``__pycache__/``, ``*.pyc`` and ``.DS_Store`` stay out."""
     with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp_zip:
         archive_path = tmp_zip.name
     with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for root, _dirs, files in os.walk(path):
-            for file_name in files:
+        for root, dirs, files in os.walk(path):
+            dirs[:] = sorted(d for d in dirs if d not in _ZIP_SKIP_DIRS)
+            for file_name in sorted(files):
+                if _zip_skips(file_name):
+                    continue
                 abs_path = os.path.join(root, file_name)
                 arc_name = os.path.relpath(abs_path, path)
                 zf.write(abs_path, arc_name)
@@ -373,10 +458,15 @@ class WorkflowClient:
             workflow_path,
             workflow_name,
         )
+        # ADR-108 D-6: the source commit of the uploaded tree (HTTP only; the
+        # ZMQ upload has no field for it and uploads without).
+        provenance = upload_provenance(workflow_path)
 
         try:
             if force_http:
-                return self._upload_via_http(resolved_workflow_name, archive_path, timeout)
+                return self._upload_via_http(
+                    resolved_workflow_name, archive_path, timeout, provenance
+                )
 
             return self._router.execute(
                 "workflow_upload",
@@ -384,6 +474,7 @@ class WorkflowClient:
                     resolved_workflow_name,
                     archive_path,
                     timeout,
+                    provenance,
                 ),
                 zmq_fn=lambda: self._upload_via_zmq(resolved_workflow_name, archive_path),
             )
@@ -837,22 +928,9 @@ class WorkflowClient:
             raise R4Error(f"Workflow path not found: {workflow_path}")
 
         if path.is_dir():
-            workflow_json = path / "workflow.json"
-            if not workflow_json.is_file():
-                raise R4Error(f"No workflow.json found in {path}")
-            _check_upload_contract(workflow_json.read_bytes(), str(workflow_path))
-
-            resolved_workflow_name = workflow_name or path.name
-            archive_path = _zip_directory(path)
-            return archive_path, resolved_workflow_name, True
-
+            return _dir_upload_archive(path, workflow_path, workflow_name)
         if path.is_file() and path.suffix.lower() == ".zip":
-            manifest = _zip_manifest(path)
-            if manifest is not None:
-                _check_upload_contract(manifest, str(workflow_path))
-            resolved_workflow_name = workflow_name or path.stem
-            return str(path), resolved_workflow_name, False
-
+            return _zip_upload_archive(path, workflow_path, workflow_name)
         raise R4Error(f"Workflow path must be a directory or .zip archive: {workflow_path}")
 
     def _upload_via_zmq(
@@ -877,6 +955,7 @@ class WorkflowClient:
         workflow_name: str,
         archive_path: str,
         timeout: Optional[int],
+        provenance: Optional[Dict[str, Any]] = None,
     ) -> WorkflowUploadResult:
         import httpx
 
@@ -891,7 +970,7 @@ class WorkflowClient:
                 with httpx.Client(timeout=req_timeout, verify=verify) as client:
                     response = client.post(
                         url,
-                        data={"workflow_name": workflow_name},
+                        data=_upload_form(workflow_name, provenance),
                         files={"file": (f"{workflow_name}.zip", archive, "application/zip")},
                         headers=headers,
                     )
@@ -1050,6 +1129,23 @@ class WorkflowClient:
         except Exception as e:
             raise R4Error(f"Failed to fetch execution detail: {e}")
         return data.get("execution", data) or {}
+
+    def list_executions(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """``GET .../workflows/executions`` (ADR-105 D-6, S6a), raw.
+
+        The caller's executions since the UMRS started, newest first;
+        ``params`` may carry ``status``, ``limit``, ``cursor``, ``fields``
+        and ``summary``. Answers ``executions``, ``next_cursor`` and
+        ``summary``.
+        """
+        try:
+            return self._parent.http.get(
+                self._wf_url("/executions"), params=params, timeout=self._config.timeout
+            )
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to list executions: {e}")
 
     def get_results(
         self,

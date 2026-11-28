@@ -25,6 +25,16 @@ loop's human (its plan's gates); and the loop acts on the continue / publish
 ``local_policy``). A stop or pause made from another runtime instance (every
 chat tool call builds a fresh one) is read from the store at each iteration
 boundary and while an iteration waits on a human.
+
+ADR-108 W4 (S-W4a): with a platform (``scopes``, see
+:func:`r4.scopes.level_scopes_for`), a loop opens its own scope at start:
+a token for ``s-<session>/loop-<id>`` carrying the loop's start-time grants
+(``LoopSpec.grants``), refused by name when the platform will not issue it
+(nothing starts). Its iterations run inside it, so every platform request
+they make, and every teamup they run (a child scope), carries it. Stopping
+the loop, from this instance or a fresh one (the path is in the loop's
+metadata, never the token), revokes the loop's subtree; a loop that ends
+on its own revokes it too. Without a platform a loop starts without a token.
 """
 
 from __future__ import annotations
@@ -35,10 +45,12 @@ import sqlite3
 import threading
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .. import scopes as level_scopes
 from . import local_policy
 from .api import (
     DECISION_CONTINUE,
@@ -94,9 +106,9 @@ def _default_db_path() -> Path:
     override = os.environ.get("R4_RUNTIME_DB")
     if override:
         return Path(override)
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(xdg) if xdg else Path.home() / ".config"
-    return base / "r4" / "runtime" / "local.db"
+    from ..config import _resolve_config_dir
+
+    return _resolve_config_dir() / "runtime" / "local.db"
 
 
 def _default_executor(loop_id: str, iteration_number: int, research_goal: str) -> Dict:
@@ -108,16 +120,26 @@ def _default_executor(loop_id: str, iteration_number: int, research_goal: str) -
 class _LoopControl:
     """In-memory stop/pause signals for one running loop thread."""
 
-    def __init__(self) -> None:
+    def __init__(self, scope: Optional[level_scopes.LevelScope] = None) -> None:
         self.stop = threading.Event()
         self.resumed = threading.Event()
         self.resumed.set()
+        # ADR-108 W4: the loop's scope (its token lives only in memory).
+        self.scope = scope
 
 
 class LocalRuntime:
     """ResearchRuntime executing loops in-process with SQLite-durable state."""
 
-    def __init__(self, db_path: Optional[Path] = None, *, poll_seconds: float = 0.5) -> None:
+    def __init__(
+        self,
+        db_path: Optional[Path] = None,
+        *,
+        poll_seconds: float = 0.5,
+        scopes: Optional[level_scopes.LevelScopes] = None,
+    ) -> None:
+        # ADR-108 W4: the platform that issues loop scopes (None: no tokens).
+        self._scopes = scopes
         self._db_path = Path(db_path) if db_path else _default_db_path()
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
@@ -175,8 +197,11 @@ class LocalRuntime:
                 **policy,
             },
         )
+        scope = self._open_scope(spec, state.loop_id)
+        if scope is not None:
+            state.metadata["scope"] = {"path": scope.path, "grants": list(scope.grants)}
         self._insert_loop(state)
-        control = _LoopControl()
+        control = _LoopControl(scope)
         self._controls[state.loop_id] = control
         worker = threading.Thread(
             target=self._run_loop,
@@ -196,7 +221,9 @@ class LocalRuntime:
         if control is not None:
             control.stop.set()
             control.resumed.set()  # unblock a paused worker so it can exit
-        return self._transition_terminal(loop_id, STATUS_STOPPED)
+        self._transition_terminal(loop_id, STATUS_STOPPED)
+        self._revoke_scope(loop_id)
+        return self.get_loop(loop_id)
 
     def pause_loop(self, loop_id: str) -> LoopState:
         self._require_active(loop_id)
@@ -301,6 +328,36 @@ class LocalRuntime:
                 ),
             )
 
+    # ── ADR-108 W4: the loop's scope ─────────────────────────────────────
+
+    def _open_scope(self, spec: LoopSpec, loop_id: str) -> Optional[level_scopes.LevelScope]:
+        """The loop's scope, beneath the level it starts in (else beneath
+        its session); None without a platform. A refusal is raised by name
+        (``LevelScopeError``) before anything is stored or started."""
+        if self._scopes is None:
+            return None
+        parent = level_scopes.current_scope()
+        root = level_scopes.level_segment("s", spec.session_id) if spec.session_id else ""
+        path = level_scopes.child_path(parent, level_scopes.level_segment("loop", loop_id), root)
+        grants = level_scopes.start_grants(spec.grants, parent)
+        return self._scopes.open(path, grants, parent=parent)
+
+    def _revoke_scope(self, loop_id: str) -> None:
+        """Revoke the loop's scope and its subtree (its teamups); a failure
+        is recorded on the loop (``scope_revoke_error``), never raised."""
+        scope = self.get_loop(loop_id).metadata.get("scope") or {}
+        path = str(scope.get("path") or "")
+        if not path or scope.get("revoked") or self._scopes is None:
+            return
+        error = self._scopes.revoke(path)
+
+        def _note(meta: Dict[str, Any]) -> None:
+            meta["scope"] = {**(meta.get("scope") or {}), "revoked": not error}
+            if error:
+                meta["scope_revoke_error"] = error
+
+        self._approvals.update_metadata(loop_id, _note)
+
     def _set_status(self, loop_id: str, status: str, phase: Optional[str] = None) -> None:
         with self._lock, self._connect() as conn:
             if phase is None:
@@ -331,7 +388,8 @@ class LocalRuntime:
 
     def _run_loop(self, loop_id: str, executor, control: _LoopControl) -> None:
         try:
-            self._advance_iterations(loop_id, executor, control)
+            with level_scopes.acting_in_scope(control.scope):
+                self._advance_iterations(loop_id, executor, control)
         except Exception as exc:  # noqa: BLE001 - loop must never kill the process
             self._transition_terminal(loop_id, STATUS_ERROR)
             with self._connect() as conn:
@@ -341,6 +399,8 @@ class LocalRuntime:
                 )
         finally:
             self._controls.pop(loop_id, None)
+            if control.scope is not None:
+                self._revoke_scope(loop_id)
 
     def _advance_iterations(self, loop_id: str, executor, control: _LoopControl) -> None:
         state = self.get_loop(loop_id)
@@ -455,6 +515,9 @@ class LocalRuntime:
             if action and not self._cleared(loop_id, number, action, control):
                 kind = str(action.get("kind") or "action")
                 return "rejected", _ended(number, action, f"approval_rejected:{kind}")
+            # The loop's clock ran while a human decided (D-32, ADR-067): the
+            # iteration gets what is left now, never the pre-ask figure.
+            ctx = replace(ctx, remaining_wallclock_sec=self._remaining_wallclock(loop_id))
             return "completed", executor.run_iteration(ctx)
         except LoopHalted as exc:
             return "halted", _ended(number, action or {}, f"halted:{exc}")

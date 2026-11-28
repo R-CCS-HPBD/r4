@@ -5,15 +5,16 @@
 > autonomous research loop — then watch it work in the Research Workspace.
 
 This tutorial walks the full path from an empty project to a running autonomous
-research loop. It covers the full knowledge pipeline:
-- **Phase 0** — ingestion, extraction, and canonical `KnowledgeIR` records
-- **Phase 1** — derived knowledge-graph index, regenerable from canonical records
-- **Phase 2** — optional OCR fallback for scanned PDFs (vision-model, opt-in)
-- **Phase 3** — human-reviewed compiled skills (continuous learning)
+research loop. It covers the durable knowledge chain:
+- ingest uploaded bytes and register artifacts;
+- understand documents and build graph/vector knowledge;
+- embed and verify the resulting evidence;
+- review proposed compiled skills (continuous learning).
 
 > **Refreshed 2026-09-24** against the code (skill review, parallel tracks,
-> ask-policy stages). Sections not named here still describe the
-> implementation as of their own dates.
+> ask-policy stages). **Lifecycle corrected 2026-11-20:** `project import`
+> carries the durable ingest → understand → embed → verify chain; publication
+> helpers have no production loop caller.
 
 It uses the `r4 project` command family and shows how to monitor progress live
 in the Research Workspace TUI.
@@ -48,13 +49,13 @@ Each stage maps to one command:
 
 | Stage | Command | What it does |
 |-------|---------|--------------|
-| Create | `r4 project create` | Register a new project context |
-| Seed | `r4 project import` | Load papers/code/notebooks/data into the knowledge store (alias: `ingest`, deprecated) |
-| Understand | `r4 project init` | Extract structured knowledge, build the graph, persist canonical IR (alias: `understand`, deprecated) |
+| Create | `r4 project create` + `r4 project register` + `r4 project switch` | Create local and durable records, then explicitly select the project |
+| Seed + understand | `r4 project import` | Run durable ingest → understand → embed → verify for papers/code/notebooks/data |
+| Inspect | `r4 knowledge ls` | Inspect imported knowledge on UMRS |
 | Verify | `r4 project verify` | Answer a question with evidence + confidence |
 | Readiness | `r4 project readiness` | Report knowledge gaps and a go/no-go recommendation |
 | Plan | `r4 project plan` | Generate a graph-grounded research plan |
-| Skills | `r4 skill pending` / `approve` / `reject` | Review the skills `init` proposed (merge-on-green) |
+| Skills | `r4 skill pending` / `approve` / `reject` | Review skills proposed by understanding (merge-on-green) |
 | Run | `r4 project loop start --approve [--workflow NAME]` | Start the server-hosted autonomous research loop (a durable UMRS job) |
 
 > **One spine (2026-09-07, WP-07):** research runs are UMRS loops. The former
@@ -67,7 +68,7 @@ Each stage maps to one command:
 > iteration. The loop only starts after readiness approval (`--approve`, or a
 > prior `r4 project readiness --approve`). In `--mode ask` the loop parks at
 > each workflow trigger; answer with `r4 project loop approvals` /
-> `r4 project loop decide`. Import, init, verify, readiness and plan work
+> `r4 project loop decide`. Import's durable chain, verification, readiness and plan work
 > end-to-end with real data; `plan` lists the registered workflows so you never
 > have to know an internal identifier.
 
@@ -81,9 +82,8 @@ Each stage maps to one command:
   [6. Endpoints](06-endpoints.md). Check with `r4 model list`.
 - Your source material is on disk (directories of PDFs, source code, notebooks,
   CSV/experimental data, a README, etc.).
-- **(OCR only, optional)** A vision-capable model endpoint is provisioned (see
-  [Step 3a — OCR for scanned PDFs](#step-3a--ocr-for-scanned-pdfs-optional))
-  and `pymupdf` is installed in your client environment (`pip install pymupdf`).
+- For figure-heavy or scanned PDFs, check the deployment's document-model
+  support with `r4 doctor`; no client-side OCR installation is required.
 
 ---
 
@@ -91,10 +91,9 @@ Each stage maps to one command:
 
 ```bash
 r4 project create demo --name "Demo Project"
-# Optionally set a default model for this project:
-r4 project create demo --name "Demo Project" --model rivault-gpt-oss-static
-
-# Make it the active project so later commands can omit the ID:
+# To set a default model at creation instead, add --model rivault-gpt-oss-static
+# Register the durable UMRS record, then explicitly select it:
+r4 project register demo
 r4 project switch demo
 r4 project current
 ```
@@ -106,22 +105,20 @@ r4 project current
 
 ---
 
-## Step 2 — Seed initial knowledge
+## Step 2 — Seed and understand initial knowledge
 
-Point `import` at one or more directories. Everything under them is loaded into
-the project's knowledge store and a manifest is persisted to the project
-workspace.
+Point `import` at one or more local directories after switching to `demo`:
+UMRS runs the durable ingest → understand → embed → verify chain and stores
+its outputs in the project's managed knowledge planes.
 
 ```bash
-r4 project import demo ./papers ./code ./notebooks ./data
+r4 project import ./papers ./code ./notebooks ./data
+r4 knowledge ls
 ```
 
-Expected output:
-
-```
-✓ Ingested 42 artifact(s) into project demo
-  Workspace: ~/.r4/projects/demo
-```
+`r4 project import` already includes the understanding stage. Do not run the
+deprecated local-manifest `r4 project init` afterward; it is not the durable
+chain used by the research loop.
 
 Tips:
 - You can run `import` multiple times to add more material later.
@@ -133,38 +130,14 @@ Tips:
 
 ---
 
-## Step 3 — Build understanding
+## Step 3 — Inspect understanding and provenance
 
-`init` extracts structured knowledge from every imported artifact,
-persists an immutable `KnowledgeIR` record per artifact (Phase 0/1), and
-builds and writes a derived `knowledge_graph.json` index to the project
-workspace (Phase 1). All records are stored under `~/.r4/projects/<id>/`.
+Use `r4 knowledge ls` and the console's Knowledge route to inspect UMRS-side
+nodes, edges, embeddings and processing results. Structured IR, graph data and
+artifact provenance are managed by UMRS; they are not files that this
+walkthrough creates under `~/.r4/projects/demo/`.
 
-```bash
-r4 project init demo
-```
-
-Expected output:
-
-```
-✓ Understood 42 artifact(s) for demo
-  Graph: 318 nodes, 512 edges, coverage 0.71
-```
-
-**What gets written to disk:**
-
-```
-~/.r4/projects/demo/
-  knowledge_ir/          ← one <ir_id>.json per artifact (write-once, canonical)
-  knowledge_graph.json   ← derived index, regenerable from the IR records
-  compiled_skills/       ← populated by compile_knowledge_skills() (see Step 3b)
-  skill_reviews.json     ← human review decisions
-```
-
-The `knowledge_ir/` directory is **immutable** — records are content-hashed and
-never overwritten. Re-running `init` on unchanged artifacts is idempotent.
-
-Then sanity-check what it learned with evidence-backed questions:
+Then sanity-check what UMRS learned with evidence-backed questions:
 
 ```bash
 r4 project verify demo "What is this project about?"
@@ -183,79 +156,34 @@ Evidence (3):
   - [notebook] eda.ipynb: ...
 ```
 
-If answers are weak or low-confidence, ingest more material and re-run
-`understand`.
+If answers are weak or low-confidence, import more material; the durable chain
+runs understanding again for the new inputs.
 
 ---
 
-## Step 3a — OCR for scanned PDFs (optional)
+## Step 3a — PDF layout and scanned content
 
-If your material includes scanned PDFs (no embedded text layer), you can enable
-an OCR fallback. OCR sends page images to a vision-capable model inside the
-platform and is **off by default** — the `TRANSFORMERS_OFFLINE=1` / no-egress
-invariant is always preserved.
+On a current UMRS deployment, Docling PDF layout parsing and GLiNER entity
+pre-tagging are **enabled by default**. They run offline on the platform,
+normally in the warm `umrs-docmodels` service; they are not optional client
+plug-ins and durable import does not inherit `KNOWLEDGE_OCR_*` variables from
+your workstation.
 
-### 1. Provision a vision-capable model endpoint
+Check `r4 doctor` (or `r4 health full`) for the `knowledge_models` line. A
+fallback is reported honestly when the server image or model service is too
+old or unavailable. Text inside figures can still be lost, so inspect any
+scanned or figure-heavy source that matters to the research question.
 
-OCR sends page images, so the model must accept image input. Use a `*-VL` /
-`*-V` model — text-only models will ignore the images.
-
-```bash
-r4 endpoint up --model <vision-model-name> --tier system --ttl-sec 0 --wait
-# confirm it's live:
-r4 model list
-```
-
-### 2. Install the client-side rasterizer
-
-```bash
-pip install pymupdf
-```
-
-Without PyMuPDF, the OCR path silently returns empty text and extraction
-falls back to the non-OCR result — it never raises.
-
-### 3. Export the OCR env vars in the shell where you run `r4 project init`
-
-```bash
-export KNOWLEDGE_OCR_ENABLED=1
-export KNOWLEDGE_OCR_BASE_URL="<gateway-url>/gw/llm/v1"     # Gateway line from `r4 config show`
-export KNOWLEDGE_OCR_MODEL="<served-vision-model-name>"   # exactly as in r4 model list
-export KNOWLEDGE_OCR_API_KEY="<your-api-key>"             # same key used with r4 auth login
-```
-
-All four vars are read by the `get_ocr_backend()` call inside
-`ResearchProject.__init__()`, which runs on the client. They point at the
-Gateway's OpenAI-compatible route (`/gw/llm/v1`) — never at LiteLLM directly.
-
-### 4. Run init as usual
-
-```bash
-r4 project init demo
-```
-
-When a scanned PDF has no embedded text, the page images are sent to the vision
-model, the transcribed text is fed to the extractor, and the OCR backend name
-(`litellm:<model>`) is recorded in the artifact's `KnowledgeIR` provenance:
-
-```json
-// ~/.r4/projects/demo/knowledge_ir/<ir_id>.json
-{
-  "provenance": {
-    "ocr_engine": "litellm:glm-ocr-vl",
-    ...
-  }
-}
-```
-
-See [Appendix B](appendix-b-env-vars.md#knowledge--ocr) for the full env-var
-reference.
+Operator settings control these models platform-wide; a researcher should not
+provision a replacement model or place API keys in a project just to change
+PDF extraction. For behavior, fallback names and disable switches, see
+[Knowledge management](27-knowledge-management.md#how-documents-are-read-docling-and-gliner).
 
 ---
 
 ## Step 3b — Review proposed skills (Phase 3, optional)
 
-`r4 project init` distills the knowledge graph into *compiled skills* —
+The understanding stage of `r4 project import` distills the knowledge graph into *compiled skills* —
 procedural units describing methods, algorithms and execution flows found in
 your artifacts. This is the **continuous learning** path: every proposal is
 registered on UMRS **disabled, `pending_review`**, and only a human review
@@ -448,44 +376,36 @@ The loop pauses at approval gates; approve (`A`) to let it continue.
 
 ---
 
-## Alternative: `r4 research` (standalone loops)
+## Supported loop entry point
 
-If you want a hypothesis-driven loop that is not tied to a project's knowledge
-store, use the `r4 research` family:
+Use `r4 project loop start` for a loop grounded in ingested project knowledge,
+or the console's `/research` surface for interactive supervision.
 
-```bash
-r4 research start "Does learning rate affect convergence?" --domain ml --max-iterations 20
-r4 research list
-r4 research status <loop-id>
-r4 research auto <loop-id>        # run autonomously to completion
-r4 research export <loop-id> --format report   # report | paper | json
-```
-
-Use `r4 project loop start` when the loop should be grounded in ingested
-project knowledge; use `r4 research` for a lighter, self-contained objective.
+The separate standalone `r4 research` command family was removed on
+2026-09-11 (ADR-014); older `r4 research start|auto|export` examples are not
+valid alternatives. Publication construction/storage helpers exist, but no
+production loop or CLI currently calls them (D-45). Do not interpret a loop's
+finding or catalog candidate as a completed Publication.
 
 ---
 
 ## Command summary
 
 ```bash
-# 1. Project
+# 1. Project: local record, durable registration, explicit selection
 r4 project create demo --name "Demo Project"
+r4 project register demo
 r4 project switch demo
 
-# 2. Knowledge
-r4 project import demo ./papers ./code ./notebooks ./data
-r4 project init demo                                        # Phase 0+1: extracts, writes IR + graph
+# 2a. Optional: inspect platform document-model availability
+r4 doctor
+
+# 2. Knowledge: durable ingest → understand → embed → verify
+r4 project import ./papers ./code ./notebooks ./data
+r4 knowledge ls
 r4 project verify demo "What is this project about?"
 
-# 2a. OCR for scanned PDFs (optional — set env vars first, see Step 3a)
-export KNOWLEDGE_OCR_ENABLED=1
-export KNOWLEDGE_OCR_BASE_URL="<gateway-url>/gw/llm/v1"
-export KNOWLEDGE_OCR_MODEL="<vision-model-name>"
-export KNOWLEDGE_OCR_API_KEY="<your-api-key>"
-r4 project init demo                                        # Phase 2: scanned PDFs now extracted via OCR
-
-# 2b. Review skills proposed by init (merge-on-green, see Step 3b)
+# 2b. Review skills proposed by ingestion (merge-on-green, see Step 3b)
 r4 skill pending
 r4 skill approve <id> --skill-dir ./my-skill
 
@@ -511,7 +431,7 @@ r4 project loop stop <loop-id>
 r4 console            # live backend; --demo for fixture data
 ```
 
-Start loops only after import/init produced a non-empty knowledge graph.
+Start loops only after the durable import chain produced a non-empty knowledge graph.
 `r4 project loop` also supports `list`, `iterations [--watch]`, `pause`, and
 `resume`; `--runtime {umrs|local|hybrid}` routes cluster-class requirements
 to UMRS in hybrid mode. Sessions (`r4 project sessions`) keep several loops
@@ -523,17 +443,14 @@ resumable under one investigation across clients and restarts.
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `✗ No artifacts for <id>` | Nothing imported yet | Run `r4 project import <id> <dirs...>` |
+| `✗ No artifacts for <id>` | Nothing imported, or another project selected | `r4 project switch <id>`, then `r4 project import <dirs...>` |
 | `✗ No research goal` | `loop start` before `plan` | Run `r4 project plan <id> "<goal>"` first (or pass the goal) |
 | `Research readiness not approved` (403) | First start without approval | Re-run `r4 project loop start <id> --approve` |
 | `none is registered` / `Several workflows are registered` (400) | Loop start could not pick the workflow | `r4 workflow list`, then `--workflow NAME` (register one with `r4 workflow upload`) |
-| Low `verify` confidence | Sparse knowledge graph | Import more material, re-run `init` |
+| Low `verify` confidence | Sparse knowledge graph | Import more material through the durable chain |
 | TUI shows placeholder data | Offline demo mode | Launch with `R4_TUI_BACKEND=cli` |
-| Scanned PDFs produce empty graph nodes | No OCR configured | See [Step 3a](#step-3a--ocr-for-scanned-pdfs-optional) |
-| OCR runs but returns empty | PyMuPDF not installed | `pip install pymupdf` |
-| OCR backend warning at startup | `KNOWLEDGE_OCR_ENABLED=1` but URL/model not set | Export `KNOWLEDGE_OCR_BASE_URL` and `KNOWLEDGE_OCR_MODEL` |
+| Scanned or figure-heavy PDFs lose evidence | Layout/figure extraction limits or document-model fallback | See [Step 3a](#step-3a--pdf-layout-and-scanned-content); inspect `r4 doctor` and the source |
 | `compile_knowledge_skills()` returns `[]` | Artifacts have no method/algorithm signal | Ingest papers or code with documented methods |
-| Review decision not persisted | `storage_path` not set | Pass `storage_path` to `ResearchProject()`|
 
 ---
 

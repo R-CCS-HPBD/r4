@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -141,6 +142,7 @@ class MCPToolResult:
     success: bool = True
     error: Optional[str] = None
     call_id: str = ""
+    server: str = ""  # the MCP server that ran it, when the gateway names it
     scan_result: Optional["ScanResult"] = None  # T-214: Injection scan result
     _scanned_content: Optional[str] = None  # Cached scanned content
 
@@ -201,8 +203,26 @@ class MCPToolResult:
         return wrap_external_content(
             content,
             source=ContentSource.TOOL_OUTPUT,
-            metadata={"tool_name": self.tool_name},
+            metadata={"source": self.taint_source, "tool_name": self.tool_name},
         )
+
+    @property
+    def taint_source(self) -> str:
+        """``mcp:<server>/<tool>`` for the boundary header. The header read
+        ``source=unknown`` (the metadata carried no ``source``), so nobody
+        could tell which server an output came from (dry run 2026-11-23)."""
+        tool, server = _header_safe(self.tool_name), _header_safe(self.server)
+        return f"mcp:{server}/{tool}" if server else f"mcp:{tool}"
+
+
+_HEADER_UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
+
+
+def _header_safe(name: str) -> str:
+    """``name`` cut to ``[A-Za-z0-9._-]`` (others become ``_``): the gateway
+    supplies it and it lands in the untrusted-content boundary header, so no
+    newline or marker text may ride along."""
+    return _HEADER_UNSAFE.sub("_", name or "")
 
 
 # =============================================================================
@@ -453,6 +473,9 @@ class MCPClient:
             "description": description,
             "metadata": metadata or {},
         }
+        # The registry changed: the next list_tools reads it again instead of
+        # hiding the new server's tools (2026-11-23 hunt #28).
+        self._tools_cache = None
         try:
             return self._parent.http.post(reg_url, json_body=body, timeout=30)
         except R4Error:
@@ -461,8 +484,9 @@ class MCPClient:
             raise R4Error(f"Failed to register MCP server: {e}")
 
     def unregister_server(self, server_id: str) -> bool:
-        """Unregister an MCP server."""
+        """Unregister an MCP server (and drop the cached tool list)."""
         url = self._url(f"servers/{server_id}")
+        self._tools_cache = None
         try:
             self._parent.http.delete(url, timeout=30)
             return True
@@ -525,7 +549,9 @@ class MCPClient:
 
         Args:
             tool_name: Name of the tool to invoke
-            **kwargs: Tool arguments
+            **kwargs: Tool arguments. ``_server`` (not a tool argument) names
+                the server that provides the tool: tool names collide across
+                servers and UMRS otherwise picks one (hunt #27).
 
         Returns:
             MCPToolResult with the tool's response
@@ -538,7 +564,10 @@ class MCPClient:
         url = self._url("invoke")
         metadata = kwargs.pop("_meta", None)
         turn_cancel = kwargs.pop("_turn_cancel", None)
-        payload = {"tool": tool_name, "arguments": kwargs}
+        server = kwargs.pop("_server", None)
+        payload: Dict[str, Any] = {"tool": tool_name, "arguments": kwargs}
+        if server:
+            payload["server"] = server
         if isinstance(metadata, dict) and metadata:
             payload["_meta"] = metadata
         try:
@@ -564,6 +593,7 @@ class MCPClient:
                 result=data.get("result"),
                 success=data.get("success", True),
                 error=data.get("error"),
+                server=str(data.get("server") or ""),
             )
 
         is_error = data.get("isError", False)
@@ -574,6 +604,7 @@ class MCPClient:
             result=None if is_error else result,
             success=not is_error,
             error=error,
+            server=str(data.get("server") or ""),
         )
 
     def invoke_batch(

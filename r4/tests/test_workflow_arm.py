@@ -1,7 +1,8 @@
 """Pins for ADR-075 wave-0: the workflow arm (G2) + the driver setting (G3).
 
 G2: while armed, hpc_submit must refuse the non-UMRS lane BY NAME when the
-durable UMRS path is unreachable; unarmed keeps the legacy note+local lane.
+durable UMRS path is unreachable; unarmed returns the honest nothing-submitted
+error (2026-11-24, S-D37-1: the local-sbatch lane is gone, DEC-037).
 The arm rides session.metadata and is mirrored onto the process tool guards
 (the knowledge-write-gate facade pattern). G3: driver round-trips; the
 bridge refuses `autonomous` by name until U-03 (never faked).
@@ -35,19 +36,19 @@ def test_arm_refuses_the_non_umrs_lane(tmp_path, monkeypatch) -> None:
     assert "refused" in out
 
 
-def test_unarmed_keeps_the_legacy_local_lane(tmp_path, monkeypatch) -> None:
+def test_unarmed_runs_no_local_lane(tmp_path, monkeypatch) -> None:
+    """2026-11-24 (S-D37-1, DEC-037): this pinned the legacy local sbatch
+    lane; R4 never talks to a scheduler, so unarmed gets the honest error."""
     script = tmp_path / "job.sh"
     script.write_text("#!/bin/bash\necho hi\n")
     monkeypatch.setattr(tools_mod, "_off_cluster", lambda _t: None)
     monkeypatch.setattr(tools_mod, "_hpc_submit_via_umrs", lambda _p: None)
-    monkeypatch.setattr(
-        tools_mod.subprocess,
-        "run",
-        lambda *a, **kw: SimpleNamespace(stdout="submitted 42", stderr=""),
-    )
+    ran: list = []
+    monkeypatch.setattr(tools_mod.subprocess, "run", lambda *a, **kw: ran.append(a))
     out = tools_mod._hpc_submit(str(script))
-    assert "submitted 42" in out
+    assert "nothing was submitted" in out
     assert "workflow arm" not in out
+    assert ran == []
 
 
 def test_umrs_unreachable_note_becomes_refusal_only_when_armed(monkeypatch) -> None:

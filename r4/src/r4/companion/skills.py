@@ -13,7 +13,11 @@ Front-matter fields::
     allowed-tools   optional — space-separated tool names enabled while the
                     skill is active (r4 tool gating)
     metadata:
-      x-r4-keywords      comma-separated auto-activation keywords
+      x-r4-keywords      comma-separated auto-activation keywords (whole
+                         words, plural-tolerant; a keyword before a core tool
+                         verb such as ``python_exec`` does not count; a word in
+                         GENERIC_KEYWORDS needs a second keyword of the same
+                         skill and is also joined by ``_``)
       x-r4-dependencies  comma-separated skill names activated together
 
 Builtin skills ship in ``companion/builtin/<name>/SKILL.md`` and are loaded
@@ -29,7 +33,6 @@ from __future__ import annotations
 
 import importlib
 import logging
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -71,9 +74,14 @@ def _prompt_body(skill: "Skill") -> str:
     return body
 
 
-SKILLS_DIR = Path(
-    os.environ.get("R4_COMPANION_SKILLS_DIR") or os.path.expanduser("~/.config/r4/companion/skills")
-)
+def skills_dir() -> Path:
+    """The companion's user skill dir, read now: ``R4_COMPANION_SKILLS_DIR``,
+    else ``companion/skills`` under r4's config home (XDG_CONFIG_HOME aware;
+    it was fixed at import to ``~/.config/r4``)."""
+    from .config_paths import config_path
+
+    return config_path("R4_COMPANION_SKILLS_DIR", "companion", "skills")
+
 
 # Builtin skills directory (general Agent Skills format, one dir per skill).
 BUILTIN_SKILLS_DIR = Path(__file__).resolve().parent / "builtin"
@@ -168,16 +176,139 @@ class Skill:
 
 
 def _keyword_pattern(keyword: str) -> "re.Pattern[str]":
-    """Whole-word (plural-tolerant) matcher for one activation keyword."""
+    """Whole-word (plural-tolerant) matcher for one activation keyword.
+
+    Underscores (2026-11-23, review of the generic-word fix): a keyword
+    directly followed by a core tool verb (``_exec``, ``_read``, ``_write``,
+    ``_edit``) is part of a tool name, so ``python_exec`` holds no "python".
+    A word in :data:`GENERIC_KEYWORDS` is also joined by ``_`` on either side
+    (``fetch_isc_picks.py`` holds no "pick"). Any other keyword still matches
+    inside a snake_case name: ``residual_report.py`` holds "residual"."""
     cached = _KEYWORD_PATTERNS.get(keyword)
     if cached is None:
-        body = re.escape(keyword.lower())
-        cached = re.compile(rf"(?<![a-z0-9]){body}(?:e?s)?(?![a-z0-9])")
+        cached = re.compile(_keyword_regex(keyword.lower()))
         _KEYWORD_PATTERNS[keyword] = cached
     return cached
 
 
+def _keyword_regex(low: str) -> str:
+    word = "a-z0-9_" if low in GENERIC_KEYWORDS else "a-z0-9"
+    return rf"(?<![{word}]){re.escape(low)}(?:e?s)?(?![{word}])(?!_(?:exec|read|write|edit)\b)"
+
+
 _KEYWORD_PATTERNS: dict[str, "re.Pattern[str]"] = {}
+
+# Everyday words that cannot switch a skill on by themselves (2026-11-23,
+# tutorial final check on a 32k window): "Which models are available on the
+# platform?" turned on model_management and platform_ops, "check the
+# reference solution" turned on research, each adding 3-5 tool schemas. A
+# generic word still counts when a second keyword of the same skill matches
+# too ("list models in the registry"); any other keyword activates alone.
+# The rule covers every source: an author's keyword in this list needs a
+# partner, and the activation notice names both words.
+GENERIC_KEYWORDS: frozenset[str] = frozenset(
+    {
+        # model_management, platform_ops
+        "model", "models", "registry", "stage", "platform", "health", "ready",
+        "serve", "attempt", "job",
+        # research, project_setup, analysis
+        "reference", "review", "survey", "project", "init", "setup", "graph",
+        # code, data_management
+        "file", "create", "generate", "write the", "download", "index",
+        "document", "knowledge", "catalog", "embed",
+        # decisions
+        "decide", "decision", "is it", "should we", "which one", "route",
+        "gate", "judge", "probability",
+        # hpc, vision, teamup, workflow_ops
+        "node", "queue", "image", "team", "trigger", "execution",
+        # residual-report (tutorial project skill): "which model should I pick"
+        "pick", "picks",
+    }
+)  # fmt: skip
+
+
+def _keyword_stem(keyword: str) -> str:
+    low = keyword.lower()
+    return low[:-1] if low.endswith("s") else low
+
+
+def _matched_keywords(skill: Skill, text_lower: str) -> list[str]:
+    """``skill``'s keywords found in ``text_lower`` (whole words, one per stem)."""
+    found: dict[str, str] = {}
+    for kw in skill.keywords:
+        if kw and _keyword_pattern(kw).search(text_lower):
+            found.setdefault(_keyword_stem(kw), kw)
+    return list(found.values())
+
+
+def _activation_trigger(skill: Skill, text: str) -> str:
+    """Why ``text`` switches ``skill`` on, or ``""``: one specific keyword, or
+    two different generic ones (:data:`GENERIC_KEYWORDS`)."""
+    matched = _matched_keywords(skill, text.lower())
+    specific = next((kw for kw in matched if kw.lower() not in GENERIC_KEYWORDS), "")
+    if specific:
+        return f'keyword "{specific}"'
+    if len(matched) >= 2:
+        return f'keywords "{matched[0]}" + "{matched[1]}"'
+    return ""
+
+
+#: Leads the description of a user/project skill that replaces a builtin of
+#: the same name, so /skills (TUI, console, ACP) shows the replacement.
+REPLACES_BUILTIN_MARK = "[replaces builtin]"
+
+#: Session metadata key holding the skills the user turned off, so the
+#: turn-off survives a resume (hunt #29 re-review, 2026-11-23).
+USER_OFF_METADATA_KEY = "skills_user_off"
+
+_REPLACED_WARNED: set[tuple[str, str, str]] = set()
+
+
+#: Sources whose skills load from disk and may replace an earlier one of the
+#: same name (load order: builtin, then user, then project).
+_REPLACING_SOURCES = frozenset({"user", "project"})
+
+
+def replaces_mark(source: str) -> str:
+    """The description mark of a skill replacing one from ``source``."""
+    return f"[replaces {source}]"
+
+
+def _replaced_source(existing: "Skill", skill: "Skill") -> str:
+    """The source ``skill`` replaces (``builtin``, or ``user`` when a project
+    skill shadows a user one: hunt #31 re-review), or '' when none."""
+    if skill.source not in _REPLACING_SOURCES or existing.source == skill.source:
+        return ""
+    return existing.source
+
+
+def _mark_replaced(skill: "Skill", replaced: str) -> None:
+    """Mark ``skill`` as replacing the ``replaced`` skill of its name; log it once."""
+    mark = replaces_mark(replaced)
+    if not skill.description.startswith(mark):
+        skill.description = f"{mark} {skill.description}".rstrip()
+    key = (skill.name, skill.source, replaced)
+    if key in _REPLACED_WARNED:
+        return
+    _REPLACED_WARNED.add(key)
+    logger.warning(
+        "%s skill %r replaces the %s skill of the same name", skill.source, skill.name, replaced
+    )
+
+
+class ActivatedSkill(str):
+    """A newly activated skill's name, carrying why it turned on (``trigger``).
+
+    A ``str`` so every caller that compares or collects names is unchanged."""
+
+    trigger: str = ""
+
+    @classmethod
+    def of(cls, name: str, trigger: str) -> "ActivatedSkill":
+        item = cls(name)
+        item.trigger = trigger
+        return item
+
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -263,6 +394,10 @@ class SkillRegistry:
     def __init__(self) -> None:
         self._skills: dict[str, Skill] = {}
         self._active: set[str] = set()
+        # Skills the user turned off this session (hunt #29, 2026-11-23):
+        # keywords and dependencies never turn them back on; only an explicit
+        # activate() does.
+        self._user_off: set[str] = set()
         # Active skills whose body stays out of the prompt (H19): the session
         # sets it, e.g. platform skills while no platform is reachable.
         self._body_omitted: Callable[[Skill], str] | None = None
@@ -274,7 +409,17 @@ class SkillRegistry:
     # -- registration ---------------------------------------------------------
 
     def register(self, skill: Skill) -> None:
-        """Register a skill."""
+        """Register a skill.
+
+        A user or project skill named like a builtin replaces it, and so
+        does a project skill named like a user one (hunt #31, 2026-11-23):
+        said once in the log, and its description carries the mark
+        (:data:`REPLACES_BUILTIN_MARK`, ``[replaces user]``) so every
+        /skills listing shows it."""
+        existing = self._skills.get(skill.name)
+        replaced = _replaced_source(existing, skill) if existing is not None else ""
+        if replaced:
+            _mark_replaced(skill, replaced)
         self._skills[skill.name] = skill
 
     def get(self, name: str) -> Skill | None:
@@ -300,15 +445,33 @@ class SkillRegistry:
     # -- activation ---------------------------------------------------------
 
     def activate(self, name: str) -> bool:
-        """Manually activate a skill."""
+        """Manually activate a skill (this also lifts a user's turn-off)."""
         if name in self._skills:
             self._active.add(name)
+            self._user_off.discard(name)
             return True
         return False
 
-    def deactivate(self, name: str) -> None:
-        """Deactivate a skill."""
+    def deactivate(self, name: str, *, by_user: bool = True) -> None:
+        """Deactivate a skill.
+
+        ``by_user`` (the default: /skills off, /code off, the pane) keeps it
+        off until :meth:`activate`: keywords and dependencies skip it. A
+        harness drop (the terminal profile) passes ``by_user=False``."""
         self._active.discard(name)
+        if by_user:
+            self._user_off.add(name)
+
+    @property
+    def user_disabled(self) -> frozenset[str]:
+        """Skills the user turned off this session (auto-activation skips them)."""
+        return frozenset(self._user_off)
+
+    def restore_user_disabled(self, names: Collection[str]) -> None:
+        """Turn ``names`` off again as the user had (a resumed session:
+        the set is saved in the session metadata, :data:`USER_OFF_METADATA_KEY`)."""
+        for name in names:
+            self.deactivate(str(name))
 
     def apply_defaults(self, *, platform_live: bool = True) -> None:
         """Activate DEFAULT_ACTIVE_SKILLS (called once per new session).
@@ -329,29 +492,41 @@ class SkillRegistry:
         Dependencies are resolved recursively across all sources
         (builtin, user, project, mcp, nvidia). ``only`` limits which skills
         keywords may activate (the terminal profile, H2); None means all.
+
+        Each name is an :class:`ActivatedSkill` (a ``str``) whose ``trigger``
+        says why it turned on: ``keyword "residual"`` or ``needed by <skill>``
+        (re-verification 2026-11-23 #3: the console names the trigger).
+        A word in :data:`GENERIC_KEYWORDS` activates only together with a
+        second keyword of the same skill (``keywords "model" + "registry"``).
         """
         newly: list[str] = []
         for skill in self._skills.values():
-            if only is not None and skill.name not in only:
+            if not self._may_auto_activate(skill.name, only):
                 continue
-            if skill.name not in self._active and skill.matches(text):
-                newly.extend(self._activate_with_deps(skill))
+            trigger = "" if skill.name in self._active else _activation_trigger(skill, text)
+            if trigger:
+                newly.extend(self._activate_with_deps(skill, trigger))
         return newly
 
-    def _activate_with_deps(self, skill: Skill) -> list[str]:
+    def _may_auto_activate(self, name: str, only: Collection[str] | None) -> bool:
+        if name in self._user_off:
+            return False
+        return only is None or name in only
+
+    def _activate_with_deps(self, skill: Skill, trigger: str) -> list[str]:
         """Activate a skill and all its dependencies recursively.
 
-        Returns the list of newly activated skill names.
+        Returns the newly activated names, each carrying its trigger.
         """
         newly: list[str] = []
         if skill.name not in self._active:
             self._active.add(skill.name)
-            newly.append(skill.name)
+            newly.append(ActivatedSkill.of(skill.name, trigger))
         for dep_name in skill.dependencies:
             dep = self._skills.get(dep_name)
-            if not dep or dep_name in self._active:
+            if not dep or dep_name in self._active or dep_name in self._user_off:
                 continue
-            newly.extend(self._activate_with_deps(dep))
+            newly.extend(self._activate_with_deps(dep, f"needed by {skill.name}"))
         return newly
 
     # -- context assembly ---------------------------------------------------
@@ -493,10 +668,19 @@ class SkillRegistry:
     # primary location; the CLI ``r4 skill install`` directory is also scanned
     # so that NVIDIA Agent Skills (and any other skill installed via the CLI)
     # are visible to the companion session.
-    _USER_SKILL_DIRS: list[Path] = [
-        SKILLS_DIR,
-        Path.home() / ".config" / "r4" / "skills",
-    ]
+    # None resolves them under r4's config home at each scan
+    # (user_skill_roots); a list overrides them (tests).
+    _USER_SKILL_DIRS: list[Path] | None = None
+
+    @classmethod
+    def user_skill_roots(cls) -> list[Path]:
+        """The user skill dirs: the override, else the companion dir and the
+        ``r4 skill install`` dir under r4's config home, read now."""
+        if cls._USER_SKILL_DIRS is not None:
+            return list(cls._USER_SKILL_DIRS)
+        from .config_paths import config_path
+
+        return [skills_dir(), config_path(None, "skills")]
 
     @staticmethod
     def _project_skill_dirs() -> list[Path]:
@@ -506,10 +690,15 @@ class SkillRegistry:
             Path.cwd() / "skills",
         ]
 
-    def _user_skill_dirs(self, directory: Path | None = None) -> list[Path]:
+    def _user_skill_dirs(self, directory: Path | None = None) -> list[tuple[Path, str | None]]:
+        """``(root, source)`` pairs: user roots are ``user``, project roots
+        ``project`` (hunt #31: the ``parts[-2] == "skills"`` guess called
+        every ``companion/skills`` skill a project one). An explicit
+        ``directory`` keeps the guess (None)."""
         if directory is not None:
-            return [directory]
-        return list(self._USER_SKILL_DIRS) + list(self._project_skill_dirs())
+            return [(directory, None)]
+        roots: list[tuple[Path, str | None]] = [(d, "user") for d in self.user_skill_roots()]
+        return roots + [(d, "project") for d in self._project_skill_dirs()]
 
     def _register_parsed_skill(self, skill: Skill, entry: Path, source: str | None) -> None:
         if source is not None:
@@ -525,7 +714,9 @@ class SkillRegistry:
 
         count = 0
         for entry in sorted(directory.iterdir(), key=lambda p: p.name):
-            if not entry.is_dir():
+            # A hidden directory is an install in progress (github_skills
+            # stages ".<name>.partial-*" beside the skill), never a skill.
+            if entry.name.startswith(".") or not entry.is_dir():
                 continue
             key = str(entry.resolve())
             if key in seen:
@@ -553,15 +744,18 @@ class SkillRegistry:
         Each sub-directory holds a general-format ``SKILL.md``
         (front-matter + body; see module docstring).
 
-        Scans both user-level directories (~/.config/r4/companion/skills/
-        and ~/.config/r4/skills/) and project-scoped directories
+        Scans both user-level directories (companion/skills/ and skills/
+        under r4's config home) and project-scoped directories
         (./.r4/skills/ and ./skills/) so that skills committed to a
         project repo are auto-discovered.
 
         Returns number of skills loaded.
         """
         seen: set[str] = set()
-        return sum(self._load_skill_dir(d, seen) for d in self._user_skill_dirs(directory))
+        return sum(
+            self._load_skill_dir(root, seen, source)
+            for root, source in self._user_skill_dirs(directory)
+        )
 
     # -- SKILL.md parsing --------------------------------------------------------
 
@@ -584,8 +778,11 @@ class SkillRegistry:
         Legacy keys ``tools`` (inline list), ``keywords``/``tags`` and
         ``dependencies`` (inline lists) are still honored for older files.
         """
-        text = path.read_text(encoding="utf-8", errors="replace")
+        # utf-8-sig: a BOM (Windows editors) hid the front-matter fence and
+        # the skill was dropped without a word (hunt #32, 2026-11-23).
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
         if not text.startswith("---"):
+            logger.warning("skill %s has no front-matter (--- fence); not loaded", path)
             return None
 
         parts = text.split("---", 2)

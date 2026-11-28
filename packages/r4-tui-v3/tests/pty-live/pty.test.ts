@@ -14,6 +14,8 @@ import { describe, it, expect, beforeAll } from "bun:test";
 import { spawnTui, KEYS, type TuiProcess } from "./driver";
 
 const LIVE = process.env.R4_PTY_LIVE === "1";
+// The live backend is the developer's real r4 config: its own switch (2026-11-24).
+const REAL_CONFIG = process.env.R4_PTY_LIVE_REAL_CONFIG === "1";
 const suite = LIVE ? describe : describe.skip;
 
 /** T5 drives the real companion chain (teamup.create through the Python
@@ -54,7 +56,7 @@ async function boot(opts: { live: boolean }): Promise<TuiProcess> {
 
 suite("pty-live theme + focus (offline-safe)", () => {
   it("/theme opens with a single Enter; previews paint; Esc restores; focus returns", async () => {
-    const tui = await boot({ live: LIVE && process.env.R4_TUI_BACKEND !== "offline" });
+    const tui = await boot({ live: LIVE && REAL_CONFIG && process.env.R4_TUI_BACKEND !== "offline" });
     try {
       tui.send("/theme");
       // Wait until the palette filtered to the theme row — otherwise Enter
@@ -97,6 +99,7 @@ suite("pty-live skills overlay (needs live backend)", () => {
   beforeAll(() => {
     if (!LIVE) skipReason = "R4_PTY_LIVE=1 not set";
     if (process.env.R4_TUI_BACKEND === "offline") skipReason = "needs live backend (bridge + registry)";
+    if (!REAL_CONFIG) skipReason = "live leg needs R4_PTY_LIVE_REAL_CONFIG=1 (it uses your real r4 config)";
   });
 
   const titleCount = (text: string) => /skills \((\d+)\)/.exec(text)?.[1] ?? null;
@@ -142,7 +145,7 @@ suite("pty-live skills overlay (needs live backend)", () => {
 
 suite("pty-live F12 help overlay (L3 wave, offline-safe)", () => {
   it("F12 opens the canonical overlay; Esc closes; /help toggles same surface", async () => {
-    const tui = await boot({ live: LIVE && process.env.R4_TUI_BACKEND !== "offline" });
+    const tui = await boot({ live: LIVE && REAL_CONFIG && process.env.R4_TUI_BACKEND !== "offline" });
     try {
       tui.send("\x1b[24~"); // F12 (CSI 24~ encoding — no sendRaw in driver)
       const openFrame = await tui.waitFor("help — F12 opens it", 8_000);
@@ -188,7 +191,7 @@ suite("pty-live F12 help overlay (L3 wave, offline-safe)", () => {
   }, 60_000);
 
   it("/workflows alias opens the unified Work pane (section header semantics kept)", async () => {
-    const tui = await boot({ live: LIVE && process.env.R4_TUI_BACKEND !== "offline" });
+    const tui = await boot({ live: LIVE && REAL_CONFIG && process.env.R4_TUI_BACKEND !== "offline" });
     try {
       tui.send("/work");
       await tui.pump(400);
@@ -217,7 +220,7 @@ suite("pty-live F12 help overlay (L3 wave, offline-safe)", () => {
 
 suite("pty-live T5 teams section (2026-09-19; friendly frame only)", () => {
   it("/team aliases reach the same Work pane; teams section hidden-until-real", async () => {
-    const tui = await boot({ live: LIVE && process.env.R4_TUI_BACKEND !== "offline" });
+    const tui = await boot({ live: LIVE && REAL_CONFIG && process.env.R4_TUI_BACKEND !== "offline" });
     try {
       // base: the Work pane should surface the unified sections row grammar
       tui.send("/team");
@@ -258,7 +261,7 @@ suite("pty-live T5 teams section (2026-09-19; friendly frame only)", () => {
 
 suite("pty-live T5 /teamup create→real session tick (2026-09-19)", () => {
   realChain("typing /teamup create probe-x [roles=pm] surfaces the new session row via the real chain", async () => {
-    const tui = await boot({ live: LIVE && process.env.R4_TUI_BACKEND !== "offline" });
+    const tui = await boot({ live: LIVE && REAL_CONFIG && process.env.R4_TUI_BACKEND !== "offline" });
     try {
       tui.send("/teamup create probe-x roles=pm");
       await tui.pump(600);
@@ -290,7 +293,7 @@ suite("pty-live T5 /teamup create→real session tick (2026-09-19)", () => {
 
 suite("pty-live T5 endpoints section (2026-09-19)", () => {
   it("bare /endpoint opens the work pane; endpoints section exists; overlay reachable-or-hidden", async () => {
-    const tui = await boot({ live: LIVE && process.env.R4_TUI_BACKEND !== "offline" });
+    const tui = await boot({ live: LIVE && REAL_CONFIG && process.env.R4_TUI_BACKEND !== "offline" });
     try {
       tui.send("/endpoint");
       await tui.pump(400);
@@ -345,7 +348,7 @@ suite("pty-live T5 endpoints section (2026-09-19)", () => {
   }, 90_000);
 
   it("Enter on an agents row opens the agent overlay (cursor navigation, never positional)", async () => {
-    const tui = await boot({ live: LIVE && process.env.R4_TUI_BACKEND !== "offline" });
+    const tui = await boot({ live: LIVE && REAL_CONFIG && process.env.R4_TUI_BACKEND !== "offline" });
     try {
       tui.send("/work");
       await tui.pump(400);

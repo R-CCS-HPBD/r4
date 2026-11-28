@@ -1,0 +1,13 @@
+ NEEDS YOU (3)
+   ? train retry on m2?              20s
+   ? train keep the checkpoint?      15s
+   ? bash rm -rf build Run this comm… 8s
+ DONE (4)
+   ▶ wf retrain ✗ 1/3 failed:… ?2  2m50s
+     ✓ fetch                         12s
+     ? train failed: OOM on nod… ? 2m38s
+     ■ report stopped
+   ▶ wf fit ✓ 3/3 (+3)               10m
+   ▶ wf sweep ■ 0/1 stopped: gone from…
+     ■ shard stopped
+   ↻ loop tune-lr ✓ 6/6 done (+6)     1h

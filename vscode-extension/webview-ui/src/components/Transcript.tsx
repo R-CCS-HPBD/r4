@@ -1,7 +1,8 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { thinkingText, useApp, type SessionEdit, type ThinkingTrace, type ToolCallCard as ToolCallCardModel } from '@/state/store';
 import { acceptEdit, openFile, rejectEdit, requestToolResult, reviewEdit } from '@/lib/actions';
 import { MGMT_VERB_PREFIX } from '@/lib/mgmt-slash';
+import { toolGroupBadge, toolGroupCounts, toolStatusBadge, type ToolCardStatus } from '@/lib/tool-status';
 import MessageBubble from './MessageBubble';
 import { isFinalAnswer, turnOfEntry } from '@/lib/turn-of-entry';
 import type { TranscriptEntry } from '@/state/store';
@@ -59,7 +60,7 @@ function ThinkingIndicator() {
 interface ToolCallCardProps {
   id: string;
   name: string;
-  status: 'pending' | 'completed' | 'error';
+  status: ToolCardStatus;
   arguments?: Record<string, unknown>;
   argsSummary?: string;
   resultPreview?: string;
@@ -89,6 +90,57 @@ function extractFilePaths(args?: Record<string, unknown>): string[] {
   return found.slice(0, 4);
 }
 
+/** The card's body: the whole text when open or short, else its first 300 chars. */
+function shownToolBody(body: string | undefined, expanded: boolean, expandable: boolean): string | null {
+  if (!body) return null;
+  return expanded || !expandable ? body : `${body.slice(0, 300)}…`;
+}
+
+/** A card's open/closed state; a bounded card's first open fetches the full result. */
+function useToolCardExpand(
+  id: string,
+  resultPreview: string | undefined,
+  truncated: boolean | undefined,
+  fullResult: string | undefined,
+  sessionId: string | undefined,
+) {
+  const [expanded, setExpanded] = useState(false);
+  const fetchSession = truncated && !fullResult ? sessionId : undefined;
+  const expandable = truncated || (resultPreview?.length ?? 0) > 300;
+  const handleToggle = () => {
+    setExpanded((v) => {
+      if (!v && fetchSession) requestToolResult(fetchSession, id);
+      return !v;
+    });
+  };
+  return { expanded, expandable, handleToggle, shown: shownToolBody(fullResult ?? resultPreview, expanded, expandable) };
+}
+
+function ToolCardToggle({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className="r4-btn r4-btn-icon r4-toolcard-toggle"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      title={expanded ? 'Collapse' : 'Expand'}
+    >
+      {expanded ? '▴' : '▾'}
+    </button>
+  );
+}
+
+function ToolCardResult({ shown, expandable, expanded }: { shown: string; expandable: boolean; expanded: boolean }) {
+  return (
+    <pre
+      className={`r4-toolcard-result${expandable ? ' r4-toolcard-result--expandable' : ''}`}
+      style={expanded ? { maxHeight: 'none' } : undefined}
+    >
+      {shown}
+    </pre>
+  );
+}
+
 function ToolCallCard({
   id,
   name,
@@ -101,72 +153,48 @@ function ToolCallCard({
   fullResult,
   sessionId,
 }: ToolCallCardProps) {
-  const [expanded, setExpanded] = useState(false);
-  const filePaths = extractFilePaths(args);
-  const statusLabel = status === 'pending' ? 'Running…' : status === 'error' ? 'Failed' : 'Done';
-  const badgeClass =
-    status === 'pending'
-      ? 'r4-toolcard-badge r4-badge-warn'
-      : status === 'error'
-        ? 'r4-toolcard-badge r4-badge-error'
-        : 'r4-toolcard-badge r4-badge-ok';
-
-  const body = fullResult ?? resultPreview;
-  const expandable = truncated || Boolean(resultPreview && resultPreview.length > 300);
-  const handleToggle = () => {
-    setExpanded((v) => {
-      const next = !v;
-      // First open of a bounded card: fetch the full result from the journal.
-      if (next && truncated && !fullResult && sessionId) {
-        requestToolResult(sessionId, id);
-      }
-      return next;
-    });
-  };
-  const shown = body
-    ? expanded || !expandable
-      ? body
-      : `${body.slice(0, 300)}…`
-    : null;
+  const { expanded, expandable, handleToggle, shown } = useToolCardExpand(id, resultPreview, truncated, fullResult, sessionId);
 
   return (
     <div className={`r4-toolcard r4-anim-enter${status === 'pending' ? ' r4-toolcard--verifying' : ''}`}>
-      <div className={`r4-toolcard-header${status === 'pending' ? ' r4-verifying-ring' : ''}`}>
-        <code className="r4-toolcard-name">{name}</code>
-        <span className={badgeClass}>{statusLabel}</span>
-        {argsSummary && <span className="r4-toolcard-summary" title={argsSummary}>{argsSummary}</span>}
-        {filePaths.map((path) => (
-          <button
-            key={path}
-            type="button"
-            className="r4-filechip"
-            title={`Open ${path}`}
-            onClick={() => openFile(path)}
-          >
-            📄 {path.split('/').pop()}
-          </button>
-        ))}
-        {durationMs != null && <span className="r4-toolcard-duration">{durationMs}ms</span>}
-        {expandable && (
-          <button
-            type="button"
-            className="r4-btn r4-btn-icon r4-toolcard-toggle"
-            aria-expanded={expanded}
-            onClick={handleToggle}
-            title={expanded ? 'Collapse' : 'Expand'}
-          >
-            {expanded ? '▴' : '▾'}
-          </button>
-        )}
-      </div>
-      {shown && (
-        <pre
-          className={`r4-toolcard-result${expandable ? ' r4-toolcard-result--expandable' : ''}`}
-          style={expanded ? { maxHeight: 'none' } : undefined}
+      <ToolCardHeader name={name} status={status} args={args} argsSummary={argsSummary} durationMs={durationMs}>
+        {expandable && <ToolCardToggle expanded={expanded} onToggle={handleToggle} />}
+      </ToolCardHeader>
+      {shown && <ToolCardResult shown={shown} expandable={expandable} expanded={expanded} />}
+    </div>
+  );
+}
+
+function ToolCardHeader({
+  name,
+  status,
+  args,
+  argsSummary,
+  durationMs,
+  children,
+}: Pick<ToolCallCardProps, 'name' | 'status' | 'argsSummary' | 'durationMs'> & {
+  args?: Record<string, unknown>;
+  children?: ReactNode;
+}) {
+  const { label: statusLabel, className: badgeClass } = toolStatusBadge(status);
+  return (
+    <div className={`r4-toolcard-header${status === 'pending' ? ' r4-verifying-ring' : ''}`}>
+      <code className="r4-toolcard-name">{name}</code>
+      <span className={badgeClass}>{statusLabel}</span>
+      {argsSummary && <span className="r4-toolcard-summary" title={argsSummary}>{argsSummary}</span>}
+      {extractFilePaths(args).map((path) => (
+        <button
+          key={path}
+          type="button"
+          className="r4-filechip"
+          title={`Open ${path}`}
+          onClick={() => openFile(path)}
         >
-          {shown}
-        </pre>
-      )}
+          📄 {path.split('/').pop()}
+        </button>
+      ))}
+      {durationMs != null && <span className="r4-toolcard-duration">{durationMs}ms</span>}
+      {children}
     </div>
   );
 }
@@ -232,13 +260,10 @@ function UsageFooter({ prompt, completion, total }: UsageFooterProps) {
 /** Collapsed summary for ≥2 consecutive tool calls (S4 quiet-by-default). */
 const ToolCallGroup = memo(function ToolCallGroup({ calls, sessionId }: { calls: ToolCallCardModel[]; sessionId?: string }) {
   const [expanded, setExpanded] = useState(false);
-  const done = calls.filter((c) => c.status === 'completed').length;
-  const failed = calls.filter((c) => c.status === 'error').length;
-  const pending = calls.length - done - failed;
+  const { done, failed, stopped, pending } = toolGroupCounts(calls.map((c) => c.status));
   const totalMs = calls.reduce((sum, c) => sum + (c.durationMs ?? 0), 0);
-  const status =
-    pending > 0 ? 'r4-badge-warn' : failed > 0 ? 'r4-badge-error' : 'r4-badge-ok';
-  const title = `${calls.length} tool calls · done ${done} · failed ${failed} · pending ${pending}`;
+  const status = toolGroupBadge({ failed, stopped, pending });
+  const title = `${calls.length} tool calls · done ${done} · failed ${failed} · stopped ${stopped} · pending ${pending}`;
   return (
     <div className="r4-toolgroup r4-anim-enter" data-testid="tool-call-group">
       <button
@@ -254,6 +279,7 @@ const ToolCallGroup = memo(function ToolCallGroup({ calls, sessionId }: { calls:
         </span>
         {pending > 0 && <span className="r4-toolgroup-meta">{pending} running</span>}
         {failed > 0 && <span className="r4-toolgroup-meta r4-event-error">{failed} failed</span>}
+        {stopped > 0 && <span className="r4-toolgroup-meta">{stopped} stopped</span>}
       </button>
       {expanded && (
         <div className="r4-toolgroup-body">

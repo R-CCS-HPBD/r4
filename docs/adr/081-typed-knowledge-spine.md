@@ -1,6 +1,6 @@
 # ADR-081: Typed knowledge spine — classes beside the facet, a term registry with closure, validation in the store, claims with currency
 
-**Status:** Proposed (2026-10-03)
+**Status:** Accepted (2026-11-24, maintainer delegation; see decisions-2026-11-24.md) for D-1…D-6 and D-9; D-7 (claims) and D-8 (OBO subset import) accepted and scheduled for a later wave. Was: Proposed (2026-10-03)
 **Date:** 2026-10-03
 **Relates to:** ADR-049 (amended: its bounded inference legs move onto the write path), ADR-063 (kept: Postgres relational tables, no graph DB), ADR-031 (plane ownership, unchanged), ADR-050 (visibility), ADR-080 (access guard), ADR-015 / ADR-040 (egress, unchanged: D-8), ADR-082…085 (the rest of this set), gap rows **D-60** (new: typed multimodal knowledge spine), D-41, D-38, D-35, D-39
 
@@ -84,7 +84,7 @@ transitive imports included.
 **D-3 — Four layers, no reasoner.** L0 `std@1`: standard IRIs only where
 verified (PROV-O, SOSA/SSN, Web Annotation, schema.org, ML-Schema, DCTERMS,
 SKOS, OWL, BFO part-of, QUDT units, NCBITaxon). L1 `r4-core@2` under
-`tag:r-ccs.riken.jp,2026:r4/core#` (RFC 4151; about 60 classes: assets,
+`https://github.com/R-CCS-HPBD/r4/ns/core#` (*amended 2026-11-27, see the note at the end; was a `tag:` IRI under a site domain*; about 60 classes: assets,
 documents, runs, observations, annotations, claims, sensors). L2 project
 profiles (e.g. `proj-a@0.1`, `proj-b@0.1`, `proj-c@0.1`) import r4-core and mint only
 under their own `iri_base`; a profile carries required attributes, path
@@ -269,3 +269,18 @@ leg-2 residency for bound projects' KG rows.
 - **Deployment:** on rccs, 0120 needs `pg_trgm` from the privileged Ansible layer (ADR-093 MD-4).
 
 *(2026-11-06: partner-demo specifics replaced with neutral wording; the originals are kept in the private r4-private-demo repository (repo-rename plan P5b-3).)*
+
+## Acceptance note (2026-11-24)
+
+Accepted (KN-2). Namespace: the core namespace is a non-resolvable `tag:` identifier that nothing fetches (no hosted dependency); L2 profiles mint under an `iri_base` from the site file or project profile, so a self-hosted institution uses its own authority. `r4-core@2` and `std@1` ship as UMRS package data, so stand-alone and air-gapped installs get them on first migration. Default graphs stay in warn mode. W2 splits into W2a (terms, closure, typed columns, `TypingContext` warn mode, CI insert fence; slice KN-S7) and W2b (registration route/CLI, enforce binding; KN-S8). Provisional migration numbers become "next free at write time". Residency of KG rows for bound projects is D-17's knowledge-plane leg, not decided here.
+
+## Rollout-status (2026-11-27) — W2a (KN-S7) built, not yet merged
+
+- **What is built** (UMRS branch `kn-s7`):
+  - three migrations: the term registry (`knowledge_terms`, closure, `knowledge_ontology_terms`, graph `ontology_mode` default `warn`, `graph_version`, vocab gaps, write batches with `origin_actor` user|agent|system); the typed columns on nodes and edges; and a seed generated from the package data (`python -m umrs.knowledge.ontologies`), so a stand-alone install has `std@1` (37 terms) and `r4-core@2` (126 admitted) after its first migration, with no fetch;
+  - the D-4 rules in `knowledge/node_typing.py` and `knowledge/edge_typing.py` (not `typing.py`, which shadows the standard library), the closure in `term_closure.py`, the registry read in `term_registry.py`, and `KnowledgeStore.upsert_typed` (one transaction per batch; an enforce graph refuses the whole batch);
+  - the CI insert fence (`tests/test_kg_insert_fence.py`).
+- **Writers:** typed writes are opt-in. `rag_upload_mint` and `legacy_corpus_canonize` write `r4:Document` / `r4:TextChunk` / `r4:partOf`; the other writers (`knowledge_adapters`, `finding_ingest`, `bundle_import`, `pg_graph_sink`) stay untyped until a follow-up moves them (KN-S10 passes `origin_actor` from the job spec).
+- **Still open:** D-6 upsert guard and alias resolution, D-7 claims, `search_tsv` and the trigram indexes; W2b registration route, CLI and enforce binding (KN-S8).
+
+**Amendment 2026-11-27 (D-3 namespace; maintainer delegation of 2026-11-24, decision recorded in decisions-2026-11-24 §2.2).** The core namespace is `https://github.com/R-CCS-HPBD/r4/ns/core#`, the project's public namespace, instead of `tag:r-ccs.riken.jp,2026:r4/core#`. Reason: the product is a hosted service *and* self-hostable (decisions-2026-11-24 §1); a core identifier that names one deployment site breaks that frame and the fleet-literal ratchet (`tests/test_no_fleet_literals.py`). The IRI stays non-resolvable in practice (nothing fetches it, no hosted dependency); L2 profiles still mint under their own `iri_base`. Nothing was deployed with the old namespace (KN-S7 lands with this change), so no stored row moves; a later move to w3id stays a CURIE metadata update. Seed migration `0148_knowledge_terms_seed.sql` is generated from `r4-core-2.yaml`.

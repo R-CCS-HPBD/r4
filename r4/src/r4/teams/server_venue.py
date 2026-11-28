@@ -31,6 +31,9 @@ from .durable_records import UmrsPlanRecords
 REFUSAL_CODE = "plan_iteration_needs_server_venue"
 GATE_LOOP_PREFIX = "plan-run:"
 _RUNNING = "running"
+# Venue session states that never come back; ``host_lost``: the worker's
+# host went down (UMRS hosts janitor, ADR-098 D-4).
+_VENUE_ENDED = ("failed", "stopped", "host_lost")
 
 
 class ServerVenueRefused(R4Error):
@@ -182,7 +185,7 @@ def _reported(last: dict[str, Any]) -> dict[str, Any]:
 
 def _worker_ended(venue: dict[str, Any], last: dict[str, Any]) -> dict[str, Any] | None:
     """A failed run when the worker's session ended with no attempt running."""
-    if venue.get("state") not in ("failed", "stopped") or last.get("status") == _RUNNING:
+    if venue.get("state") not in _VENUE_ENDED or last.get("status") == _RUNNING:
         return None
     runtime = venue.get("runtime") or {}
     why = venue.get("reason") or runtime.get("detail") or venue["state"]

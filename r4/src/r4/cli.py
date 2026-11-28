@@ -164,7 +164,9 @@ _PRE_REGISTER_MODULES = (
     "schedule",
     "search",
     "search_server",
+    "web",
     "worktree",
+    "worker",
     "sessions",
     "skill",
     "source",
@@ -222,6 +224,7 @@ _PRE_REGISTER_COMMANDS = (
     "schedule",
     "search",
     "search-server",
+    "web",
     "skill",
     "vision",
     "admin",
@@ -234,6 +237,7 @@ _PRE_REGISTER_COMMANDS = (
     "source",
     "knowledge",
     "sweep",
+    "worker",
     "course",
     "data",
     "dashboard",
@@ -280,7 +284,9 @@ _DISPATCH_MODULES = (
     "run",
     "search",
     "search_server",
+    "web",
     "worktree",
+    "worker",
     "sessions",
     "source",
     "sweep",
@@ -1081,6 +1087,7 @@ def _launch_tui(args) -> None:
         secure=getattr(args, "secure", False),
         fs_root=getattr(args, "fs_root", None),
         allow_all_tools=getattr(args, "allow_all_tools", False),
+        mode=getattr(args, "mode", None),
     )
 
 

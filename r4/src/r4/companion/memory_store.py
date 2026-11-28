@@ -9,7 +9,7 @@ Two scopes, both on the user's machine and never on a server:
   ``project_id``; without a project it is the repository the workspace
   belongs to, so a worktree shares its repository's memory.
 
-``<root>`` is ``R4_MEMORY_DIR``, else ``~/.config/r4/memory``, read at each
+``<root>`` is ``R4_MEMORY_DIR``, else ``memory`` under r4's config home, read at each
 call (tests and scratch homes never touch the real one).
 
 Each fact is ``<name>.md`` with a small front matter (name, type,
@@ -82,8 +82,9 @@ class MemoryConflict(MemoryStoreError):
 
 def memory_root() -> Path:
     """The memory directory, read now: ``R4_MEMORY_DIR`` else the config home."""
-    raw = os.environ.get("R4_MEMORY_DIR", "").strip()
-    return Path(raw).expanduser() if raw else Path.home() / ".config" / "r4" / "memory"
+    from .config_paths import config_path
+
+    return config_path("R4_MEMORY_DIR", "memory")
 
 
 def index_char_cap() -> int:
@@ -491,9 +492,9 @@ def store_for(
 
 def legacy_memory_file() -> Path:
     """The pre-ADR-111 single file (``R4_COMPANION_MEMORY_DIR``)."""
-    raw = os.environ.get("R4_COMPANION_MEMORY_DIR", "").strip()
-    folder = Path(raw).expanduser() if raw else Path.home() / ".config" / "r4" / "companion"
-    return folder / "memory.json"
+    from .config_paths import config_path
+
+    return config_path("R4_COMPANION_MEMORY_DIR", "companion") / "memory.json"
 
 
 def import_legacy_memory(store: MemoryStore, legacy: Path | None = None) -> int:

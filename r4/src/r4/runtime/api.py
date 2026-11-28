@@ -113,6 +113,11 @@ class LoopSpec:
     # (UMRS plan_default_model) and in-process agent iterations. "" = the
     # client's config.model (runtime/loop_model.py; 2026-11-03).
     model: str = ""
+    # ADR-108 D-7 (S-W4a): the loop's start-time grants, written into its
+    # scope token (``ingest``, ``upload``, ``web``, ``workflow:<name>``).
+    # None = not declared: the loop inherits the level it starts in, or gets
+    # none. Only a loop started with a platform holds a token at all.
+    grants: Optional[tuple[str, ...]] = None
 
     def __post_init__(self) -> None:
         # Normalize session linkage: empty/None → "" (never None downstream).

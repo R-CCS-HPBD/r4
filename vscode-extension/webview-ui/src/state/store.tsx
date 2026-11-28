@@ -261,7 +261,7 @@ export interface ToolCallCard {
   fullResult?: string;
   id: string;
   name: string;
-  status: 'pending' | 'completed' | 'error';
+  status: 'pending' | 'completed' | 'error' | 'cancelled';
   arguments?: Record<string, unknown>;
   /** Sanitized one-line args summary (canonical T1 emission). */
   argsSummary?: string;

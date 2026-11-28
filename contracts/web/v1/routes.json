@@ -1,0 +1,86 @@
+{
+  "$comment": "The browser route contract of the R4 console (UI plan UI-D5, lanes UX-W1/UX-W3/UX-V2; 2026-11-27). Read by packages/r4-console-ui/tests/transport/contract.test.ts and r4/tests/test_web_route_contract.py. README.md beside this file explains each field.",
+  "version": 1,
+  "base": "/gw/companion",
+  "hosted_prefix": "/umrs/companion",
+  "events": {
+    "route": "session.events",
+    "id": "<epoch>:<seq>",
+    "bare_seq": "the current epoch",
+    "resume_header": "Last-Event-ID",
+    "resume_query": "last_event_id",
+    "op_event": "message",
+    "reset_event": "reset",
+    "end_event": "end",
+    "retry_ms": 3000,
+    "heartbeat_s": 15
+  },
+  "routes": [
+    {"name": "sessions.list", "method": "GET", "path": "/sessions", "hosted": "served", "local": "served"},
+    {"name": "sessions.create", "method": "POST", "path": "/sessions", "hosted": "served", "local": "served"},
+    {"name": "session.row", "method": "GET", "path": "/sessions/{sid}", "hosted": "served", "local": "served"},
+    {"name": "session.close", "method": "DELETE", "path": "/sessions/{sid}", "hosted": "served", "local": "served"},
+    {"name": "session.events", "method": "GET", "path": "/sessions/{sid}/events", "hosted": "served", "local": "served"},
+    {"name": "session.queue", "method": "POST", "path": "/sessions/{sid}/queue", "hosted": "served", "local": "served"},
+    {"name": "approval.decision", "method": "POST", "path": "/sessions/{sid}/approvals/{aid}/decision", "hosted": "served", "local": "served"},
+    {"name": "question.answer", "method": "POST", "path": "/sessions/{sid}/questions/{qid}/answer", "hosted": "served", "local": "served"},
+    {"name": "venue.start", "method": "POST", "path": "/sessions/{sid}/venue/start", "hosted": "served", "local": "served"},
+    {"name": "venue.stop", "method": "POST", "path": "/sessions/{sid}/venue/stop", "hosted": "served", "local": "served"},
+    {"name": "task.verb", "method": "POST", "path": "/sessions/{sid}/tasks/{tid}/{verb}", "hosted": "planned", "local": "planned"}
+  ],
+  "commands": [
+    {
+      "command": {"kind": "turn.send", "sid": "s1", "text": "hello"},
+      "route": "session.queue", "url": "/sessions/s1/queue",
+      "body": {"action": "append", "content": "hello"}
+    },
+    {
+      "command": {"kind": "turn.stop", "sid": "s1"},
+      "route": "venue.stop", "url": "/sessions/s1/venue/stop", "body": {}
+    },
+    {
+      "command": {"kind": "venue.start", "sid": "s1"},
+      "route": "venue.start", "url": "/sessions/s1/venue/start", "body": {}
+    },
+    {
+      "command": {"kind": "ask.answer", "sid": "s1", "askId": "approval:a7", "askKind": "approval", "optionId": "always"},
+      "route": "approval.decision", "url": "/sessions/s1/approvals/a7/decision",
+      "body": {"decision": "always"}
+    },
+    {
+      "command": {"kind": "ask.reject", "sid": "s1", "askId": "approval:a7", "askKind": "approval"},
+      "route": "approval.decision", "url": "/sessions/s1/approvals/a7/decision",
+      "body": {"decision": "reject"}
+    },
+    {
+      "command": {"kind": "ask.answer", "sid": "s1", "askId": "question:q2", "askKind": "question", "optionId": "yes"},
+      "route": "question.answer", "url": "/sessions/s1/questions/q2/answer",
+      "body": {"answer": "yes"}
+    },
+    {
+      "command": {"kind": "ask.answer", "sid": "s1", "askId": "question:q2", "askKind": "question", "note": "the second one"},
+      "route": "question.answer", "url": "/sessions/s1/questions/q2/answer",
+      "body": {"answer": "the second one"}
+    },
+    {
+      "command": {"kind": "ask.reject", "sid": "s1", "askId": "question:q2", "askKind": "question"},
+      "route": "question.answer", "url": "/sessions/s1/questions/q2/answer",
+      "body": {"answer": null}
+    },
+    {
+      "command": {"kind": "task.verb", "sid": "s1", "taskId": "t1", "verb": "pause"},
+      "route": "task.verb", "url": "/sessions/s1/tasks/t1/pause", "body": {}
+    },
+    {
+      "command": {"kind": "session.create", "project": "p1", "title": "Notes"},
+      "route": "sessions.create", "url": "/sessions",
+      "body": {"name": "Notes", "project": "p1"}
+    }
+  ],
+  "unserved": [
+    {"kind": "turn.send", "sid": "s1", "text": "go", "taskId": "t1"},
+    {"kind": "ask.answer", "sid": "s1", "askId": "plan:g1", "askKind": "plan", "optionId": "approve"},
+    {"kind": "ask.reject", "sid": "s1", "askId": "plan:g1", "askKind": "plan"},
+    {"kind": "ask.answer", "sid": "s1", "askId": "approval:a7", "askKind": "approval", "note": "only a note"}
+  ]
+}

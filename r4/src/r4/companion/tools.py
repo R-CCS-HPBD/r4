@@ -41,6 +41,13 @@ from .mcp_first_class import build_first_class_mcp_tools
 from .passage_tool import build_open_passage_tool
 from .plan_commit_tools import build_plan_commit_tools
 from .project_tools import build_project_tools
+from .read_shaping_tools import (
+    SHAPING_PROPERTIES,
+    build_read_shaping_tools,
+    shaped_job_list,
+    shaping_query,
+    wants_shaping,
+)
 from .research_loop_tools import build_research_loop_tools
 from .sandbox import SandboxError, wrap_spawn
 from .shell_detach import detach_enabled as _shell_detach_enabled
@@ -55,6 +62,7 @@ from .team_plan_tools import build_team_plan_tools
 from .team_plan_tools import executor_of as team_plan_executor_of
 from .test_fix_loop import render_report as _tfr_render_report
 from .test_fix_loop import run_test_fix_loop as _tfr_run
+from .tool_args import ToolArgumentError, parse_bool, parse_int, parse_optional_int
 from .tool_evidence import label_passages, passage_from_rag_source
 from .tool_python import tool_python
 from .workflow_tools import build_workflow_tools
@@ -892,7 +900,8 @@ def _file_edit(
     """
     try:
         p = _ws_resolve(path, write=True)
-    except WorkspaceEscape as e:
+        expected_count = parse_optional_int(expected_count, "expected_count")
+    except (WorkspaceEscape, ToolArgumentError) as e:
         return f"Error: {e}"
     if not p.exists():
         return f"Error: file not found: {path}"
@@ -990,7 +999,10 @@ def _grep_search(
     """
     try:
         root = _ws_resolve(path, write=False)
-    except WorkspaceEscape as e:
+        regex = parse_bool(regex, "regex")
+        case_insensitive = parse_bool(case_insensitive, "case_insensitive")
+        max_results = parse_int(max_results, "max_results")
+    except (WorkspaceEscape, ToolArgumentError) as e:
         return f"Error: {e}"
     if not root.exists():
         return f"Error: path not found: {path}"
@@ -1020,7 +1032,10 @@ def _grep_with_rg(
         cmd.append("--fixed-strings")
     if case_insensitive:
         cmd.append("-i")
-    cmd.extend(["--max-count", str(max_results), pattern, str(root)])
+    # The pattern goes after -e and the path after --: model text in a
+    # positional slot is read as an rg flag (--pre=sh ran a shell on every
+    # file; "-v" inverted the search) — 2026-11-23 hunt.
+    cmd.extend(["--max-count", str(max_results), "-e", pattern, "--", str(root)])
     try:
         result = subprocess.run(
             cmd, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL
@@ -1091,6 +1106,10 @@ def _append_python_grep_matches(
 
 def _glob_search(pattern: str, path: str = ".", max_results: int = 200) -> str:
     """List files matching a glob pattern (e.g. ``**/*.py``)."""
+    try:
+        max_results = parse_int(max_results, "max_results")
+    except ToolArgumentError as e:
+        return f"Error: {e}"
     root = _glob_root(pattern, path)
     if isinstance(root, str):
         return root
@@ -1302,26 +1321,26 @@ def _hpc_submit(script_path: str, dry_run: bool = False) -> str:
         return f"[DRY RUN] Would submit: {script_path}\n" + p.read_text()[:2000]
     # ROADMAP 3.3 (D-37 scheduler leg): the durable UMRS path — the client
     # hands the script to the server; the server owns sbatch via SSH.
+    # DEC-037 / ADR-062 amendment 2 (2026-11-24): R4 never talks to a
+    # scheduler, so there is no local-sbatch fallback (S-D37-1).
     durable = _hpc_submit_via_umrs(str(p))
     if durable is not None:
         return durable
-    armed_refusal = _workflow_armed_refusal("hpc_submit")
-    if armed_refusal is not None:
-        return armed_refusal
-    # Fallback: local sbatch (legacy in-venue lane; the durable path is the design's).
-    try:
-        result = subprocess.run(
-            ["sbatch", str(p)],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            stdin=subprocess.DEVNULL,
-        )
-        return result.stdout + result.stderr
-    except FileNotFoundError:
-        return "Error: sbatch not found — are you on an HPC login node?"
-    except Exception as e:
-        return f"Error submitting job: {e}"
+    return _workflow_armed_refusal("hpc_submit") or _HPC_NOTHING_SUBMITTED
+
+
+# DEC-037 (2026-11-24): the one answer when the durable path is unavailable.
+# It names both deploy modes: the hosted service and the user's own UMRS
+# (P1 stand-alone, P2 stand-alone with their own Slurm cluster as a site).
+_HPC_NOTHING_SUBMITTED_HINT = (
+    "nothing was submitted. R4 never submits to a scheduler itself (D-37): "
+    "jobs go through UMRS, either the hosted service or your own UMRS "
+    "(stand-alone P1, or P2 with your cluster as a site). Retry once that "
+    "UMRS gateway is reachable."
+)
+_HPC_NOTHING_SUBMITTED = (
+    "Error: the durable UMRS path is unavailable; " + _HPC_NOTHING_SUBMITTED_HINT
+)
 
 
 _HPC_ACCESS_CODE = re.compile(r"hpcaccess\.[a-z_]+")
@@ -1368,16 +1387,11 @@ def _hpc_submit_via_umrs(script_path: str) -> str | None:
             return refusal
         # UMRS unreachable: armed sessions get None (the caller refuses by
         # name). Unarmed sessions get the honest error — nothing submitted
-        # anywhere (the earlier note claimed a local-sbatch fallback; the
-        # caller returned the note as-is, so sbatch never ran and nothing
-        # was submitted — C-2(vi) 2026-10-19, D-37).
+        # anywhere (C-2(vi) 2026-10-19; since DEC-037 2026-11-24 there is no
+        # local-sbatch lane to point at either).
         if _WORKFLOW_ARMED:
             return None
-        return (
-            f"Error: durable UMRS submit failed ({str(e)[:120]}); nothing was "
-            "submitted. Retry once the gateway is reachable, or run from an "
-            "HPC login node for the legacy sbatch lane."
-        )
+        return f"Error: durable UMRS submit failed ({str(e)[:120]}); " + _HPC_NOTHING_SUBMITTED_HINT
     job_id = str(data.get("job_id") or "")
     if not job_id:
         return f"Error: UMRS returned no job id for {script_path}"
@@ -1446,9 +1460,15 @@ _MCP_SCHEMA_MAX_CHARS = 600
 
 
 def _mcp_tool_line(tool: Any) -> str:
-    """One ``mcp_list_tools`` row: name, description and the input schema
-    (``MCPTool.parameters``) as compact JSON, cut at a bounded length."""
-    line = f"- {tool.name}: {tool.description}"
+    """One ``mcp_list_tools`` row: the callable name ``mcp.<server>.<tool>``
+    (as ``mcp_first_class`` registers it), description and the input schema
+    (``MCPTool.parameters``) as compact JSON, cut at a bounded length.
+
+    The row printed the bare name, so an MCP ``list_models`` read as the
+    builtin ``list_models`` and the agent called that instead
+    (re-verification 2026-11-23)."""
+    server = getattr(tool, "server", "") or "mcp"
+    line = f"- mcp.{server}.{tool.name}: {tool.description}"
     schema = getattr(tool, "parameters", None)
     if not schema:
         return line
@@ -2561,6 +2581,7 @@ def _rag_answer_containers(result: Any) -> list[dict[str, Any]]:
 # Tool families registered after the core tools (order = discovery order).
 _TOOL_FAMILY_BUILDERS = (
     build_workflow_tools,
+    build_read_shaping_tools,
     build_job_watch_tools,
     build_project_tools,
     build_research_loop_tools,
@@ -2705,8 +2726,10 @@ def _client_tools(  # noqa: C901
     tools.append(
         _tool(
             "list_models",
-            "List available AI models across all registered sources "
-            "(use model@source to target a specific source)",
+            "List the AI models R4 can chat with, across all registered "
+            "sources (use model@source to target a specific source). Not an "
+            "MCP tool: an MCP server's tool of the same name is called "
+            "mcp.<server>.list_models",
             {"type": "object", "properties": {}},
             _list_models,
         )
@@ -2897,11 +2920,23 @@ def _client_tools(  # noqa: C901
         )
     )
 
-    def _job_list(status: str | None = None, limit: int = 20, site: str | None = None) -> str:
+    def _job_list(
+        status: str | None = None,
+        limit: int = 20,
+        site: str | None = None,
+        cursor: str | None = None,
+        fields: str | None = None,
+        summary: bool = False,
+    ) -> str:
         try:
             from .site_routing import job_site_labeller
 
             target = _client_for_site(client, site)
+            if wants_shaping(cursor, fields, summary):
+                query = shaping_query(
+                    status=status, limit=limit, cursor=cursor, fields=fields, summary=summary
+                )
+                return shaped_job_list(target, query)
             jobs = target.client.jobs.list(status=status, limit=limit)
             if not jobs:
                 return f"No jobs found on {target.site}."
@@ -2913,7 +2948,9 @@ def _client_tools(  # noqa: C901
     tools.append(
         _tool(
             "job_list",
-            "List platform jobs (model downloads, workflows, etc.)",
+            "List platform jobs (model downloads, workflows, etc.). Read shaping "
+            "(ADR-105 D-6): fields= for only the keys you need, summary=true for "
+            "counts by status and type, next_cursor back as cursor= for the next page",
             {
                 "type": "object",
                 "properties": {
@@ -2922,6 +2959,7 @@ def _client_tools(  # noqa: C901
                         "description": "Filter by status (queued/running/completed/failed)",
                     },
                     "limit": {"type": "integer", "description": "Max results", "default": 20},
+                    **SHAPING_PROPERTIES,
                     "site": _SITE_PARAM,
                 },
             },
@@ -2953,6 +2991,32 @@ def _client_tools(  # noqa: C901
                 "required": ["job_id"],
             },
             _job_status,
+        )
+    )
+
+    def _job_receipt(job_id: str, site: str | None = None) -> str:
+        try:
+            target = _client_for_site(client, site, job_id)
+            receipt = target.client.jobs.receipt(target.ident)
+            return json.dumps(receipt, indent=2, default=str)
+        except Exception as e:
+            return f"Error getting job receipt: {e}"
+
+    tools.append(
+        _tool(
+            "job_receipt",
+            "A finished job's results as references (ADR-105 D-10): stored outputs "
+            "and whether each was ingested, registered artifacts, and the knowledge "
+            "ingest jobs it chained. Ids, URIs and hashes only, never content.",
+            {
+                "type": "object",
+                "properties": {
+                    "job_id": {"type": "string", "description": "Job ID (or id@site)"},
+                    "site": _SITE_PARAM,
+                },
+                "required": ["job_id"],
+            },
+            _job_receipt,
         )
     )
 
@@ -3090,12 +3154,12 @@ def _client_tools(  # noqa: C901
         )
     )
 
-    def _mcp_invoke(tool_name: str, arguments: str | None = None) -> str:
+    def _mcp_invoke(tool_name: str, arguments: str | dict[str, Any] | None = None) -> str:
         try:
-            kwargs = json.loads(arguments) if arguments else {}
-            from .mcp_first_class import mcp_result_text
+            kwargs = arguments if isinstance(arguments, dict) else json.loads(arguments or "{}")
+            from .mcp_first_class import bare_mcp_tool_name, mcp_result_text
 
-            return mcp_result_text(client.mcp.invoke(tool_name, **kwargs))
+            return mcp_result_text(client.mcp.invoke(bare_mcp_tool_name(tool_name), **kwargs))
         except json.JSONDecodeError:
             return "Error: arguments must be valid JSON"
         except Exception as e:
@@ -3108,7 +3172,10 @@ def _client_tools(  # noqa: C901
             {
                 "type": "object",
                 "properties": {
-                    "tool_name": {"type": "string", "description": "Tool name"},
+                    "tool_name": {
+                        "type": "string",
+                        "description": "Tool name (bare, or mcp.<server>.<tool>)",
+                    },
                     "arguments": {
                         "type": "string",
                         "description": "JSON string of tool arguments",
@@ -3384,13 +3451,20 @@ def _client_tools(  # noqa: C901
     tools.append(
         _tool(
             "file_download_platform",
-            "Download a file from UMRS storage to a local path",
+            (
+                "Download a file already stored in UMRS (a file id from "
+                "file_list_platform) to a local path; not for URLs or web "
+                "downloads"
+            ),
             {
                 "type": "object",
                 "properties": {
                     "file_id": {
                         "type": "string",
-                        "description": "File ID or S3 key (or id@site)",
+                        "description": (
+                            "UMRS file id from file_list_platform, or its S3 key "
+                            "(or id@site); not for URLs"
+                        ),
                     },
                     "local_path": {"type": "string", "description": "Local destination path"},
                     "project_id": {
@@ -4243,6 +4317,8 @@ _CONCURRENCY_SAFE_TOOLS: frozenset[str] = frozenset(
         "endpoint_status",
         "job_list",
         "job_status",
+        "job_receipt",
+        "workflow_executions",
         "mcp_list_servers",
         "mcp_list_tools",
         "model_list_registry",

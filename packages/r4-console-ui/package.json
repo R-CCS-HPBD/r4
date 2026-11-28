@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@r4/console-ui",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Shared React components of the R4 web and VS Code consoles: thread rows, Ask card, Task tree, session list, composer, and the Transport seam (postMessage, SSE + POST). Renders @r4/console-core; derives nothing of its own.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles/console.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "check": "bun run typecheck && bun run test"
+  },
+  "dependencies": {
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "@types/react": "19.1.4",
+    "@types/react-dom": "19.1.5",
+    "jsdom": "25.0.1",
+    "typescript": "5.8.2",
+    "vitest": "3.2.4"
+  },
+  "engines": {
+    "bun": ">=1.3.14",
+    "node": ">=22"
+  }
+}

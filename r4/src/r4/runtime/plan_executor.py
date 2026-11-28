@@ -29,6 +29,12 @@ What the loop adds around the plan:
   is the loop's, not a plan step (a bounded plan has no driver, ADR-075
   D-2): code reads the round's reviewer verdict and decides continue,
   publish or stop (``loop_decision_for``); no model decides it.
+- **A publish builds a D-45 Publication (D-32).** A pick publishes only
+  when its claim links to evidence (the reviewers' scored judgement of the
+  winning design in a recorded run): the iteration then carries a DRAFT
+  ``publication`` whose claims each list their evidence. A pick with zero
+  evidence does not publish: the round continues, named
+  (``NO_EVIDENCE_REASON``), and nothing is proposed.
 - **Reviewer gating feeds proposals only (U-10, ADR-050, migration 0069).**
   A design the reviewers picked is staged as a *proposed* knowledge
   operation (confidence 0, producer-tagged) on the project's graph; nothing
@@ -52,10 +58,17 @@ from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from r4_contracts import loop_plan as _shared
 from r4_contracts.loop_plan import (
+    DECISION_CONTINUE,
     LOOP_TEMPLATES,
     LoopTemplate,
     loop_decision,
     plan_within_wallclock,
+)
+
+from r4.research_loop.publish import (
+    NO_EVIDENCE_REASON,
+    build_round_publication,
+    publishable_claims,
 )
 
 from .api import (
@@ -206,11 +219,49 @@ class PlanIterationExecutor:
         }
         winner = _shared.picked_winner(review)
         if winner is not None and decision["decision"] == DECISION_PUBLISH:
-            finding = propose_finding(self._client, ctx, doc, winner)
-            summary["finding"] = finding
-            summary["catalog_candidate"] = catalog_candidate(ctx, doc, winner, finding)
+            summary[LOOP_DECISION_KEY] = self._publish(ctx, doc, review, winner, summary)
         self.rounds.append({"iteration": ctx.iteration_number, "review": summary["review"]})
         return summary
+
+    def _publish(
+        self,
+        ctx: IterationContext,
+        doc: Dict[str, Any],
+        review: Mapping[str, Any],
+        winner: Mapping[str, Any],
+        summary: Dict[str, Any],
+    ) -> Dict[str, str]:
+        """The publish branch (D-32, D-45): a pick publishes only with evidence.
+
+        A pick whose claim links to no evidence does not publish: nothing is
+        proposed or recorded and the loop goes on (``continue``, named). A
+        pick with evidence stages the proposed finding and the Catalog
+        candidate as before, and the iteration record (the loop's own
+        store) carries the round's DRAFT Publication.
+        """
+        claims = publishable_claims(
+            loop_id=ctx.loop_id,
+            iteration=ctx.iteration_number,
+            doc=doc,
+            review=dict(review),
+            winner=dict(winner),
+        )
+        if not claims:
+            return {"decision": DECISION_CONTINUE, "reason": NO_EVIDENCE_REASON[:_MAX_REASON]}
+        finding = propose_finding(self._client, ctx, doc, winner)
+        summary["finding"] = finding
+        summary["catalog_candidate"] = catalog_candidate(ctx, doc, winner, finding)
+        summary["publication"] = build_round_publication(
+            loop_id=ctx.loop_id,
+            project_id=ctx.project_id,
+            iteration=ctx.iteration_number,
+            goal=ctx.research_goal,
+            # The run its claims' evidence names (round_evidence strips it).
+            run_id=str(doc.get("run_id") or "").strip(),
+            claims=claims,
+            finding=finding,
+        )
+        return dict(summary[LOOP_DECISION_KEY])
 
     def _not_run(self, ctx: IterationContext, reason: str) -> Dict[str, Any]:
         return {

@@ -42,6 +42,18 @@ SUMMARY_PROMPT = (
 CHARS_PER_TOKEN = 3.5
 DEFAULT_MAX_TOKENS = 120_000  # Conservative limit for most models
 DEFAULT_RESPONSE_RESERVE_TOKENS = 4_096
+# Hunt #23 (2026-11-23): the reply reserve scales with the budget (at most a
+# quarter of it, never under the floor), so an 8k or 4k window keeps room for
+# the prompt instead of refusing every turn.
+MIN_RESPONSE_RESERVE_TOKENS = 512
+
+
+def reply_reserve_tokens(budget: int, configured: int = DEFAULT_RESPONSE_RESERVE_TOKENS) -> int:
+    """The reply reserve for a ``budget``: ``configured``, at most a quarter of
+    the budget, and not below ``MIN_RESPONSE_RESERVE_TOKENS`` (nor ``configured``)."""
+    floor = min(configured, MIN_RESPONSE_RESERVE_TOKENS)
+    return max(floor, min(configured, max(0, int(budget)) // 4))
+
 
 # G10 (2026-10-28): measured-usage calibration of the chars-per-token ratio.
 # Every provider reply that carries usage.prompt_tokens re-anchors the ratio
@@ -79,6 +91,37 @@ def _initial_chars_per_token() -> float:
 def _summary_message(summary: str) -> dict[str, Any]:
     """The message a compaction summary replaces the older history with."""
     return {"role": "system", "content": f"[Conversation summary]\n{summary}"}
+
+
+def _last_user_index(history: list[dict[str, Any]]) -> int | None:
+    """Index of the last ``user`` message in ``history`` (None: no user message)."""
+    for index in range(len(history) - 1, -1, -1):
+        if history[index].get("role") == "user":
+            return index
+    return None
+
+
+def _drop_leading_tool_results(kept: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop tool results at the head of a trimmed run: their call was trimmed,
+    and a result without its call is rejected (or turned into a fake error)."""
+    start = 0
+    while start < len(kept) and kept[start].get("role") == "tool":
+        start += 1
+    return kept[start:]
+
+
+_CLIP_MARKER = "\n\n[... {n} chars trimmed to fit the context budget ...]\n\n"
+
+
+def _head_tail(text: str, chars: int) -> str:
+    """``text`` cut to about ``chars`` characters: its head and tail, marked."""
+    if len(text) <= chars:
+        return text
+    marker = _CLIP_MARKER.format(n=len(text) - chars)
+    keep = max(0, chars - len(marker))
+    head = keep - keep // 3
+    tail = keep - head
+    return text[:head] + marker + (text[len(text) - tail :] if tail else "")
 
 
 def _standalone_summary_request(
@@ -135,7 +178,7 @@ class ContextManager:
             except ValueError:
                 logger.warning("R4_COMPANION_COMPACTION_THRESHOLD=%r is not a float", env_threshold)
         self.compaction_threshold = compaction_threshold
-        self.response_reserve_tokens = response_reserve_tokens
+        self._response_reserve_tokens = int(response_reserve_tokens)
         self._usage_callback = usage_callback
         self._pre_llm_call = pre_llm_call
 
@@ -150,6 +193,13 @@ class ContextManager:
         # replaced and the summary message — reused while that history holds.
         self._sticky_compaction: tuple[list[dict[str, Any]], dict[str, Any]] | None = None
 
+        # /context (tutorial dry run 2026-11-23): the last request's
+        # composition (``request_composition.measure_request``, set by the
+        # agent), the last fit's breakdown and its history (kept, total).
+        self.last_request: dict[str, Any] | None = None
+        self.last_breakdown: BudgetBreakdown | None = None
+        self.last_history: tuple[int, int] | None = None
+
         # G10: measured-usage calibration (pinned ratios skip calibration).
         self._chars_per_token = _initial_chars_per_token()
         self._ratio_pinned = bool(os.environ.get("R4_COMPANION_CHARS_PER_TOKEN", "").strip())
@@ -161,6 +211,16 @@ class ContextManager:
         self._compaction_failures = 0
 
     # -- G12 pressure levels + compaction breaker ---------------------------
+
+    @property
+    def response_reserve_tokens(self) -> int:
+        """Room kept for the reply: the configured reserve, scaled to the
+        budget (``reply_reserve_tokens``) as the window is synced."""
+        return reply_reserve_tokens(self.max_context_tokens, self._response_reserve_tokens)
+
+    @response_reserve_tokens.setter
+    def response_reserve_tokens(self, value: int) -> None:
+        self._response_reserve_tokens = int(value)
 
     def pressure_level(self, messages: list[dict[str, Any]]) -> int:
         """0 normal | 1 warning | 2 at/above compaction threshold | 3 blocking.
@@ -251,7 +311,11 @@ class ContextManager:
 
     def estimate_tokens(self, text: str) -> int:
         """Estimate token count from character length (measured-calibrated, G10)."""
-        return max(1, int(len(text) / self._chars_per_token))
+        return self.estimate_chars_tokens(len(text))
+
+    def estimate_chars_tokens(self, chars: int) -> int:
+        """Estimated tokens for ``chars`` characters (the same calibrated ratio)."""
+        return max(1, int(chars / self._chars_per_token))
 
     def observe_prompt_usage(
         self,
@@ -335,11 +399,15 @@ class ContextManager:
 
         serializable_tools = []
         for tool in tools:
+            # OpenAI wire shape ({type: function, function: {...}}) nests the
+            # schema; counting the top level saw ~12 tokens per tool (hunt #22).
+            nested = tool.get("function")
+            spec: dict[str, Any] = nested if isinstance(nested, dict) else tool
             serializable_tools.append(
                 {
-                    "name": tool.get("name", ""),
-                    "description": tool.get("description", ""),
-                    "parameters": tool.get("parameters", {}),
+                    "name": spec.get("name", ""),
+                    "description": spec.get("description", ""),
+                    "parameters": spec.get("parameters", {}),
                 }
             )
         return self.estimate_tokens(json.dumps(serializable_tools, sort_keys=True))
@@ -396,8 +464,13 @@ class ContextManager:
         history: list[dict[str, Any]],
         user_message: str,
         tools: list[dict[str, Any]] | None = None,
+        keep_last_user: bool = False,
     ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], BudgetBreakdown]:
-        """Trim oversized prompt components to fit within the hard context budget."""
+        """Trim oversized prompt components to fit within the hard context budget.
+
+        ``keep_last_user``: the turn's own user message sits in ``history`` (an
+        in-flight round); history trimming keeps it (``_trim_history_to_budget``).
+        """
         fitted_tools = list(tools or [])
         breakdown = self.estimate_payload_budget(
             system_prompt=system_prompt,
@@ -406,6 +479,7 @@ class ContextManager:
             user_message=user_message,
             tools=fitted_tools,
         )
+        self.last_breakdown = breakdown
         if not breakdown.hard_limit_exceeded:
             return extra_system, history, fitted_tools, breakdown
 
@@ -445,7 +519,9 @@ class ContextManager:
                 tools=fitted_tools,
             )
         if breakdown.history_tokens > breakdown.available_history_tokens:
-            history = self._trim_history_to_budget(history, breakdown.available_history_tokens)
+            history = self._trim_history_to_budget(
+                history, breakdown.available_history_tokens, keep_last_user=keep_last_user
+            )
             breakdown = self.estimate_payload_budget(
                 system_prompt=system_prompt,
                 extra_system=extra_system,
@@ -454,6 +530,7 @@ class ContextManager:
                 tools=fitted_tools,
             )
 
+        self.last_breakdown = breakdown
         return extra_system, history, fitted_tools, breakdown
 
     # -- compaction ----------------------------------------------------------
@@ -716,23 +793,65 @@ class ContextManager:
         self,
         history: list[dict[str, Any]],
         max_history_tokens: int,
+        *,
+        keep_last_user: bool = False,
     ) -> list[dict[str, Any]]:
-        """Keep the newest messages that fit inside the history budget."""
+        """Keep the newest contiguous run of messages that fits the budget.
+
+        Hunt #21 (2026-11-23): the run is a suffix (the first message that does
+        not fit ends it; none is skipped while older ones stay), an oversized
+        newest message is head/tail-clipped instead of dropped, and a tool
+        result never stays without the call that asked for it. With
+        ``keep_last_user`` (an in-flight round, whose task is the last user
+        message) that message stays in front of the run, clipped if needed.
+        """
         if max_history_tokens <= 0:
             return []
+        anchor = _last_user_index(history) if keep_last_user else None
+        kept = self._history_suffix(history, max_history_tokens)
+        if anchor is None or len(kept) >= len(history) - anchor:
+            return kept
+        user = self._clip_message(history[anchor], max_history_tokens // 4)
+        if user is None:
+            return kept
+        room = max_history_tokens - self.estimate_messages_tokens([user])
+        return [user, *self._history_suffix(history[anchor + 1 :], room)]
 
+    def _history_suffix(
+        self, history: list[dict[str, Any]], max_tokens: int
+    ) -> list[dict[str, Any]]:
+        """The newest messages that fit ``max_tokens``, contiguous, oldest first."""
         kept: list[dict[str, Any]] = []
         used = 0
         for message in reversed(history):
             message_tokens = self.estimate_messages_tokens([message])
-            if kept and used + message_tokens > max_history_tokens:
+            if not kept and message_tokens > max_tokens:
+                # Only an oversized newest message is clipped (review
+                # 2026-11-23: one that fits stays whole, as before #21).
+                message = self._clip_message(message, max_tokens // 2) or message
+                message_tokens = self.estimate_messages_tokens([message])
+            if used + message_tokens > max_tokens:
                 break
-            if not kept and message_tokens > max_history_tokens:
-                continue
             kept.append(message)
             used += message_tokens
         kept.reverse()
-        return kept
+        return _drop_leading_tool_results(kept)
+
+    def _clip_message(self, message: dict[str, Any], max_tokens: int) -> dict[str, Any] | None:
+        """``message`` itself when it fits ``max_tokens``; else a copy whose text
+        content keeps its head and tail; ``None`` when clipping cannot fit it."""
+        if self.estimate_messages_tokens([message]) <= max_tokens:
+            return message
+        content = message.get("content")
+        if not isinstance(content, str) or not content:
+            return None
+        chars = int(max_tokens * self._chars_per_token)
+        while chars > 0:
+            clipped = {**message, "content": _head_tail(content, chars)}
+            if self.estimate_messages_tokens([clipped]) <= max_tokens:
+                return clipped
+            chars -= max(64, chars // 8)
+        return None
 
     def _trim_tools_to_budget(
         self,
@@ -753,6 +872,11 @@ class ContextManager:
                 continue
             kept.append(tool)
             used += tool_tokens
+        # Per-tool estimates round differently from the joined array: drop
+        # from the end until the array itself fits (review 2026-11-23: a trim
+        # 5 tokens over still failed the turn with "budget exceeded").
+        while kept and self.estimate_tool_tokens(kept) > max_tool_tokens:
+            kept.pop()
         return kept
 
     def _truncate_text_to_tokens(self, text: str, max_tokens: int) -> str:

@@ -184,7 +184,8 @@ sequenceDiagram
 
 Code: `umrs/src/umrs/api/companion_venue.py`,
 `umrs/src/umrs/jobs/frontend_session_backend.py`,
-`umrs/src/umrs/venues/frontend_podman.py`, `r4/src/r4/venue_worker.py`,
+`umrs/src/umrs/hosts/inline.py` (pod + egress; the r4 worker spec is
+`umrs/packages/umrs-r4/src/umrs_r4/venues/frontend_podman.py`; 2026-11-24, SH-H0), `r4/src/r4/venue_worker.py`,
 `umrs/src/umrs/infer_proxy/app.py` (ADR-046). The rail re-dispatches only
 `workflows` and `jobs` (`RAIL_GW_FAMILIES`, D-42).
 

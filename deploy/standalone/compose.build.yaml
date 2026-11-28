@@ -3,8 +3,9 @@
 # developers whose umrs/ is ahead of the published image. A from-scratch build
 # needs ~30 GB free (MIN_BUILD_DISK_GB; ~16 GB of transient layers that a
 # macOS podman VM never returns). The image name is the one every stand-alone
-# install used before the published image (2026-11-06), so an existing local
-# build is reused.
+# install used before the published image (2026-11-06). `up` runs
+# `compose build umrs` first (standalone.sh build_umrs_image), so the image
+# follows the checkout instead of an old local build being reused.
 services:
   umrs:
     image: ai4s-standalone-umrs:latest

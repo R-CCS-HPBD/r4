@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as fs from "node:fs";
 import { AcpRequestError, type AcpClient, type AcpNotification, type AcpRequestOptions } from "./acp-client";
 import { AcpProcessSupervisor } from "./acp-process";
+import { configHome } from "./config-home";
 import { identityMismatch } from "./source-identity";
 import type { AgentToolBridge, AgentToolRequest } from "./agent-tools";
 import type { EditSessionController } from "./edit-session";
@@ -731,8 +732,10 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
   }
 
   private _resolveStudioCacheDir(projectId: string): string {
-    const root =
-      process.env.R4_STATE_DIR ?? `${process.env.HOME ?? "/tmp"}/.config/r4`;
+    // R4_STATE_DIR, else the r4 config home (config-home.ts). Until the
+    // 2026-11-23 review this was $HOME/.config/r4 whatever XDG_CONFIG_HOME
+    // or R4_CONFIG_HOME said.
+    const root = process.env.R4_STATE_DIR?.trim() || configHome();
     return `${root}/projects/${projectId}`;
   }
 

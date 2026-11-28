@@ -193,9 +193,9 @@ def _check_audit_trail_presence() -> dict[str, object]:
 
 def _check_local_credential_hygiene(config) -> dict[str, object]:
     """Check credentials live in the user config dir, not the repo."""
-    from pathlib import Path
+    from ..config import _resolve_config_dir
 
-    profile_dir = Path.home() / ".config" / "r4"
+    profile_dir = _resolve_config_dir()
     profile = getattr(config, "profile", None)
     stored_profile = profile_dir / "profiles" / f"{profile}.json" if profile else None
     leak = repo_credential_leak()

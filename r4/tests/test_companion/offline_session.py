@@ -14,7 +14,7 @@ from typing import Any
 
 #: A TB-4.0-like task: its words activate code, platform and teamup skills.
 TASK = (
-    "A team trained a model; fix the bug in the training script, write the "
+    "A multi-agent team trained a model; fix the bug in the training script, write the "
     "output file to /app/out.json, and run the workflow pipeline that uploads "
     "the dataset to the model registry endpoint."
 )

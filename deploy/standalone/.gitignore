@@ -17,3 +17,6 @@ env/local.env
 # What `up` last ran with (profile, engine) and which env/local.env values
 # quickstart chose itself (auto_*). Written by standalone.sh. Never committed.
 env/.state
+
+# Profile P2: your cluster overlay, copied from site.hpc.example.yaml. Never committed.
+site.hpc.yaml

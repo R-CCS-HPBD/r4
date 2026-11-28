@@ -220,6 +220,14 @@ VALIDATOR_REGISTRY: tuple[ValidatorSpec, ...] = (
         test_file="tests/test_tool_route_liveness.py",
         enforcement_level="hard_fail",
     ),
+    ValidatorSpec(
+        # S-D62-2 (decision record 2026-11-24, DEC-090; ADR-090 D-2, plan
+        # WS-05): the deploy profiles P1/P2/P3 refuse a dev knob in a
+        # hardened overlay by rule name; `standalone.sh preflight` runs it.
+        tool="tools/standalone_profile_validator.py",
+        test_file="tests/test_standalone_profile_validator.py",
+        enforcement_level="hard_fail",
+    ),
 )
 
 

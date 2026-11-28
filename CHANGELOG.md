@@ -9,6 +9,16 @@ the per-wave detail is kept in the maintainers' development records.
 
 ## [Unreleased]
 
+- **One local session store** (SH-L1, decision SH-D2; 2026-11-24):
+  `r4.chat_core.session_store` (`SessionStore`, its own `sessions` schema in
+  `<config home>/sessions.db`) is deleted; only tests imported it. The
+  companion store (`~/.config/r4/companion/sessions.db`, `R4_COMPANION_DB`)
+  is the only r4 session database. **Removed:** the `R4_SESSION_DB`
+  environment variable is no longer read. A leftover `~/.config/r4/sessions.db`
+  is not read or migrated; delete it once you no longer need it. A fence test
+  (`r4/tests/test_single_session_store_fence.py`) fails if a second module
+  defines a `sessions` table, names a `sessions.db` file or reads
+  `R4_SESSION_DB`.
 - **HPC gate release integrity (ADR-112 wave E, repo-side):** configured gate
   releases require a separately pinned maintainer FIDO identity and reject bad
   signatures, downgrade, stale clients, expiry and local/live gate hash

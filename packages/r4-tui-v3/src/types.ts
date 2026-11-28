@@ -257,7 +257,9 @@ export interface ToolSelectionRecord {
   candidate_tools: number;
   selected_tools: string[];
   selected_skills: string[];
-  strategy: "passthrough" | "policy_filter" | "ranked";
+  /** control_schema._SELECTION_STRATEGIES; `family` is the default on
+   *  windows of at most 32k tokens (re-verification 2026-11-23). */
+  strategy: "passthrough" | "family" | "policy_filter" | "ranked";
   ranking: unknown;
   selection_latency_ms: number;
   schema_tokens_estimate: { before?: number; after?: number; skill_bodies?: number };
@@ -266,6 +268,13 @@ export interface ToolSelectionRecord {
   /** ADR-037 amendment (Finding A, shadow mode): measured only — no count when
    *  no capability-manifest data path exists (never a fabricated size). */
   would_filter?: Record<string, { count?: number; sample?: string[] }>;
+  /** Tutorial dry run 2026-11-23: the measured size and count of the tool
+   *  schemas actually sent on the wire (absent when the companion does not
+   *  report them; the cost chip then uses schema_tokens_estimate.after). */
+  wire_tool_tokens?: number;
+  wire_tool_count?: number;
+  /** Of the wire schemas, how many the model may call this turn. */
+  callable_tools?: number;
 }
 
 /** C3: per-turn token/cost/context read-model (session/cost envelope). */

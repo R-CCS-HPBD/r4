@@ -1,0 +1,110 @@
+# yaml-language-server: $schema=../../umrs/src/umrs/orchestrator/site-config.schema.json
+# ─────────────────────────────────────────────────────────────
+# Profile P2 — STAND-ALONE + YOUR OWN SLURM CLUSTER (overlay)
+# Decision record 2026-11-24 §1 / DEC-090, slice S-D62-4.
+#
+# P1 (site.yaml) runs everything on this machine. This overlay adds the
+# cluster you already have an account on: workflow steps that carry uploaded
+# code go to it as Slurm jobs submitted over SSH (the `slurm-remote` lane,
+# ADR-074), staged in and collected by this machine's UMRS. Nothing of ours
+# (no hosted front, CA, registry or domain) is involved.
+#
+# Use it:
+#   cp site.hpc.example.yaml site.hpc.yaml      # gitignored
+#   edit every <placeholder> below (README "Profile P2" lists each key)
+#   in env/local.env:  STANDALONE_HPC=1
+#                      STANDALONE_HPC_SSH_KEY=/home/you/.ssh/r4-hpc
+#                      STANDALONE_HPC_KNOWN_HOSTS=/home/you/.ssh/r4-hpc.known_hosts
+#   ./standalone.sh up                          # preflight checks this file
+#
+# This file is deep-merged over site.yaml (`extends`, ADR-045 D5): mappings
+# merge key by key, scalars and lists replace. Everything it does not name
+# stays exactly as in P1 (database, storage, model, venues, MCP).
+# ─────────────────────────────────────────────────────────────
+
+extends: site.yaml
+# The same name as P1 on purpose: the job store is scoped by the site name, so
+# switching between P1 and P2 keeps every run, project and endpoint visible.
+name: standalone
+
+scheduler:
+  # The one switch that turns the SSH submit on: a slurm-remote site exports
+  # UMRS_SLURM_STEP_SUBMIT=remote (site_config.py to_env). There is no local
+  # Slurm CLI; every sbatch/squeue/scancel runs on the login node over SSH.
+  kind: slurm-remote
+  partition: <partition>            # a partition your account may submit to
+  account: ""                       # your Slurm account, if the cluster needs one
+  time_limit: "04:00:00"
+  # ADR-112 D-1: who the cluster sees. Every lane connects as extra.ssh_user,
+  # which is YOUR login, so the service account is personal and is you.
+  # consent_ref records that the account holder agrees. On a one-person
+  # stand-alone stack you are the holder: write a short note, e.g.
+  # "self-hosted by the account holder".
+  # allowed_projects names who may run user work under that login (ADR-112
+  # G-8). The stack's own project is "default" (lib/client.sh STACK_PROJECT),
+  # and UMRS admits "default" ONLY when this list names it: an empty list with
+  # a consent_ref admits verified projects but refuses "default" for every
+  # non-admin token, which is what `standalone.sh token` mints. Add any other
+  # project you create here.
+  hpc_access:
+    operator: <your name>
+    modes_allowed: [service_account]
+    default_mode: service_account
+    service_account:
+      login: <cluster login>        # must equal extra.ssh_user
+      personal: true
+      consent_ref: <consent note>
+      allowed_projects: [default]
+
+step_executor:
+  # The uploaded-code HPC lane (build spec: ADR-074; the same keys the
+  # institutional fronts use). It opens only when remote_enabled is true AND
+  # image, workdir_root and helper_path are set (step_trust.hpc_lane_available).
+  # Paths are on the CLUSTER, absolute, and the login node and compute nodes
+  # must both see them (a shared filesystem).
+  remote_enabled: true
+  uploaded_code: refuse             # without the lane: refuse by name, never in-process
+  partition: <partition>            # one partition per job; a comma list = candidates
+  gpus: 0
+  cpus: 4
+  memory: ""                        # "" omits --mem (some partitions reject it)
+  time_limit: "01:00:00"
+  account: ""
+  gpu: false                        # true + a step's routing_hints.gpu for GPU steps
+  gpu_form: cdi                     # cdi (NVIDIA CDI) | nvidia-devices | rocm
+  gpu_flag: gres                    # gres (--gres=gpu:N) | gpus (--gpus=N)
+  # The platform step image. umrs/deploy/_common/stage_step_image.sh, run on
+  # the login node from a clean umrs checkout, builds it, saves it into
+  # image_archive_dir and prints {"image": "localhost/umrs-step:<sha12>", ...}.
+  # Compute nodes load it from the archive; they never pull.
+  image: <step image>
+  image_archive_dir: <cluster path>/umrs-images
+  # Per-step working directories (staged inputs, outputs, the reply).
+  workdir_root: <cluster path>/umrs-steps
+  # From a umrs checkout on the cluster (the release the stack runs):
+  helper_path: <umrs checkout>/deploy/_common/umrs_step_helper.py
+  venue_script: <umrs checkout>/src/umrs/mini-rivault-llm/venue.sh
+  allowed_images: []                # extra images steps may name (admin-curated)
+
+extra:
+  # How this machine's UMRS reaches the login node (SSHControlConfig). The
+  # umrs container has no ~/.ssh of yours: compose.hpc.yaml mounts ONE key
+  # (STANDALONE_HPC_SSH_KEY) at the path below and your known_hosts file
+  # (STANDALONE_HPC_KNOWN_HOSTS). Use a real host name here, not an alias from
+  # your own ~/.ssh/config: the container does not see that file.
+  ssh_target: <login host>
+  ssh_user: <cluster login>
+  ssh_port: 22
+  ssh_identity_file: /run/secrets/umrs-hpc-ssh-key
+  ssh_control_path: /run/umrs-ssh/hpc-%p
+  ssh_connect_timeout: 15
+  ssh_command_timeout: 30
+  ssh_proxy_jump: ""                # user@bastion when the login node sits behind one
+  # Steps get staged files only (no storage credential), so no tunnel to this
+  # machine's object store is opened.
+  ssh_reverse_tunnels: []
+  # Not part of P2: serving a model on the cluster. compose.hpc.yaml keeps
+  # P1's endpoint orchestrator (RIVAULT_ORCHESTRATOR=compose), so the model
+  # stays on this machine, and extra.slurm_job_info_dir /
+  # extra.slurm_wrapper_script are left unset on purpose. Preflight refuses
+  # either one if it is set to a <placeholder> or a relative path.

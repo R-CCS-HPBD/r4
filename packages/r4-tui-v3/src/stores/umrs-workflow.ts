@@ -108,10 +108,6 @@ async function bridgeRequest<M extends RpcMethod>(
   return rpc(bridge, method, params, timeoutMs);
 }
 
-/** One-shot auto-open registry (execution_id → fired) — never re-fires even
- * across many status polls, so user shifting panes later is left alone. */
-const _autoOpened = new Set<string>();
-
 /**
  * Live execution poll (HPC-visibility leg, 2026-09-27): an execution the
  * store has heard about and that is not terminal is re-polled until it
@@ -253,19 +249,9 @@ function trackExecution(execution: UmrsWorkflowExecution): void {
   // Capability-detected: no rows land for workflows without step topology.
   try {
     projectWorkflowExecutionOntoGraph(execution);
-    // Auto-navigate (once per execution id): agent-started runs should land
-    // the graph in the pane the user watches today; never steals focus.
-    void import("./index").then(({ workspace, actions, activeTab }) => {
-      if (
-        (execution.status === "running" || execution.status === "submitted") &&
-        !_autoOpened.has(execution.execution_id) &&
-        !activeTab().chatStreaming &&
-        workspace.paneView === null
-      ) {
-        _autoOpened.add(execution.execution_id);
-        actions.openPane("research");
-      }
-    });
+    // Nothing auto-opens (UX-Q1, ui-overhaul-plan-2026-11-24 §2.6): a live
+    // run used to open the Research pane here, once per execution id. The
+    // run stays visible in the workflow badge and the card's open verb.
   } catch {
     // never crash the DOM for graph projection
   }

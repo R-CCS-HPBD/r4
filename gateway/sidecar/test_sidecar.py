@@ -5,6 +5,7 @@ from __future__ import annotations
 # Patch env before importing app
 import os
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -116,11 +117,15 @@ def test_validate_expired_token():
 # ---------------------------------------------------------------------------
 
 
+# nginx always forwards the original method (server.conf /auth/validate).
+_NGINX_GET = {"X-Original-Method": "GET"}
+
+
 def test_validate_accepts_r4_jwt_cookie():
     token = _make_token({"sub": "user-1", "project_id": "proj-1"})
     with TestClient(app) as c:
         c.cookies.set("r4_jwt", token)
-        resp = c.get("/validate")
+        resp = c.get("/validate", headers=_NGINX_GET)
     assert resp.status_code == 200
     assert resp.headers["x-user-id"] == "user-1"
 
@@ -128,7 +133,7 @@ def test_validate_accepts_r4_jwt_cookie():
 def test_validate_rejects_invalid_cookie():
     with TestClient(app) as c:
         c.cookies.set("r4_jwt", "garbage")
-        resp = c.get("/validate")
+        resp = c.get("/validate", headers=_NGINX_GET)
     assert resp.status_code == 401
 
 
@@ -146,9 +151,138 @@ def test_validate_optional_accepts_cookie():
     token = _make_token({"sub": "user-9", "project_id": "proj-9"})
     with TestClient(app) as c:
         c.cookies.set("r4_jwt", token)
-        resp = c.get("/validate-optional")
+        resp = c.get("/validate-optional", headers=_NGINX_GET)
     assert resp.status_code == 200
     assert resp.headers["x-user-id"] == "user-9"
+
+
+# ---------------------------------------------------------------------------
+# MB-ORIGIN (ADR-115 D-10): cookie-only unsafe methods must be same-origin
+# ---------------------------------------------------------------------------
+
+_CONSOLE = "http://127.0.0.1:8080"
+
+
+def _cookie_call(
+    path: str, method: str | None, headers: dict[str, str] | None = None
+) -> httpx.Response:
+    """A cookie-session call as nginx forwards it to the auth subrequest."""
+    sent = dict(headers or {})
+    if method is not None:
+        sent["X-Original-Method"] = method
+    with TestClient(app) as c:
+        c.cookies.set("r4_jwt", _make_token({"sub": "user-1", "project_id": "proj-1"}))
+        resp: httpx.Response = c.get(path, headers=sent)
+    return resp
+
+
+@pytest.fixture
+def allowed_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    # raising=False: the fail-before run against the old main.py reaches the
+    # behavioural assertion instead of stopping at a missing attribute.
+    monkeypatch.setattr(
+        sidecar_main, "GATEWAY_ALLOWED_ORIGINS", frozenset({_CONSOLE}), raising=False
+    )
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_cookie_unsafe_method_from_a_foreign_origin_is_refused(
+    allowed_console: None, method: str
+) -> None:
+    resp = _cookie_call("/validate", method, {"Origin": "https://evil.example"})
+    assert resp.status_code == 403
+    assert resp.headers["x-auth-error"] == "origin_not_allowed"
+
+
+def test_cookie_post_from_the_allowed_origin_passes(allowed_console: None) -> None:
+    resp = _cookie_call("/validate", "POST", {"Origin": _CONSOLE + "/"})
+    assert resp.status_code == 200
+    assert resp.headers["x-user-id"] == "user-1"
+
+
+def test_a_configured_list_outranks_a_same_origin_fetch_site(allowed_console: None) -> None:
+    headers = {"Origin": "http://other-host:8080", "Sec-Fetch-Site": "same-origin"}
+    assert _cookie_call("/validate", "POST", headers).status_code == 403
+
+
+def test_cookie_post_with_no_origin_signal_is_refused(allowed_console: None) -> None:
+    assert _cookie_call("/validate", "POST").status_code == 403
+
+
+def test_a_missing_original_method_counts_as_unsafe(allowed_console: None) -> None:
+    assert _cookie_call("/validate", None, {"Origin": "https://evil.example"}).status_code == 403
+
+
+def test_unconfigured_sidecar_trusts_the_browsers_same_origin_verdict() -> None:
+    assert not getattr(sidecar_main, "GATEWAY_ALLOWED_ORIGINS", None)
+    same = {"Origin": "https://front.example", "Sec-Fetch-Site": "same-origin"}
+    cross = {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}
+    assert _cookie_call("/validate", "POST", same).status_code == 200
+    assert _cookie_call("/validate", "POST", cross).status_code == 403
+    assert _cookie_call("/validate", "POST", {"Origin": "https://evil.example"}).status_code == 403
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
+def test_safe_methods_are_unaffected(allowed_console: None, method: str) -> None:
+    resp = _cookie_call("/validate", method, {"Origin": "https://evil.example"})
+    assert resp.status_code == 200
+
+
+def test_bearer_post_from_any_origin_passes(allowed_console: None) -> None:
+    token = _make_token({"sub": "user-1", "project_id": "proj-1"})
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-Original-Method": "POST",
+        "Origin": "https://evil.example",
+    }
+    resp = client.get("/validate", headers=headers)
+    assert resp.status_code == 200
+
+
+def test_validate_optional_treats_a_foreign_cookie_post_as_anonymous(
+    allowed_console: None,
+) -> None:
+    foreign = _cookie_call("/validate-optional", "POST", {"Origin": "https://evil.example"})
+    assert foreign.status_code == 200
+    assert "x-user-id" not in foreign.headers
+    own = _cookie_call("/validate-optional", "POST", {"Origin": _CONSOLE})
+    assert own.headers["x-user-id"] == "user-1"
+
+
+def test_the_origin_list_is_normalised() -> None:
+    raw = " HTTP://127.0.0.1:8080/ , http://localhost:8080,"
+    assert sidecar_main._parse_origins(raw) == {"http://127.0.0.1:8080", "http://localhost:8080"}
+    assert sidecar_main._parse_origins("") == frozenset()
+
+
+_REPO = Path(__file__).resolve().parents[2]
+
+
+def _standalone_sidecar_env() -> str:
+    """The gateway-sidecar service block of the stand-alone compose (text:
+    the sidecar test environment has no YAML parser)."""
+    compose = _REPO / "deploy/standalone/compose.yaml"
+    if not compose.is_file():
+        pytest.skip("deploy/ not in this checkout (sidecar image build context)")
+    text = compose.read_text(encoding="utf-8")
+    return text.split("\n  gateway-sidecar:\n", 1)[1].split("\n  gateway-nginx:\n", 1)[0]
+
+
+def test_standalone_sidecar_runs_live_membership_and_an_origin_list() -> None:
+    env = _standalone_sidecar_env()
+    assert "\n      GATEWAY_PROJECT_MEMBERSHIP: live\n" in env
+    line = next(x for x in env.splitlines() if x.strip().startswith("GATEWAY_ALLOWED_ORIGINS:"))
+    default = line.split(":-", 1)[1].rstrip("}")
+    # the console the stack publishes (gateway-nginx 127.0.0.1:8080)
+    assert "http://127.0.0.1:8080" in sidecar_main._parse_origins(default)
+
+
+def test_fleet_sidecar_template_can_set_the_origin_list() -> None:
+    tmpl = _REPO / "deploy/ansible/roles/login_node/templates/gateway-sidecar.rccs.env.j2"
+    if not tmpl.is_file():
+        pytest.skip("deploy/ not in this checkout (sidecar image build context)")
+    text = tmpl.read_text(encoding="utf-8")
+    assert "GATEWAY_ALLOWED_ORIGINS={{ rccs_gateway_allowed_origins }}" in text
 
 
 # ---------------------------------------------------------------------------
@@ -823,3 +957,124 @@ def test_an_older_umrs_ignoring_standing_only_still_answers(live_umrs: _LiveUmrs
     live_umrs.disabled = True
     live_umrs.memberships = []
     assert _ask(roles=["admin"]).headers["x-auth-error"] == "account_disabled"
+
+
+# =============================================================================
+# ADR-088 W0: auth.failed rows (reason code, route family, address fingerprint)
+# =============================================================================
+
+
+@pytest.fixture
+def audit_rows(monkeypatch: pytest.MonkeyPatch) -> list[sidecar_main.AuditEntry]:
+    rows: list[sidecar_main.AuditEntry] = []
+
+    async def capture(entry: sidecar_main.AuditEntry) -> None:
+        rows.append(entry)
+
+    monkeypatch.setattr(sidecar_main, "log_audit", capture)
+    return rows
+
+
+def _failed(rows: list[sidecar_main.AuditEntry]) -> list[sidecar_main.AuditEntry]:
+    return [r for r in rows if r.action == "auth.failed"]
+
+
+def test_missing_token_writes_auth_failed_without_the_address(
+    audit_rows: list[sidecar_main.AuditEntry],
+) -> None:
+    resp = client.get("/validate", headers={"X-Original-URI": "/gw/files/download/thesis.pdf"})
+    assert resp.status_code == 401
+    (row,) = _failed(audit_rows)
+    assert row.resource_id == "missing_token"
+    assert row.path == "/gw/files"
+    assert row.client_ip.startswith("ipfp:")
+    assert row.client_ip != "testclient"
+    assert row.response_status == 401
+
+
+def test_invalid_token_writes_auth_failed_without_the_token(
+    audit_rows: list[sidecar_main.AuditEntry],
+) -> None:
+    token = _make_token({"sub": "mallory", "project_id": "p"}, secret="wrong-secret")
+    resp = client.get(
+        "/validate",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "X-Original-URI": f"/umrs/jobs?token={token}",
+        },
+    )
+    assert resp.status_code == 401
+    (row,) = _failed(audit_rows)
+    assert row.resource_id == "invalid_token"
+    assert row.user_id is None  # an unverified token names nobody
+    assert token not in row.model_dump_json()
+    assert row.path == "/umrs/jobs"
+
+
+def test_membership_refusal_writes_auth_failed_with_the_verified_user(
+    live_umrs: _LiveUmrs, audit_rows: list[sidecar_main.AuditEntry]
+) -> None:
+    assert _ask("secret-lab").status_code == 403
+    (row,) = _failed(audit_rows)
+    assert row.resource_id == "project_not_member"
+    assert row.user_id == "researcher2"
+    assert row.response_status == 403
+
+
+def test_web_login_failure_writes_auth_failed(
+    audit_rows: list[sidecar_main.AuditEntry],
+) -> None:
+    resp = client.post(
+        "/auth/web-login",
+        data={"token": "garbage-token-text", "redirect_to": "/app/"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 401
+    (row,) = _failed(audit_rows)
+    assert row.path == "/auth/web-login"
+    assert "garbage-token-text" not in row.model_dump_json()
+
+
+def test_success_rows_are_unchanged(audit_rows: list[sidecar_main.AuditEntry]) -> None:
+    token = _make_token({"sub": "user-1", "project_id": "proj-1"})
+    assert client.get("/validate", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert [r.action for r in audit_rows] == ["auth_success"]
+
+
+def test_route_family_and_fingerprint_helpers() -> None:
+    assert sidecar_main.route_family("/gw/files/download/a b.txt?sig=1") == "/gw/files"
+    assert sidecar_main.route_family("/we ird/x") == "/*/x"
+    first = sidecar_main.ip_fingerprint("192.0.2.7")
+    assert first == sidecar_main.ip_fingerprint("192.0.2.7")
+    assert "192.0.2.7" not in first
+    assert first != sidecar_main.ip_fingerprint("192.0.2.8")
+
+
+def _refusal_from(peer: str, real_ip: str, rows: list[sidecar_main.AuditEntry]) -> str:
+    with TestClient(app, client=(peer, 50000)) as c:
+        resp = c.get("/validate", headers={"X-Original-URI": "/umrs/jobs", "X-Real-IP": real_ip})
+    assert resp.status_code == 401
+    return _failed(rows)[-1].client_ip
+
+
+def test_auth_failed_fingerprints_the_client_behind_nginx(
+    audit_rows: list[sidecar_main.AuditEntry],
+) -> None:
+    # nginx on loopback forwards X-Real-IP: two clients, two fingerprints,
+    # and neither is nginx's own.
+    first = _refusal_from("127.0.0.1", "192.0.2.7", audit_rows)
+    second = _refusal_from("127.0.0.1", "192.0.2.8", audit_rows)
+    assert first == sidecar_main.ip_fingerprint("192.0.2.7")
+    assert first != second
+    assert first != sidecar_main.ip_fingerprint("127.0.0.1")
+    assert "192.0.2.7" not in audit_rows[0].model_dump_json()
+
+
+def test_an_untrusted_peer_cannot_choose_its_fingerprint(
+    audit_rows: list[sidecar_main.AuditEntry],
+) -> None:
+    fingerprint = _refusal_from("198.51.100.4", "192.0.2.7", audit_rows)
+    assert fingerprint == sidecar_main.ip_fingerprint("198.51.100.4")
+    assert _refusal_from("testclient", "192.0.2.7", audit_rows) == sidecar_main.ip_fingerprint(
+        "testclient"
+    )

@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/worker/v1/task.schema.json",
+  "title": "r4 worker task (ADR-120 D-2)",
+  "description": "<main repo>/.r4/workers/<task_id>/task.json: the inputs of one `r4 worker run`. Created exclusively at start and never rewritten.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "task_id",
+    "created_at",
+    "task_file",
+    "task_sha256",
+    "model",
+    "source",
+    "base",
+    "timeout_sec",
+    "validate",
+    "sandbox",
+    "worktree",
+    "pid",
+    "r4_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$"
+    },
+    "created_at": {
+      "type": "string",
+      "description": "UTC, ISO 8601"
+    },
+    "task_file": {
+      "type": "string",
+      "description": "Absolute path of the task file as given"
+    },
+    "task_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Digest of task.md"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The model as asked (--model); null when not given"
+    },
+    "source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The source as asked (--source); null when not given"
+    },
+    "base": {
+      "type": "string",
+      "description": "head, default, or a commit-ish"
+    },
+    "timeout_sec": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "validate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The --validate command; null when none"
+    },
+    "sandbox": {
+      "enum": [
+        "on",
+        "off"
+      ]
+    },
+    "worktree": {
+      "type": "object",
+      "required": [
+        "path",
+        "managed"
+      ],
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "--worktree PATH; null when r4 makes the worktree"
+        },
+        "managed": {
+          "type": "boolean",
+          "description": "true when r4 makes .r4/worktrees/w-<task_id>"
+        }
+      }
+    },
+    "pid": {
+      "type": "integer",
+      "description": "The run's process; `running` is derived from it, never stored"
+    },
+    "r4_version": {
+      "type": "string"
+    }
+  }
+}

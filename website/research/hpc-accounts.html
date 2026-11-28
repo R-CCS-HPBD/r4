@@ -1,0 +1,1227 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="31. Your Own HPC Accounts (Gated Delegation) · R4 + UMRS documentation manual"><title>31. Your Own HPC Accounts (Gated Delegation) · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html" aria-current="page">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" aria-current="page" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../research/index.html" data-i18n-section="research">Research &amp; knowledge</a><span>›</span><span lang="en">31. Your Own HPC Accounts (Gated Delegation)</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/31-own-hpc-accounts.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/31-own-hpc-accounts.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">This chapter deliberately mixes merged, staged, undeployed and acceptance-pending status lines. Do not present every gated-delegation function as live for every researcher.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>31. Your Own HPC Accounts (Gated Delegation)</h1><blockquote>
+<p><strong>Audience:</strong> researchers who have their own login at one or more HPC sites connected to UMRS, and the operators of those sites.
+<strong>Status (2026-11-08):</strong> design accepted (<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a>); being built in stages (see the ADR's rollout status). Each section below says what works today. Commands marked <em>(planned)</em> do not exist yet.
+<strong>Status (2026-11-09, B1):</strong> connecting a site (§31.5), linking a project to an allocation (§31.6), and revoking or rotating UMRS's key (§31.9) are implemented and <strong>merged (#811)</strong>. Repo availability is not a claim that your site is already enrolled or that a live run has passed.
+<strong>Status (2026-11-09, B2):</strong> one signed workflow run at a time under your own account is <strong>merged through #815</strong>. It still needs the site's correct gate, profile and staged platform image, plus a maintainer's staged converge and first-run receipt where those have not already happened.
+<strong>Status (2026-11-09, waves C and D):</strong> unattended work under a <strong>grant</strong> (§31.7, <em>Unattended work</em>) and the <strong>usage ledger, reports and project GPU-hour budget</strong> (§31.8) are <strong>on <code>wave/gated-cd-grants-ledger</code> (UMRS <code>22dffbd1</code>), pending review, unmerged and undeployed</strong>. Grants need gate version 3 (§31.5). Before a site can be called live, its maintainer must complete staged converge and obtain the first non-maintainer grant-backed run with a verified cancel and witness receipt. The ledger and budget check cover user work under the platform login too.
+<strong>Background:</strong> the design follows established practice: OpenSSH signatures as used for signed git commits, forced-command keys, and capability-style limits. No surveyed science gateway checks a user-signed job at the HPC site, which is the part this design adds.</p>
+</blockquote>
+<hr />
+<h2 id="31-1-why-this-exists">31.1 Why this exists</h2>
+<p>When you run a workflow step on an HPC site through UMRS, the job needs a Unix account at that site.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Today</th>
+<th>With your own account</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Login the job runs under</strong></td>
+<td>the platform maintainer's account at that site</td>
+<td>your own login</td>
+</tr>
+<tr>
+<td><strong>Allocation charged</strong></td>
+<td>an allocation the maintainer chose</td>
+<td>your own allocation, as the site lists it for you</td>
+</tr>
+<tr>
+<td><strong>Who the centre sees</strong></td>
+<td>the maintainer</td>
+<td>you</td>
+</tr>
+<tr>
+<td><strong>Who may run there</strong></td>
+<td>projects the maintainer is responsible for</td>
+<td>anyone with their own account at that site</td>
+</tr>
+</tbody>
+</table>
+<p>Two reasons drive the change:</p>
+<ol>
+<li><strong>Centre rules.</strong> National centres tie each account to one screened person, often for export-control reasons, and forbid letting a third party use it. Fugaku's rules say so explicitly. Running many people's work under one account is acceptable only where the operator agrees in writing.</li>
+<li><strong>One person, many HPCs.</strong> If you hold accounts at several sites, you register each once. Then one session or one workflow can use all of them, each under your own identity, and each centre bills your own allocation.</li>
+</ol>
+<hr />
+<h2 id="31-2-the-idea-in-one-paragraph">31.2 The idea in one paragraph</h2>
+<p>UMRS never holds your password or your real SSH key. When you connect a site, you install a small, open program, the <strong>gate</strong>, in your HPC home. You also authorise one <strong>restricted key</strong> for UMRS, which can do nothing except talk to the gate. The gate submits a job only if you approved it with your <strong>signing key</strong>. That key stays on your computer and needs your touch (a FIDO2 security key) or your confirmation for every signature. You approve either one run (an <strong>intent</strong>) or a limited permission (a <strong>grant</strong>: which workflow versions, how many jobs, how many GPU-hours, until when). The gate writes the batch script itself, checks that the code, image and inputs match what you signed, runs the step in its container, and logs every action in your HPC home.</p>
+<pre><code> your computer                 UMRS                         your HPC home
+ signing key  ── signed ──►   restricted key  ── SSH ──►   gate: verifies your signature,
+ (touch to approve)           (reaches only the gate)       builds and submits the job, logs
+</code></pre>
+<hr />
+<h2 id="31-3-what-the-people-who-run-umrs-can-and-cannot-do">31.3 What the people who run UMRS can and cannot do</h2>
+<p>This section is the security promise. It applies to everyone with access to the UMRS servers, administrators included.</p>
+<table>
+<thead>
+<tr>
+<th>They <strong>cannot</strong></th>
+<th>They <strong>can</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>log in as you or get a shell in your account</td>
+<td>run the workflow versions you approved, within the limits of your grant</td>
+</tr>
+<tr>
+<td>read or change your files outside a job's own work directory</td>
+<td>choose the input data for a grant, <strong>if</strong> your grant allows &quot;any data UMRS stages&quot;</td>
+</tr>
+<tr>
+<td>run code, a container image or a step you did not sign</td>
+<td>see results that pass through UMRS (its object store)</td>
+</tr>
+<tr>
+<td>extend, enlarge or forge a grant, or add a signing key</td>
+<td>cancel or watch jobs that UMRS submitted for you</td>
+</tr>
+<tr>
+<td>use the restricted key for anything but the gate</td>
+<td>refuse service</td>
+</tr>
+<tr>
+<td>hide what they did from the gate's log in your HPC home</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>What this does not cover:</strong></p>
+<ul>
+<li><strong>Data you put into UMRS.</strong> Buckets and outputs on the UMRS object store remain readable by its operators. This chapter protects your <strong>HPC account</strong>, not data you hand to UMRS.</li>
+<li><strong>The software itself.</strong> The same team publishes r4 and the gate. The gate is small enough to read, and its hash is published with each release. Pin the hash you reviewed, or ask your centre to (§31.5).</li>
+<li><strong>Your own computer and the centre itself.</strong> If either is compromised, so is everything else.</li>
+</ul>
+<p>The short form: <strong>UMRS stores nothing that can act as you without your signature. Under a standing permission you give, UMRS chooses the data your approved workflows run on.</strong></p>
+<p><em>(2026-11-09, waves C and D.)</em> Under a grant, the right-hand column is spelled out exactly in §31.7, <em>What UMRS still decides under a grant</em>: besides the data, UMRS chooses when runs start, the parameter values within the bounds you signed, and each step's resources within the site profile. r4 shows that list in every grant summary.</p>
+<hr />
+<h2 id="31-4-before-you-start">31.4 Before you start</h2>
+<table>
+<thead>
+<tr>
+<th>You need</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Your own login at the site, and an allocation there</td>
+<td>jobs run and are billed under it</td>
+</tr>
+<tr>
+<td>A site that supports this mode</td>
+<td>see §31.10; the site's operator must have agreed</td>
+</tr>
+<tr>
+<td>OpenSSH 8.1 or newer on the site's login node and on your computer (8.2 for FIDO2 keys)</td>
+<td>the gate verifies signatures with <code>ssh-keygen -Y verify</code>, which first appeared in 8.1. <em>(2026-11-08: this row said 8.0; <code>r4 hpc add</code> refuses below 8.1.)</em></td>
+</tr>
+<tr>
+<td>Python 3.9 or newer at <code>/usr/bin/python3</code> on the site's login node <em>(added 2026-11-08)</em></td>
+<td>the gate is one Python file that uses only the standard library</td>
+</tr>
+<tr>
+<td><code>sacctmgr</code> on the login node <em>(added 2026-11-08)</em></td>
+<td>the gate reads your Slurm allocations with it. Without it the site lists no allocation for you, and §31.6 cannot link one</td>
+</tr>
+<tr>
+<td>The site must honour options on keys in <code>~/.ssh/authorized_keys</code> (<code>restrict</code>, <code>command=</code>)</td>
+<td>the restriction on UMRS's key lives there; some centres register keys in a web portal instead (§31.10)</td>
+</tr>
+<tr>
+<td>The site must offer <code>user_account</code> <em>(added 2026-11-08)</em></td>
+<td>elsewhere <code>r4 hpc add</code> is refused with <code>hpcaccess.mode_undeclared</code>. bdrt is the first site to offer it, from the deploy of wave B1 (§31.10)</td>
+</tr>
+<tr>
+<td>r4 on your computer, logged in to UMRS</td>
+<td><a href="../start/quickstart.html">Chapter 2</a>, <a href="../start/authentication.html">Chapter 3</a></td>
+</tr>
+<tr>
+<td>A FIDO2 security key with a PIN (recommended), or a dedicated SSH key protected by a passphrase</td>
+<td>your signing key; never your login key. With a FIDO key, the gate itself checks that you touched it, and that you entered the PIN where your site asks for that</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="31-5-connect-a-site-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.5 Connect a site <em>(available from wave B1 on sites that offer <code>user_account</code> (bdrt first); running jobs under your account comes with wave B2)</em></h2>
+<blockquote>
+<p><strong>Status (2026-11-08):</strong> this section was marked <em>(planned)</em>. From wave B1, <code>r4 hpc add</code>, <code>r4 hpc verify</code> and <code>r4 hpc status</code> exist on sites that offer <code>user_account</code>. Connecting a site installs and checks the gate; <strong>in B1 nothing runs under your account yet.</strong> The file names and the key line below follow the wave B1 contract and replace the earlier draft (<code>umrs-gate</code>, comment <code>umrs-transport-&lt;site&gt;-&lt;you&gt;</code>).</p>
+</blockquote>
+<pre><code class="language-bash">r4 hpc add bdrt                               # name of the UMRS site, as in `r4 sites`
+r4 hpc add bdrt --ssh &lt;ssh-destination&gt;       # how r4 logs in to the site as you
+r4 hpc add bdrt --key-type ed25519            # passphrase-protected signing key instead of a security key
+r4 hpc add bdrt --manual --home &lt;your home directory at the site&gt;   # print the files; you install them yourself
+r4 hpc verify bdrt --login &lt;your login at the site&gt;                 # ask UMRS to check the gate again
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--ssh &lt;ssh-destination&gt;</code></td>
+<td>the SSH destination r4 uses to log in <strong>as you</strong>: a host alias from your own SSH configuration, or <code>&lt;login&gt;@&lt;login host&gt;</code>. Without it, r4 uses the site name as the destination. r4 runs your own <code>ssh</code> with it, so your usual keys, passwords, one-time codes and jump hosts work</td>
+</tr>
+<tr>
+<td><code>--key-type sk</code> (the default)</td>
+<td>the recommended signing key: an <code>ed25519-sk</code> key created on your FIDO2 security key, with its PIN required for every signature</td>
+</tr>
+<tr>
+<td><code>--key-type ed25519</code></td>
+<td>a signing key stored as a file under <code>~/.config/r4/hpc/signing/</code>, protected by a passphrase. Use it only when you have no security key. The gate then accepts signatures from a key that is not a security key, for you only</td>
+</tr>
+<tr>
+<td><code>--manual --home &lt;dir&gt;</code></td>
+<td>r4 does not log in for you; it prints the files and the <code>authorized_keys</code> line instead (see <em>Install by hand</em> below). <code>--home</code> is your home directory at the site, which the line's forced command names</td>
+</tr>
+</tbody>
+</table>
+<p><code>r4 hpc add</code>, <code>r4 hpc rotate</code> and <code>r4 hpc revoke</code> need you at a terminal. Every account command except <code>status</code> refuses inside an agent's companion shell, and so does r4's client underneath it; UMRS also refuses a request that an agent marked as its own. When an agent tries to run one of these commands through its shell, chat/plan asks first; autopilot logs and continues the local permission step, but the companion-shell, client and UMRS signature barriers still refuse it (2026-11-09, ADR-104 amendment 3). These guards stop mistakes and ordinary misuse. They are not a sandbox: a program written to hide what it runs can get past a pattern check, which is why the gate trusts only your signature. <em>(2026-11-08 review: this paragraph said agent tools cannot run them at all.)</em></p>
+<p>r4 remembers which signing key it installed at each site (in <code>~/.config/r4/hpc/sites/&lt;site&gt;.json</code>), and <code>r4 hpc verify</code> and <code>r4 hpc rotate</code> use that key. If you have both a security key and a passphrase key and r4 has no record for the site, it asks you to pass <code>--key-type</code>.</p>
+<p>The record also binds the <strong>physical SSH destination</strong> and the site's <strong>venue</strong>:</p>
+<ul>
+<li>Re-running <code>add</code> against the same record and destination is an upgrade. Moving that signer to another physical gate is refused rather than silently charging a different gate's counters. Register a genuinely different gate under a different site and venue; <code>grant-cancel</code> and <code>revoke</code> stay available through the old record.</li>
+<li>Two site records cannot resolve to the same venue. One grant or intent signed for that venue would otherwise work at both gates, each with its own counters, so the second enrolment is refused. Older records without a proven destination cannot be moved either; they keep only their existing cancel/revoke path until resolved explicitly.</li>
+</ul>
+<p>What happens:</p>
+<ol>
+<li>
+<p><strong>Check.</strong> r4 checks that your local OpenSSH is 8.1 or newer (8.2 for a security key).</p>
+</li>
+<li>
+<p><strong>Signing key.</strong> r4 creates a dedicated signing key, or asks you to touch your security key to create one, or reuses the one it made before. It is stored on your computer only. It is never your login key, and r4 never hands it to an SSH agent.</p>
+</li>
+<li>
+<p><strong>Restricted key.</strong> r4 asks UMRS for a fresh restricted key for you at this site. UMRS creates a new Ed25519 key, keeps the private half on the UMRS server in a key directory outside its database (the database holds only the key's id and fingerprint), and sends r4 the public half, the key id (<code>tk-</code> plus 12 hexadecimal characters), the site's signing domain, and the gate's version and SHA-256 hash. r4 checks that the public key is exactly one Ed25519 key (<code>ssh-ed25519</code> and 68 base64 characters that decode to a 32-byte key), so nothing can be smuggled into your <code>authorized_keys</code>.</p>
+</li>
+<li>
+<p><strong>Gate install.</strong> r4 shows you what it will add, then logs in to the site <strong>as you</strong> with your normal SSH setup. It installs:</p>
+<ul>
+<li><code>~/.umrs/gate/umrs_gate.py</code>: the gate, byte for byte the copy shipped with your r4 release. r4 checks that its hash matches what UMRS reports and shows it to you;</li>
+<li><code>~/.umrs/gate/gate.json</code>: the site, the signing domain, your UMRS user name, whether a PIN is required, whether a non-security key is allowed, and the gate version;</li>
+<li><code>~/.umrs/gate/allowed_signers</code>: your public signing key. It is valid only for the three message types (<code>umrs-intent-v1</code>, <code>umrs-grant-v1</code> and <code>umrs-control-v1</code>, each followed by <code>@</code> and the site's signing domain), so a signature you make for anything else, such as a git commit, never counts here;</li>
+<li>one line in <code>~/.ssh/authorized_keys</code>, shown to you before it is added:<pre><code>restrict,from=&quot;&lt;UMRS address&gt;&quot;,command=&quot;/usr/bin/python3 -I /home/&lt;you&gt;/.umrs/gate/umrs_gate.py --site &lt;site&gt;&quot; ssh-ed25519 AAAA… umrs-transport-&lt;site&gt;-tk-&lt;12 hex&gt;
+</code></pre>
+<code>&lt;site&gt;</code> is the site's configured name, which can differ from the name you type after <code>r4 hpc add</code> (bdrt's is <code>bdrt-front</code>); r4 shows you the exact line. The <code>from=</code> option appears only where the site declares the address UMRS connects from. <em>(2026-11-08 review: the example showed <code>bdrt</code> here.)</em></li>
+</ul>
+<p>The gate creates its own state as it works: <code>~/.umrs/gate/state/nonces/</code> (one file per signed request already used) and <code>~/.umrs/gate/log/gate.jsonl</code> (its log; each entry carries the hash of the one before, so a removed or changed entry shows).</p>
+</li>
+<li>
+<p><strong>Verification</strong> (<code>r4 hpc verify bdrt --login &lt;your login at the site&gt;</code> repeats this step on its own). First, UMRS sends the gate <code>probe</code>, which the gate must refuse with <code>gate_probe_refusal</code>. That exact answer proves that the gate, and not a site-wide SSH wrapper, answers for the restricted key; a site whose SSH setup bypasses the gate cannot be used. Then UMRS calls <code>hello</code>. The gate reports your login name, the gate's version and hash, the Python and OpenSSH versions, the fingerprints of your signing keys, the head of its log, and the allocations the site lists for you (from <code>sacctmgr</code>). UMRS checks that the login is the one you gave, that the gate is configured for this site, that the hash equals its own copy of the gate, that the site's OpenSSH is 8.1 or newer (8.2 when your signing key is a security key), and, where the site requires a PIN, that the gate's own configuration requires it too. Then it marks your account at this site <code>active</code>. You never type in your allocations, so UMRS cannot be told you hold one you do not. If a later verify fails on an active account, the account becomes <code>suspended</code> until a verify succeeds again, and UMRS runs one verify per person at a time. <em>(2026-11-08 review: the site, OpenSSH and PIN checks and the suspension were added.)</em></p>
+</li>
+</ol>
+<p><strong>Install by hand.</strong> If you prefer not to let r4 log in for you, <code>r4 hpc add bdrt --manual --home &lt;your home directory at the site&gt;</code> prints the files under <code>~/.umrs/gate/</code> and the exact <code>authorized_keys</code> line. You copy them yourself, then run <code>r4 hpc verify bdrt --login &lt;your login at the site&gt;</code>.</p>
+<p><strong>Pin the gate.</strong> At every verify the gate hashes itself in its <code>hello</code> answer, and UMRS stores that hash. <code>r4 hpc status bdrt</code> compares the stored hash with the gate shipped in your r4 release and warns when they differ. Compare it also with the hash published in the r4 release notes, or with the hash your centre reviewed.</p>
+<p><strong>Signed gate releases (wave E, repo-side only).</strong> When your operator supplies the release payload/signature and a maintainer public trust identity, <code>r4 hpc add</code> verifies the maintainer FIDO signature, exact gate version/bytes, minimum r4 version and expiry before installing. Name the trust with <code>R4_HPC_RELEASE_TRUST</code>, or leave it unset to use <code>~/.config/r4/hpc/release-trust.json</code> after explicitly selecting <code>R4_HPC_RELEASE_MANIFEST</code> and <code>R4_HPC_RELEASE_SIGNATURE</code>; the explicit trust env takes precedence. The default trust file alone does not enable release mode. <code>r4 hpc status &lt;site&gt; --live</code> also refuses a live hello hash that differs, binding the check to the recorded enrollment domain. JSON live status performs the same check; <code>--witness --live</code> is refused as ambiguous. Any missing pin, recorded release domain, or other partial configuration fails closed; never generate a replacement production key or invent a domain. With <strong>none</strong> of the variables set, pre-wave-E behavior remains as an explicitly labelled, unauthenticated legacy compatibility envelope. There is no production release public pin or signed production manifest yet, so this does not assert an authenticated live release or first non-maintainer acceptance. The maintainer procedure is in <a href="../../docs/admin/operations/GATED_DELEGATION.md">GATED_DELEGATION.md</a>.</p>
+<p><strong>What <code>r4 hpc status</code> shows.</strong> For one site (your home site unless you name one): your account's state (<code>pending</code>, <code>active</code>, <code>suspended</code> or <code>revoked</code>), the probe result (<code>refused</code> means the gate answered; <code>bypassed</code> means something else answered, and the site cannot be used; <code>unknown</code>), your verified login and allocations and when they were checked, the gate's version and hash, the restricted key's id and fingerprint, your signing keys' fingerprints, and your project links (§31.6). It shows public information only, never a private key.</p>
+<p><strong>What B1 does not do.</strong> Connecting a site records your account and checks the gate. It does not move any job to your account: until wave B2, jobs run as §31.10 describes, and the gate in B1 knows only <code>hello</code>, <code>probe</code>, <code>revoke</code> and <code>rotate</code>.</p>
+<p><strong>Gate version 2 and the site profile (wave B2, added 2026-11-08).</strong> Running jobs (§31.7) needs gate version 2 and a site profile you have reviewed:</p>
+<ul>
+<li>
+<p><strong>Upgrade.</strong> Run <code>r4 hpc add &lt;site&gt;</code> again. It is safe to repeat. It replaces the gate and <code>gate.json</code>, writes the site profile, and keeps your <code>allowed_signers</code>, the gate's <code>state/</code> and its log.</p>
+</li>
+<li>
+<p><strong>The site profile</strong> is <code>~/.umrs/gate/site.json</code>. It lists what the gate may use at this site:</p>
+<ul>
+<li>the partitions, with their architecture and their CPU, GPU and time maxima;</li>
+<li>the directories it takes Slurm commands from;</li>
+<li>the directory that holds the platform's image archives;</li>
+<li>the container settings and the node-local container storage paths;</li>
+<li>the size limits for code, inputs, outputs and logs.</li>
+</ul>
+<p>r4 fetches it from UMRS and shows it to you, with the differences from what is installed. It then writes it with mode 0600 and records its hash. Only r4 writes it, over your own SSH session; no gate verb changes it.</p>
+</li>
+<li>
+<p><strong><code>r4 hpc profile &lt;site&gt;</code></strong> reinstalls only the site profile, after showing it, and then verifies the gate. Run it when UMRS reports <code>site_profile_stale</code>.</p>
+</li>
+<li>
+<p><strong>What the gate checks itself.</strong> The profile comes from the site's operator, so the gate does not take it on trust:</p>
+<ul>
+<li>each directory it runs Slurm commands from must be owned by root (or by an owner the profile lists and the install shows you), must not be a symbolic link, and must not be writable by group or others. Otherwise the gate refuses with <code>profile_unsafe</code>;</li>
+<li>each directory above those, up to <code>/</code>, and the directories of each Slurm command itself (after following any link) must be ones that only root or a listed owner can change. A directory that others can write is allowed only if root owns it and it has the sticky bit, like <code>/tmp</code>. The gate runs the command it checked, not the link. <em>(2026-11-08 review: before this, the gate checked only the listed directories, so an operator who could write a parent directory could have put a fake <code>sbatch</code> in place.)</em> The install shows each listed owner only as a number; check that it is root or the site's Slurm administrator, not the account UMRS itself uses;</li>
+<li>the job checks that the node-local container directories (venue, storage, network settings, runtime, and the job's own configuration) are yours, have mode 0700, and sit under directories that only root or you can change, and checks the same of the work directory before it mounts anything. When the compute node gives no runtime directory of yours, the job keeps one under its own venue directory, not under a fixed name in <code>/tmp</code>. Otherwise the job stops with exit 78 <em>(2026-11-08 review)</em>;</li>
+<li>image archives may sit in a directory the operator owns, because only their content counts (§31.7).</li>
+</ul>
+</li>
+<li>
+<p><strong>Verify.</strong> <code>hello</code> now also reports the hash of your installed profile. <code>r4 hpc verify</code> refuses with <code>hpcaccess.gate_version</code> (<code>site_profile_missing</code>) when there is no profile. When your profile differs from the one UMRS publishes, your account stays <code>active</code>, but runs are refused until you run <code>r4 hpc profile &lt;site&gt;</code>.</p>
+</li>
+<li>
+<p><strong>Witness the gate's log.</strong> <code>r4 hpc status &lt;site&gt; --witness</code> reads <code>~/.umrs/gate/log/gate.jsonl</code> over your own SSH session. It checks the hash chain, checks that the log extends the head r4 stored last time, stores the new head, and warns if the log was rewritten. It lists the jobs the gate submitted since then, each with its full intent id, and flags any intent that r4 did not sign itself (r4 keeps the ids it signed under <code>~/.config/r4/hpc/signed/</code>). It flags such an intent again on every witness, and exits 1, until you check it and clear it with <code>--ack &lt;intent id&gt;</code> <em>(2026-11-08 review: the warning was shown only once)</em>. r4 still never runs a Slurm command.</p>
+</li>
+</ul>
+<p><strong>Gate version 3 (waves C and D, added 2026-11-09).</strong> Grants (§31.7, <em>Unattended work</em>) need gate version 3:</p>
+<ul>
+<li><strong>Upgrade.</strong> Run <code>r4 hpc add &lt;site&gt;</code> again, as for version 2. UMRS refuses to store a grant for a gate older than version 3 with <code>hpcaccess.gate_version</code> (<code>grants_need_gate_3</code>). Upgrading an active account ends none of your grants.</li>
+<li><strong>Reconnecting after a revoke.</strong> When <code>r4 hpc add</code> reconnects an account that UMRS reports as <code>revoked</code> (or no longer has), it also writes the time of the reconnect into the gate's state (<code>~/.umrs/gate/state/grants/epoch</code>), over your own SSH session. A signed <code>revoke</code> (§31.9) writes it too. Every grant issued before that time is refused from then on (<code>grant_cancelled</code>, detail <code>account re-enrolled</code>), so a grant you gave before a revoke never comes back to life with the new restricted key.</li>
+<li><strong>Two explicit image roles.</strong> Step images are listed under <code>images</code>; the helper/posture images are independently listed under <code>trusted_images</code>, and every helper must also be in <code>images</code>. A step image never substitutes for the helper automatically. Older one-image grants remain readable/cancellable; older multi-image grants without <code>trusted_images</code> must be revoked and reissued.</li>
+<li><strong><code>hello</code></strong> also answers with a <strong>checkpoint</strong> of its log: the site, your login, the number of log entries and the hash of the last one, in the plain-text checkpoint format used by public transparency logs.</li>
+<li><strong>The witness covers grants.</strong> <code>r4 hpc status &lt;site&gt; --witness</code> also:
+<ul>
+<li>lists each grant submit (grant id, run id, step) and each grant cancel since the head it stored last time;</li>
+<li>flags a grant that r4 did not sign itself (r4 keeps a record of each grant it signed under <code>~/.config/r4/hpc/grants/</code>), on every witness and with exit 1, until you clear it with <code>--ack &lt;grant id&gt;</code>, as for intents;</li>
+<li>counts each grant's submits over the whole log and flags <code>✗ OVER CAP</code> when there are more than the grant's job limit. It shows the GPU- and core-seconds each grant reserved, but does not compare them with the hour limits, because the gate may charge less than it reserved (§31.7);</li>
+<li>compares the log with the head UMRS reports for your gate, and reports a <strong>split view</strong> when UMRS's head is not an entry of the log you read.</li>
+</ul>
+</li>
+<li><strong>Forks, loudly.</strong> When the log does not extend the head r4 stored, or UMRS shows a split view, r4 prints <code>✗ FORK</code> lines, exits 1, and records the fork for that site. While a fork is recorded, r4 refuses to sign an intent, a grant or a <code>rotate</code> for the site. It still signs <code>r4 hpc grant-cancel</code> and <code>r4 hpc revoke</code>, which take authority away, and prints the fork beside them. After you have looked into it, <code>r4 hpc status &lt;site&gt; --witness --clear-fork</code> stores the new head and clears the record.</li>
+<li><strong><code>r4 hpc status &lt;site&gt; --live</code></strong> compares the gate's current head with the stored one without reading the log. A shorter log, or the same length with another hash, is the same loud fork.</li>
+</ul>
+<hr />
+<h2 id="31-6-link-a-project-to-an-allocation-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.6 Link a project to an allocation <em>(available from wave B1 on sites that offer <code>user_account</code> (bdrt first); running jobs under your account comes with wave B2)</em></h2>
+<blockquote>
+<p><strong>Status (2026-11-08):</strong> this section was marked <em>(planned)</em>. From wave B1, <code>r4 hpc link</code> and <code>r4 hpc unlink</code> exist. A link records which of your allocations a project's runs will be charged to; <strong>in B1 it charges nothing, because nothing runs under your account until wave B2.</strong></p>
+</blockquote>
+<pre><code class="language-bash">r4 hpc link --project my-project --site bdrt --account &lt;allocation&gt;
+r4 hpc unlink --project my-project --site bdrt
+r4 hpc status            # every site, its gate, your allocations and links
+</code></pre>
+<ul>
+<li>UMRS accepts the link only if your account at the site is <code>active</code> (§31.5) and you are a current member of the project; membership is checked live.</li>
+<li>UMRS refuses the link with <code>hpcaccess.allocation_not_at_site</code> if the site does not list that allocation for you. The list is the one the gate reported at your last <code>r4 hpc verify</code>.</li>
+<li>A project has one link per member per site. Two members of one project may charge different allocations, or the same group allocation.</li>
+<li>If an allocation disappears at the site (for example because you left that HPC project), the link is suspended and new runs to it are refused by name. <em>(2026-11-08: the periodic re-check that does this automatically is planned; in B1, a link is suspended at your next <code>r4 hpc verify</code>, within a minute of your UMRS account being disabled, and, where the site enforces live project membership, within a minute of your leaving the UMRS project.)</em></li>
+</ul>
+<hr />
+<h2 id="31-7-run-work">31.7 Run work</h2>
+<blockquote>
+<p><strong>Status (2026-11-09, B2):</strong> one signed run (an intent) is <strong>merged through #815</strong>. A site's first live gated run is still a separate acceptance step; it must not be inferred from the merge. Grants (<em>Unattended work</em> below) are now built and reviewed repo-side with wave C/D, but have no C/D commit, merge or deploy yet. <em>(The earlier draft of this section showed <code>--site ai4s</code> and a version inside the workflow name; the text below follows the wave B2 contract.)</em></p>
+</blockquote>
+<p><strong>Which account a run uses.</strong> On a site that offers <code>user_account</code>, a workflow run uses your own account when both hold:</p>
+<ul>
+<li>your account at the site is <code>active</code> (§31.5);</li>
+<li>you have an active link for the run's project there (§31.6).</li>
+</ul>
+<p>The project is the one your gateway verified. An account or link that exists but is not active refuses the run with <code>not_enrolled</code> or <code>allocation_not_linked</code>. Without an account or link, the site's default mode decides, as before (§31.10). UMRS decides this before anything runs, and never switches to another account after a refusal.</p>
+<p>While your own account is used for a project at a site, only workflow steps run there. A one-off script (<code>hpc_submit</code>) or a cluster loop for that project is refused with <code>hpcaccess.lane_not_gated</code>. It is not run under the maintainer's account instead.</p>
+<h3 id="per-run-an-intent-wave-b2">Per run (an intent) <em>(wave B2)</em></h3>
+<pre><code class="language-bash">r4 workflow trigger my-workflow --project my-project --site bdrt --params-file params.json
+r4 workflow trigger my-workflow --project my-project --site bdrt --show-inputs   # list every input in the summary
+</code></pre>
+<ul>
+<li><code>--site</code> names the site as <code>r4 hpc status</code> does. Without it, r4 starts the same steps when UMRS answers a plain trigger with <code>hpcaccess.signature_required</code>.</li>
+<li>Signing needs you at a terminal. The command refuses inside an agent's companion shell and without a terminal. When an agent tries <code>r4 workflow trigger … --site</code> through its shell, chat/plan asks first; autopilot logs and continues the local permission step, but signing and the companion-shell refusal still require you (2026-11-09, ADR-104 amendment 3).</li>
+</ul>
+<p><strong>What r4 does before you sign.</strong></p>
+<ol>
+<li>
+<p><strong>It asks UMRS for a proposal.</strong> The site answers with the intent it proposes for this run.</p>
+</li>
+<li>
+<p><strong>It reads the code itself.</strong> r4 downloads the export of the exact workflow version the proposal names and hashes every file itself. It reads the archive in memory and refuses one with directories, duplicate names, links or unsafe paths. It never takes a digest from UMRS or from the archive's own <code>EXPORT.json</code>.</p>
+</li>
+<li>
+<p><strong>It recomputes the rest.</strong> From the archive's <code>workflow.json</code> and your parameters, r4 recomputes the step names and order, which steps each one waits for, which earlier outputs each one reads, and each step's configuration. It uses the same shared code as the server.</p>
+</li>
+<li>
+<p><strong>It compares, and refuses with a diff, signing nothing,</strong> when any of these differ:</p>
+<ul>
+<li>the code files, the entrypoints, the steps, their order or their configuration;</li>
+<li>a step's declared input prefixes;</li>
+<li>the site, or your UMRS user name;</li>
+<li>your login and allocation, compared with the site's record and with what r4 recorded at <code>r4 hpc add</code>;</li>
+<li>the parameters, which must be exactly what you passed plus the project id and the input files r4 sent;</li>
+<li>an input you listed yourself, changed or relabelled;</li>
+<li>the site profile, compared with the one you installed (the message tells you to run <code>r4 hpc profile &lt;site&gt;</code>).</li>
+</ul>
+<p>r4 also refuses an intent valid for more than one hour, an issue time more than five minutes from your computer's clock, or a total run time longer than the steps' time limits plus the site's queue allowance.</p>
+</li>
+<li>
+<p><strong>It shows the summary</strong> (below) and asks <code>y/N</code>. <code>--yes</code> skips only this question. Your key still needs your touch, or your PIN or passphrase. A plain <code>r4 workflow trigger</code> (without <code>--site</code>) that learns from the site that the run needs your signature asks this question even with <code>--yes</code> <em>(2026-11-08 review)</em>.</p>
+</li>
+<li>
+<p><strong>It signs the intent</strong> with your signing key and triggers the run with the intent and the signature. It prints the execution id and the intent id.</p>
+</li>
+</ol>
+<p><strong>What r4 shows.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Shown</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>The run</strong></td>
+<td>site, your login, allocation, project, <code>workflow@version</code>, run id, when the intent expires (your local time), and how long after the first step starts later steps may still start</td>
+</tr>
+<tr>
+<td><strong>The trusted platform image</strong></td>
+<td>its reference and the first 12 characters of its image id. It prepares the container's system-call filter and, for a step that uses a model endpoint, runs the forwarder</td>
+</tr>
+<tr>
+<td><strong>Each step</strong></td>
+<td>entrypoint; image reference and image id (12 characters); partition, CPUs, memory, GPUs and time limit; model endpoint (host, port and kind, marked <em>chosen by UMRS, answers not pinned</em>) or &quot;no network&quot;; the configuration keys that differ from the defaults in <code>workflow.json</code>; and its inputs, each with who chose it</td>
+</tr>
+</tbody>
+</table>
+<p>Each input carries one of three labels:</p>
+<table>
+<thead>
+<tr>
+<th>Label</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>chosen by you</strong></td>
+<td>a file you named in this command; r4 computed its digest from bytes it read itself</td>
+</tr>
+<tr>
+<td><strong>data chosen by UMRS</strong></td>
+<td>an object the workflow's own input plan names that you did not list, including every object under a declared prefix at that moment. UMRS hashed it when it proposed the intent, and the gate refuses it if it changes before staging</td>
+</tr>
+<tr>
+<td><strong>outputs of step <code>&lt;p&gt;</code></strong></td>
+<td>the outputs of an earlier step of this run, exactly as the gate recorded them when that step ended</td>
+</tr>
+</tbody>
+</table>
+<p>With more than 20 inputs, the summary shows counts and bytes per label; <code>--show-inputs</code> lists every one. The summary ends with: &quot;UMRS stores nothing that can act as you without your signature. Signing approves this one run as shown: the code and every listed input are pinned by digest, outputs of earlier steps are pinned by your gate when it collects them, and inputs marked 'data chosen by UMRS' were chosen by UMRS, not by you. Outputs that pass through UMRS are visible to its operators, and the same team publishes r4 and the gate.&quot; When a step reads a model endpoint, it adds: &quot;Steps marked 'endpoint' also read answers from a model endpoint UMRS chose; those answers are not pinned.&quot; <em>(2026-11-08 review: the sentence claimed more than is pinned.)</em> For a single run, nothing is standing: the data UMRS chose is the list shown above, each object by its digest.</p>
+<p><strong>What you sign.</strong> One intent covers one workflow run at one site. It holds:</p>
+<ul>
+<li>the site, your UMRS user name, your login, the allocation and the project;</li>
+<li>the workflow name, its version and the version's registered digest; the run id; the run's input and output buckets; the parameters;</li>
+<li>the hash of the site profile it was proposed against, and the trusted platform image;</li>
+<li>the exact list of code files, each with its SHA-256 and size, and each step's entrypoint;</li>
+<li>each step: its name, the steps it waits for, its configuration, its image, partition, CPUs, memory, GPUs and time limit, its inputs by digest, and its model endpoint if it has one;</li>
+<li>a random nonce, the issue and expiry times, and the longest time the run may take.</li>
+</ul>
+<p><strong>Time limits.</strong> The first step must be submitted within one hour of the proposal (the gate allows two minutes of clock difference). Later steps may still be submitted until the run's time limit, counted from the first submit, has passed; that limit is at most seven days. A running job is never stopped because the intent expired.</p>
+<p><strong>What the gate checks before each step.</strong> It submits nothing unless all of these hold:</p>
+<ul>
+<li>the signature is yours, for this message type and site, with your touch (and your PIN where required);</li>
+<li>the site, your user name, your login and the run match;</li>
+<li>the intent has not expired;</li>
+<li>the step's partition and resources are within the site profile;</li>
+<li>Slurm lists the allocation for your login;</li>
+<li>every earlier step it waits for has finished and its reply and outputs are recorded;</li>
+<li>the code files in the work directory are exactly the signed list, with nothing extra;</li>
+<li>the input files are exactly the signed digests and sizes;</li>
+<li>each image archive has the signed digest, image id and platform labels;</li>
+<li>a model endpoint is offered only when the step names one.</li>
+</ul>
+<p>Then it writes the step's input file and the batch script itself, seals the work directory, and submits. Each step of an intent can be submitted once; a second attempt is refused with <code>replayed</code>. Every submit is a line in the gate's log, with the full intent id.</p>
+<p><strong>How the step runs.</strong> The job runs under your login and is charged to your allocation. The step runs in the same locked-down container as on the platform's own lane: no network (except a socket to the named model endpoint), code and inputs read-only, and nothing of the login session's environment. The job copies the image archive to a private file, checks its digest and loads that same copy, so nobody can swap the image between the check and the load.</p>
+<p><strong>When a step fails.</strong> UMRS does not retry a step on your account automatically. If the connection drops, UMRS first asks the gate whether the step was already submitted, and follows that job instead of submitting again. To run again, trigger again; that signs a new intent.</p>
+<p><strong>Which workflows can run this way.</strong> Every step must run on the HPC step lane. A workflow with steps on another lane, or with a manual approval step, is refused with <code>hpcaccess.intent_invalid</code> (<code>mixed_lanes</code>). In wave B2, a step that reads a model endpoint (it declares <code>requires</code> or <code>model_type</code>) is refused with <code>endpoint_not_supported</code>, and a run whose steps need partitions of different CPU architectures is refused with <code>mixed_arch</code>, both before anything runs. A step may not be named <code>intent</code>. <em>(2026-11-08 review: what this section says about model endpoints and the forwarder applies once a later wave proposes endpoints.)</em> In a project that requires plan approval, your signed intent is the approval: the signed trigger runs without a separate plan. Parameters and step settings must be plain JSON values: text, whole numbers, decimal numbers, true or false, null, lists and objects. If UMRS cannot hash the inputs it chose within five minutes, it refuses with <code>inputs_too_slow</code>; list the files yourself (<code>--listed-input STEP s3://BUCKET/KEY FILE</code>: r4 hashes your local copy and the summary labels it <em>chosen by you</em>), or split the data.</p>
+<p><strong>Where the files go.</strong> The gate keeps each step's work directory under <code>~/.umrs/gate/work/</code> in your HPC home, and removes it after the job ends. Inputs can be large. You may make <code>~/.umrs/gate/work</code> a symbolic link to a directory you own on a scratch filesystem, with mode 0700; the gate follows that one link and no other. Every directory above that target must be one that only root or you can change. A shared group directory without the sticky bit is refused, because another member could rename your directory and put theirs in its place: make your own directory in the group space first (mode 0700) and point <code>work</code> at a directory inside it. <em>(2026-11-08 review)</em> The gate keeps a copy of each signed intent at <code>~/.umrs/gate/state/intents/&lt;intent id&gt;/intent.json</code>, for your own audit.</p>
+<h3 id="unattended-work-a-grant-built-and-reviewed-repo-side-in-waves-c-and-d-not-deployed">Unattended work (a grant) <em>(built and reviewed repo-side in waves C and D; not deployed)</em></h3>
+<blockquote>
+<p><strong>Status (2026-11-09, waves C and D):</strong> implemented and reviewed for sites that offer <code>user_account</code> (bdrt first), but <strong>pending review on <code>wave/gated-cd-grants-ledger</code> (UMRS <code>22dffbd1</code>), unmerged and undeployed</strong>. It needs gate version 3 (§31.5). It counts as working on a site only after the first non-maintainer grant-backed run there has a verified cancel and witness receipt. <em>(The earlier draft of this section showed <code>--site ai4s</code>, a version joined to the workflow name with a dash (<code>my-workflow-1.0</code>) and an <code>--any-input</code> option. The text below follows the waves C and D contract: versions are written <code>NAME@VERSION</code>, and the input rule is chosen with <code>--inputs</code>.)</em></p>
+</blockquote>
+<p>Agent loops, chained workflows and sweeps run while you are away. A <strong>grant</strong> is a bounded permission you sign once, for one site:</p>
+<pre><code class="language-bash">r4 hpc grant --site bdrt --project my-project --workflow my-workflow@1.0 \
+   --max-jobs 20 --max-gpu-hours 40 --days 14
+r4 hpc grant --site bdrt --project my-project --workflow my-workflow@1.0 \
+   --max-jobs 50 --max-gpu-hours 100 --max-core-hours 2000 --max-concurrent 8 --days 7 \
+   --inputs listed --listed-input data/a.h5 --listed-input data/b.h5
+r4 hpc grants                     # list, with what each has used
+r4 hpc grant-cancel &lt;grant-id&gt;    # end one early
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--site S</code></td>
+<td>the site. <strong>One site per grant</strong></td>
+</tr>
+<tr>
+<td><code>--project P</code></td>
+<td>the project; you need an active account at the site and an active link for <code>P</code> there (§31.5, §31.6). The grant's allocation is that link's allocation</td>
+</tr>
+<tr>
+<td><code>--workflow NAME[@VERSION]</code></td>
+<td>an exact workflow version; repeat it for up to 16. Without <code>@VERSION</code>, r4 uses the version UMRS proposes and shows it. A new version needs a new grant</td>
+</tr>
+<tr>
+<td><code>--max-jobs N</code></td>
+<td>1 to 10 000. Every step the gate submits counts as one job, whether it succeeds or not</td>
+</tr>
+<tr>
+<td><code>--max-gpu-hours H</code></td>
+<td>0 to 1 000 000 GPU-hours. With 0, no step that asks for a GPU can run</td>
+</tr>
+<tr>
+<td><code>--max-core-hours C</code></td>
+<td>CPU core-hours. The default 0 means <strong>no</strong> core-hour limit, and the summary says so</td>
+</tr>
+<tr>
+<td><code>--max-concurrent K</code></td>
+<td>how many steps may be unfinished at once; default 4, at most <code>N</code> and at most 64</td>
+</tr>
+<tr>
+<td><code>--days D</code></td>
+<td>how long the grant lasts, 1 to 30 days</td>
+</tr>
+<tr>
+<td><code>--inputs listed|chained|any</code></td>
+<td>which stored data a run may read (below); default <code>chained</code></td>
+</tr>
+<tr>
+<td><code>--listed-input PATH</code></td>
+<td>a file on your computer; r4 reads it and records its SHA-256 and size. Required with <code>listed</code>, optional with <code>chained</code>, refused with <code>any</code></td>
+</tr>
+<tr>
+<td><code>--yes</code></td>
+<td>skips only the final question; your key still needs your touch, PIN or passphrase</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Inputs.</strong></p>
+<table>
+<thead>
+<tr>
+<th><code>--inputs</code></th>
+<th>A run may read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>listed</code></td>
+<td>only the files you listed, by digest and size. UMRS picks which of them each run reads</td>
+</tr>
+<tr>
+<td><code>chained</code> (the default)</td>
+<td>the files you listed, if any, and the outputs of runs under this grant, exactly as your gate recorded them when it collected them. UMRS picks among them. With nothing listed, the first run of the grant can read no stored data at all, so a loop that starts from existing data needs <code>--listed-input</code></td>
+</tr>
+<tr>
+<td><code>any</code></td>
+<td>any data UMRS stages. Choose this only if you accept that UMRS chooses the data; r4 then shows the sentence from §31.3</td>
+</tr>
+</tbody>
+</table>
+<p>In every mode, a step may read the outputs of earlier steps of the same run. A parameter named <code>input_files</code> only names data; the gate checks the bytes actually staged against the rule above.</p>
+<p><strong>What r4 does before you sign.</strong></p>
+<ol>
+<li>
+<p><strong>It refuses inside an agent's companion shell and without a terminal.</strong> When an agent tries <code>r4 hpc grant</code> or <code>r4 hpc grant-cancel</code> through its shell, r4 always asks you first and never approves it automatically.</p>
+</li>
+<li>
+<p><strong>It checks your account and link</strong> for the project at the site.</p>
+</li>
+<li>
+<p><strong>It reads the code itself.</strong> r4 asks UMRS for a proposal, downloads the export of each exact workflow version, and recomputes the code manifest's digest and the digest of the step graph and step configurations, as for an intent. It refuses with a diff, signing nothing, when either differs from the proposal.</p>
+</li>
+<li>
+<p><strong>It checks the images.</strong> Each image UMRS proposes must be one a step declares in the exported <code>workflow.json</code>, or the trusted platform image. Otherwise r4 refuses.</p>
+</li>
+<li>
+<p><strong>It builds the parameter bounds</strong> from the parameters each workflow declares, and refuses to sign, naming the parameter, when a workflow could pass code, paths or commands through one:</p>
+<ul>
+<li>a type other than text, whole number, decimal number or true/false (objects, lists, null, a missing type or several types are refused);</li>
+<li>a schema keyword other than <code>type</code>, <code>enum</code>, <code>minimum</code>, <code>maximum</code>, <code>maxLength</code>, <code>description</code>, <code>title</code> and <code>default</code> (for example <code>format</code>, <code>pattern</code>, <code>items</code>, <code>$ref</code> or an <code>x-…</code> marking);</li>
+<li>a name that contains, as a word between underscores, <code>code</code>, <code>script</code>, <code>source</code>, <code>cmd</code>, <code>command</code>, <code>exec</code>, <code>shell</code>, <code>eval</code>, <code>path</code>, <code>file</code>, <code>filename</code>, <code>dir</code>, <code>directory</code>, <code>url</code>, <code>uri</code>, <code>endpoint</code>, <code>host</code>, <code>prompt</code>, <code>template</code>, <code>completion</code>, <code>response</code>, <code>model_output</code>, <code>entrypoint</code>, <code>module</code>, <code>import</code> or <code>plugin</code>; the names <code>api_base</code>, <code>base_url</code> and <code>image_param</code>; and any name that starts with <code>_</code>;</li>
+<li>a decimal number with a list of allowed decimal values. Decimal bounds are narrowed to whole numbers (the minimum up, the maximum down) and shown; r4 refuses when nothing is left between them;</li>
+<li>two workflows of the grant that declare the same parameter differently (give them separate grants).</li>
+</ul>
+<p>A text parameter without a declared maximum length gets 1024 characters, and the summary shows it. Each workflow in the grant receives only the parameters it declares itself.</p>
+</li>
+<li>
+<p><strong>It warns about the budget.</strong> When the project has a GPU-hour budget (§31.8) and your <code>--max-gpu-hours</code> is more than what remains, r4 warns that UMRS will refuse the grant.</p>
+</li>
+<li>
+<p><strong>It shows the summary</strong> and asks <code>y/N</code>:</p>
+<ul>
+<li>the site, your login, the allocation and the project;</li>
+<li>each <code>workflow@version</code> with its two digests, and the images (reference and the first 12 characters of the image id);</li>
+<li>each parameter with its bounds; each text parameter without a list of allowed values is marked <em>free text UMRS chooses</em>;</li>
+<li>the limits in hours, the job count and the concurrency, and when the grant expires (your local time);</li>
+<li>the input rule, worded per mode: &quot;only the N files you listed&quot; (<code>listed</code>); &quot;only the N files you listed and outputs of runs under this permission, which UMRS picks&quot; (<code>chained</code>; without the first part when you listed nothing); the sentence &quot;Under a standing permission you give, UMRS chooses the data your approved workflows run on.&quot; (<code>any</code>);</li>
+<li>in every mode: &quot;UMRS stores nothing that can act as you without your signature.&quot;, the two limits of that promise (outputs that pass through UMRS are visible to its operators; the same team publishes r4 and the gate), the <em>UMRS decides</em> and <em>UMRS cannot</em> lists below, and that a run still going when the grant expires stops there.</li>
+</ul>
+</li>
+<li>
+<p><strong>It signs the grant</strong> (setting its times again just after you answer, so a slow answer does not make it stale), keeps a record of it under <code>~/.config/r4/hpc/grants/&lt;grant id&gt;.json</code> (site, hash, expiry and limits, which the witness uses, §31.5), and sends it to UMRS.</p>
+</li>
+</ol>
+<p><strong>What you sign.</strong> One grant holds:</p>
+<ul>
+<li>the site, your login, your UMRS user name, the allocations (1 to 16) and the projects (1 to 16) it may be used for;</li>
+<li>each workflow's name and version, the digest of its code manifest, the digest of its step graph and step configurations, and the names of the parameters it declares;</li>
+<li><code>images</code>: the step images (reference, image id and archive digest), plus the helpers for the common allow-list; and <code>trusted_images</code>: the independently pinned helper/posture images. Each helper appears in both, so no role substitution is possible;</li>
+<li>the parameter bounds;</li>
+<li>the input rule and, for <code>listed</code> and <code>chained</code>, the digests and sizes of the files you listed;</li>
+<li>the limits: jobs, GPU-hours, core-hours and concurrent steps;</li>
+<li>when it was issued, when it starts and when it expires (at most 30 days later), that it cannot be passed on (<code>delegable: false</code>), a random nonce, and the grant id, which is also what a cancel names.</li>
+</ul>
+<p><strong>What UMRS checks when it stores the grant.</strong> It refuses with <code>hpcaccess.grant_invalid</code>, naming the reason, unless: the grant is well formed and was issued within five minutes of UMRS's clock; it names this site, you and your verified login; your gate is version 3 or later; every project has an active link of yours and you are a current member; every allocation is one of those links'; every workflow version is registered, visible to you, and has the digests r4 signed; every image is one the site publishes; and you have at most 32 active grants at the site. It checks the project budget (§31.8) and then asks your gate to check the grant (<code>grant-check</code>) before it keeps it.</p>
+<p><strong>How a run uses a grant.</strong> When a run needs your account (<em>Which account a run uses</em>, above) and carries no signed intent, UMRS looks for an active grant of yours at the site that covers it: the run's project, its workflow version with matching digests, and your link's allocation, and that still covers what the site publishes now.</p>
+<ul>
+<li>With exactly one, UMRS uses it.</li>
+<li>With none, the run is refused with <code>hpcaccess.signature_required</code>, as in wave B2: sign the run (<code>r4 workflow trigger … --site</code>) or give a grant.</li>
+<li>With two or more, the run is also refused with <code>hpcaccess.signature_required</code>; the message lists their ids, and the trigger must name one (its <code>grant_id</code>). UMRS never picks one for you and never falls back to another account.</li>
+<li>For each run, UMRS composes a <strong>run spec</strong>: the same content as an intent (§31.7, <em>What you sign</em>), but unsigned. The gate checks it against your grant at every step. Once a run's first step is submitted, its run spec never changes.</li>
+<li>An agent loop or a scheduled run definition chooses its grant once and keeps it. When that grant ends, the loop stops with <code>grant_ended:&lt;grant id&gt;</code>; it does not move to another grant.</li>
+<li>In a project that requires plan approval, a run under a grant still needs its plan and commit: a grant is not an approval of each run, unlike a signed intent.</li>
+<li>A grant covers workflow steps on the SSH step lane only. A one-off script or a cluster loop for a project that uses your account is still refused with <code>hpcaccess.lane_not_gated</code>. Grants do not cover steps that read a model endpoint.</li>
+</ul>
+<p><strong>What the gate checks at each step under a grant.</strong> Everything §31.7 lists for an intent (resources, allocation, earlier steps, code files, inputs, images), and also:</p>
+<ul>
+<li>the grant's signature is yours, for grants at this site, with your touch (and your PIN where required); the site, your user name and your login match;</li>
+<li>the run's allocation and project are in the grant; its workflow version, code and step graph have the signed digests; each step's configuration is what the workflow defines for these parameters; every image is in the grant; no step reads a model endpoint; the parameters are within their bounds; the stored data each step reads passes the input rule;</li>
+<li>the grant has not been cancelled, was not issued before a reconnect (§31.5), and is within its time window;</li>
+<li>the limits, counted by the gate itself in your HPC home under a lock, so two submits at the same moment cannot both take the last job or the last GPU-hour:
+<ul>
+<li><strong>jobs:</strong> each submitted step counts once;</li>
+<li><strong>concurrent:</strong> the steps that the gate has not yet settled;</li>
+<li><strong>GPU-hours and core-hours:</strong> at submit, each step reserves the most it can use: its time limit rounded up to whole minutes, as Slurm enforces it, times its GPUs (or CPUs); on a partition that gives each job a whole node, the node's GPUs and CPUs. When the job has ended, the gate reads its elapsed time and allocation from <code>sacct</code> and charges the actual measured usage, including allocation above the reservation when Slurm gave the job more CPUs or GPUs. A job that <code>sacct</code> cannot report is charged its reservation, once its time limits guarantee it has ended;</li>
+</ul>
+</li>
+<li>each step of a run can be submitted once (<code>replayed</code>), even after the gate has tidied that run's files away.</li>
+</ul>
+<p>When the concurrency limit refuses a step, UMRS waits and tries again on the same work directory (after 30 seconds, doubling up to 5 minutes) until the step's queue timeout. The other limits end the run.</p>
+<p><strong>Time.</strong> A grant lasts at most 30 days. The gate refuses a grant issued more than two minutes ahead of its clock. After the grant expires, no further step starts: a run still going at expiry stops there, though a job that is already running finishes. The run's own time limit is at most the grant's length.</p>
+<p><strong>What UMRS still decides under a grant.</strong> This list is part of every grant summary.</p>
+<table>
+<thead>
+<tr>
+<th>UMRS decides</th>
+<th>UMRS cannot</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>whether and when to start runs, up to your limits</td>
+<td>run code other than the listed workflow versions, or images other than the listed ones</td>
+</tr>
+<tr>
+<td>the parameter values, within the bounds shown</td>
+<td>change the pinned step graph or step configurations</td>
+</tr>
+<tr>
+<td>the data, by the input rule you chose</td>
+<td>call a model endpoint (none under a grant in this version)</td>
+</tr>
+<tr>
+<td>each step's partition, CPUs, memory, GPUs and time limit, within the site profile you installed; only the hour limits bound them</td>
+<td>exceed the limits on jobs, hours or concurrent steps</td>
+</tr>
+<tr>
+<td>which of the listed allocations and projects a run uses</td>
+<td>run anything after the grant expires, after a cancel, or after you reconnect a revoked account</td>
+</tr>
+</tbody>
+</table>
+<p>UMRS also sees every output that passes through it.</p>
+<p><strong><code>r4 hpc grants [--site S] [--json]</code></strong> asks each site (or <code>S</code>) to check your active grants with your gate and lists, for each: its id, status, workflows, limits against what it has used (jobs; GPU-hours used and reserved; core-hours), expiry and input rule. A grant that no longer covers anything (a workflow version whose digests changed, an image the site no longer publishes, or a link that is no longer active) is shown with the reason and a hint to sign a new grant. It is read only and may run in an agent's shell.</p>
+<p><strong><code>r4 hpc grant-cancel ID [--site S] [--direct] [--ssh HOST]</code></strong> signs a five-minute cancel request that names the grant. Without <code>--site</code>, r4 takes the site from its record of the grant; <code>--ssh</code> defaults to that site's name.</p>
+<ul>
+<li>UMRS stops using the grant at once, and the gate refuses it from then on. The gate keeps the cancel for 400 days, longer than any grant can last. Jobs that are already running are not stopped; cancel them with <code>r4 hpc cancel</code>.</li>
+<li>A relay completes only after the exact cancel it claims is found at the same head of the gate log read over your own SSH. If that evidence is missing, <code>--direct</code> delivers a fresh control directly to your gate and requires its receipt; <code>--ssh HOST</code> selects the physical destination when necessary.</li>
+<li>With neither proof, the command exits nonzero and says whether UMRS's mirror is pending or unconfirmed (<code>r4 hpc grants</code> can show <code>gate_cancel: pending</code>). Retry, or use <code>--direct</code>, rather than assuming an acknowledgement alone made the gate cancel durable.</li>
+</ul>
+<p><strong>A grant also ends</strong> when it expires; when you revoke your account at the site (UMRS ends all your grants there, and a later reconnect makes them invalid at the gate too, §31.5); and when you replace your signing key in <code>allowed_signers</code>, because the gate checks the grant's signature at every step.</p>
+<p><strong>The agent cannot sign for you.</strong> <code>r4 hpc sign</code> and <code>r4 hpc grant</code> are not available as agent tools, and they always need your touch or confirmation. <em>(2026-11-08, wave B2: a single run is signed by <code>r4 workflow trigger … --site</code>, which refuses in the agent's companion shell and without a terminal; through the shell, chat/plan asks first while autopilot only auto-answers the local prompt; it never signs for you. <code>r4 hpc sign</code> and <code>r4 hpc grant</code> are planned.)</em> <em>(2026-11-09, waves C and D: <code>r4 hpc grant</code> and <code>r4 hpc grant-cancel</code> are built repo-side on <code>wave/gated-cd-grants-ledger</code> (UMRS <code>22dffbd1</code>), pending review and unmerged/undeployed, with the same guards as above. A grant is never widened or extended: a larger or longer permission is a new grant, which needs your signature, and so your touch, PIN or passphrase. There is no <code>r4 hpc sign</code>: a single run is signed by <code>r4 workflow trigger … --site</code>.)</em></p>
+<h2 id="31-8-accounting">31.8 Accounting</h2>
+<ul>
+<li>The centre bills <strong>your</strong> allocation, and its own accounting (<code>sacct</code>) shows <strong>you</strong>.</li>
+<li>UMRS records which UMRS project each run belongs to, plus the run's allocation, Slurm job id, intent or grant, and the gate's log position. <code>r4 hpc usage --project my-project</code> sums usage per site, allocation and member in the repo-side wave-D implementation. The gate reconciles the figures from <code>sacct</code> for your own jobs.</li>
+<li>A project's UMRS GPU-hour budget, where one is set, is checked before submit. A grant can never exceed what remains.</li>
+<li><em>(2026-11-08, wave B2.)</em> From wave B2, each step that runs under your account records its intent id, its Slurm job id and the gate's log position. UMRS reads the step's elapsed time and GPUs through the gate's <code>usage</code> verb, which answers only for jobs the gate itself submitted. The usage ledger, <code>r4 hpc usage</code> and the budget check before submit come with wave D.</li>
+<li><em>(2026-11-09, wave D: the second and third points above are made precise below. The figures come from the gate's <code>usage</code> verb for jobs under your account and from <code>sacct</code> on the platform login for the others. A grant is checked against what remains of the budget when you give it, but it does not reserve budget; see <em>Budget</em>.)</em></li>
+</ul>
+<blockquote>
+<p><strong>Status (2026-11-09, wave D):</strong> the ledger, reports and budget check below are built and reviewed repo-side, but <strong>pending review on <code>wave/gated-cd-grants-ledger</code> (UMRS <code>22dffbd1</code>), unmerged and undeployed</strong>. The examples describe the implemented interface, not a live deployment claim.</p>
+</blockquote>
+<h3 id="the-usage-ledger-wave-d">The usage ledger <em>(wave D)</em></h3>
+<p>UMRS keeps an <strong>append-only usage ledger</strong> of the user work it submits to HPC sites: workflow steps, one-off scripts (<code>hpc_submit</code>) and cluster loops, both under your own account and under a site's platform login. Platform services (serving endpoints, the service relay, the janitor, the reaper, health probes) are not user work and are not recorded.</p>
+<ul>
+<li><strong>A row per change.</strong> Each row holds the person, the project, the site, the login, the Slurm allocation, the access mode and method, the lane, the intent or grant id, the Slurm job id and job name, the gate's log position, the times, the CPUs, GPUs and elapsed seconds, the core- and GPU-hours, and the source of the figures (<code>estimate</code>, <code>gate_usage</code> or <code>sacct</code>). No row is ever changed or deleted; a correction is a new row, and reports read the latest row of each attempt. Your rows stay when your account is revoked or your UMRS account is removed.</li>
+<li><strong>Two phases.</strong> Before a job is submitted, UMRS writes a <code>pending</code> row with an <strong>estimate</strong>, computed the way a grant reserves (the time limit rounded up to whole minutes, the whole node on a partition that gives each job one). If required pricing is missing or malformed, or UMRS cannot write that row, nothing is submitted: the run fails with <code>hpcaccess.ledger_unavailable</code>, never a lower non-exclusive estimate. After the submit, it adds the Slurm job id and, under your account, the gate's log position. When the job has ended, it records the elapsed time and the allocated CPUs and GPUs: through your gate's <code>usage</code> verb for jobs under your account, from <code>sacct</code> on the platform login for the others. Amounts are counted in whole GPU-seconds and core-seconds; the hours shown are those divided by 3600.</li>
+<li><strong>One-off script estimates.</strong> For <code>hpc_script</code>, resources come from its <code>sbatch_args</code>: Slurm walltime syntax, CPU/GPU count and multiplicities, and the selected partition profile for exclusive-node K4. UMRS does not read the shell script's body to infer resources. If the arguments leave GPU-time unbounded, a capped project refuses with <code>hpcaccess.budget_exceeded</code>; naming valid time and GPU flags is the fix.</li>
+<li><strong>Recovery.</strong> Every five minutes UMRS looks at this site's open rows. A row still <code>pending</code> after 15 minutes is resolved: the gate (or <code>sacct</code>, by job name) says whether a job was submitted. Rows of jobs that have ended are settled. If your gate cannot be reached, or your account was revoked, the estimate stays, keeps counting as reserved, and is shown as an estimate. A row still not settled seven days after its time limit gets a final <code>unsettled</code> row at its estimate, which counts as used; a later reading from the site may still correct it.</li>
+<li><strong>What it is not.</strong> The centre's own accounting is what bills your allocation. The ledger is UMRS's own record, used for reports and budgets; it can differ from the centre's figures, for example where an estimate stands in for a reading the site could not give.</li>
+</ul>
+<h3 id="usage-reports-wave-d">Usage reports <em>(wave D)</em></h3>
+<pre><code class="language-bash">r4 hpc usage                                  # your own jobs at every site
+r4 hpc usage --site bdrt --since 2026-11-01 --witness [--ssh HOST]   # one site plus gate-log evidence
+r4 hpc usage --project my-project --site bdrt --witness [--ssh HOST]  # project rows plus evidence
+r4 hpc usage --project my-project --json
+</code></pre>
+<ul>
+<li>Without <code>--project</code>, r4 merges your own rows from each site (or from <code>--site</code>), with totals: jobs, GPU-hours, core-hours, and what is still reserved.</li>
+<li>With <code>--project</code>, r4 shows the project's report from <code>--site</code> or your default gateway, including the budget line: the budget, used, reserved and remaining GPU-hours. The budget figures are lifetime and cover all sites; <code>--since</code> filters only the rows and totals.</li>
+<li>On a personal usage endpoint, <code>limit</code> caps only the <strong>rows</strong> returned. Totals continue to cover every matching current row under the same site, person, project and time filters, so a page is never mistaken for the whole usage total.</li>
+<li><code>--witness</code> reads the gate log directly (or through <code>--ssh HOST</code>) and refuses missing/under-reported submits or charges in the returned ledger rows. With <code>--project</code>, name <code>--site</code> explicitly so the evidence comes from the same site.</li>
+<li><strong>Who sees what.</strong> Members see their own rows and the project's totals (the budget is shared, so the totals are not private). The project's owners also see each member's totals and rows, but without the other member's login, Slurm job id, job name, intent id, grant id and gate log position, which identify that member's own HPC account and audit trail. Platform administrators see every column. A former member sees nothing of the project.</li>
+<li><code>r4 hpc usage</code> is read only, and may run in an agent's shell.</li>
+<li>Administrators: <code>umrs-server admin site-accounts usage [--venue V] [--project P] [--person U] [--since ISO] [--json]</code> (§31.12).</li>
+</ul>
+<h3 id="budget-wave-d">Budget <em>(wave D)</em></h3>
+<p>A project may have a GPU-hour budget (<code>max_gpu_hours</code>), set by its owner or an administrator; 0 means no budget. Before wave D the budget was only recorded; from wave D, UMRS enforces it for user work on HPC sites.</p>
+<ul>
+<li><strong>Lifetime, across sites.</strong> The budget has no period: it counts everything the project has used since the ledger started. All sites of this UMRS share one database, so usage at every site counts against the same budget.</li>
+<li><strong>What counts.</strong> <em>Used</em> is the GPU-hours of settled jobs, plus <code>unsettled</code> jobs at their estimate. <em>Reserved</em> is the estimates of jobs that are pending or submitted and not yet settled. A step may start only if used + reserved + its own estimate ≤ the budget. UMRS compares whole GPU-seconds, so a budget of 0.1 GPU-hours admits exactly 360 GPU-seconds.</li>
+<li><strong>Where it binds.</strong> UMRS checks the whole run's estimate when the run is admitted, but that check reserves nothing, so two runs admitted at the same moment can both pass it. The check that binds is the one before each step's submit, made under a lock with the <code>pending</code> row: a step refused there fails with <code>hpcaccess.budget_exceeded</code> (the detail shows used, reserved, this step and the budget), is not retried, and its run stops.</li>
+<li><strong>Grants.</strong> UMRS refuses to store a grant whose GPU-hour limit is more than what remains of the budget at that moment (<code>hpcaccess.budget_exceeded</code>), and r4 warns before you sign. A grant does not reserve budget: two grants that each fit can together exceed what remains, and then the per-step check is what stops the work.</li>
+<li>Only GPU-hours are budgeted. Work that belongs to no project is not checked.</li>
+</ul>
+<hr />
+<h2 id="31-9-revoke-rotate-leave">31.9 Revoke, rotate, leave</h2>
+<table>
+<thead>
+<tr>
+<th>You want to</th>
+<th>Do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stop UMRS from reaching a site</td>
+<td><code>r4 hpc revoke bdrt</code> <em>(available from wave B1 on sites that offer <code>user_account</code> (bdrt first); running jobs under your account comes with wave B2)</em>. UMRS destroys its restricted key for you at that site and marks your account there <code>revoked</code>; r4 then names the <code>umrs-transport-&lt;site&gt;-&lt;key id&gt;</code> line to delete, or with <code>--remove-line --ssh &lt;ssh-destination&gt;</code> deletes it for you over your own SSH. Deleting the <code>umrs-transport-…</code> line from <code>~/.ssh/authorized_keys</code> yourself always works, with no help from UMRS. In wave B2, before the key is destroyed, UMRS asks your gate to cancel your jobs there that are still queued or running, and says how many it cancelled; if the gate cannot be reached, they end at their time limit <em>(2026-11-08 review)</em>. <em>(2026-11-08: this row said that in B1 you approve a signed <code>revoke</code> request; in B1 no UMRS route carries a signed request to the gate yet, see below)</em></td>
+</tr>
+<tr>
+<td>End one grant</td>
+<td><code>r4 hpc grant-cancel &lt;grant-id&gt;</code>. <em>(2026-11-09, waves C and D: UMRS stops using the grant at once and relays your signed cancel to the gate. If the gate cannot be reached, run the command again later until <code>r4 hpc grants</code> no longer shows <code>gate_cancel: pending</code>. Running jobs are not stopped (§31.7))</em></td>
+</tr>
+<tr>
+<td>End all grants at a site <em>(added 2026-11-09)</em></td>
+<td><code>r4 hpc revoke &lt;site&gt;</code>: UMRS ends every grant of yours there. If you reconnect later, <code>r4 hpc add</code> makes the gate refuse every grant issued before the reconnect (§31.5). Replacing your signing key in <code>allowed_signers</code> also ends every grant signed with the old key</td>
+</tr>
+<tr>
+<td>Replace UMRS's restricted key</td>
+<td><code>r4 hpc rotate bdrt</code> <em>(available from wave B1 on sites that offer <code>user_account</code> (bdrt first); running jobs under your account comes with wave B2)</em>. r4 asks you first: nothing changes until you say yes. UMRS then creates a new restricted key (your account waits for it); r4 shows the new line, replaces the old line over your own SSH (or prints both with <code>--manual --home &lt;dir&gt;</code>), and asks UMRS to verify the gate on the new key, after which UMRS drops the old one. If the SSH edit fails after UMRS made the new key, r4 prints the exact swap to make by hand. UMRS keeps at most two restricted keys for you at a site: the current one and the one it replaces. <em>(2026-11-08: in wave B1, <code>rotate</code> replaces UMRS's restricted key, not your signing key, and it is done over your own SSH rather than by a signed request)</em></td>
+</tr>
+<tr>
+<td>Replace a lost or new signing key</td>
+<td>in wave B1: run <code>r4 hpc add bdrt</code> again, which logs in as you and rewrites <code>allowed_signers</code>, or edit <code>~/.umrs/gate/allowed_signers</code> yourself. A signed change of the signing key, made with the old key, is planned</td>
+</tr>
+<tr>
+<td>See everything that happened</td>
+<td>read <code>~/.umrs/gate/log/</code> at the site. UMRS cannot change it. <em>(2026-11-08, wave B2: <code>r4 hpc status &lt;site&gt; --witness</code> checks that log for you and flags any intent r4 did not sign (§31.5); the gate keeps each signed intent under <code>~/.umrs/gate/state/intents/</code>)</em></td>
+</tr>
+</tbody>
+</table>
+<p>When your UMRS account is disabled, UMRS destroys its restricted keys for you at each site within about a minute, even when nothing of yours is running, and marks your accounts there <code>revoked</code>. The lines in your <code>authorized_keys</code> then do nothing, but you can delete them too. <em>(2026-11-08, wave B2: before it destroys a site's keys, UMRS asks your gate there to cancel your jobs that are still queued or running. If the gate cannot be reached, those jobs still end at their time limit.)</em> <em>(2026-11-08 review: before this fix, the server only noticed a disabled account that still had something running.)</em></p>
+<p><strong>Signed requests in wave B1</strong> <em>(added 2026-11-08)</em>. The gate installed in B1 already acts on two signed requests, <code>revoke</code> and <code>rotate</code>, and refuses them unsigned; no UMRS route sends them yet, so in B1 <code>r4 hpc revoke</code> and <code>r4 hpc rotate</code> change your <code>authorized_keys</code> over your own SSH instead. Each one names the site, your UMRS user name and the key id, is valid for at most 10 minutes (the gate allows two minutes of clock difference at each end, and judges the time when the request arrives), and can be used once: the gate keeps a file for every request it has accepted and refuses a second use with <code>replayed</code>. The gate refuses a request whose key id matches no line in your <code>authorized_keys</code> with <code>no_matching_key</code>, and a <code>rotate</code> to a key that another line or your <code>allowed_signers</code> already holds with <code>bad_schema</code>. The gate also protects your HPC home: it ends any session after 60 seconds, waits at most 10 seconds for its log, logs a request without a valid signature as one short fixed entry (and no longer once the log reaches 8 MiB), and never leaves a half-written log entry behind.</p>
+<hr />
+<h2 id="31-10-sites">31.10 Sites</h2>
+<table>
+<thead>
+<tr>
+<th>Site</th>
+<th>Your own account</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>rccs</td>
+<td>waiting for the operator's agreement</td>
+<td>jobs run under the maintainer's account, for listed projects only</td>
+</tr>
+<tr>
+<td>ai4s (RIKYU)</td>
+<td>waiting for R-CCS</td>
+<td>keys are registered in the RIKYU Portal; whether <code>command=</code> options survive is being asked</td>
+</tr>
+<tr>
+<td>bdrt</td>
+<td>first site to be built and tested</td>
+<td>maintainer's own account first. <em>(2026-11-08: wave B1 turns <code>user_account</code> on in this site's configuration; you can connect here once the maintainer deploys it. Jobs still run under the maintainer's account until wave B2)</em>. <em>(2026-11-08, wave B2: once B2 is deployed and a first run has passed here, workflow runs of a project you linked here run under your own account (§31.7); other runs keep the site's default mode)</em>. <em>(2026-11-12: the site configuration for these runs is ready but not deployed yet. Once deployed, bdrt stages the platform step image and publishes the image digests and image directory your gate checks. Uploaded workflow steps then run here only under your own account. A run under the site's default account is still for administrators only, and for uploaded code it reports that the site has no HPC lane. Your login must be able to read the published image directory; the first run here confirms that)</em></td>
+</tr>
+<tr>
+<td>octopus</td>
+<td>waiting for the operator's agreement</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Fugaku</td>
+<td>not possible today</td>
+<td>third-party use of accounts is prohibited; a centre API may come later</td>
+</tr>
+<tr>
+<td>Sites with a one-time code on every SSH login</td>
+<td>only while r4 is connected (<code>client_relay</code>, planned)</td>
+<td>unattended runs are impossible there</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Status (2026-11-08):</strong> the project allow-list is enforced in code from wave A of <a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a> (merged, not yet deployed: it takes effect on each site when the maintainer deploys it). Until then the old behaviour holds. After it: on rccs and ai4s, user work under the maintainer's account runs only for the listed projects; on bdrt and octopus the list is empty, so only admins can run user work there. Platform services are unaffected.</p>
+</blockquote>
+<hr />
+<h2 id="31-11-when-a-run-is-refused">31.11 When a run is refused</h2>
+<p>The gate and UMRS refuse by name. UMRS never quietly runs your job under someone else's account instead.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>not_enrolled</code></td>
+<td>you have not connected this site</td>
+<td><code>r4 hpc add &lt;site&gt;</code></td>
+</tr>
+<tr>
+<td><code>allocation_not_linked</code></td>
+<td>the project has no allocation of yours at this site</td>
+<td><code>r4 hpc link …</code></td>
+</tr>
+<tr>
+<td><code>allocation_not_at_site</code></td>
+<td>the site no longer lists that allocation for you</td>
+<td>check with the site; relink</td>
+</tr>
+<tr>
+<td><code>project_not_allowed</code></td>
+<td>the site's maintainer-account lane is limited to listed projects. The check uses the project your gateway verified. A run submitted over the ZeroMQ channel carries no verified project, so it is refused there; use <code>r4 workflow trigger</code> (HTTPS)</td>
+<td>connect your own account, or ask the maintainer</td>
+</tr>
+<tr>
+<td><code>not_signed</code> / <code>bad_signature</code></td>
+<td>the request was not signed by your key</td>
+<td>trigger again from r4; check <code>r4 hpc status</code>. <em>(2026-11-08, wave B2: an unsigned run is refused by UMRS as <code>hpcaccess.signature_required</code>; see the wave B2 table below)</em></td>
+</tr>
+<tr>
+<td><code>digest_mismatch</code> / <code>manifest_mismatch</code></td>
+<td>what UMRS staged is not what you signed</td>
+<td>report it: this is the gate doing its job. <em>(2026-11-08, wave B2: the gate's names are <code>digest_mismatch</code>, <code>src_mismatch</code> for code and <code>input_mismatch</code> for inputs; there is no <code>manifest_mismatch</code>)</em></td>
+</tr>
+<tr>
+<td><code>grant_exhausted</code> / <code>expired</code></td>
+<td>the grant's limits or time ran out</td>
+<td>create a new grant. <em>(2026-11-09: the gate's name for an expired grant is <code>grant_expired</code>; see the waves C and D tables below)</em></td>
+</tr>
+<tr>
+<td><code>replayed</code></td>
+<td>the same signed request was used twice</td>
+<td>trigger again</td>
+</tr>
+<tr>
+<td><code>sealed_workdir</code></td>
+<td>something tried to change a submitted job's files</td>
+<td>report it. <em>(2026-11-08, wave B2: the gate's name is <code>sealed</code>)</em></td>
+</tr>
+<tr>
+<td><code>gate_version</code></td>
+<td>the installed gate is not the release UMRS serves, or is older than it needs</td>
+<td><code>r4 hpc add &lt;site&gt;</code> again (logs in as you and installs the current gate). <em>(2026-11-08: this row named an <code>--upgrade</code> option, which does not exist)</em></td>
+</tr>
+</tbody>
+</table>
+<h3 id="refusals-while-connecting-revoking-or-rotating-wave-b1-added-2026-11-08">Refusals while connecting, revoking or rotating (wave B1, added 2026-11-08)</h3>
+<p>UMRS reports a refusal from the gate as <code>hpcaccess.gate_refused</code>, with the gate's own name in the detail.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hpcaccess.mode_undeclared</code></td>
+<td>this site does not offer <code>user_account</code></td>
+<td>nothing on your side; see §31.10</td>
+</tr>
+<tr>
+<td><code>hpcaccess.allocation_not_at_site</code></td>
+<td>the site did not list that allocation for you at the last check</td>
+<td><code>r4 hpc verify &lt;site&gt; --login &lt;your login at the site&gt;</code>, then link again; or check with the site</td>
+</tr>
+<tr>
+<td><code>hpcaccess.person_required</code> <em>(added 2026-11-08)</em></td>
+<td>the request came marked as an agent's, or from inside a loop or teamup work level; changes to your account are your own act</td>
+<td>run the <code>r4 hpc</code> command yourself, in your own terminal</td>
+</tr>
+<tr>
+<td><code>busy</code> (in <code>hpcaccess.gate_refused</code>) <em>(added 2026-11-08)</em></td>
+<td>another verify of your account is still running</td>
+<td>wait for it, then verify again</td>
+</tr>
+<tr>
+<td><code>wrong_site</code> (in <code>hpcaccess.gate_refused</code>, at verify) <em>(added 2026-11-08)</em></td>
+<td>the gate's <code>gate.json</code> names another site</td>
+<td><code>r4 hpc add &lt;site&gt;</code> again</td>
+</tr>
+<tr>
+<td><code>gate_probe_refusal</code></td>
+<td>the expected answer to UMRS's <code>probe</code>. Any other answer means the gate is not the program answering for UMRS's key, and the account is not activated</td>
+<td>check that the <code>authorized_keys</code> line is the one r4 showed you; ask the site whether a site-wide SSH command overrides it</td>
+</tr>
+<tr>
+<td><code>unreachable</code> (in <code>hpcaccess.gate_refused</code>, at <code>r4 hpc add</code> or verify) <em>(added 2026-11-14)</em></td>
+<td>UMRS could not open its SSH connection to your gate: the probe never reached it. The gate and the <code>authorized_keys</code> line are usually fine; the server log on the UMRS host names ssh's own reason</td>
+<td>try <code>r4 hpc verify &lt;site&gt; --login &lt;your login at the site&gt;</code> later; if it persists, give the site maintainer the time of the attempt. On bdrt the first install (2026-11-14) hit this because the server forced port 22 instead of its tunnel port, fixed in the next deploy</td>
+</tr>
+<tr>
+<td><code>presence_required</code> / <code>verification_required</code></td>
+<td>the signature carries no proof that you touched your security key, or no proof of your PIN where the site or you require one</td>
+<td>sign again, touching the key and entering the PIN</td>
+</tr>
+<tr>
+<td><code>key_type_not_allowed</code></td>
+<td>the request was signed with a key that is not a security key, and you did not choose <code>--key-type ed25519</code> at connect time</td>
+<td>sign with your security key</td>
+</tr>
+<tr>
+<td><code>wrong_site</code> / <code>wrong_principal</code></td>
+<td>the request names another site or another user</td>
+<td>sign the request again from r4</td>
+</tr>
+<tr>
+<td><code>expired</code> / <code>replayed</code></td>
+<td>the request is older than 10 minutes (two minutes of clock difference allowed), or was already used</td>
+<td>sign the request again from r4</td>
+</tr>
+<tr>
+<td><code>no_matching_key</code></td>
+<td>your <code>authorized_keys</code> has no line for that key id</td>
+<td>nothing to revoke; check <code>r4 hpc status</code></td>
+</tr>
+<tr>
+<td><code>too_large</code> / <code>bad_envelope</code> / <code>not_canonical</code> / <code>bad_schema</code></td>
+<td>the request is malformed</td>
+<td>report it, with the r4 version</td>
+</tr>
+<tr>
+<td><code>unknown_verb</code> / <code>no_command</code></td>
+<td>something asked the gate for a command it does not have</td>
+<td>report it if it was not you testing</td>
+</tr>
+<tr>
+<td><code>log_unwritable</code></td>
+<td>the gate could not write its log, so it did nothing; with the detail <code>busy</code>, another request held the log for more than 10 seconds</td>
+<td>free space or fix permissions in <code>~/.umrs/gate/log/</code>; for <code>busy</code>, retry</td>
+</tr>
+</tbody>
+</table>
+<h3 id="refusals-while-running-under-your-account-wave-b2-added-2026-11-08">Refusals while running under your account (wave B2, added 2026-11-08)</h3>
+<p>UMRS's own refusals:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hpcaccess.signature_required</code></td>
+<td>this run uses your own account, so it needs your signature</td>
+<td>run <code>r4 workflow trigger … --site &lt;site&gt;</code> yourself, at a terminal (§31.7)</td>
+</tr>
+<tr>
+<td><code>hpcaccess.intent_invalid</code></td>
+<td>the intent does not match the request, the run or the site, or it has expired. The detail names the cause, for example <code>mixed_lanes</code>, <code>endpoint_not_supported</code>, <code>mixed_arch</code>, <code>non_json_value</code>, <code>inputs_too_slow</code>, <code>input_not_in_plan</code>, <code>input_changed</code>, <code>input_unreadable</code>, <code>run_id_not_issued</code>, <code>no_image_digests</code> or <code>too_large</code></td>
+<td>for <code>inputs_too_slow</code>, list the inputs yourself or split the data; for <code>mixed_lanes</code>, <code>endpoint_not_supported</code> and <code>mixed_arch</code>, the workflow cannot run this way yet (§31.7); for <code>no_image_digests</code>, ask the site's operator; otherwise trigger again</td>
+</tr>
+<tr>
+<td><code>hpcaccess.intent_used</code></td>
+<td>that intent or run id already has a run</td>
+<td>trigger again; that signs a new intent</td>
+</tr>
+<tr>
+<td><code>hpcaccess.lane_not_gated</code></td>
+<td>a one-off script or a cluster loop for a project that uses your own account at this site, or a workflow on a step lane that submits from the UMRS host itself; in wave B2 only workflow steps on the SSH step lane run through the gate</td>
+<td>nothing to do yet. UMRS does not run it under the maintainer's account instead</td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_version</code> (<code>gate_stale</code>)</td>
+<td>the installed gate is older than the one UMRS serves</td>
+<td><code>r4 hpc add &lt;site&gt;</code> again</td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_version</code> (<code>site_profile_stale</code>, <code>site_profile_missing</code>)</td>
+<td>your installed site profile differs from the one UMRS publishes, or is missing</td>
+<td><code>r4 hpc profile &lt;site&gt;</code></td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_refused</code> (<code>submit_unknown</code>)</td>
+<td>the gate could not tell whether Slurm accepted a step, so UMRS did not submit it again</td>
+<td>check at the site that no job of that run is still running, then trigger again</td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_refused</code> (<code>unreachable</code>)</td>
+<td>UMRS could not reach your gate while proposing the run (the connection dropped, or Slurm did not answer)</td>
+<td>try again later</td>
+</tr>
+</tbody>
+</table>
+<p>The gate's refusals, reported as <code>hpcaccess.gate_refused</code> with the gate's name in the detail:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile_mismatch</code></td>
+<td>the intent was proposed against another site profile than the one installed</td>
+<td><code>r4 hpc profile &lt;site&gt;</code>, then trigger again</td>
+</tr>
+<tr>
+<td><code>profile_unsafe</code></td>
+<td>a directory the profile names for Slurm commands, a directory above it, or a Slurm command itself is not owned by root (or a listed owner), is a link, or is writable by others</td>
+<td>ask the site's operator; the gate will not run commands from it</td>
+</tr>
+<tr>
+<td><code>resource_not_allowed</code></td>
+<td>the step's partition, CPUs, GPUs, memory or time are outside the site profile</td>
+<td>ask the workflow's author or the site's operator</td>
+</tr>
+<tr>
+<td><code>account_not_held</code></td>
+<td>Slurm no longer lists the allocation for your login</td>
+<td><code>r4 hpc verify &lt;site&gt; --login &lt;your login at the site&gt;</code>, then link again</td>
+</tr>
+<tr>
+<td><code>src_mismatch</code></td>
+<td>the code files in the work directory are not exactly the signed list</td>
+<td>report it: this is the gate doing its job</td>
+</tr>
+<tr>
+<td><code>input_mismatch</code> / <code>digest_mismatch</code></td>
+<td>an input or an output is not the signed or recorded file. This also happens when data UMRS chose changed after you signed</td>
+<td>trigger again; report it if it repeats</td>
+</tr>
+<tr>
+<td><code>parent_not_collected</code></td>
+<td>an earlier step's reply or outputs were not recorded by the gate</td>
+<td>report it</td>
+</tr>
+<tr>
+<td><code>image_absent</code> / <code>image_mismatch</code> / <code>image_label</code></td>
+<td>the site's image archive is missing, differs from the signed image id, or is not a platform step image that takes a JSON payload</td>
+<td>ask the site's operator (the image may not be staged yet)</td>
+</tr>
+<tr>
+<td><code>wrong_login</code> / <code>wrong_intent</code> / <code>wrong_step</code></td>
+<td>the request does not match your login, or the work directory it names</td>
+<td>report it</td>
+</tr>
+<tr>
+<td><code>expired</code></td>
+<td>the first step was not submitted within an hour, or a later step came after the run's time limit</td>
+<td>trigger again</td>
+</tr>
+<tr>
+<td><code>replayed</code></td>
+<td>that step of that intent was already submitted</td>
+<td>trigger again</td>
+</tr>
+<tr>
+<td><code>sealed</code> / <code>broken</code></td>
+<td>the work directory was already submitted, or its staging failed; UMRS starts a fresh one after a failed staging</td>
+<td>report it if a run fails with it</td>
+</tr>
+<tr>
+<td><code>busy</code></td>
+<td>another request held the work directory</td>
+<td>UMRS retries; report it if a run fails with it</td>
+</tr>
+<tr>
+<td><code>too_many_workdirs</code> / <code>low_space</code> / <code>log_full</code></td>
+<td>too many work directories, too little free space where <code>~/.umrs/gate/work</code> lives, or the gate's log reached 64 MiB</td>
+<td>free space or move <code>work</code> to scratch (§31.7); for <code>log_full</code>, report it</td>
+</tr>
+<tr>
+<td><code>not_finished</code> / <code>job_live</code></td>
+<td>the job has not finished, or is still running</td>
+<td>wait</td>
+</tr>
+<tr>
+<td><code>bad_reply</code></td>
+<td>the step's reply is not a valid JSON object within the size limit</td>
+<td>fix the step's code</td>
+</tr>
+<tr>
+<td><code>not_mine</code></td>
+<td>the job id is not one the gate submitted</td>
+<td>report it</td>
+</tr>
+</tbody>
+</table>
+<h3 id="refusals-under-a-grant-and-the-budget-waves-c-and-d-added-2026-11-09">Refusals under a grant and the budget (waves C and D, added 2026-11-09)</h3>
+<p>UMRS's own refusals:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hpcaccess.grant_invalid</code></td>
+<td>UMRS will not store or use the grant. The detail names the reason: <code>bad_envelope</code>, <code>too_large</code>, <code>bad_schema</code> (malformed, or issued more than five minutes from UMRS's clock), <code>wrong_site</code>, <code>wrong_principal</code>, <code>wrong_login</code>, <code>not_linked</code> (a project without an active link of yours, or an allocation outside your links), <code>workflow_unknown</code>, <code>workflow_mismatch</code> (the version's digests differ from what you signed), <code>image_unknown</code>, <code>expired</code>, <code>cancelled</code>, <code>too_many</code> (32 active grants at the site), <code>conflict</code> (the same grant id with other content), or <code>not_covered: &lt;field&gt;</code> (the grant you named does not cover this run; <em>2026-11-09:</em> <code>not_covered: inputs: …</code> means UMRS could not read one of the run's inputs)</td>
+<td>for <code>not_covered: inputs</code>, check the input's name and that the object exists; for <code>workflow_mismatch</code>, <code>image_unknown</code> and other <code>not_covered</code> details, sign a new grant (<code>r4 hpc grants</code> shows why an old one no longer covers); for <code>bad_schema</code> on time, check your computer's clock; for <code>too_many</code>, cancel grants you no longer need</td>
+</tr>
+<tr>
+<td><code>hpcaccess.grant_not_found</code></td>
+<td>the run names a grant that is not yours at this site</td>
+<td>check the id with <code>r4 hpc grants</code></td>
+</tr>
+<tr>
+<td><code>hpcaccess.signature_required</code></td>
+<td>no active grant covers this run, or more than one does (the message lists their ids)</td>
+<td>sign the run (<code>r4 workflow trigger … --site</code>), give a grant, or name one of the listed grants</td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_version</code> (<code>grants_need_gate_3</code>)</td>
+<td>your gate is older than version 3</td>
+<td><code>r4 hpc add &lt;site&gt;</code> again (§31.5)</td>
+</tr>
+<tr>
+<td><code>hpcaccess.budget_exceeded</code></td>
+<td>the project's GPU-hour budget does not leave room for this step, run or grant</td>
+<td>ask the project's owner to raise the budget, or wait for reserved work to settle (<code>r4 hpc usage --project …</code>)</td>
+</tr>
+<tr>
+<td><code>hpcaccess.ledger_unavailable</code></td>
+<td>UMRS could not safely price the job from required profile inputs, or could not write its pending ledger row; it did not submit rather than undercharging</td>
+<td>for a site-profile problem, reinstall/report the profile; otherwise retry later and report if it repeats</td>
+</tr>
+<tr>
+<td><code>grant_ended:&lt;grant id&gt;</code> (a loop's stop reason)</td>
+<td>the grant the loop was started under has ended</td>
+<td>sign a new grant and start the loop again</td>
+</tr>
+</tbody>
+</table>
+<p>The gate's refusals, reported as <code>hpcaccess.gate_refused</code> with the gate's name in the detail:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>grant_mismatch</code></td>
+<td>the run is not covered by the grant; the detail names the field: an allocation, project, workflow digest, step configuration, image, model endpoint, a parameter (<code>params: &lt;name&gt;: &lt;why&gt;</code>) or an input (<code>inputs: &lt;bucket&gt;/&lt;key&gt; was not produced under this grant</code>)</td>
+<td>report it if you did not change the workflow: this is the gate doing its job</td>
+</tr>
+<tr>
+<td><code>grant_exhausted</code></td>
+<td>a limit would be exceeded; the detail is <code>jobs</code>, <code>concurrent</code>, <code>gpu_hours</code> or <code>core_hours</code></td>
+<td>for <code>concurrent</code>, nothing: UMRS waits and tries again. For the others, give a new grant</td>
+</tr>
+<tr>
+<td><code>grant_expired</code> / <code>grant_not_yet_valid</code></td>
+<td>the grant's time window has ended, or has not started (or was issued more than two minutes ahead of the gate's clock); <code>grant_expired</code> also refuses a step whose walltime would run past the grant's end</td>
+<td>give a new grant; check your computer's clock</td>
+</tr>
+<tr>
+<td><code>grant_cancelled</code></td>
+<td>you cancelled the grant, or (detail <code>account re-enrolled</code>) it was issued before you reconnected your account</td>
+<td>give a new grant</td>
+</tr>
+<tr>
+<td><code>grant_conflict</code></td>
+<td>the gate already holds other content under that grant id</td>
+<td>report it</td>
+</tr>
+<tr>
+<td><code>run_spec_changed</code></td>
+<td>a later step of a run came with other run content than its first step</td>
+<td>report it: this is the gate doing its job</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="31-12-for-site-operators-and-administrators">31.12 For site operators and administrators</h2>
+<ul>
+<li>
+<p><strong>Declared mode.</strong> Each site declares <code>scheduler.hpc_access</code> in its <code>site.yaml</code>:</p>
+<ul>
+<li><code>user_account</code>: users' own accounts, through <code>gated_key</code>;</li>
+<li><code>service_account</code>: one account for everyone. This needs <code>consent_ref</code>, a dedicated login, and per-project limits.</li>
+</ul>
+<p>There is no silent fallback between them (<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a>).</p>
+</li>
+<li>
+<p><strong>Offering <code>user_account</code> (wave B1, added 2026-11-08).</strong> Add <code>user_account</code> to <code>modes_allowed</code> and fill its block:</p>
+<pre><code class="language-yaml">scheduler:
+  hpc_access:
+    modes_allowed: [service_account, user_account]
+    default_mode: service_account        # stays so in B1: registration opens, nothing changes who runs what
+    user_account:
+      methods: [gated_key]
+      signing_domain: &lt;platform DNS name&gt; # required; every signature namespace ends in @&lt;signing_domain&gt;
+      from_address: &quot;&lt;address the site sees&gt;&quot;  # optional; comma-separated sshd from= patterns, no spaces or empty items; empty means no from= option
+      uv_required: false                  # true requires the security-key PIN on every signature
+      gate_min_version: 1
+</code></pre>
+<p>The registration routes (<code>/umrs/sites/me/hpc…</code>) answer only where <code>user_account</code> is in <code>modes_allowed</code>; elsewhere they refuse with <code>hpcaccess.mode_undeclared</code>. They also refuse it when the site's <code>name</code> is not 1 to 32 lowercase letters, digits or dashes, because the name becomes the gate's <code>--site</code> and part of the key line, and the account tables hold at most 32 characters. <em>(2026-11-08 review: this said 1 to 40.)</em> UMRS keeps each person's restricted private key under <code>UMRS_TRANSPORT_KEY_DIR</code> (default <code>/var/lib/umrs/transport-keys</code>; directories 0700, files 0600), outside the database. It reaches the gate with <code>ssh -F none</code>: the host name, port, known-hosts files and jump host come from its SSH configuration for <code>extra.ssh_target</code>, but no identity does, so only the restricted key is offered (<code>IdentitiesOnly=yes</code>, <code>IdentityAgent=none</code>). The call uses <code>BatchMode=yes</code>, no shared connection, no agent or forwarding, and an environment of <code>PATH</code>, <code>HOME</code> and <code>LANG</code> only. A jump host is reached through the platform's own SSH, which forwards the connection and nothing else.</p>
+</li>
+<li>
+<p><strong>Interim allow-list.</strong> On a site still using the maintainer's account, <code>hpc_access.service_account.allowed_projects</code> limits every user-work lane (staged steps, <code>hpc_script</code>, cluster loops) to admins and the projects listed; an empty list means admins only. <em>(Status 2026-11-08: enforced in code from wave A; merged, not yet deployed until the maintainer deploys it.)</em></p>
+</li>
+<li>
+<p><strong>Running jobs under users' accounts (wave B2, added 2026-11-08).</strong> A site that offers <code>user_account</code> also needs:</p>
+<ul>
+<li><strong>A site profile.</strong> UMRS publishes it from the site file: the step partitions and their profiles (architecture, and CPU, GPU and time maxima), the GPU and container settings, the runtime storage paths, the queue timeout, the stage size limits and the endpoint limits. An optional <code>hpc_access.user_account.profile:</code> block overrides matching keys. It must name <code>image_archive_dir</code>, a directory every user's login can read. Users review and install the profile with <code>r4 hpc add</code> or <code>r4 hpc profile</code>.</li>
+<li><strong>Image digests.</strong> The new optional key <code>step_executor.image_digests</code> names a server-local JSON file mapping each step image reference and architecture to its image id and archive SHA-256. The converge's image stage writes it and places each archive as <code>&lt;image_archive_dir&gt;/&lt;archive_sha256&gt;.tar</code>. Without it, intents are refused with <code>hpcaccess.intent_invalid</code> (<code>no_image_digests</code>).</li>
+<li><strong>A rebuilt platform step image.</strong> It carries the label <code>org.umrs.step-payload=&quot;pickle,json&quot;</code>; the gate refuses an image without <code>json</code> (<code>image_label</code>).</li>
+<li><strong>Slurm command directories owned by root.</strong> Each directory in the profile's Slurm path must be owned by root (or by an owner the profile lists), must not be a link, and must not be writable by group or others; otherwise users' gates refuse with <code>profile_unsafe</code>.</li>
+</ul>
+<p>A person with an active account and an active link for the run's project runs workflow steps under their own login; everyone else follows <code>default_mode</code> as before. For such a person, the other user-work lanes (<code>hpc_script</code>, cluster loops) refuse with <code>hpcaccess.lane_not_gated</code> and never fall back to the platform login. Platform lanes (endpoints, relay, janitor, reaper, health) still run only under the platform login. The reaper and janitor reach gated jobs only through that person's gate, with the unsigned <code>status</code>, <code>cancel</code>, <code>rmwd</code> and <code>sweep</code> verbs, which act on that person's gate records alone.</p>
+</li>
+<li>
+<p><strong>Grants, the ledger and budgets (waves C and D, added 2026-11-09).</strong></p>
+<ul>
+<li>Grants need gate version 3 on the person's account; nothing in the site file changes. UMRS keeps a mirror of each grant (its signed bytes, status and last reported usage) for admission and display; the gate's own counters are authoritative.</li>
+<li>The usage ledger records every job of user work on the site, under users' accounts and under the platform login alike, in two phases around submit (§31.8). The table is append-only: the database itself refuses updates and deletes. Platform lanes are not recorded.</li>
+<li><code>umrs-server admin site-accounts usage [--venue V] [--project P] [--person U] [--since ISO] [--json]</code> lists ledger rows and totals with every column. It needs the database and says so clearly without it.</li>
+<li>A project's <code>max_gpu_hours</code> is enforced for user work on HPC sites, lifetime and summed across all sites (§31.8). A project with 0 is not limited.</li>
+</ul>
+</li>
+<li>
+<p><strong>What the operator of an HPC centre is asked to accept.</strong> A key held by UMRS, unique to one user, pinned by <code>restrict,command=…,from=…</code> to a gate in that user's account. The gate runs only containerised jobs whose code, image and files match a request the account holder signed. Under a standing permission, UMRS may choose the input data for the approved code. Every job runs under the holder's account and allocation, and the centre's own accounting attributes it.</p>
+</li>
+<li>
+<p><strong>Admin view.</strong> <code>umrs-server admin site-accounts list|show [--venue &lt;site&gt;] [--json]</code> <em>(from wave B1; 2026-11-08: this line said <code>umrs admin site-accounts</code>, planned)</em> lists each person's site accounts, probe results, gate versions and hashes, and links. It shows public information only: no admin command can display or export a usable credential.</p>
+</li>
+</ul>
+<p>See also <a href="../../docs/user-manual/appendix-d-security.md">Appendix D: Security Model</a> and <a href="../operations/users-access.html">Chapter 20: User &amp; Access Management</a>.</p>
+<hr />
+<h2 id="31-13-questions">31.13 Questions</h2>
+<p><strong>Does UMRS store my password or my SSH key?</strong> No. It stores a restricted key that can only reach the gate, sealed at rest. Your login key and your signing key never leave your computer.</p>
+<p><strong>If someone steals UMRS's restricted key, what can they do?</strong> On their own, nothing beyond what an operator can do (§31.3). They also need the UMRS host's network address, because of <code>from=</code>, and your signatures for anything new.</p>
+<p><strong>I lost my security key.</strong> Your grants keep working until they expire. To make new ones, register a new key: in wave B1, run <code>r4 hpc add &lt;site&gt;</code> again, which logs in as you and rewrites <code>allowed_signers</code> (§31.9). <em>(2026-11-08: this answer named <code>r4 hpc rotate</code>; in B1 that command replaces UMRS's restricted key instead.)</em> <em>(2026-11-09, waves C and D: more precisely, your grants keep working only while the lost key stays in <code>allowed_signers</code>, because the gate checks each grant's signature at every step. Registering the new key in its place ends every grant signed with the old one. If the key may have been stolen, do that at once, or revoke the account (§31.9): whoever holds it could sign new grants.)</em></p>
+<p><strong>Can my agent run jobs while I sleep?</strong> Yes, within a grant you gave it. It cannot create or widen a grant itself. <em>(2026-11-08: grants come with wave C. In wave B2, every run under your account needs your own signature at a terminal, §31.7.)</em> <em>(2026-11-09: grants are built and reviewed repo-side in waves C and D, but are not committed, merged or deployed. Within a grant, UMRS still decides when runs start, the parameter values within their bounds, the data by your input rule, and each step's resources; see §31.7, <em>What UMRS still decides under a grant</em>.)</em></p>
+<p><strong>Why not just use one shared account for everyone?</strong> Most national centres forbid it, and it hides who did what. Where a centre does allow it, it is a separate mode with its own written consent.</p>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../research/remote-sessions.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</strong></a>
+      <a class="next" href="../reference/index.html"><span data-i18n="source.next">Next →</span><strong lang="en">CLI, SDK &amp; API reference</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#31-1-why-this-exists">31.1 Why this exists</a><a class="toc-h2" href="#31-2-the-idea-in-one-paragraph">31.2 The idea in one paragraph</a><a class="toc-h2" href="#31-3-what-the-people-who-run-umrs-can-and-cannot-do">31.3 What the people who run UMRS can and cannot do</a><a class="toc-h2" href="#31-4-before-you-start">31.4 Before you start</a><a class="toc-h2" href="#31-5-connect-a-site-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.5 Connect a site (available from wave B1 on sites that offer user_account (bdrt first); running jobs under your account comes with wave B2)</a><a class="toc-h2" href="#31-6-link-a-project-to-an-allocation-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.6 Link a project to an allocation (available from wave B1 on sites that offer user_account (bdrt first); running jobs under your account comes with wave B2)</a><a class="toc-h2" href="#31-7-run-work">31.7 Run work</a><a class="toc-h3" href="#per-run-an-intent-wave-b2">Per run (an intent) (wave B2)</a><a class="toc-h3" href="#unattended-work-a-grant-built-and-reviewed-repo-side-in-waves-c-and-d-not-deployed">Unattended work (a grant) (built and reviewed repo-side in waves C and D; not deployed)</a><a class="toc-h2" href="#31-8-accounting">31.8 Accounting</a><a class="toc-h3" href="#the-usage-ledger-wave-d">The usage ledger (wave D)</a><a class="toc-h3" href="#usage-reports-wave-d">Usage reports (wave D)</a><a class="toc-h3" href="#budget-wave-d">Budget (wave D)</a><a class="toc-h2" href="#31-9-revoke-rotate-leave">31.9 Revoke, rotate, leave</a><a class="toc-h2" href="#31-10-sites">31.10 Sites</a><a class="toc-h2" href="#31-11-when-a-run-is-refused">31.11 When a run is refused</a><a class="toc-h3" href="#refusals-while-connecting-revoking-or-rotating-wave-b1-added-2026-11-08">Refusals while connecting, revoking or rotating (wave B1, added 2026-11-08)</a><a class="toc-h3" href="#refusals-while-running-under-your-account-wave-b2-added-2026-11-08">Refusals while running under your account (wave B2, added 2026-11-08)</a><a class="toc-h3" href="#refusals-under-a-grant-and-the-budget-waves-c-and-d-added-2026-11-09">Refusals under a grant and the budget (waves C and D, added 2026-11-09)</a><a class="toc-h2" href="#31-12-for-site-operators-and-administrators">31.12 For site operators and administrators</a><a class="toc-h2" href="#31-13-questions">31.13 Questions</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Research &amp; knowledge</footer></body></html>

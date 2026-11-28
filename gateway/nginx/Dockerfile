@@ -4,7 +4,12 @@
 # Optimized NGINX configuration for heavy data traffic.
 # =============================================================================
 
-FROM docker.io/nginx:stable-alpine-slim
+# Pinned, never a floating tag (2026-11-19, nginx2root advisory): the converge
+# builds with a cached base and no --pull, so `stable-alpine-slim` froze data0
+# at 1.30.4 and missed 1.30.5/1.30.6/1.30.7 security releases. Bumping this
+# line changes the build context, which is what makes the converge rebuild.
+# Guarded by tests/test_nginx_image_pins.py.
+FROM docker.io/nginx:1.30.7-alpine-slim
 
 LABEL maintainer="R4 Platform Team"
 LABEL description="High-performance gateway for R4 Platform"

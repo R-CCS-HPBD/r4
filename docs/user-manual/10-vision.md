@@ -22,7 +22,7 @@ r4 vision submit cell.png --model sam3 --adapter sam3
 r4 vision status <task-id> --model sam3
 
 # Download results
-r4 vision get <task-id> --model sam3 --output results/
+r4 vision get <task-id> --model sam3 --output result.pkl
 ```
 
 ## Vision Commands
@@ -49,7 +49,7 @@ r4 vision status <task-id> --model <name>
 ### Get Results
 
 ```bash
-r4 vision get <task-id> --model <name> --output ./results/
+r4 vision get <task-id> --model <name> --output ./result.pkl
 ```
 
 ### Cancel
@@ -102,19 +102,21 @@ from r4 import Client
 
 client = Client()
 
-# Submit vision task
-task = client.vision.submit(
+# Submit vision task (the response and its nested task are dictionaries)
+response = client.vision.submit(
     "cell.png",
     model="sam3",
     adapter="sam3",
-    config={"threshold": 0.5},
+    inference_config={"threshold": 0.5},
 )
+task = response["task"]
+task_id = task.get("task_id") or task["id"]
 
 # Check status
-status = client.vision.status(task.task_id, model="sam3")
+status = client.vision.status(task_id, model="sam3")
 
 # Get results
-results = client.vision.get(task.task_id, model="sam3")
+results = client.vision.get(task_id, model="sam3")
 ```
 
 ## Interactive UI

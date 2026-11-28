@@ -100,19 +100,55 @@ def test_identity_headers_are_stripped_and_schemas_closed_over():
     assert built["operations"][0]["response_schema"] == "Out"
 
 
-def test_other_library_versions_compare_the_shape_not_the_text(monkeypatch):
-    """A fastapi/pydantic upgrade elsewhere must not turn this lane red."""
-    name = manifest.OPENAPI_NAME
-    committed = json.dumps(
-        {"info": {"x-generated-with": {"fastapi": "0"}}, "paths": {"/x": {"get": {}}}}
+def _doc(stamp: str, props: dict) -> str:
+    return json.dumps(
+        {
+            "info": {"title": "t", "x-generated-with": {"fastapi": stamp}},
+            "paths": {"/x": {"post": {}}},
+            "components": {"schemas": {"Req": {"properties": props}}},
+        }
     )
-    reworded = json.dumps({"info": {}, "paths": {"/x": {"get": {"summary": "new text"}}}})
-    reshaped = json.dumps({"info": {}, "paths": {"/y": {"get": {}}}})
-    monkeypatch.setattr(manifest, "generator_versions", lambda: {"fastapi": "1"})
-    assert manifest._same(name, committed, reworded)
-    assert not manifest._same(name, committed, reshaped)
-    monkeypatch.setattr(manifest, "generator_versions", lambda: {"fastapi": "0"})
-    assert not manifest._same(name, committed, reworded)
+
+
+def test_only_the_renderer_stamp_may_differ_across_versions():
+    """D-66 (2026-11-20): a library upgrade changes the stamp, nothing else."""
+    name = manifest.OPENAPI_NAME
+    base = {"a": {"type": "string"}}
+    assert manifest._same(name, _doc("0", base), _doc("1", base))
+
+
+def test_a_property_only_drift_is_caught_across_versions():
+    """The old shape-only fallback (paths/methods/schema names) let this pass."""
+    name = manifest.OPENAPI_NAME
+    committed = _doc("0", {"a": {"type": "string"}})
+    fresh = _doc("1", {"a": {"type": "string"}, "grant_id": {"type": "string"}})
+    assert not manifest._same(name, committed, fresh)
+
+
+def test_signing_inputs_never_reach_the_agent_request_schema():
+    """D-66: ADR-112 grant/intent/signature are filtered from inputs only."""
+    signing = {k: {"type": "string"} for k in ("grant_id", "intent", "signature")}
+    schemas = {
+        "Req": {
+            "properties": {"workflow_name": {"type": "string"}, **signing},
+            "required": ["workflow_name", "signature"],
+        },
+        "Resp": {"properties": {"requires_intent": {"type": "boolean"}, **signing}},
+    }
+    spec = _spec(
+        {
+            "/t": {
+                "post": _op("trig", body={"$ref": _REF + "Req"}, response={"$ref": _REF + "Resp"})
+            }
+        },
+        schemas,
+    )
+    _, subset, problems = manifest.build(spec, _allow("trig"))
+    assert problems == []
+    got = subset["components"]["schemas"]
+    assert set(got["Req"]["properties"]) == {"workflow_name"}
+    assert got["Req"]["required"] == ["workflow_name"]
+    assert {"requires_intent", "grant_id", "intent", "signature"} <= set(got["Resp"]["properties"])
 
 
 _IDENTITY_QUERY = ("caller_user_id", "caller_project_id", "is_admin", "verified_project_id")

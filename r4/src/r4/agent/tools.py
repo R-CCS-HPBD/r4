@@ -205,9 +205,35 @@ def set_plan_mirror(fn: Optional[Callable[[List[Dict[str, Any]]], None]]) -> Non
     _plan_mirror = fn
 
 
+def _normalised_todo(item: Any, index: int) -> Dict[str, Any]:
+    """One todo item checked and normalised (``content`` is an alias for
+    ``title``; a missing status is ``not-started``); raises ValueError."""
+    if not isinstance(item, dict):
+        raise ValueError(f"items[{index}] must be an object, got {type(item).__name__}")
+    todo = dict(item)
+    title = todo.pop("content", None) if "title" not in todo else todo["title"]
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError(f"items[{index}] needs a non-empty title")
+    todo["title"] = title
+    todo.setdefault("status", "not-started")
+    return todo
+
+
+def _normalised_todos(items: Any) -> List[Dict[str, Any]]:
+    """The whole list checked before anything is stored (2026-11-23 hunt:
+    a rejected list used to stay the session's todos and reach the mirror)."""
+    if not isinstance(items, list):
+        raise ValueError(f"items must be a list, got {type(items).__name__}")
+    return [_normalised_todo(item, i) for i, item in enumerate(items)]
+
+
 def _handle_todo_write(args: Dict[str, Any]) -> ToolResult:
     global _current_todos
-    _current_todos = args.get("items", [])
+    try:
+        todos = _normalised_todos(args.get("items", []))
+    except ValueError as exc:
+        return ToolResult(error=f"todo_write: {exc}; the todo list is unchanged")
+    _current_todos = todos
     if _plan_mirror is not None:
         try:
             _plan_mirror(list(_current_todos))

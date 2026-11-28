@@ -204,3 +204,22 @@ def test_python_exec_off_switch_keeps_r4s_venv(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", os.pathsep.join([str(_base_interpreter_dir(tmp_path)), "/bin"]))
     out = _python_exec("import sys; print(sys.prefix)", timeout=60)
     assert out.strip() == sys.prefix
+
+
+@posix_only
+def test_r4_running_from_the_workspace_venv_uses_it_over_conda(tmp_path, monkeypatch):
+    """Dry run 2026-11-23: r4 started from ``<checkout>/.venv`` without
+    activation skipped that venv (R4's own prefix) and ran conda's python,
+    which lacked the packages the tutorial installs into the checkout venv."""
+    workspace = Path.cwd()
+    venv = workspace / ".venv"
+    venv_python = _fake_python(venv / "bin", "python")
+    conda_python = _fake_python(tmp_path / "conda" / "bin", "python")
+    _fake_python(tmp_path / "sysbin")
+    monkeypatch.setattr(sys, "prefix", str(venv))
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "base"))
+    monkeypatch.setattr(sys, "executable", str(venv_python))
+    monkeypatch.setenv("PATH", os.pathsep.join([str(venv / "bin"), str(tmp_path / "sysbin")]))
+    monkeypatch.setenv("CONDA_PREFIX", str(conda_python.parent.parent))
+    monkeypatch.delenv("R4_TOOL_PYTHON", raising=False)
+    assert tool_python.tool_python() == str(venv_python)

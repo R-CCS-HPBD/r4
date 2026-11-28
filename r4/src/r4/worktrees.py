@@ -12,8 +12,9 @@ in W4, and the ADR-092 plan workspaces fold in after that.
     first saved as a snapshot commit on ``refs/r4/snap/<id>``, built with a
     temporary index, so the user's index and branch never move. A child sees
     what its parent sees.
-  - At the top level the base is HEAD, or the default branch with
-    ``base="default"``.
+  - At the top level the base is HEAD, the default branch with
+    ``base="default"``, or any other commit-ish given as ``base`` (ADR-120
+    D-1, the worker's ``--base``).
 - **Safety.**
   - The user's checkout is never stashed, reset or written.
   - git runs with hooks off and without inherited ``GIT_*`` variables (the
@@ -70,6 +71,7 @@ __all__ = [
     "list_worktrees",
     "main_repo",
     "remove",
+    "resolve_commit",
 ]
 
 
@@ -245,11 +247,23 @@ def _base_of(start: Path, repo: Path, wt_id: str, base: str) -> tuple[str, str, 
         commit, ref = _snapshot(Path(parent.path), wt_id)
         return commit, ref, parent.id
     if base == "default":
-        ref_name = _default_branch(repo)
-        commit = _git(repo, "rev-parse", "--verify", f"{ref_name}^{{commit}}", code="no_commit")
-        return commit.strip(), "", ""
+        return resolve_commit(repo, _default_branch(repo)), "", ""
+    if base and base != "head":
+        # ADR-120 D-1: any commit-ish (``r4 worker run --base REF``).
+        return resolve_commit(repo, base), "", ""
     commit, ref = _snapshot(_git_toplevel(start), wt_id)
     return commit, ref, ""
+
+
+def resolve_commit(repo: Path, ref: str) -> str:
+    """The commit ``ref`` names; WorkspaceError ``no_commit`` when it names none."""
+    if ref.startswith("-"):
+        raise WorkspaceError("no_commit", f"not a commit: {ref}")
+    try:
+        commit = _git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}", code="no_commit")
+    except WorkspaceError as exc:
+        raise WorkspaceError("no_commit", f"not a commit: {ref}") from exc
+    return commit.strip()
 
 
 def _init_submodules(path: Path) -> str:

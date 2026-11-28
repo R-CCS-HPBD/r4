@@ -27,3 +27,7 @@ analysis §9 names them "record as decided". This ADR does the recording.
 - Remaining honest tails stay tracked on their own rows: accounts→Postgres
   (D-06), remote-session rail reach for knowledge/rag (D-42 partial),
   ADR-057 rollout (D-56 partial).
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.1 SH-D1, SH-D2, SH-D8):* Session authority row: [ADR-057](057-chat-turn-identity-and-durable-chat-authority.md) is Accepted with D-6…D-9. The Postgres journal row owns a session wherever a journal is reachable (hosted, institutional and stand-alone UMRS alike), with an integer revision compare-and-swap (typed 409 `companionsessions.revision_conflict`) and queue claim/ack; SQLite is authoritative only when r4 has no journal. The second local store `r4/src/r4/chat_core/session_store.py` is retired. Metadata home row: D-18 stays an umbrella that closes with D-06, D-56 and D-72; no new store. Status unchanged.

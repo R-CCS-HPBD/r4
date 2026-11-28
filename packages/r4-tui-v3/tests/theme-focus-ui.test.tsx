@@ -25,7 +25,7 @@ import { themePicker } from "../src/commands/slash-pickers";
 
 beforeEach(() => {
   process.env.R4_TUI_BACKEND = "offline";
-  process.env.R4_CONFIG_DIR = process.env.R4_CONFIG_DIR || "/tmp/r4-tui-focus-test";
+  process.env.R4_CONFIG_HOME = process.env.R4_CONFIG_HOME || "/tmp/r4-tui-focus-test";
   stopBackendPoller();
   stopKnowledgePoller();
   setDemoMode(false);

@@ -1,6 +1,6 @@
 # 講師ガイド — オープニング、第 1 部、第 2 部
 
-2026-10-29 · R4 + UMRS チュートリアル · 日本語 ([English](../en/03-facilitator-guide.md))
+2026-10-29、2026-11-23 改訂（7B の段での実地のドライランと、それを受けた修正、そして参照用のスクリプトを加えた再確認のあと） · R4 + UMRS チュートリアル · 日本語 ([English](../en/03-facilitator-guide.md))
 
 時間配分、準備、期待される答え、そして実際に起きる失敗をまとめる。スライドごとの
 話す内容は、デッキのスピーカーノート（各スライドに付けた講師用メモ）にある。
@@ -11,8 +11,54 @@
 進める。** スラッシュコマンドがあればそれを使い、なければエージェントにチャットで
 頼み、それもできなければコンソール内のシェル（短い出力は `!<command>`、長い出力や
 対話的な出力は `/term` と `/term share`）を使う。普通のターミナルを使うのは、
-`./r4-local up/status/doctor` と、`R4_RAG_ROUTER=on r4` で起動し直すときだけ。
-参加者向けの早見表は `01-part1-labs.md` の冒頭にある。
+`./r4-local up/status/doctor` のときだけ。参加者向けの早見表は
+`01-part1-labs.md` の冒頭にある。
+
+**スタックがどのコードで動いているか（最初に一度だけ伝える）。** ハンドブックは、
+2026-11-23 のドライランを受けた修正（台帳 365、umrs `cf437b53`）のあとのコードを
+説明している。クライアント側（コンソール、`/rag router`、`/context`、
+`/code run --timeout`、`r4 -p` のモード、prefix ルール、ワークフローの名前、
+`watch`）は、`git pull` と `uv sync --all-packages --extra client --inexact &&
+make tui-deps` で入る。サーバ側（ナレッジのアップロード、ワークフローの同じ
+バージョンの再実行、ステップのグラフ、ステップのエラー文、失敗した実行を再投入
+しないこと）は単体構成のイメージで動く。**公開イメージは 2026-11-23 にピンを
+更新し、これらの修正を含む**（r4 `ab208fda`、umrs `cf437b53` から作成。
+`deploy/standalone/compose.yaml` がダイジェストで固定）。`git pull` と
+`./r4-local up` で入る。クイックスタートの dev プロファイルでは、スタックが
+チェックアウトの `umrs/src` をイメージの上にマウントするので、イメージはその
+ソースに見合う程度に新しくなければならない。古いローカルのイメージでは `rag`
+コンテナが再起動を繰り返すことがある。古いローカルのビルド
+（`ai4s-standalone-umrs:latest`）を使い続けているスタックは
+`STANDALONE_BUILD=1 ./r4-local up` で作り直す（2026-11-23 から実際に作り直す）。
+古いサーバの症状：`rag bulk-upload` が `500` を返す（Lab 1.4 B に
+`graph-ingest` の代替手段がある）、変更していないワークフローのバージョンの
+2 回目の実行が失敗する、失敗した実行が何度も再試行される。
+
+**7B のモデルに期待できること。** `qwen2.5:7b`（16 GB の段）では、ハーネスは
+動き、目に見える（カード、トレース、`/context`、検索、ルール、MCP）。しかし
+モデルは自由形式のエージェントの課題をたいてい失敗する。ISC のダウンロードは
+5 回中 5 回失敗し（ファイルの ID のでっち上げ、自信満々の「0 観測点」）、
+Lab 1.3 では合格するソルバができないまま成功を報告し、Lab 1.2 では最初の
+読み取り値を発震時刻として使い、残差レポートの手順は無視された。同じ日の
+再確認でも、データから計算しなければならない箇所では失敗した：最も遠い観測点
+（2 回中 2 回間違い）、Lab 1.2 の作図（PNG がないのに成功を報告し、そのあとパスと
+構文のエラーを繰り返す）、Lab 1.5 の相ごとの残差（−1.12 秒全体を Pg のせいにした）。
+ハンドブックの **7B 向けの指示**はスクリプトやツールを名指しし、計算が必要な
+ところでは、**答えを表示する**参照用のスクリプトをエージェントに実行させて、その
+行を伝えさせる：`fetch_isc_picks.py`（観測点の数と最も遠い観測点）、
+`plot_travel_times.py`（Pb の最大、Pn の最小、クロスオーバー距離）、
+`japan_event.py`（相ごとの平均残差）。参加者は同じスクリプトを `!` で実行できる。
+Lab 1.3 の代替手段は `answer_key/eikonal_numpy_diag.py`。Lab 1.4 D〜E には代替手段が
+ない。
+どの段でもチュートリアルは 32,768 トークンのウィンドウで動くので、R4 は
+メッセージが名指ししたツール群だけを送る（`python_exec` には *python*、
+`file_write`/`file_edit` には *file*、`shell_exec` には *shell*）。ハンドブックの
+指示はそれらを名指ししている。参加者が自分で書いた指示で、必要なツールを使わずに
+答えが返ってきたら、`/context` で送られたツールのスキーマを見る。すべて送るには
+`R4_TOOL_SELECTION_STRATEGY=passthrough r4` で起動し直す（遅くなり、入る履歴も
+減る）。自分のノート PC が壊れていると誰も思わないよう、Lab 1.1 の前にこれを
+伝え、録画したデモを用意しておくこと。3B の段とそれより大きい段は、ドライランでは
+実行していない。
 
 ## イベント前
 
@@ -24,16 +70,19 @@
       起動することを確かめる。
 - [ ] **会場のネットワークから ISC のデータをその場でダウンロードできるか試す**
       （同じ Wi-Fi、できれば同じ曜日に）。コンソールで `/web` を設定したあと、
-      `!cd docs/tutorial/tasks/eikonal && python fetch_isc_picks.py --event 621611300 --out data/kii-channel-2021-12-03`
-      が、2.5° 以内に 25 観測点と表示すること。ネットワークが `www.isc.ac.uk` を
+      `!.venv/bin/python docs/tutorial/tasks/eikonal/fetch_isc_picks.py --event 621611300 --out docs/tutorial/tasks/eikonal/data/kii-channel-2021-12-03`
+      が、最後に `25 stations within 2.5°; farthest JHT at 268 km` と表示すること。ネットワークが `www.isc.ac.uk` を
       遮断したり速度を絞ったりする場合は、合成データ（`data/synthetic-kii`）で
       進める前提にし、Lab 1.1 の冒頭でそう伝える。
 - [ ] すべてのデモ（ガイド付き課題、Lab 1.3、Lab 1.4 A〜E、Lab 1.5、Lab 2.2 の
       実行）を録画しておき、会場のネットワークやノート PC のモデルが遅い場合の
       代わりにする。
 - [ ] 失敗クリニック用のバンドル（ワークフロー一式）を生成する：
-      `!python docs/tutorial/workflows/make_fault_set.py` → `docs/tutorial/workflows/faults/f1…f4`
-      （ワークフロー名は `seismic-f1-bad-entrypoint` など）。
+      `!.venv/bin/python docs/tutorial/workflows/make_fault_set.py` → `docs/tutorial/workflows/faults/f1…f4`
+      （ワークフロー名は `seismic-f1-bad-entrypoint` など。バージョンは
+      `seismic-wf` から引き継いだ `1.0.0`）。`seismic-wf/workflow.json` を変えたら
+      必ず生成し直す。2026-11-23 より前に生成したバンドルは `"version": "1.0"` の
+      ままで、現在のサーバはこれを受け付けない。
 - [ ] Lab 2.4 で使う共有スキルのリポジトリを決め
       （`!r4 skill github install <owner>/<repo>/skills/<name>`）、インストールを
       試す。
@@ -49,19 +98,54 @@
       データは入れない。リポジトリにもコピーを置かない方針なので（メンテナの決定、
       2026-10-27）、ミラーにも置かない。
 - [ ] Lab 1.4 E の、エージェントによる MCP ツールの呼び出しを最新のコードで
-      リハーサルする（2026-10-30 の修正までエラーになっていた）。
-- [ ] メモリ 12 GB 未満（`llama3.2:3b`）と 48 GB 以上（`qwen3:30b`）の区分では、
-      リハーサルで `/context` を確認する。R4 はこの 2 つのモデルの
-      コンテキストウィンドウ（モデルが一度に読めるトークン数）を 131,072 トークンと
-      見なすが、Ollama が実際に扱うのは 32,768 トークン
-      （`r4/src/r4/model_context.py:73,95`、`deploy/standalone/env/base.env:36`）。
-      コードが直るまでは、セッションを短く保つ（`/clear`）。
+      リハーサルする。トレースに `mcp.hatch-platform-tools.list_models` が出るはず
+      （Hatch は `platform-tools` をサーバ `hatch-platform-tools` として登録する。
+      MCP の正式なツールがスキルの上限を通るようになったのは 2026-11-23 の修正の
+      あと）。依頼文ではツールを完全な名前で指定する。再確認では「platform-tools の
+      サーバを使って」とだけ頼まれた 7B のモデルが R4 の**組み込み**の `list_models`
+      を呼んだ。MCP の呼び出しにはならず、MCP の汚染の記録も付かない。回答には
+      スタックが提供しているチャットモデルの名前が出るはず。
+- [ ] リハーサルのセッションの保存先：コンソール、ヘッドレス（`r4 -p`）、ブリッジの
+      セッションは r4 の設定ホームの下に書かれる。`$XDG_CONFIG_HOME/r4/companion/`
+      （`sessions.db`、`progress/`）、`XDG_CONFIG_HOME` が未設定なら
+      `~/.config/r4/companion/`。データベースのパスは `R4_COMPANION_DB` で上書き
+      できる。自分の設定に混ぜないよう、使い捨ての `XDG_CONFIG_HOME` でリハーサル
+      する。このパスの修正より前のクライアント（2026-11-23 の再確認）では、使い捨ての
+      `XDG_CONFIG_HOME` を設定しても、ヘッドレスとブリッジのセッションは本物の
+      `~/.config/r4` に書かれた。リハーサルのあとでそれらをアーカイブすること。
+- [ ] リハーサルでの Lab 1.3：許可ルールがあっても、`cd … && pytest` と
+      `python -m pytest` では確認が出ることを想定しておく（prefix ルールが
+      対象にするのは、その文字列で始まる単純なコマンド 1 つだけ。カードには
+      一致しなかったルールが表示される）。見張りのコマンド
+      `!git status --short docs/tutorial/tasks/eikonal` が `my_fast.py` だけを
+      表示することを確かめる。
+- [ ] `llama3.2:3b` と `qwen3:30b` の区分では、リハーサルで `/context` の
+      コンテキストウィンドウ（モデルが一度に読めるトークン数）が **32,768**
+      トークンと表示されることを確かめる。2026-10-30 以降、R4 は名前の表にある
+      131,072 ではなく、Ollama が実際に扱うウィンドウで見積もる
+      （`r4/src/r4/companion/ollama_window.py`。`context_budget.context_window_for`
+      から使われる）。`/context` が別の値を示したら報告する。
 - [ ] Lab 1.4 D：リポジトリのフォルダには、git で管理されている `R4.md`（開発者
-      向けのメモ）、`AGENTS.md`、`CLAUDE.md` がすでにあり、`r4` は 3 つとも読み込む
-      （指示ファイル全体の上限 8,000 字のうち約 6,700 字を使う。1 ファイルの上限は
-      4,000 字。`r4/src/r4/briefing.py:80-81`）。参加者は自分の規則を `R4.md` に書き
-      足す。エージェントがこのファイルを上書きしないことを、リハーサルで確かめる
-      （代わりに演習用のサブフォルダや、チュートリアル専用の `R4.md` を使う方法もある）。
+      向けのメモ）、`AGENTS.md`、`CLAUDE.md` がすでにあり、`r4` は 3 つとも読み込む。
+      参加者が使う公開版の clone（`R-CCS-HPBD/r4`。`AGENTS.md`/`CLAUDE.md` は
+      公開用の短い版、`scripts/public_export/public-overlay/`）では、指示ファイル
+      全体の上限 8,000 字のうち約 4,500 字を使う（`R4.md` は 1 ファイルの上限
+      4,000 字のうち 2,440 字、`AGENTS.md` 1,845 字、`CLAUDE.md` 230 字。
+      2026-11-23 に測定）。非公開の開発用チェックアウトでは約 7,300 字
+      （`AGENTS.md` 3,920 字、`CLAUDE.md` 928 字）で、短い規則 1 つ分の余地しか
+      ない（ドライランで読み込まれたのは 7,605 字、規則を足して 7,681 字）。
+      公開版を書き出すたびに測り直す。`/context` に、読み込まれた各ファイルと
+      その大きさが表示される。参加者は自分の
+      規則を `R4.md` に書き足す。エージェントがこのファイルを上書きしないことを、
+      リハーサルで確かめる（代わりに演習用のサブフォルダや、チュートリアル専用の
+      `R4.md` を使う方法もある）。
+- [ ] **ピンを更新した**単体構成のイメージでリハーサルする（計画 W3。
+      2026-11-23 に umrs `cf437b53` へ更新済み）。それまでピン留めしていた
+      イメージ（umrs `cdb047a8`、2026-11-06）はワークフローのバージョン
+      （ADR-113）より前のもので、`"1.0"` も、バージョンを上げない再アップロード
+      も拒否しない。そのイメージでリハーサルすると、第 2 部のバージョンを上げる
+      手順の問題が見えなくなる。`docker images` / `podman images` で古い
+      `ai4s-standalone-umrs:latest` を使っていないことも確かめる。
 
 ## 時間配分
 
@@ -98,16 +182,29 @@ Lab 1.4 D〜E、RAG のオン/オフ比較のやり直し、そして任意の�
 兵庫のデモでは、まずダウンロードを実行する（時間がかかることがある）。
 ナレッジパック（Lab 1.4 で取り込む架空の観測所の資料一式）の索引を作っている間
 （CPU では数分）に、高速化済みのソルバ（解答例の Numba 版）で Lab 1.5 を見せる：
-`/code run docs/tutorial/tasks/eikonal/japan_event.py -- --impl answer_key.eikonal_numba --data docs/tutorial/tasks/eikonal/data/kii-channel-2021-12-03`。
+`/code run docs/tutorial/tasks/eikonal/japan_event.py --timeout 120 -- --impl answer_key.eikonal_numba --data docs/tutorial/tasks/eikonal/data/kii-channel-2021-12-03`
+（結果は `docs/tutorial/tasks/eikonal/local-run/kii-channel-2021-12-03-ak135/` に出る）。
+
+**`/code run` の制限。** `--timeout N` を `--` より前に書かない限り（後ろに書くと、
+そのオプションはスクリプトに渡る）、60 秒で実行を止める。コンソールはそのとき
+最大 N + 10 秒待ち、その数を表示する（`--timeout 120` なら `running (up
+to 130 s)`、既定では 70 s）（実地で確認済み：`--timeout 150` で 84.7 秒の実行が
+終わり、既定の 60 秒ではきれいに止まる）。実行中、チャットのメッセージは待たされ、
+出力は最後にまとめて表示される。そのため、ハンドブックでは誰かが経過を見たい
+実行（1 km 格子、遅いソルバでの Lab 1.5、第 2 部の `run_local.py`）はすべて
+`/term` で行う。
 
 ## 期待される答え
 
-- **Lab 1.1：** 2.5° 以内に 25 観測点。最も遠いのは **JHT、約 268 km**。
+- **Lab 1.1：** 2.5° 以内に 25 観測点。最も遠いのは **JHT、約 268 km**
+  （ダウンローダの最後の行：`… 25 stations within 2.5°; farthest JHT at 268 km`）。
   読み取り値：Pg と Pb は 128 km まで、Pn は 132 km（JKS）から。合成データ：
   30 観測点、最も遠いもので 275 km。
 - **Lab 1.2：** クロスオーバー距離（Pn が直接波より先に届き始める距離）は
-  **約 130 km**（最後の Pb が 128 km、最初の Pn が 132 km）。合成データでは約
-  102〜110 km。発展課題（値は本ガイドの作成者による計算）：1 層の式に h = 28 km、v2 = 7.9 km/s を
+  **約 130 km**（最後の Pb が 128 km、最初の Pn が 132 km）。`plot_travel_times.py`
+  は `largest Pb: JJS at 128 km · smallest Pn: JKS at 132 km · crossover ≈ 130 km`
+  と表示する。合成データでは約 102〜110 km（`… S10 at 102 km · … S11 at 110 km ·
+  crossover ≈ 106 km`）。発展課題（値は本ガイドの作成者による計算）：1 層の式に h = 28 km、v2 = 7.9 km/s を
   入れると、v1 = 6.7 km/s で約 195 km、v1 = 5.9 km/s で約 147 km となり、観測より
   長い。観測より長くなるのは、式が震源を地表に置き（この地震は深さ 16 km で、より
   モホ面に近い）、地殻を 1 層として扱っているためである。数値よりも議論が大事。
@@ -124,7 +221,10 @@ Lab 1.4 D〜E、RAG のオン/オフ比較のやり直し、そして任意の�
   **JKS**（132 km の Pn。PQ-5 では 140 km 超が必要）を要確認とするはず。KRSO-1D v2
   では PQ-3 の限度を超える読み取り値はない（2026-10-27 の実行で最大の |残差| は
   約 1.2 秒、JKN2）。採用された 25 観測点は、PQ-7 の下限 8 を満たす。
-- **Lab 1.5（2 km 格子）：** ak135 は平均 **−1.12 秒**、RMS **1.32 秒**。
+- **Lab 1.5（2 km 格子）：** ak135 は平均 **−1.12 秒**、RMS **1.32 秒**。ak135 に
+  対する相ごとの値は、Pn が約 **−1.4 秒**（−1.39 秒）、Pb が約 −1.0 秒。
+  `japan_event.py` は `per phase: Pg +0.09 s (3) · Pb -1.00 s (6) · Pn -1.39 s (16)`
+  と表示し、3B/7B の参加者はこの行をプロンプトに貼る。
   KRSO-1D v2 は **+0.04 秒 / 0.46 秒**。自分の残差と ISC の ak135 残差の差：
   2 km で −0.36 秒、1 km で −0.18 秒（1 km での ak135：−0.94 秒 / 1.14 秒）。
   合成データ：ak135 は −1.21 秒 / 1.38 秒（2 km）、1 km の KRSO-1D v2 では
@@ -149,68 +249,94 @@ Lab 1.4 D〜E、RAG のオン/オフ比較のやり直し、そして任意の�
 
 参加者は各バンドルを `/workflow upload docs/tutorial/workflows/faults/<fault>` と
 `/workflow run seismic-<fault> --param bucket=<b>` で実行し、
-`/workflow results <id>` と `/job <id>` を読む。
+`/workflow results <id>` と `/job <id>` を読む。修正したあとの流れは
+**直す、パッチバージョンを上げる（`1.0.0` → `1.0.1`）、アップロード、実行**。
+直したバンドルを同じバージョンでアップロードすると `version_exists` で拒否される。
+会場で最も起きやすい「新しい」失敗なので、始める前に伝えておくこと。
 
 | バンドル | 症状 | 修正 |
 |---|---|---|
 | f1-bad-entrypoint | `search_low` が実行前に失敗：`module 'steps' has no attribute 'ModelSearchSteps'` | `steps:ModelSearchStep` |
-| f2-missing-key | `search_high` が `picks.csv` を読めない（そのキーが存在しない） | `picks_key: p_picks.csv` |
-| f3-timeout | `search_low` が 5 秒の制限時間を超える（`debug_delay_seconds: 30`） | 遅延を削除するか `timeout_seconds` を増やす |
-| f4-lost-parents | `rank` が探索ステップを待たずにすぐ始まり、順位付けする RMS の結果が見つからない（`next(...)` で `StopIteration`） | `depends_on: ["search_low", "search_high"]` |
+| f2-missing-key | `search_high` が `picks.csv` を読めない（エラーにキーとバケットの名前が出る） | `picks_key: p_picks.csv` |
+| f3-timeout | `search_low` が 5 秒の制限時間を超える（`debug_delay_seconds: 30`）。実行が「失敗」になるのは `search_high` が終わってからなので、1 分ほど止まって見える | 遅延を削除するか `timeout_seconds` を増やす |
+| f4-lost-parents | `rank` が探索ステップを待たずにすぐ始まり、順位付けする RMS の結果が見つからない。エラーは `StopIteration`（`next(...)` で。2026-11-23 より前のサーバではエラー文が空だった） | `depends_on: ["search_low", "search_high"]` |
 
-4 つとも `r4 workflow lint`（形式の検査）を通過する。この点を強調すること。f1、
+実行するときの名前はマニフェストのもので、フォルダ名ではない：
+`/workflow run seismic-f1-bad-entrypoint`（2026-11-23 より前のクライアントは
+フォルダ名で登録していたので、これらの実行の行は 404 を返した）。4 つとも
+`r4 workflow lint`（形式の検査）を通過する。この点を強調すること。出力は
+`name_differs_from_folder` の警告だけ。**ノート PC 1 台につきワークフローは一度に
+1 つ：** プロセス内のステップは umrs コンテナを共有するので、7 つを同時に
+実行したら、1 ステップに約 50 秒ではなく約 400 秒かかった。失敗した実行は
+1 回だけ失敗になる（2026-11-23 より前のサーバは最大 4 回まで再投入し、状態が
+failed と submitted の間を行き来した）。f1、
 f2、f4 は 2026-10-27 に `run_local.py` で再現した（手元では f2 はもっと早く、
 `run_local.py` が存在しないファイルを配置しようとする時点で失敗する）。f3 の
 制限時間はサーバ側でしか強制されないので、**f3 はリハーサルで、稼働中の
 単体構成のスタック（`./r4-local up` で起動するサービス一式）上で確認すること**。
 
-## コンソールでの対応表と足りない点（2026-10-27 にコードと照合。承認と指示ファイルの行は 2026-10-29）
+## コンソールでの対応表と足りない点（2026-10-27 にコードと照合。承認と指示ファイルの行は 2026-10-29。ドライランを受けて 2026-11-23 に改訂）
 
 | 作業 | コンソールで | 足りない点と対処 |
 |---|---|---|
 | 接続の確認 | `/source`（`standalone` を選ぶ）、`/health` | コンソールに `/doctor` はない。外のターミナルで `./r4-local doctor` |
 | 設定・スキル・MCP の一覧 | Ctrl+P →「Open pane: Settings」（設定ペイン） | `/settings` と入力してもペインは開かない。F7 には何も割り当てられていない |
-| チャットモデル | `/models`。`/models default <name>` で保存 | ダウンロード用の案内画面はない。`/term` → `deploy/standalone/standalone.sh model pull NAME`。`!` は使わない（制限時間がなく、コンテキストがあふれる） |
+| チャットモデル | `/models`。`/models default <name>` で保存 | ダウンロード用の案内画面はない。`/term` → `deploy/standalone/standalone.sh model pull NAME && deploy/standalone/standalone.sh model register NAME`。`pull` だけでは `/models default NAME` が失敗する（"unknown or unprovisioned model"）。`register` はスタックの唯一のチャット用エンドポイント（`standalone-chat`）を置き換える。`!` は使わない（制限時間がなく、コンテキストがあふれる） |
 | ツールのトレース | Ctrl+O、F9 でアクティビティ・トレイ | — |
-| 承認 | y 今回だけ / a このセッション中 / n 拒否。Shift+Tab でモード（chat → plan → autopilot）を切り替え。`/settings rules` | `r4 -p … --yolo`（画面なしの実行）でもツールは自動承認されない。継続的な許可は `~/.config/r4/permissions.json` に書く（リポジトリの `.r4/permissions.json` は ask と deny しか効かない） |
-| ISC のダウンロード | `/web`（allowlist または public）、そのあとチャット | `web_fetch` は内容をテキストに変換してしまう。生データは Python か curl で保存するよう指示する。`/web` が制限するのは `web_fetch`・`web_search` だけで、Python や curl での取得は対象外（`r4/src/r4/companion/web_access.py:12`） |
-| コーディング課題 | `/code on`、そのあとチャット。合格基準は `!cd … && python -m pytest -q test_eikonal.py` | `/code test` はプロジェクトのルート全体を実行し、1 ファイルだけは実行できないので使わない |
-| スクリプトの実行 | `/code run <file> [--timeout N] -- <args>`（作業フォルダはリポジトリ） | 既定の制限時間は 60 秒。遅いソルバや `run_local.py` には `--timeout 300`。`run_local.py` はリポジトリのフォルダに `./local-run` を書く |
-| 長い出力 | `/term`、`/term share [N]` | `!` は出力をすべてモデルに送るので、短い出力だけに使う |
-| ナレッジの取り込み | エージェントにフォルダの取り込みを頼む（`knowledge_ingest`。書き込みは既定で許可、呼び出しごとに承認を求められる） | `/rag upload` が受け付けるのはファイル 1 つで、フォルダは不可 |
-| RAG のオン/オフ | オフ = 取り込み前のチャット。`/rag <質問>`。`/knowledge <検索語>` | コンソール内にルータの切り替えはない。`/quit` のあと `R4_RAG_ROUTER=on r4`。ルータがオフでもエージェントが `search_docs` を呼ぶことがあるので、「オフ」は取り込み前に測る |
-| トークン | `/cost`、`/context` | `/usage` はサーバ側の使用量で、セッションの値ではない |
-| 指示ファイル・スキル | 既存の `R4.md` に規則を書き足すようエージェントに頼む。`!mkdir -p .r4/skills && cp -r …`。再起動（スキルはセッション開始時に探す。`R4.md` は毎ターン読み直す）。`/skills` | 読み込まれた指示ファイルを表示するコマンドはない。リポジトリ自身の `R4.md`、`AGENTS.md`、`CLAUDE.md` は常に読み込まれる。URL によるスキルのインストールは非対応（`!r4 skill github install owner/repo/skills/name`）。独自のスラッシュコマンドはないので、作業はスキルとしてまとめる |
-| MCP | Hatch（MCP サーバを配布・起動する R4 の仕組み）の手順は `/term` で。`/mcp`、`/mcp tools` | `/mcp register` は未実装。手元の `mcp.json` はエージェントから見えない。`localhost` の URL は umrs コンテナの中で解決される |
+| 承認 | y 今回だけ / a このセッション中 / n 拒否。Shift+Tab でモード（chat → plan → autopilot）を切り替え。`/settings rules`。カードの 1 行目に理由が出る（`[ask: chat mode: …]`、`[fence: …]`） | 画面なしの実行：`r4 --yolo -p …` = autopilot（確認は自動承認されて監査記録に残り、stderr に `mode: autopilot (--yolo)` の行が出る。deny のルールは有効、削除は拒否される）。`--yolo` なしの `r4 -p` は `--mode`（既定は chat）で動く：読むだけのツールは実行され、確認が必要なものは stderr にヒントを出して拒否される。継続的な許可は `~/.config/r4/permissions.json` に書く（リポジトリの `.r4/permissions.json` は ask と deny しか効かない） |
+| ISC のダウンロード | `/web`（`www.isc.ac.uk` を入れた allowlist、または public）、そのあとチャット | `web_fetch` は内容をテキストに変換してしまう。生データは Python か curl で保存するよう指示する。`/web` が制限するのは `web_fetch`・`web_search` だけ。ただし `/sandbox on` のときは、サンドボックスの外向き通信プロキシが同じ設定をシェルと Python にも適用するので、allowlist に `www.isc.ac.uk` が必要（`r4/src/r4/companion/web_access.py` のモジュール docstring） |
+| コーディング課題 | `/code on`、そのあとチャット。合格基準は `!EIKONAL_IMPL=my_fast .venv/bin/python -m pytest -q docs/tutorial/tasks/eikonal/test_eikonal.py` | `/code test` はプロジェクトのルート全体を実行し、1 ファイルだけは実行できないので使わない。許可ルールは `shell_exec(prefix:EIKONAL_IMPL=my_fast pytest)`。prefix ルールが一致するのは、その文字列で始まる単純なコマンド 1 つだけ：`cd … &&`、`python -m pytest`、`;`、パイプ、`$( )`、バッククォート、リダイレクトは一致しない（2026-11-23 より前は、つないだ `…; touch y` が一致していた）。プロンプトでエージェントに `cwd` を渡すよう指示している。参加者は `test_eikonal.py`/`bench.py` への書き込みには **n** と答え、`file_write` には決して **a** と答えない。3B/7B では `answer_key/eikonal_numpy_diag.py` を配り、カードの読み方を教える |
+| スクリプトの実行 | `/code run <file> --timeout N -- <args>`（作業フォルダはリポジトリ） | `--` の前に `--timeout N` がなければ 60 秒（時間配分の節を参照）。誰かが経過を見たい実行は `/term` で。スクリプトが numba や matplotlib を import できなければ、`r4` が有効にした `.venv` なしで起動されている。`run_local.py` はリポジトリのフォルダに `./local-run` を書き、2026-11-23 以降はバンドルに `__pycache__` を書かない |
+| 長い出力 | `/term`、ペインをクリックして実行。チャット欄をクリックして `/term share [N]` | ペインはすべてのキー入力を受け取る（キーボードで抜ける方法はない）。シェルに `/term share` と打ってしまった参加者には、先にチャット欄をクリックしてもらう。`!` はログインシェルで実行し、出力をすべてモデルに送るので、短い出力だけに使い、`.venv/bin/python` を呼ぶ |
+| ナレッジの取り込み | `!r4 rag bulk-upload docs/tutorial/data/knowledge-pack/en --project default`（人が行う操作。`r4 knowledge bulk-upload` も可）。古いサーバ（すべてのファイルで 500）では `!r4 knowledge graph-ingest default --file docs/tutorial/data/knowledge-pack/en --project default`（ドライランで 5 文書 / 9 チャンク、約 80 秒） | エージェントの `knowledge_ingest` は、グラフ拡張の提案が承認されていなければ `409 proposal_required` で拒否される。提案 → 承認 → 決定 → `knowledge_ingest(proposal_id)` と 2〜3 枚のカードが必要な発展課題で、小さなモデルは失敗しやすい。`/rag upload` が受け付けるのはファイル 1 つ |
+| RAG のオン/オフ | オフ = 取り込み前のチャット。`/rag <質問>`。`/knowledge <検索語>`。`/rag router on`（このセッションのみ。`off`、`default`） | 2026-11-23 のサーバの修正以降は、2 つの部分からなる質問全体にも `/rag` が答える（再確認では両方の部分が `[n]` の引用付き。最初のドライランでは回答を控えた：最上位のチャンクに対する語の一致による網羅率 0.42 < 0.5）。ハンドブックでは確実な方法として 2 つの部分を 2 つの `/rag` の行で尋ねる（0.89 と 0.81）。足切りを変えたら質問全体を試し直す。ルータがオフでもエージェントが `search_docs` を呼ぶことがあるので、「オフ」は取り込み前に測る |
+| トークン | `/cost`、`/context` | `/context`：ウィンドウ（32,768。サーバが受け付ける量）と予算（25,395。R4 がリクエストを収める量）、続いて直前のリクエストの内訳（指示ファイルとその大きさ、スキル、送ったツールのスキーマと呼べるものの数、*m* 件のうち残した *k* 件の履歴、検索結果、予約）、最後にセッションの合計（足し合わせたものなので、ウィンドウを超える）。32k 以下のウィンドウでは、R4 はメッセージが名指ししたツール群だけを送る（`R4_TOOL_SELECTION_STRATEGY=passthrough` ならすべて送る）。`/usage` はサーバ側の使用量で、セッションの値ではない |
+| 指示ファイル・スキル | 既存の `R4.md` に規則を書き足すようエージェントに頼む。`!mkdir -p .r4/skills && cp -r …`。再起動（スキルはセッション開始時に探す。`R4.md` は毎ターン読み直す）。`/skills` | `/context` に読み込まれた指示ファイルとその大きさが出る。リポジトリ自身の `R4.md`、`AGENTS.md`、`CLAUDE.md` は常に読み込まれる。通知 `✦ skill on: residual-report (keyword …)`（と `⚙ … · skills: …` の行）がスキルが有効になったことを示し、`/skills` は有効なスキルに ● を付ける。通知のないクライアント（2026-11-23 の再確認では出なかった）では `/skills` だけが確かめる手段。残差レポートには Lab 1.1 の読み取り値が必要（なければ `synthetic-kii`）。URL によるスキルのインストールは非対応（`!r4 skill github install owner/repo/skills/name`）。独自のスラッシュコマンドはないので、作業はスキルとしてまとめる |
+| MCP | Hatch（MCP サーバを配布・起動する R4 の仕組み）の手順は `/term` で。`/mcp`、`/mcp tools` | `/mcp register` はヒントを表示するだけ（CLI では `r4 mcp register <name> --url <url>`）。エージェントのツールは `mcp.hatch-platform-tools.list_models`。単なる `list_models` は R4 の組み込みのツールなので、依頼文ではツールを完全な名前で指定する。手元の `mcp.json` にあるサーバは、登録するまでエージェントから見えない（Hatch の手順か、`/mcp` ペインの切り替えで登録する。後者には umrs コンテナから届くプロキシの URL が必要）。`localhost` の URL は umrs コンテナの中で解決される |
 | セッション | `/export file.md`、`/retry`、`/rewind`（Esc を 2 回）、`/sessions export [id]` | `/sessions export` に保存先の引数はない（`r4-session-<id8>.md` に書く） |
 | バケット・ファイル | `!r4 bucket create default seismic`、`!r4 bucket list`、`!r4 files upload … --bucket …`、`!r4 files download …` | コンソールにバケットのコマンドはない。`/files upload` にバケットの指定はない |
-| ワークフローの lint | `!r4 workflow lint <dir>` | コンソールのコマンドはない |
-| ワークフローの実行 | `/workflow upload <dir>`、`/workflow run <name> --param bucket=<b>`、`/work`（Alt+W でグラフ）、`/workflow status / results / list / show` | `--wait` は 20 秒が上限。代わりに Work ペインで見守る |
-| ワークフローのログ | `/workflow results <id>`、`/job <id>`、`/logs`、`/term` → `./r4-local logs umrs` | `workflow logs` コマンドはない |
+| ワークフローの lint | `!r4 workflow lint <dir>` | コンソールのコマンドはない。バージョンの書式を確認する。`name_differs_from_folder` の警告を出す（チュートリアルのバンドルではどれも想定どおり） |
+| ワークフローの実行 | `/workflow upload <dir>`、`/workflow run <name> --param bucket=<b>`、`/work`（Alt+W でグラフ）、`/workflow status / results / list / show` | 実行には workflow.json の `name`（`seismic-model-search`、`my-seismic`、`seismic-f1-…`）を使い、フォルダ名は使わない。`--wait` は 20 秒が上限。Work ペインで見守るか、`/term` → `r4 workflow watch <id>`（2026-11-23 以降、ステップのグラフを状態つきで描く。古いサーバではすべてのステップが最上位に ○ で並ぶ）。`/workflow list` が示すのは登録済みのワークフローで、実行ではない |
+| ワークフローのバージョン | `/workflow run NAME`（最も新しいもの）または `NAME@X.Y.Z`。`/workflow versions NAME`。アップロード結果の行に `name@version` が出る | 編集して再アップロードするたびにバージョンを上げる（Lab 2.3、2.4、2.5）。変更していないバージョンの再実行は動く（2026-11-23 より前のサーバでは黙って失敗していた） |
+| ワークフローのログ | `/workflow logs <id>`（または `r4 workflow logs <id> [--step NAME] [--tail N]`）、`/workflow results <id>`、`/job <id>`、`/term` → `./r4-local logs umrs` | 2026-11-23 から実行のステップごとのログを表示できる。サーバ自体のログは `./r4-local logs umrs` |
 
 ## その他の注意点
 
 | 場所 | 起きること | 対処 |
 |---|---|---|
 | ナレッジのアップロード | ローカルモデルによるグラフ抽出に、CPU では数分かかる | Lab 1.4 B を早めに始める。F9 と `/rag docs` で進み具合を見る |
-| 日本語のナレッジパック | スタックの埋め込みモデル `e5-base-v2` は英語専用。日本語のパックでは、PQ-3 を含む節（ファイル 02 の「採用の規則」）の検索順位が 17 節中 15 位（英語のパックでは 4 位）。`multilingual-e5-base` なら 3 位（`background/embedding_probe.json`） | 引用されたチャンクを確認する。日本語の回答が PQ-3 を落としたら、英語のパックも取り込むか、英語で質問する |
+| 日本語のナレッジパック | スタックの埋め込みモデル `e5-base-v2` は英語専用。日本語のパックでは、PQ-3 を含む節（ファイル 02 の「採用の規則」）の検索順位が 17 節中 15 位（英語のパックでは 4 位）。`multilingual-e5-base` なら 3 位（`background/embedding_probe.json`） | 引用されたチャンクを確認する。日本語の回答が PQ-3 を落としたら、英語のパックも取り込むか、英語で質問する。スタックはすでに埋め込みモデルを切り替えられる（`deploy/standalone/env/base.env` の embeddings の項）：`./standalone.sh embedder pull intfloat/multilingual-e5-base me5b` のあと、`env/local.env` に `UMRS_KNOWLEDGE_EMBED_MODEL=/models/me5b`。ネットワークからの取得と取り込み直しが必要なので、イベント前に決める（計画 §8 Q10） |
 | 作図、Numba | `python_exec` はホスト上で自分の権限のまま動く（OS サンドボックスは既定でオフ。`/sandbox on` で隔離できる） | 事前準備で matplotlib、pandas、numba を `.venv` に入れる。numba がなくても NumPy の方法は動く |
 | ISC のデータ | 実際の読み取り値はその場でダウンロードする。リポジトリにはコピーを置かない（`data/*` は git の管理対象外。2026-10-27 の決定）。例外はスライド 6 の 2 つの図で、引用つきの画像としてだけ示す（2026-11-05） | すべてのスライド、レポート、図に *International Seismological Centre (2026), On-line Bulletin, https://doi.org/10.31905/D808B830* を引用する。ネットワークにつながらなければ `data/synthetic-kii` を使い、必ず合成データと明言する |
 | ソルバの精度 | 1 次精度の高速掃引法なので、格子間隔 2 km で約 0.25 秒の偏りがあり、1 km でほぼ半分になる。正しいモデルでも残差は 0 にならない | 想定どおり。格子の収束を教える材料にする |
 | フェンスによる確認カード | エージェントが python や curl でデータをダウンロードしたり MCP ツールを呼び出したりしたあと、その出力から 24 字以上を写した呼び出しでは、カードに `fenced: <reason> — this call only` の行が出て、`a` と `p` は表示されない（背景解説の §11。2026-10-30 に修正） | 想定どおり。呼び出しの中身を読んでから `y`（今回だけ許可）か `n` で答える |
 | ワークフロー | dev プロファイル（開発用の設定）のみ。ステップは UMRS のプロセスの中で実行され、`requirements` は何もインストールされない（標準ライブラリと NumPy はあるが、Numba と matplotlib はない）。hardened プロファイル（本番向けの設定）ではステップを起動できない | バンドルの NumPy ソルバを使う。クイックスタートの dev プロファイルのままにする |
 | コンソール | `bun`（または `r4 tui install` で入れるリリース版のバイナリ）が必要。ないとペインのない行単位の画面になる | 事前準備で必ず入れてもらう |
+| ワークフローのバージョン（第 2 部） | ADR-113（2026-11-08）以降、`version` は `MAJOR.MINOR.PATCH` でなければならず、保存したバージョンは変更できない。バンドルは 2026-11-23 まで `"1.0"` だったので、アップロードはすべて拒否されていた | バンドルとハンドブックは `1.0.0` に直した。演習の再アップロードにはすべてバージョンを上げる手順がある。`version_exists` は Lab 2.5 の「確認する場所」の表にある |
+| `japan_event.py` の出力 | 2026-11-23 まで `residuals.csv` と `comparison.png` を `--data` に書き、git で管理している `synthetic-kii` の参照ファイルを上書きしていた | 現在は `--out`（既定は `tasks/eikonal/local-run/<data>-<model>/`、git の管理対象外）に書く。`--out <data>` で以前の場所に戻せる。参加者の clone で `synthetic-kii` が変更済みと表示されたら、そのフォルダを `git checkout` する |
+| 再起動の手順 | `/quit` だけでは確認のプロンプトが 3 秒開くだけ | `/quit` のあと **Ctrl+Q**（または Ctrl+Q を 2 回） |
 
 ## 実際の環境でまだ確かめていない点
 
-- **稼働中の単体構成のスタック上で、第 1〜2 部をコンソールから通して実行すること。**
-  コンソールでの対応はコードと照合し、科学的な部分は手元で測定した
-  （`run_local.py`、`japan_event.py`、`bench.py`）が、稼働中のスタック上で
-  コンソールから演習を通して実行してはいない。特に、Lab 1.1 でエージェントが
-  ISC からダウンロードする部分、Lab 1.4 のフォルダの取り込みとスキルによる
-  レポート、`--timeout` 付きの `/code run`、第 2 部の実行（`!r4 bucket create` →
-  `!r4 files upload` → `/workflow upload` → `/workflow run … --param bucket=…` →
-  結果）。必ず先にリハーサルし、プロセス内で動くランナーが参加者の
-  `<you>.default.seismic` バケットを読めることを確認する。
+第 1〜2 部は、2026-11-23 に単体構成のスタックと `qwen2.5:7b` で、レーンごとに
+実地に通した（台帳 365）。ハンドブックはそのあとの修正に合わせて書き直した。
+まだ残っている点：
+
+- **修正後のコードでの再確認**（公開イメージのピンを更新するか、
+  `STANDALONE_BUILD=1`）：RAG のアップロード、同じバージョンの 2 回目の実行、
+  `watch` のグラフ、f3/f4 のエラー文、コンソールの `/rag router` は、ドライランの
+  あとで修正し、コードでのみテストした。
+- **v3 コンソールの描画**：設定ペイン、Ctrl+O、F9、描かれた承認カード、`/web`、
+  `/sandbox`、`/term` と `/term share`。ドライランはコンパニオンを動かして
+  イベントの流れを読んだので、データがそこにあることは分かっているが、どう
+  見えるかは分かっていない。
+- **Lab 2.4**（共著者としてのエージェントとデバッグ）と、Lab 1.4 D の
+  エージェントによる `R4.md` の編集：未実施。
+- **3B の段とそれより大きい段**：上のモデルに関する所見はすべて `qwen2.5:7b`
+  のもの。Lab 1.1 の `model pull` + `register` による入れ替えは未実施。
+- Lab 1.3 以外での**ヘッドレスの `--yolo`**、そして実際の ISC の読み取り値での
+  第 2 部（ドライランは `synthetic-kii` を使った）。
+- 足切りを変えたあとの、**2 つの部分からなる RAG の質問全体**。
 - **Windows 11 + WSL2**：未テスト。
-- **f3-timeout**：サーバ側でしか確かめられない。失敗クリニックを参照。
+- **f3-timeout**：サーバ側でしか確かめられない。タイムアウトしたステップの
+  スレッドが動き続けるかどうかは、クライアントからは見えない。

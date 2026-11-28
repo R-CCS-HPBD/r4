@@ -9,7 +9,8 @@
  *
  *     VITE_R4_WEB_DEMO=1 bun run dev   (or build with the env set)
  *
- * Everything outside the four mock views (Graph, Companion) is always live.
+ * Everything outside the four mock views is always live (the Companion view
+ * left with the retired worker surface, U3 S4a / D6).
  */
 
 /** True only when the operator explicitly enabled the demo projection. */

@@ -87,6 +87,40 @@ export const tokens = {
     md: "0 4px 12px rgba(0,0,0,0.35)",
     glow: "0 0 12px rgba(124,108,255,0.45)",
     glowCyan: "0 0 12px rgba(45,212,238,0.4)"
+  },
+  glyph: {
+    state: {
+      running: "⠋",
+      runningStatic: "●",
+      needsYou: "?",
+      done: "✓",
+      failed: "✗",
+      blocked: "⊘",
+      stopped: "■",
+      waiting: "◦"
+    },
+    stateAscii: {
+      running: "*",
+      runningStatic: "*",
+      needsYou: "?",
+      done: "+",
+      failed: "x",
+      blocked: "!",
+      stopped: "#",
+      waiting: "o"
+    },
+    spinner: [
+      "⠋",
+      "⠙",
+      "⠹",
+      "⠸",
+      "⠼",
+      "⠴",
+      "⠦",
+      "⠧",
+      "⠇",
+      "⠏"
+    ]
   }
 } as const;
 

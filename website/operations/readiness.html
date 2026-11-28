@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Production Readiness Gate · R4 + UMRS documentation manual"><title>Production Readiness Gate · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" aria-current="page" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">Production Readiness Gate</span></nav><div class="source-note source-note--dated"><a href="../../docs/admin/operations/PRODUCTION_READINESS_GATE.md"><span data-i18n="source.original">Original source</span>: docs/admin/operations/PRODUCTION_READINESS_GATE.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>Production Readiness Gate</h1><p><em>Established: 2026-05-15 — Operational Survivability Phase</em>
+<em>Status: CANONICAL — Operator Reference · evidence pointers refreshed 2026-09-17
+(<a href="https://github.com/mnagaso/ai4s-platform/actions/runs/35175637231">converge run 35175637231</a>
+green; rows below the banner now carry today's machine receipts — rows left
+undated still demand live/owner proof so keep reading carefully).</em></p>
+<h2 id="purpose">Purpose</h2>
+<p>This document defines the sign-off checklist for declaring a deployment
+production-ready. Each item requires <strong>evidence</strong>, not just a verbal assertion.
+The checklist is profile-specific: not all items apply to every deployment tier.</p>
+<hr />
+<h2 id="sign-off-roles">Sign-Off Roles</h2>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Operator</strong></td>
+<td>Infrastructure, networking, secrets, backups</td>
+</tr>
+<tr>
+<td><strong>Security Reviewer</strong></td>
+<td>Auth, egress, isolation, audit</td>
+</tr>
+<tr>
+<td><strong>Architecture Owner</strong></td>
+<td>Boundary integrity, invariant compliance</td>
+</tr>
+<tr>
+<td><strong>Data Steward</strong></td>
+<td>Backup, retention, recovery</td>
+</tr>
+<tr>
+<td><strong>Release Manager</strong></td>
+<td>Version, migrations, compatibility</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="universal-requirements-all-profiles">Universal Requirements (All Profiles)</h2>
+<p>These requirements apply to every deployment, regardless of profile.</p>
+<h3 id="1-identity-authentication">1. Identity &amp; Authentication</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.1</td>
+<td><code>JWT_SECRET</code> is a strong, unique value (not the dev default)</td>
+<td>✅ 2026-09-17: <code>GATEWAY_ALLOW_INSECURE_DEV_AUTH</code> is <strong>unset</strong> in every gateway-sidecar env (checked on data0)</td>
+</tr>
+<tr>
+<td>1.2</td>
+<td><code>GATEWAY_ENVIRONMENT</code> is set to <code>production</code></td>
+<td>✅ 2026-09-17: sidecar env reads <code>production</code> (data0 receipt)</td>
+</tr>
+<tr>
+<td>1.3</td>
+<td>Gateway sidecar refuses weak secrets</td>
+<td>Sidecar startup log shows no <code>insecure dev auth</code> warning</td>
+</tr>
+<tr>
+<td>1.4</td>
+<td>Admin tokens are generated with unique names and descriptions</td>
+<td><code>umrs-server admin token list</code> output</td>
+</tr>
+<tr>
+<td>1.5</td>
+<td>Default/sample credentials removed from all config files</td>
+<td><code>python tools/config_drift_validator.py</code> passes</td>
+</tr>
+</tbody>
+</table>
+<h3 id="2-infrastructure-services">2. Infrastructure Services</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.1</td>
+<td>PostgreSQL is reachable and migrations are current</td>
+<td>✅ 2026-09-17: <code>umrs_db</code> max applied = <strong>0097</strong> (0092/93/95/96/97 all landed via the 35175637231 converge; <code>migrations --status</code> shows none pending)</td>
+</tr>
+<tr>
+<td>2.2</td>
+<td>S3/MinIO is reachable and writable</td>
+<td>✅ 2026-09-17: SeaweedFS at <code>127.0.0.1:9000/status</code> → 200 (41h healthy; the pre-055 <code>mc ls</code> phrasing maps straight across — S3 is SeaweedFS fleet-wide now)</td>
+</tr>
+<tr>
+<td>2.3</td>
+<td>Container runtime is installed on compute nodes</td>
+<td><code>singularity --version</code> or <code>podman --version</code> on compute node</td>
+</tr>
+<tr>
+<td>2.4</td>
+<td>Model weights are pre-staged at configured paths</td>
+<td><code>ls -la $VLLM_MODEL_PATH</code> shows expected model files</td>
+</tr>
+<tr>
+<td>2.5</td>
+<td>EgressGuard proxy is reachable from containers</td>
+<td>Test curl through proxy from inside a container</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3-backup-recovery">3. Backup &amp; Recovery</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.1</td>
+<td>Postgres backup procedure is configured and tested</td>
+<td>✅ 2026-09-17: timer <strong>enabled + active</strong>, latest log <code>status=ok</code> (TS 2026-09-17T02:43:50Z) with <code>pg_dump</code> verified by <code>pg_restore --list</code>; found-and-fixed stdin-drain class (1-of-49 era ended 09-17), repairs logged in the run log</td>
+</tr>
+<tr>
+<td>3.2</td>
+<td>MinIO/S3 backup or mirror is configured</td>
+<td>✅ 2026-09-17: <code>mc mirror</code> collects 140 objects from <code>r4-data</code> daily, target pinned <code>quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z</code> (docker.io's Hub gate 401s anonymously; mirror still plain S3)</td>
+</tr>
+<tr>
+<td>3.3</td>
+<td>Model manifest exists with checksums</td>
+<td><code>find /shared/models/ -type f -exec sha256sum {} \;</code> output</td>
+</tr>
+<tr>
+<td>3.4</td>
+<td>DR restore has been rehearsed in last 90 days</td>
+<td>Rehearsal date, elapsed time, and outcome documented</td>
+</tr>
+<tr>
+<td>3.5</td>
+<td><code>site.yaml</code> and deployment manifests are version-controlled</td>
+<td><code>git status</code> shows clean tree for deploy configs</td>
+</tr>
+</tbody>
+</table>
+<h3 id="4-security-isolation">4. Security &amp; Isolation</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4.1</td>
+<td>Inference containers run offline (<code>TRANSFORMERS_OFFLINE=1</code>)</td>
+<td>Container env dump shows the variable set</td>
+</tr>
+<tr>
+<td>4.2</td>
+<td>Runtime containers do not receive Postgres/MinIO master credentials</td>
+<td>Container env dump shows no <code>UMRS_DB_DSN</code> or <code>MINIO_SECRET_KEY</code></td>
+</tr>
+<tr>
+<td>4.3</td>
+<td>Presigned URLs are not exposed to external clients</td>
+<td>Code review or test evidence</td>
+</tr>
+<tr>
+<td>4.4</td>
+<td>All mounts in Mini-RiVault are read-only except <code>/scratch/</code></td>
+<td>Container inspect or Singularity def file</td>
+</tr>
+<tr>
+<td>4.5</td>
+<td>Egress audit is enabled and writing to Postgres</td>
+<td>🟡 2026-09-17: <code>egress_requests</code> table exists and answers <code>SELECT count(*)</code> = 0 — table wired, <strong>zero traffic records yet</strong> (none expected post-reset); row stays highlighted until the first traffic receipt lands naturally</td>
+</tr>
+</tbody>
+</table>
+<h3 id="5-observability">5. Observability</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5.1</td>
+<td>UMRS <code>/health</code> endpoint responds with all required dependencies</td>
+<td><code>curl http://umrs:8000/health</code> output</td>
+</tr>
+<tr>
+<td>5.2</td>
+<td>Gateway readiness probe responds</td>
+<td><code>curl http://gateway:8000/gw/health</code> output</td>
+</tr>
+<tr>
+<td>5.3</td>
+<td>Prometheus metrics are being scraped (if observability stack deployed)</td>
+<td>Prometheus targets page or <code>curl /metrics</code></td>
+</tr>
+<tr>
+<td>5.4</td>
+<td>Critical audit events are durable (not lost on crash)</td>
+<td>Architecture review or test evidence</td>
+</tr>
+</tbody>
+</table>
+<h3 id="6-deployment-validation">6. Deployment Validation</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>6.1</td>
+<td>Architecture validators pass</td>
+<td><code>make arch-health</code> or individual validator output</td>
+</tr>
+<tr>
+<td>6.2</td>
+<td>Profile smoke test passes</td>
+<td>Profile-specific smoke command output (see below)</td>
+</tr>
+<tr>
+<td>6.3</td>
+<td>Rollback procedure is documented and tested</td>
+<td>Rollback var <code>umrs_front_rollback_to_umrs_sha=&lt;sha&gt;</code> (landed 2026-09-13, release track wave) exercised once on the profile; steps recorded in the profile README rollback section; previous image tag still present (<code>podman images localhost/umrs-server</code>)</td>
+</tr>
+<tr>
+<td>6.5</td>
+<td>Deployed record identifies what runs</td>
+<td><code>.deployed.json</code> on the front host names the parent + umrs SHAs and image ids of the running stack (landed 2026-09-13, release track wave); values match the tagged commit</td>
+</tr>
+<tr>
+<td>6.4</td>
+<td><code>PLATFORM_CONTRACT.md</code> operator checklist is complete</td>
+<td>Signed checklist</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="profile-specific-requirements">Profile-Specific Requirements</h2>
+<h3 id="hpc-full-slurm-gateway">HPC Full (Slurm + Gateway)</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>H.1</td>
+<td>Slurm partition is accessible and has GPU resources</td>
+<td><code>sinfo -p &lt;partition&gt;</code> shows available nodes</td>
+</tr>
+<tr>
+<td>H.2</td>
+<td>Singularity/Podman image is pre-staged on compute nodes</td>
+<td><code>ls &lt;image-path&gt;</code> on compute node</td>
+</tr>
+<tr>
+<td>H.3</td>
+<td>SSH tunnel is established (if <code>UMRS_TUNNEL_MODE=true</code>)</td>
+<td>`ss -tlnp</td>
+</tr>
+<tr>
+<td>H.4</td>
+<td>ZMQ binds to localhost only in tunnel mode</td>
+<td>UMRS startup log confirms <code>127.0.0.1</code> binding</td>
+</tr>
+<tr>
+<td>H.5</td>
+<td>Direct TCP egress is blocked on compute nodes</td>
+<td><code>./tests/run_hpc_tests.sh --slurm-egress-smoke</code> passes with <code>SLURM_DIRECT_EGRESS_EXPECTED=blocked</code></td>
+</tr>
+<tr>
+<td>H.6</td>
+<td>Smoke test passes</td>
+<td><code>./tests/run_hpc_tests.sh --gateway-smoke &amp;&amp; ./tests/run_hpc_tests.sh --podman-smoke</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="hpc-minimal-slurm-no-gateway">HPC Minimal (Slurm, No Gateway)</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M.1</td>
+<td>Slurm partition is accessible</td>
+<td><code>sinfo</code> output</td>
+</tr>
+<tr>
+<td>M.2</td>
+<td>Container runtime available</td>
+<td><code>singularity --version</code></td>
+</tr>
+<tr>
+<td>M.3</td>
+<td>ZMQ transport works</td>
+<td>R4 client can connect via ZMQ</td>
+</tr>
+<tr>
+<td>M.4</td>
+<td>Smoke test passes</td>
+<td><code>RIVAULT_ORCHESTRATOR=slurm ./tests/run_hpc_tests.sh --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="kubernetes">Kubernetes</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K.1</td>
+<td>K8s cluster is accessible</td>
+<td><code>kubectl cluster-info</code></td>
+</tr>
+<tr>
+<td>K.2</td>
+<td>CNI supports NetworkPolicy (Calico/Cilium)</td>
+<td><code>kubectl get networkpolicy -A</code> shows enforcement</td>
+</tr>
+<tr>
+<td>K.3</td>
+<td>PVCs for model weights and MinIO are provisioned</td>
+<td><code>kubectl get pvc -n rivault</code></td>
+</tr>
+<tr>
+<td>K.4</td>
+<td>Smoke test passes</td>
+<td><code>./tests/run_k8s_tests.sh --test-only</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="dev-server-compose">Dev-Server (Compose)</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Requirement</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D.1</td>
+<td>Docker/Podman Compose is available</td>
+<td><code>docker compose version</code> or <code>podman-compose version</code></td>
+</tr>
+<tr>
+<td>D.2</td>
+<td>E2E test suite passes</td>
+<td><code>python tests/run_e2e_tests.py</code> output</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="minimum-production-core">Minimum Production Core</h2>
+<p>The following components are <strong>required</strong> for any production deployment:</p>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Role</th>
+<th>Optional?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gateway (NGINX + sidecar)</td>
+<td>Auth, routing, audit, policy</td>
+<td><strong>Required</strong> for production</td>
+</tr>
+<tr>
+<td>UMRS</td>
+<td>Orchestration, durable state, APIs</td>
+<td><strong>Required</strong></td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td>Authoritative metadata</td>
+<td><strong>Required</strong></td>
+</tr>
+<tr>
+<td>S3/MinIO</td>
+<td>Artifact storage</td>
+<td><strong>Required</strong></td>
+</tr>
+<tr>
+<td>One execution authority (Slurm/K8s/Compose)</td>
+<td>Compute scheduling</td>
+<td><strong>Required</strong> (one of)</td>
+</tr>
+<tr>
+<td>One runtime wrapper (Singularity/Podman/Docker)</td>
+<td>Container execution</td>
+<td><strong>Required</strong> (one of)</td>
+</tr>
+<tr>
+<td>EgressGuard or site firewall</td>
+<td>Egress control</td>
+<td><strong>Required</strong> for production</td>
+</tr>
+</tbody>
+</table>
+<p>The following are <strong>optional modules</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Purpose</th>
+<th>When Required</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RAG</td>
+<td>Document retrieval</td>
+<td>When research data needs indexing</td>
+</tr>
+<tr>
+<td>MCP servers</td>
+<td>Tool integration</td>
+<td>When external tool access is needed</td>
+</tr>
+<tr>
+<td>R4 console (<code>r4 console</code>, OpenTUI v3 binary via <code>r4 tui install</code>)</td>
+<td>Interactive terminal chat</td>
+<td>User preference</td>
+</tr>
+<tr>
+<td>VS Code Extension</td>
+<td>Editor integration</td>
+<td>User preference</td>
+</tr>
+<tr>
+<td>Agentic Search</td>
+<td>Multi-hop reasoning</td>
+<td>Research workflows</td>
+</tr>
+<tr>
+<td>Multi-Agent Teamup</td>
+<td>Collaborative agents</td>
+<td>Advanced research</td>
+</tr>
+<tr>
+<td>A2L artifact lineage (<code>umrs.a2l</code> module inside UMRS, ADR-034)</td>
+<td>Provenance tracking</td>
+<td>Compliance requirements</td>
+</tr>
+<tr>
+<td>Observability (Prometheus/Grafana)</td>
+<td>Monitoring</td>
+<td>Recommended but not blocking</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="sign-off-template">Sign-Off Template</h2>
+<pre><code>Deployment Readiness Sign-Off
+=============================
+Date:           ________________
+Profile:        ________________
+Deployment:     ________________
+
+Universal Requirements:
+  [ ] 1.1 JWT secret    Evidence: ________________
+  [ ] 1.2 Environment   Evidence: ________________
+  [ ] 1.3 Sidecar       Evidence: ________________
+  [ ] 1.4 Admin tokens  Evidence: ________________
+  [ ] 1.5 Config drift  Evidence: ________________
+  [ ] 2.1 Postgres      Evidence: ________________
+  [ ] 2.2 MinIO         Evidence: ________________
+  [ ] 2.3 Container RT  Evidence: ________________
+  [ ] 2.4 Model weights Evidence: ________________
+  [ ] 2.5 EgressGuard   Evidence: ________________
+  [ ] 3.1 PG backup     Evidence: ________________
+  [ ] 3.2 MinIO backup  Evidence: ________________
+  [ ] 3.3 Model manifest Evidence: ________________
+  [ ] 3.4 DR rehearsal  Evidence: ________________
+  [ ] 3.5 Version ctrl  Evidence: ________________
+  [ ] 4.1 Offline inf   Evidence: ________________
+  [ ] 4.2 No master creds Evidence: ________________
+  [ ] 4.3 No ext presign Evidence: ________________
+  [ ] 4.4 RO mounts     Evidence: ________________
+  [ ] 4.5 Egress audit  Evidence: ________________
+  [ ] 5.1 UMRS health   Evidence: ________________
+  [ ] 5.2 GW readiness  Evidence: ________________
+  [ ] 5.3 Metrics       Evidence: ________________
+  [ ] 5.4 Audit durable Evidence: ________________
+  [ ] 6.1 Validators    Evidence: ________________
+  [ ] 6.2 Smoke test    Evidence: ________________
+  [ ] 6.3 Rollback      Evidence: ________________
+  [ ] 6.4 Contract      Evidence: ________________
+  [ ] 6.5 Deployed rec  Evidence: ________________
+
+Profile-Specific Requirements:
+  [ ] ________________  Evidence: ________________
+  [ ] ________________  Evidence: ________________
+  [ ] ________________  Evidence: ________________
+
+Signed Off By:
+  Operator:             ________________  Date: ______
+  Security Reviewer:    ________________  Date: ______
+  Architecture Owner:   ________________  Date: ______
+  Data Steward:         ________________  Date: ______
+  Release Manager:      ________________  Date: ______
+</code></pre>
+<hr />
+<h2 id="related-documents">Related Documents</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Relationship</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../docs/admin/security/SYSTEM_AUTHORITY_TRUST_MODEL.md">SYSTEM_AUTHORITY_TRUST_MODEL.md</a></td>
+<td>Authority model defining security invariants</td>
+</tr>
+<tr>
+<td><a href="platform-contract.html">PLATFORM_CONTRACT.md</a></td>
+<td>Operator-facing guarantee surface</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/DISASTER_RECOVERY.md">DISASTER_RECOVERY.md</a></td>
+<td>Backup/restore procedures (items 3.x)</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/SECRET_LIFECYCLE.md">SECRET_LIFECYCLE.md</a></td>
+<td>Credential management (items 1.x)</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/AUDIT_AND_INCIDENT_RECONSTRUCTION.md">AUDIT_AND_INCIDENT_RECONSTRUCTION.md</a></td>
+<td>Audit requirements (item 5.4)</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/OPERATOR_RUNBOOK.md">OPERATOR_RUNBOOK.md</a></td>
+<td>Failure remediation procedures</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/deployment/UMRS_DEPLOYMENT_PROFILES.md">UMRS_DEPLOYMENT_PROFILES.md</a></td>
+<td>Profile topology and configuration</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/governance/ARCHITECTURE_ENFORCEMENT.md">ARCHITECTURE_ENFORCEMENT.md</a></td>
+<td>Validator reference (item 6.1)</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../operations/admin-guide.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">R4 Platform — Admin Guide</strong></a>
+      <a class="next" href="../operations/platform-contract.html"><span data-i18n="source.next">Next →</span><strong lang="en">R4 Platform Contract</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#purpose">Purpose</a><a class="toc-h2" href="#sign-off-roles">Sign-Off Roles</a><a class="toc-h2" href="#universal-requirements-all-profiles">Universal Requirements (All Profiles)</a><a class="toc-h3" href="#1-identity-authentication">1. Identity &amp; Authentication</a><a class="toc-h3" href="#2-infrastructure-services">2. Infrastructure Services</a><a class="toc-h3" href="#3-backup-recovery">3. Backup &amp; Recovery</a><a class="toc-h3" href="#4-security-isolation">4. Security &amp; Isolation</a><a class="toc-h3" href="#5-observability">5. Observability</a><a class="toc-h3" href="#6-deployment-validation">6. Deployment Validation</a><a class="toc-h2" href="#profile-specific-requirements">Profile-Specific Requirements</a><a class="toc-h3" href="#hpc-full-slurm-gateway">HPC Full (Slurm + Gateway)</a><a class="toc-h3" href="#hpc-minimal-slurm-no-gateway">HPC Minimal (Slurm, No Gateway)</a><a class="toc-h3" href="#kubernetes">Kubernetes</a><a class="toc-h3" href="#dev-server-compose">Dev-Server (Compose)</a><a class="toc-h2" href="#minimum-production-core">Minimum Production Core</a><a class="toc-h2" href="#sign-off-template">Sign-Off Template</a><a class="toc-h2" href="#related-documents">Related Documents</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>

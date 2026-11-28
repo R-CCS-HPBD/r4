@@ -46,7 +46,10 @@ attempt — impersonation is never the model.**
 
 - Client storage goes through UMRS (`r4 files`, the ZeroMQ FILE/OBJECT
   lane); per-user s3cfg delivery is stopped (D-16, `R4_WRITE_S3CFG=1`
-  transition window only).
+  transition window only). *2026-11-24 note: DEC-016 removed both legs:
+  connect-info never emits `s3cfg_content` (`UMRS_EMIT_S3CFG` only logs a
+  warning) and r4 never writes `s3cfg_*` (`R4_WRITE_S3CFG` is ignored);
+  `r4 logout` still deletes a file an older r4 left.*
 - Attempt-scoped STS (WP-11) + attempt presign: a job's spec of identity
   is the attempt; credentials are minted at claim and expire with it.
 

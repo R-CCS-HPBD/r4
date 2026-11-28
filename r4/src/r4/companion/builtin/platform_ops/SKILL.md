@@ -1,7 +1,7 @@
 ---
 name: platform_ops
 description: "Provisions and manages inference endpoints (mini-RiVault), monitors durable jobs, and checks platform health via UMRS. Use for endpoints, deploy, serve, inference, platform health, job tracking."
-allowed-tools: "endpoint_list endpoint_status endpoint_provision endpoint_stop job_list job_status job_cancel job_retry platform_health"
+allowed-tools: "endpoint_list endpoint_status endpoint_provision endpoint_stop job_list job_status job_receipt job_cancel job_retry platform_health"
 metadata:
   x-r4-keywords: "endpoint, provision, deploy, serve, inference, mini-rivault, rivault, platform, health, ready, job, durable, attempt"
 ---
@@ -36,6 +36,12 @@ Job = immutable intent; Attempt = one execution try. On UMRS restart,
 in-flight attempts are LOST and the job re-queues. Monitor with job_list /
 job_status — inspect attempts before declaring a job stuck. Control with
 job_cancel / job_retry; never submit a duplicate job to "speed things up".
+A finished job's results: `job_receipt` (stored outputs and whether each was
+ingested, registered artifacts, the knowledge jobs it chained; references,
+never content).
+Many jobs: `job_list` with `summary=true` for counts by status and type,
+`fields=` for only the keys you need, and `next_cursor` back as `cursor=`
+(same filters) for the next page.
 
 ## Constraints
 

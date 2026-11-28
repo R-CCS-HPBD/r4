@@ -1,6 +1,6 @@
 /**
  * User status line (Claude-Code parity `/statusline`): a shell command in
- * ${R4_CONFIG_HOME or ~/.config/r4}/statusline. The status bar runs it every
+ * <config home>/statusline (config-home.ts). The status bar runs it every
  * few seconds (2 s timeout) with R4_* context variables and shows the first
  * line of its stdout as a chip. Missing/empty file = no chip.
  */
@@ -10,11 +10,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { configHome } from "./config-home";
+
 export const STATUSLINE_MAX_CHARS = 60;
 
 export function statuslinePath(home: string = homedir()): string {
-  const base = process.env.R4_CONFIG_HOME ?? join(home, ".config", "r4");
-  return join(base, "statusline");
+  return join(configHome(process.env, home), "statusline");
 }
 
 export function readStatuslineCommand(path: string = statuslinePath()): string {

@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="5. Projects &amp; Models · R4 + UMRS documentation manual"><title>5. Projects &amp; Models · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html" aria-current="page">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" aria-current="page" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../guide/index.html" data-i18n-section="guide">Researcher guide</a><span>›</span><span lang="en">5. Projects &amp; Models</span></nav><div class="source-note"><a href="../../docs/user-manual/05-projects-models.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/05-projects-models.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>5. Projects &amp; Models</h1><h2 id="projects">Projects</h2>
+<p>Projects are isolated workspaces for teams or research groups. All platform resources (data, models, endpoints, workflows) are scoped to a project.</p>
+<h3 id="project-commands">Project Commands</h3>
+<pre><code class="language-bash"># List all projects
+r4 project list
+
+# Create a new project (on this machine)
+r4 project create mylab-r4 --name &quot;My Lab Research&quot;
+
+# Register it on the platform (server), once
+r4 project register mylab-r4 --name &quot;My Lab Research&quot;
+
+# Switch active project
+r4 project switch mylab-r4
+
+# Show current project
+r4 project current
+
+# Delete a project
+r4 project delete mylab-r4
+</code></pre>
+<p>After <code>r4 auth login</code>, <code>r4 project list</code> shows:</p>
+<ul>
+<li>the projects you own;</li>
+<li>the projects an admin added you to (<code>umrs admin user add-to-project</code>);</li>
+<li>the projects where you hold a circle.</li>
+</ul>
+<p><code>r4 project switch</code> makes the next requests act in that project. You can
+act in an owned project or one you were added to. A circle alone lets you
+see the project and what is shared with your circle, not act in it. The
+gateway checks each request against your current memberships, so being added to a
+project needs no new token. A project you are not a member of answers
+<code>403 project_not_member</code>.</p>
+<h3 id="registering-a-project-on-the-platform">Registering a project on the platform</h3>
+<p><em>Added 2026-11-03.</em></p>
+<p><code>r4 project create</code> (and <code>/project create</code> in the console) makes a project
+on <strong>your machine only</strong>. The platform does not know it yet, so loops, jobs
+and knowledge in it answer <code>403 project_not_member</code>. Register it once:</p>
+<pre><code class="language-bash">r4 project register mylab-r4 --name &quot;My Lab Research&quot;
+</code></pre>
+<p>In the console: <code>/project register mylab-r4</code>. Any signed-in user may
+register a project; you become its owner, and repeating the command is
+safe. If the id already belongs to someone else, the command says so; pick
+another id. Registering does not switch your current project. To work in
+someone else's project, ask its owner (or an administrator:
+<code>umrs admin user add-to-project &lt;user&gt; &lt;project&gt;</code>) to add you instead.</p>
+<h3 id="project-scoping">Project Scoping</h3>
+<p>Most commands accept <code>--project</code> to override the active project:</p>
+<pre><code class="language-bash">r4 rag upload paper.pdf --project team-alpha
+r4 model list --project team-alpha
+r4 job list --project team-alpha
+</code></pre>
+<h3 id="data-class-what-may-leave-your-machine">Data class: what may leave your machine</h3>
+<p><em>Added 2026-10-16.</em></p>
+<p>A project that the deployment has recorded has a <strong>data class</strong>. The
+class decides which model providers may receive the project's data when you
+chat, run research loops or start jobs in it.</p>
+<p>A project you made only with <code>r4 project create</code> exists on your machine
+alone. The deployment has no record of it, so it has no data class:
+nothing is refused for it, and <code>r4 project data-class get</code> reports that the
+project is not found. Before you put sensitive data in such a project,
+register it on the platform (<code>r4 project register &lt;project&gt;</code>, see
+&quot;Registering a project on the platform&quot; above; <em>corrected 2026-11-03</em>: this
+used to say to ask the administrators, but any signed-in user may). On a
+stand-alone stack, <code>./r4-local register &lt;user&gt; &lt;project&gt;</code> creates it and
+makes it the project the <code>standalone</code> source uses.</p>
+<table>
+<thead>
+<tr>
+<th>Class</th>
+<th>Who may run the models for the project</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sensitive</code></td>
+<td>the platform's own models; <strong>your institution's provider</strong> (the deployment keeps the list of them; at RIKEN this is Rikyu); models running <strong>on your own machine</strong> (for example ollama on <code>localhost</code>)</td>
+</tr>
+<tr>
+<td><code>non_sensitive</code></td>
+<td>all of the above, plus <strong>public and commercial providers</strong> (OpenAI, Gemini, Anthropic and the like), with your own key</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A shared deployment, such as a cluster site, records new projects as
+<code>sensitive</code>.</li>
+<li>A stand-alone stack on your own machine records them as <code>non_sensitive</code>:
+the data is already on your machine, and you are its only user
+(<a href="../operations/standalone-manual.html">Chapter 29</a>). Narrow a project there if its
+data must not go to a commercial provider.</li>
+<li>Only the people who run the deployment decide which services count as
+&quot;your institution's provider&quot;. You cannot mark a source as institutional
+yourself: a source you add with any other address counts as public.</li>
+<li>&quot;On your own machine&quot; is decided from the address alone: <code>localhost</code>,
+a <code>127.x.x.x</code> address or <code>::1</code>. r4 cannot see what a program at that
+address does with the data: a local relay or an <code>ssh -L</code> tunnel to a
+commercial provider also counts as on your machine. Do not point a
+<code>sensitive</code> project at one.</li>
+<li>A model address that includes a user name or password
+(<code>http://user:pass@localhost:4000</code>) always counts as public, even on your
+own machine. Give the key to the source as its API key instead
+(<a href="sources.html">Chapter 11</a>).</li>
+<li>A source for a cloud service that chooses its own address, such as
+Amazon Bedrock, always counts as public, whatever address you registered
+with it.</li>
+</ul>
+<h4 id="when-a-provider-is-refused">When a provider is refused</h4>
+<p>In a <code>sensitive</code> project, a public or commercial provider is refused
+<strong>before anything is sent</strong>:</p>
+<ul>
+<li><strong>On your machine.</strong> r4 stops with an error that begins
+<code>Public inference route '&lt;source&gt;' refused: the active project is data_class=sensitive</code>.
+The message names the source and the command that widens the class.</li>
+<li><strong>In a remote session.</strong> The session does not start when it would carry
+a public provider's key. The error is <code>source_class_refused</code>, and it names
+the sources that were refused.</li>
+<li><strong>Through the platform's model proxy.</strong> The request is refused with
+<code>source_class_refused</code>.</li>
+</ul>
+<p>What to do:</p>
+<ol>
+<li>Use a model that is allowed for the project: one of the platform's models
+(<code>model@&lt;platform-source&gt;</code>, see <a href="sources.html">Chapter 11</a>), your
+institution's provider, or a model on your own machine.</li>
+<li>If the data may really go to that provider, ask the project's owner to
+widen the class (below).</li>
+</ol>
+<h4 id="check-or-change-the-class">Check or change the class</h4>
+<pre><code class="language-bash">r4 project data-class get mylab-r4                  # the class, and what it allows
+r4 project data-class set mylab-r4 sensitive        # narrow: takes effect at once
+r4 project data-class set mylab-r4 non_sensitive \
+  --confirm 'mylab-r4 non_sensitive'                # widen: typed confirmation
+</code></pre>
+<ul>
+<li>Only the project's owner or an administrator can change the class.</li>
+<li>The deployment records every change of class: who made it, on which
+project, and from which class to which.</li>
+<li><strong>Narrowing</strong> to <code>sensitive</code> needs no confirmation.</li>
+<li><strong>Widening</strong> to <code>non_sensitive</code> lets the project's data go to public
+providers, so it needs a typed confirmation: the project name and the new
+class, exactly as shown. In a terminal, r4 asks you to type it. In a
+script, pass it with <code>--confirm</code>. Without it, or with any other text,
+nothing changes.</li>
+<li>Without a project name, both commands use your current project.</li>
+<li>A project on another deployment: put <code>R4_SOURCE=&lt;source&gt;</code> in front, for
+example <code>R4_SOURCE=standalone r4 project data-class get default</code>.</li>
+</ul>
+<h2 id="models">Models</h2>
+<p>The model registry tracks LLM, embedding, and vision models with scoped access control.</p>
+<h3 id="model-scopes">Model Scopes</h3>
+<table>
+<thead>
+<tr>
+<th>Scope</th>
+<th>Owner</th>
+<th>Access</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>system</code></td>
+<td>Admin</td>
+<td>All users (read)</td>
+</tr>
+<tr>
+<td><code>project</code></td>
+<td>Project admin</td>
+<td>Project members</td>
+</tr>
+<tr>
+<td><code>user</code></td>
+<td>User</td>
+<td>Owner only</td>
+</tr>
+</tbody>
+</table>
+<h3 id="listing-models">Listing Models</h3>
+<pre><code class="language-bash"># List all visible models
+r4 model list
+
+# Filter by scope
+r4 model list --scope system
+r4 model list --scope project
+
+# Filter by type
+r4 model list --type llm
+r4 model list --type embedding
+r4 model list --type vision
+
+# Filter by status
+r4 model list --status available
+r4 model list --status staging
+</code></pre>
+<h3 id="model-information">Model Information</h3>
+<pre><code class="language-bash">r4 model info Qwen/Qwen2.5-7B-Instruct
+</code></pre>
+<h3 id="staging-models-from-huggingface">Staging Models from HuggingFace</h3>
+<p>Stage a model from HuggingFace Hub using controlled UMRS download jobs:</p>
+<pre><code class="language-bash"># Stage a model (registers and initiates download)
+r4 model stage Qwen/Qwen2.5-7B-Instruct \
+  --name my-qwen \
+  --scope project
+
+# Stage with default name
+r4 model stage Qwen/Qwen2.5-7B-Instruct
+
+# Check staging job status
+r4 job list
+</code></pre>
+<blockquote>
+<p><strong>Important:</strong> Model downloads are the ONLY operations with public egress. Inference containers are always offline (<code>TRANSFORMERS_OFFLINE=1</code>).</p>
+</blockquote>
+<h3 id="registering-pre-staged-models">Registering Pre-Staged Models</h3>
+<p>Register a model already on the filesystem:</p>
+<pre><code class="language-bash">r4 model register my-local-model \
+  --path /shared/models/my-model \
+  --scope project \
+  --type llm
+
+# For vision models with BentoML backend
+r4 model register sam3 \
+  --path /shared/models/sam3 \
+  --type vision \
+  --backend bentoml \
+  --service-kind bentoml_vision
+</code></pre>
+<h3 id="publishing-and-deleting">Publishing and Deleting</h3>
+<pre><code class="language-bash"># Publish a staged model to a project (make available for project members)
+r4 model publish my-qwen --project mylab-r4
+
+# Delete a model
+r4 model delete my-qwen
+</code></pre>
+<h2 id="using-models">Using Models</h2>
+<p>Once a model is available, use it with any command:</p>
+<pre><code class="language-bash"># Chat with a specific model
+r4 chat &quot;Hello&quot; --model my-qwen
+
+# Provision an endpoint for a model
+r4 endpoint up --model my-qwen
+
+# Set as default in your profile
+r4 auth login --model my-qwen
+
+# Set the active chat model (shortcut)
+r4 model use my-qwen
+
+# Bind a model to a named source for cross-source routing
+r4 model route my-qwen --source my-hpc
+
+# Auto-detect capabilities from model files (context len, tool support, ...)
+r4 model detect my-qwen
+</code></pre>
+<h2 id="python-sdk">Python SDK</h2>
+<pre><code class="language-python">from r4 import Client
+
+client = Client()
+
+# List model names (list_models returns strings, not metadata objects)
+models = client.list_models()
+for model_name in models:
+    print(model_name)
+
+# Chat with a specific model
+response = client.chat(&quot;Hello&quot;, model=&quot;my-qwen&quot;)
+</code></pre>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="endpoints.html">Chapter 6 — Endpoints</a></li>
+<li><a href="../research/rag.html">Chapter 7 — RAG</a></li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../guide/console.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">R4 Console v3 Reference</strong></a>
+      <a class="next" href="../guide/endpoints.html"><span data-i18n="source.next">Next →</span><strong lang="en">6. Endpoints</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#projects">Projects</a><a class="toc-h3" href="#project-commands">Project Commands</a><a class="toc-h3" href="#registering-a-project-on-the-platform">Registering a project on the platform</a><a class="toc-h3" href="#project-scoping">Project Scoping</a><a class="toc-h3" href="#data-class-what-may-leave-your-machine">Data class: what may leave your machine</a><a class="toc-h2" href="#models">Models</a><a class="toc-h3" href="#model-scopes">Model Scopes</a><a class="toc-h3" href="#listing-models">Listing Models</a><a class="toc-h3" href="#model-information">Model Information</a><a class="toc-h3" href="#staging-models-from-huggingface">Staging Models from HuggingFace</a><a class="toc-h3" href="#registering-pre-staged-models">Registering Pre-Staged Models</a><a class="toc-h3" href="#publishing-and-deleting">Publishing and Deleting</a><a class="toc-h2" href="#using-models">Using Models</a><a class="toc-h2" href="#python-sdk">Python SDK</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Researcher guide</footer></body></html>

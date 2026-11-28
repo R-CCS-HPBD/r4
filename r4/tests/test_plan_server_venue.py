@@ -626,6 +626,8 @@ def test_outcome_reads_only_attempts_after_the_baseline():
             "worker_ended: oom",
         ),
         ({"state": "running"}, [], None),
+        # SH-H1a: the worker's host went down (the UMRS hosts janitor)
+        ({"state": "host_lost", "reason": "host gone"}, [], "worker_ended: host gone"),
     ],
 )
 def test_a_worker_that_ended_without_closing_its_attempt_fails_the_run(venue, attempts, expected):

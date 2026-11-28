@@ -1,0 +1,128 @@
+/**
+ * What a render needs beside the folded view: the width, a frozen clock and
+ * the client's own UI state. None of it is in the view contract, so
+ * `renderLines` stays a pure function of (view, width, ui).
+ */
+
+import type { SessionView } from "../view/state";
+import { tableList } from "../view/state";
+import { type GlyphOptions, type StateKey, stateGlyph } from "./glyphs";
+import { safeData } from "./safe";
+import { type Line, type Span, indent } from "./spans";
+
+/** A row of "Recent in <project>" on the idle screen. Sessions are not in a
+ * SessionView, so the client passes them. */
+export interface RecentSession {
+  title: string;
+  state: StateKey;
+  /** What happened: `6.7s · 5 tools`, `failed: model timeout`. */
+  detail: string;
+  /** When it last moved (epoch ms); omitted while it still runs. */
+  at?: number;
+}
+
+/** Client UI state. Every field is optional; the defaults draw a quiet,
+ * folded thread with a frozen spinner. */
+export interface ThreadUi extends GlyphOptions {
+  /** The clock (epoch ms). Default: the latest time found in the view. */
+  now?: number;
+  /** Minutes east of UTC for `hh:mm`. Default 0. */
+  tzOffsetMin?: number;
+  /** Draw the thread of this Task instead of the session's. */
+  taskId?: string;
+  /** Rows of the screen. Without it the rows are returned unpadded. */
+  height?: number;
+  /** Ctrl+O: every fold and detail open. */
+  detail?: boolean;
+  /** Per block or fold id: 1 = open, 2 = open with the whole body. */
+  expand?: Readonly<Record<string, number>>;
+  /** The focused block or fold id: it gets the bar in the gutter. */
+  focus?: string;
+  /** The composer text. Non-empty means the user is typing. */
+  input?: string;
+  /** Messages queued behind the running turn, oldest first. */
+  queued?: readonly string[];
+  /** The Ask whose card is open (Ctrl+G), whatever the composer holds. */
+  answering?: string;
+  /** The highlighted option of the open card. Default 0. */
+  askSelected?: number;
+  /** The idle screen's recent sessions. */
+  recent?: readonly RecentSession[];
+  /** Tokens used so far by the running turn. */
+  liveTokens?: number;
+  /** Rows that arrived below a scrolled-up view. */
+  newBelow?: number;
+  /** Footer exceptions: `umrs down`, `signed out`, `✗ bridge down`. */
+  exceptions?: readonly string[];
+  /** The keys valid for the focus; default: derived from the view. */
+  keys?: readonly string[];
+  /** A toast: replaces the left half of the footer. */
+  toast?: string;
+  /** The header summary; default: counted from this session. */
+  attention?: { running: number; needsYou: number };
+}
+
+/** The gutter and the indent of thread content (plan section 2.5). */
+export const INDENT = 3;
+/** Prose is capped at 100 columns. */
+export const PROSE_MAX = 100;
+const MIN_CONTENT = 16;
+
+export interface RenderCtx {
+  view: SessionView;
+  width: number;
+  now: number;
+  ui: ThreadUi;
+  /** Columns for a thread row: the prose cap, or what the width leaves. */
+  avail: number;
+  /** Columns code and tables may use. */
+  full: number;
+}
+
+function latest(times: (number | undefined)[]): number {
+  return times.reduce<number>((max, t) => (t !== undefined && t > max ? t : max), 0);
+}
+
+/** The latest time in the view: the clock of a render that is given none. */
+export function lastActivity(view: SessionView): number {
+  const turns = tableList(view.turns);
+  const blocks = turns.flatMap((turn) => turn.blocks);
+  return latest([
+    ...turns.flatMap((turn) => [turn.startedAt, turn.endedAt]),
+    ...blocks.flatMap((block) => [block.startedAt, block.endedAt]),
+    ...tableList(view.tasks).flatMap((task) => [task.startedAt, task.endedAt]),
+    ...tableList(view.asks).map((ask) => ask.openedAt),
+  ]);
+}
+
+/** The view and the UI state are made display-safe here, once (safe.ts):
+ * builders read them from the context only. */
+export function makeCtx(view: SessionView, width: number, ui: ThreadUi = {}): RenderCtx {
+  const full = Math.max(MIN_CONTENT, width - INDENT - 1);
+  const now = ui.now ?? lastActivity(view);
+  return { view: safeData(view), width, ui: safeData(ui), now, avail: Math.min(full, PROSE_MAX), full };
+}
+
+/** The same render `by` columns narrower: content nested under a row. */
+export function narrowed(ctx: RenderCtx, by: number): RenderCtx {
+  return { ...ctx, avail: Math.max(MIN_CONTENT, ctx.avail - by), full: Math.max(MIN_CONTENT, ctx.full - by) };
+}
+
+/** 0 = folded, 1 = open, 2 = open with the whole body. */
+export function expandLevel(ctx: RenderCtx, id: string): number {
+  const own = ctx.ui.expand && Object.hasOwn(ctx.ui.expand, id) ? ctx.ui.expand[id] : undefined;
+  return own ?? (ctx.ui.detail ? 1 : 0);
+}
+
+export function glyph(ctx: RenderCtx, key: StateKey): Span {
+  return { text: stateGlyph(key, ctx.ui), style: key };
+}
+
+/** The state glyph and the blank after it: the start of a row. */
+export function lead(ctx: RenderCtx, key: StateKey): Span {
+  return { text: `${stateGlyph(key, ctx.ui)} `, style: key };
+}
+
+export function shift(lines: readonly Line[], count: number): Line[] {
+  return lines.map((row) => ({ ...row, spans: indent(row.spans, count) }));
+}

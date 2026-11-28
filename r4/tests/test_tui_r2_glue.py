@@ -66,7 +66,11 @@ def test_auto_compaction_announces_after_success_with_the_kept_count():
     assert error is None
     assert out == history[-2:]
     assert agent.events == [
-        (CompanionEventType.CONTEXT_COMPACT, "Conversation compacted.", {"kept_messages": 2})
+        (
+            CompanionEventType.CONTEXT_COMPACT,
+            "history: kept 2 of 6 messages",
+            {"kept_messages": 2, "total_messages": 6, "how": "summary"},
+        )
     ]
 
 

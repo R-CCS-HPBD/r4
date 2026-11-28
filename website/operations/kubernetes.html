@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="19. Kubernetes Deployment · R4 + UMRS documentation manual"><title>19. Kubernetes Deployment · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" aria-current="page" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">19. Kubernetes Deployment</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/19-k8s-deployment.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/19-k8s-deployment.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>19. Kubernetes Deployment</h1><p>Deploy R4 on Kubernetes for multi-tenant production environments.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<ul>
+<li>Kubernetes cluster (≥ 1.28)</li>
+<li>Helm 3</li>
+<li>NVIDIA GPU Operator (for GPU nodes)</li>
+<li>Persistent volume provisioner (for models, data)</li>
+<li>Ingress controller (NGINX recommended)</li>
+</ul>
+<h2 id="helm-charts">Helm Charts</h2>
+<pre><code class="language-bash">cd helm/
+
+# Install the full platform
+helm install r4 ./r4-platform \
+  --namespace r4-system \
+  --create-namespace \
+  --values values-production.yaml
+</code></pre>
+<h2 id="component-deployment">Component Deployment</h2>
+<h3 id="gateway">Gateway</h3>
+<pre><code class="language-bash">helm install r4-gateway ./gateway \
+  --set gateway.auth.jwtSecret=&lt;secret&gt; \
+  --set gateway.upstream.umrs=http://umrs:8000
+</code></pre>
+<h3 id="umrs">UMRS</h3>
+<pre><code class="language-bash">helm install umrs ./umrs \
+  --set database.url=postgresql://... \
+  --set storage.endpoint=http://minio:9000 \
+  --set orchestrator.backend=k8s
+</code></pre>
+<h3 id="postgresql-pgvector">PostgreSQL + pgvector</h3>
+<pre><code class="language-bash">helm install postgres bitnami/postgresql \
+  --set image.tag=15-pgvector \
+  --set primary.persistence.size=50Gi
+</code></pre>
+<h3 id="minio">MinIO</h3>
+<pre><code class="language-bash">helm install minio bitnami/minio \
+  --set persistence.size=100Gi
+</code></pre>
+<h2 id="kubernetes-orchestrator">Kubernetes Orchestrator</h2>
+<p>When UMRS uses the K8s backend, endpoint provisioning creates Kubernetes Jobs instead of Slurm jobs:</p>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Slurm Equivalent</th>
+<th>K8s Resource</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ExecutionTarget</td>
+<td>SlurmTarget</td>
+<td>K8sTarget</td>
+</tr>
+<tr>
+<td>RuntimeWrapper</td>
+<td>SingularityWrapper</td>
+<td>K8sJobWrapper</td>
+</tr>
+<tr>
+<td>Job tracking</td>
+<td>sbatch/squeue</td>
+<td>K8s Job API</td>
+</tr>
+</tbody>
+</table>
+<h2 id="gpu-scheduling">GPU Scheduling</h2>
+<pre><code class="language-yaml"># Pod spec for Mini-RiVault
+resources:
+  limits:
+    nvidia.com/gpu: 1
+  requests:
+    nvidia.com/gpu: 1
+nodeSelector:
+  nvidia.com/gpu.present: &quot;true&quot;
+</code></pre>
+<h2 id="model-storage">Model Storage</h2>
+<p>Models can be served via:</p>
+<ul>
+<li><strong>PVC</strong> — Persistent Volume Claims for shared model storage</li>
+<li><strong>NFS</strong> — Network filesystem mounts</li>
+<li><strong>Host path</strong> — Node-local model directories</li>
+</ul>
+<pre><code class="language-yaml">volumes:
+  - name: models
+    persistentVolumeClaim:
+      claimName: shared-models
+</code></pre>
+<h2 id="air-gap-setup">Air-Gap Setup</h2>
+<p>For disconnected environments:</p>
+<pre><code class="language-bash"># Prepare air-gap bundle on connected machine
+python deploy/airgap_bundle.py --output ./bundle/
+
+# Transfer bundle to air-gap cluster
+scp -r ./bundle/ admin@cluster:/opt/r4/
+
+# Install on air-gap cluster
+./deploy/k8s-worker-airgap-setup.sh
+</code></pre>
+<h2 id="testing">Testing</h2>
+<pre><code class="language-bash"># Run K8s tests with Kind
+./tests/run_k8s_tests.sh
+</code></pre>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="users-access.html">Chapter 20 — User &amp; Access Management</a></li>
+<li><a href="umrs.html">Chapter 21 — UMRS Operations</a></li>
+</ul>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../operations/hpc.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">18. HPC Deployment</strong></a>
+      <a class="next" href="../operations/users-access.html"><span data-i18n="source.next">Next →</span><strong lang="en">20. User &amp; Access Management</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#prerequisites">Prerequisites</a><a class="toc-h2" href="#helm-charts">Helm Charts</a><a class="toc-h2" href="#component-deployment">Component Deployment</a><a class="toc-h3" href="#gateway">Gateway</a><a class="toc-h3" href="#umrs">UMRS</a><a class="toc-h3" href="#postgresql-pgvector">PostgreSQL + pgvector</a><a class="toc-h3" href="#minio">MinIO</a><a class="toc-h2" href="#kubernetes-orchestrator">Kubernetes Orchestrator</a><a class="toc-h2" href="#gpu-scheduling">GPU Scheduling</a><a class="toc-h2" href="#model-storage">Model Storage</a><a class="toc-h2" href="#air-gap-setup">Air-Gap Setup</a><a class="toc-h2" href="#testing">Testing</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>

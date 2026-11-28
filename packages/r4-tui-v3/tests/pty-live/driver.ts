@@ -47,6 +47,31 @@ export interface SpawnOptions {
   fixture?: boolean;
 }
 
+/** The opt-in live-backend leg talks to the user's real backend, so its
+ * bridge and `r4` calls get back the caller's own XDG_CONFIG_HOME,
+ * R4_COMPANION_DB, R4_SESSION_BUS_DIR and R4_CONFIG_HOME that
+ * tests/preload-config-home.ts
+ * swapped for scratch ones
+ * (an empty saved value means it was unset). */
+function useRealConfigHome(env: Record<string, string>): void {
+  // 2026-11-24: R4_PTY_LIVE=1 without R4_TUI_BACKEND=offline ran the live leg
+  // on the developer's real profile by accident (it created team sessions
+  // there). The live leg now needs its own explicit switch.
+  if (env.R4_PTY_LIVE_REAL_CONFIG !== "1") {
+    throw new Error(
+      "pty-live: the live leg uses your real r4 config and backend. " +
+        "Set R4_TUI_BACKEND=offline for fixture runs, or R4_PTY_LIVE_REAL_CONFIG=1 to run live on purpose.",
+    );
+  }
+  delete env.R4_TUI_BACKEND;
+  for (const name of ["XDG_CONFIG_HOME", "R4_COMPANION_DB", "R4_SESSION_BUS_DIR", "R4_CONFIG_HOME"]) {
+    const real = env[`R4_TEST_REAL_${name}`];
+    if (real === undefined) continue;
+    if (real) env[name] = real;
+    else delete env[name];
+  }
+}
+
 /** The TUI's environment: live → no backend override; default → offline
  * fixtures (or the caller's R4_TUI_BACKEND); fixture mode wins over both. */
 function tuiEnv(opts: SpawnOptions, fixture: FixtureHome | null): Record<string, string> {
@@ -55,7 +80,7 @@ function tuiEnv(opts: SpawnOptions, fixture: FixtureHome | null): Record<string,
     TERM: "xterm-256color",
     ...opts.extraEnv,
   };
-  if (opts.live) delete env.R4_TUI_BACKEND;
+  if (opts.live) useRealConfigHome(env);
   else env.R4_TUI_BACKEND = env.R4_TUI_BACKEND || "offline";
   if (fixture) Object.assign(env, fixture.env, opts.extraEnv);
   return env;

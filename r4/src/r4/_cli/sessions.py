@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from . import session_bus_cli
+from . import session_bus_cli, session_pause
 from .base import CommandHandler
 from .registry import command
 
@@ -36,6 +36,7 @@ class SessionsCommand(CommandHandler):
                 "archive",
                 "remove",
                 "delete",
+                "prune",
                 "conclude",
                 "pull",
                 "reconcile",
@@ -43,6 +44,8 @@ class SessionsCommand(CommandHandler):
                 "start",
                 "venue",
                 "stop",
+                "pause",
+                "resume",
                 "questions",
                 "answer",
                 "live",
@@ -85,6 +88,14 @@ class SessionsCommand(CommandHandler):
         )
         parser.add_argument(
             "--include-archived", action="store_true", help="Include archived sessions"
+        )
+        parser.add_argument(
+            "--include-empty",
+            action="store_true",
+            help=(
+                "Include empty drafts: console starts with no message and nothing "
+                "the user chose (hidden by default; `r4 session prune` removes old ones)"
+            ),
         )
         parser.add_argument(
             "--limit", type=int, default=50, help="Maximum rows to list (default: 50, 0 for all)"
@@ -157,6 +168,7 @@ def _session_handlers() -> dict[str, Any]:
         "archive": _handle_archive,
         "remove": _handle_remove,
         "delete": _handle_remove,
+        "prune": _handle_prune,
         "conclude": _handle_conclude,
         "pull": _handle_pull,
         "reconcile": _handle_reconcile,
@@ -164,6 +176,8 @@ def _session_handlers() -> dict[str, Any]:
         "start": _handle_venue_start,
         "venue": _handle_venue_status,
         "stop": _handle_venue_stop,
+        "pause": session_pause.handle_pause,
+        "resume": session_pause.handle_resume,
         "questions": _handle_venue_questions,
         "answer": _handle_venue_answer,
         # ADR-114 D-7: the local session bus.
@@ -184,7 +198,7 @@ def _handle_fork(args: Namespace) -> int:
         return 2
     from uuid import uuid4
 
-    from ..companion.session_store import CompanionSessionStore
+    from ..companion.session_store import CompanionSessionStore, SessionExistsError
 
     new_id = getattr(args, "new_id", None) or f"sess-{uuid4().hex[:12]}"
     store = CompanionSessionStore()
@@ -197,6 +211,9 @@ def _handle_fork(args: Namespace) -> int:
         )
     except KeyError as exc:
         print(f"fork.turn_not_found: {exc.args[0]}", file=sys.stderr)
+        return 1
+    except SessionExistsError as exc:
+        print(f"{exc} (choose another --new-id)", file=sys.stderr)
         return 1
     if summary is None:
         print(f"session not found: {session_id}", file=sys.stderr)
@@ -676,7 +693,7 @@ def _handle_show(args: Namespace) -> int:
 
 
 def _handle_archive(args: Namespace) -> int:
-    targets, error = _action_targets(args, include_archived=False)
+    targets, error = _action_targets(args, include_archived=False, protect_named=False)
     if error:
         print(error, file=sys.stderr)
         return 2
@@ -692,7 +709,7 @@ def _handle_archive(args: Namespace) -> int:
 
 
 def _handle_remove(args: Namespace) -> int:
-    targets, error = _action_targets(args, include_archived=True)
+    targets, error = _action_targets(args, include_archived=True, protect_named=True)
     if error:
         print(error, file=sys.stderr)
         return 2
@@ -710,9 +727,66 @@ def _handle_remove(args: Namespace) -> int:
     return 0 if removed == len(targets) else 1
 
 
+PRUNE_DEFAULT_DAYS = 7
+#: Shortest age prune accepts: a younger draft may belong to a console that
+#: is open right now and has not sent its first message yet.
+PRUNE_MIN_DAYS = 1
+
+
+def _handle_prune(args: Namespace) -> int:
+    """Remove empty companion drafts older than N days (default 7, at least 1).
+
+    A draft is a console start that never got a message, a rename, a pin, a
+    project binding, a state or a session setting (``is_empty_draft``). A
+    draft whose console is live on the local session bus is skipped: its
+    pin, rename and conclude need the row. Listing first; removal needs
+    ``--yes``, as every bulk remove does.
+    """
+    days = getattr(args, "older_than_days", None)
+    days = PRUNE_DEFAULT_DAYS if days is None else days
+    if days < PRUNE_MIN_DAYS:
+        print(f"--older-than-days must be at least {PRUNE_MIN_DAYS} for prune.", file=sys.stderr)
+        return 2
+    targets = _prune_targets(days)
+    if not getattr(args, "yes", False):
+        print(
+            f"{len(targets)} empty session(s) older than {days} day(s); "
+            "rerun with --yes to remove them."
+        )
+        return 0
+    removed = sum(1 for row in targets if _remove_session("companion", row["id"]))
+    print(f"Removed {removed} empty session(s) older than {days} day(s).")
+    return 0 if removed == len(targets) else 1
+
+
+def _prune_targets(days: int) -> list[dict[str, Any]]:
+    """Empty drafts older than ``days`` whose console is not live right now."""
+    live = _live_bus_ids()
+    return [
+        row
+        for row in _companion_rows()
+        if row.get("empty_draft") and row["id"] not in live and _older_than(row["updated_at"], days)
+    ]
+
+
+def _live_bus_ids() -> set[str]:
+    """Ids of the consoles on the local session bus (empty when unreadable)."""
+    from r4.companion.session_bus import SessionBus, SessionBusError
+
+    try:
+        return {entry.session_id for entry in SessionBus().live_sessions()}
+    except (SessionBusError, OSError):
+        return set()
+
+
 def _action_targets(
-    args: Namespace, *, include_archived: bool
+    args: Namespace, *, include_archived: bool, protect_named: bool
 ) -> tuple[list[dict[str, Any]], str | None]:
+    """Rows one archive/remove acts on: the named id, else every row older
+    than --older-than-days except those the user kept (hunt 14, 2026-11-23:
+    pinned rows, and for remove the rows the user named; the retention
+    sweep exempts pinned rows the same way). An explicit id acts on any row.
+    """
     session_id = getattr(args, "session_id", None)
     older_than_days = getattr(args, "older_than_days", None)
     if session_id:
@@ -723,11 +797,20 @@ def _action_targets(
     rows = _collect_rows(
         args, include_archived=include_archived, apply_limit=False, merge_remote=False
     )
-    return [
-        session_row
-        for session_row in rows
-        if _older_than(session_row.get("updated_at", ""), older_than_days)
-    ], None
+    aged = [row for row in rows if _older_than(row.get("updated_at", ""), older_than_days)]
+    targets = [row for row in aged if not _kept_by_user(row, protect_named=protect_named)]
+    if len(targets) < len(aged):
+        print(
+            f"Skipped {len(aged) - len(targets)} pinned or named session(s); "
+            "name one by id to act on it.",
+            file=sys.stderr,
+        )
+    return targets, None
+
+
+def _kept_by_user(row: dict[str, Any], *, protect_named: bool) -> bool:
+    """A row a bulk action by age leaves alone: pinned, or (remove) named."""
+    return bool(row.get("pinned")) or (protect_named and bool(row.get("named")))
 
 
 def _collect_rows(
@@ -839,12 +922,13 @@ def _rows_for_kind(kind: str) -> list[dict[str, Any]]:
 
 
 def _agent_rows() -> list[dict[str, Any]]:
-    from ..agent.session import SESSIONS_DIR
+    from ..agent.session import sessions_dir
 
     rows: list[dict[str, Any]] = []
-    if not SESSIONS_DIR.exists():
+    root = sessions_dir()
+    if not root.exists():
         return rows
-    for session_path in SESSIONS_DIR.glob("*.json"):
+    for session_path in root.glob("*.json"):
         data = _read_json_object(session_path)
         if data:
             rows.append(_agent_row(data))
@@ -855,7 +939,8 @@ def _companion_rows() -> list[dict[str, Any]]:
     from ..companion.session import CompanionSessionStore
 
     rows: list[dict[str, Any]] = []
-    for session in CompanionSessionStore().list_sessions(limit=0, include_archived=True):
+    store = CompanionSessionStore()
+    for session in store.list_sessions(limit=0, include_archived=True, include_empty=True):
         row = _base_row(
             kind="companion",
             session_id=session["id"],
@@ -869,17 +954,21 @@ def _companion_rows() -> list[dict[str, Any]]:
         )
         row["venue"] = session.get("venue", "local")
         row["state"] = session.get("state", "")
+        row["empty_draft"] = bool(session.get("empty_draft"))
+        row["pinned"] = bool(session.get("pinned"))
+        row["named"] = bool(session.get("named"))
         rows.append(row)
     return rows
 
 
 def _teamup_rows() -> list[dict[str, Any]]:
-    from ..teamup.session import TEAMUP_SESSIONS_DIR
+    from ..teamup.session import teamup_sessions_dir
 
     rows: list[dict[str, Any]] = []
-    if not TEAMUP_SESSIONS_DIR.exists():
+    root = teamup_sessions_dir()
+    if not root.exists():
         return rows
-    for session_dir in TEAMUP_SESSIONS_DIR.iterdir():
+    for session_dir in root.iterdir():
         if not session_dir.is_dir():
             continue
         data = _read_json_object(session_dir / "session.json")
@@ -951,6 +1040,7 @@ def _row_kept(
     session_row: dict[str, Any],
     *,
     show_archived: bool,
+    show_empty: bool = True,
     endpoint_filter: str | None,
     project_filter: str | None,
     older_than_days: int | None,
@@ -958,7 +1048,7 @@ def _row_kept(
     state_filter: list[str],
 ) -> bool:
     """Filter predicate for one row (extracted for the complexity gate)."""
-    if not show_archived and session_row.get("archived_at"):
+    if not _visibility_kept(session_row, show_archived=show_archived, show_empty=show_empty):
         return False
     if endpoint_filter and not _matches_endpoint(session_row.get("endpoints", []), endpoint_filter):
         return False
@@ -969,6 +1059,13 @@ def _row_kept(
     ):
         return False
     return _venue_state_kept(session_row, venue_filter, state_filter)
+
+
+def _visibility_kept(session_row: dict[str, Any], *, show_archived: bool, show_empty: bool) -> bool:
+    """Archived rows and empty drafts (lane C) are hidden unless asked for."""
+    if session_row.get("archived_at") and not show_archived:
+        return False
+    return show_empty or not session_row.get("empty_draft")
 
 
 def _venue_state_kept(
@@ -999,6 +1096,7 @@ def _filter_rows(
         if _row_kept(
             row,
             show_archived=show_archived,
+            show_empty=bool(getattr(args, "include_empty", False)),
             endpoint_filter=getattr(args, "endpoint", None),
             project_filter=getattr(args, "project", None),
             older_than_days=getattr(args, "older_than_days", None),
@@ -1027,9 +1125,9 @@ def _record_for_kind(kind: str, session_id: str) -> dict[str, Any] | None:
 
 
 def _agent_record(session_id: str) -> dict[str, Any] | None:
-    from ..agent.session import SESSIONS_DIR
+    from ..agent.session import sessions_dir
 
-    data = _read_json_object(SESSIONS_DIR / f"{session_id}.json")
+    data = _read_json_object(sessions_dir() / f"{session_id}.json")
     if not data:
         return None
     metadata = _dict_value(data.get("metadata"))
@@ -1072,9 +1170,9 @@ def _companion_record(session_id: str) -> dict[str, Any] | None:
 
 
 def _teamup_record(session_id: str) -> dict[str, Any] | None:
-    from ..teamup.session import TEAMUP_SESSIONS_DIR
+    from ..teamup.session import teamup_sessions_dir
 
-    data = _read_json_object(TEAMUP_SESSIONS_DIR / session_id / "session.json")
+    data = _read_json_object(teamup_sessions_dir() / session_id / "session.json")
     if not data:
         return None
     return {
@@ -1112,23 +1210,31 @@ def _archive_session(kind: str, session_id: str) -> bool:
     return _update_file_metadata(kind, session_id, archive=True)
 
 
+def _remove_companion(session_id: str) -> bool:
+    from ..client import Client
+    from ..companion.session import CompanionSessionStore
+
+    try:
+        client = Client()
+    except Exception:  # noqa: BLE001 — tombstone survives offline delete
+        client = None
+    try:
+        outcome = CompanionSessionStore().delete(session_id, client=client)
+    except ValueError as exc:  # a subagent row whose parent still exists
+        print(f"{exc}; remove its parent session instead", file=sys.stderr)
+        return False
+    if outcome == "mirror-pending":
+        print(
+            f"  note: journal delete pending for {session_id} "
+            "(tombstone recorded; retried at next reconcile)",
+            file=sys.stderr,
+        )
+    return outcome is not None
+
+
 def _remove_session(kind: str, session_id: str) -> bool:
     if kind == "companion":
-        from ..client import Client
-        from ..companion.session import CompanionSessionStore
-
-        try:
-            client = Client()
-        except Exception:  # noqa: BLE001 — tombstone survives offline delete
-            client = None
-        outcome = CompanionSessionStore().delete(session_id, client=client)
-        if outcome == "mirror-pending":
-            print(
-                f"  note: journal delete pending for {session_id} "
-                "(tombstone recorded; retried at next reconcile)",
-                file=sys.stderr,
-            )
-        return outcome is not None
+        return _remove_companion(session_id)
     session_path = _session_path(kind, session_id)
     if session_path is None or not session_path.exists():
         return False
@@ -1156,13 +1262,13 @@ def _update_file_metadata(kind: str, session_id: str, *, archive: bool) -> bool:
 
 def _session_path(kind: str, session_id: str) -> Path | None:
     if kind == "agent":
-        from ..agent.session import SESSIONS_DIR
+        from ..agent.session import sessions_dir
 
-        return SESSIONS_DIR / f"{session_id}.json"
+        return sessions_dir() / f"{session_id}.json"
     if kind == "teamup":
-        from ..teamup.session import TEAMUP_SESSIONS_DIR
+        from ..teamup.session import teamup_sessions_dir
 
-        return TEAMUP_SESSIONS_DIR / session_id / "session.json"
+        return teamup_sessions_dir() / session_id / "session.json"
     return None
 
 

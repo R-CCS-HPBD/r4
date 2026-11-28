@@ -70,8 +70,22 @@ DEFAULT_PROFILE = "default"
 
 
 def _resolve_config_dir() -> Path:
-    """Resolve the XDG-compliant R4 config directory."""
-    xdg_config = os.environ.get("XDG_CONFIG_HOME")
+    """Resolve the R4 config home, read now.
+
+    ``$R4_CONFIG_HOME`` (it names the r4 directory itself), else
+    ``$XDG_CONFIG_HOME/r4``, else ``~/.config/r4``. The console (v3) and the
+    VS Code extension resolve the same rule (``config-home.ts``).
+
+    2026-11-23: R4_CONFIG_HOME was read only by the TypeScript surfaces, so a
+    console started with it kept its keymap and prompt history there while
+    the companion bridge it spawned used ``~/.config/r4``.
+    """
+    explicit = os.environ.get("R4_CONFIG_HOME", "").strip()
+    if explicit:
+        return Path(explicit).expanduser()
+    # Trimmed like R4_CONFIG_HOME and like config-home.ts (review 2026-11-23:
+    # "/x " was "/x /r4" here and "/x/r4" in the console).
+    xdg_config = os.environ.get("XDG_CONFIG_HOME", "").strip()
     if xdg_config:
         return Path(xdg_config) / "r4"
     return Path.home() / ".config" / "r4"

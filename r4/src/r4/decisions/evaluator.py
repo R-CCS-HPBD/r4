@@ -27,6 +27,9 @@ if TYPE_CHECKING:
     from r4.client import Client
 
 _MAX_PARALLEL = 8
+#: The retry back-off's sleep. A module hook so tests can replace it without
+#: patching the process-wide ``time.sleep`` (which every thread shares).
+_sleep = time.sleep
 #: Gateway answers worth one more try (TB 4.0 decision lane 2026-10-06: a 503
 #: in 0.5 s from the platform's nginx, the next call fine). A scoring call is
 #: idempotent; the retry only runs while half the timeout is still left.
@@ -144,7 +147,7 @@ class DecisionModel:
             if delay is None or left < self.timeout / 2:
                 raise
             if delay:
-                time.sleep(delay)
+                _sleep(delay)
             return self._client.text_completion(payload, timeout=left)
 
     def evaluate(self, state: State, questions: dict[str, Any]) -> Evaluation:

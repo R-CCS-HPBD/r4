@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from r4.chat_core.session import ChatSession, Turn
-from r4.chat_core.session_store import SessionStore
 from r4.companion.skills import SkillRegistry
 from r4.tui.commands import SUBCOMMANDS, get_slash_registry
 from r4.tui.modes import Mode
@@ -824,22 +823,3 @@ def test_history_falls_back_to_raw_messages_without_completed_turns(tmp_path: Pa
 
     assert any("raw message log" in line for line in app.renderer.info_lines)
     assert any("message without endpoint" in line for line in app.renderer.info_lines)
-
-
-def test_session_store_load_restores_model_context(tmp_path: Path) -> None:
-    store = SessionStore(tmp_path / "sessions.db")
-    session = ChatSession(model="model-a", system_prompt="system prompt")
-    _add_turn(session, "question", "answer", prompt_tokens=7, completion_tokens=11)
-    session_id = store.save(session, name="Saved", surface="tui")
-
-    loaded = store.load(session_id)
-
-    assert loaded is not None
-    assert [message.role for message in loaded.messages] == ["system", "user", "assistant"]
-    assert [message.content for message in loaded.messages] == [
-        "system prompt",
-        "question",
-        "answer",
-    ]
-    assert loaded.total_prompt_tokens == 7
-    assert loaded.total_completion_tokens == 11

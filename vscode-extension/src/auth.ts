@@ -1,8 +1,8 @@
 /**
  * Authentication manager — resolves Gateway credentials from:
- *   1. R4 CLI sources (~/.config/r4/sources.json) — primary credential store
+ *   1. R4 CLI sources (<config home>/sources.json) — primary credential store
  *   2. VS Code SecretStorage (manual login fallback)
- *   3. R4 CLI config (~/.config/r4/config.json profiles)
+ *   3. R4 CLI config (<config home>/config.json profiles)
  *   4. Environment variables (R4_API_KEY, R4_GATEWAY_URL)
  *
  * The active CLI source's live api_key takes precedence over the
@@ -17,7 +17,8 @@
 import * as vscode from "vscode";
 import * as fs from "fs";
 import * as path from "path";
-import * as os from "os";
+
+import { configHome } from "./config-home";
 
 const SECRET_KEY_TOKEN = "r4.gatewayToken";
 const SECRET_KEY_ACTIVE_SOURCE = "r4.activeSource";
@@ -152,11 +153,10 @@ export class AuthManager {
 
   // ── R4 CLI sources bridge ───────────────────────────────────
 
-  /** Path to R4 config directory. */
+  /** Path to R4 config directory (config-home.ts: R4_CONFIG_HOME, else
+   * $XDG_CONFIG_HOME/r4, else ~/.config/r4). */
   private getConfigDir(): string {
-    return process.env.XDG_CONFIG_HOME
-      ? path.join(process.env.XDG_CONFIG_HOME, "r4")
-      : path.join(os.homedir(), ".config", "r4");
+    return configHome();
   }
 
   /** Read the R4 CLI sources.json (primary credential/source store). */

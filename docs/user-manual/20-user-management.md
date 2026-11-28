@@ -129,6 +129,24 @@ it is ignored with a warning. `user add` without `--issue-token` prints the
 `generate-jwt` command that mints the same token (`--projects P1 P2` for
 several projects, `--profile` forwarded), every value shell-quoted.
 
+*2026-11-24 (S-D47c, DEC-D47):* a server that mints for several venues takes
+`--venue VENUE` on both commands: the claim then comes from
+`UMRS_<VENUE>_PUBLIC_GATEWAY_URL` (VENUE upper-cased, any character other than
+A–Z/0–9 becomes `_`, so `octopus` reads `UMRS_OCTOPUS_PUBLIC_GATEWAY_URL`),
+before `UMRS_PUBLIC_GATEWAY_URL`. When the venue line is set but breaks the
+URL rule, the token carries no URL (never another venue's). `--gateway-url`
+and `--no-gateway-url` still win. Without `--venue` nothing changes, so a
+stand-alone with one URL mints as before.
+*Corrected 2026-11-24 (S-D47c review):* an unset venue line falls back to
+`UMRS_PUBLIC_GATEWAY_URL` (with a note on stderr) only when no other
+`UMRS_<VENUE>_PUBLIC_GATEWAY_URL` is set, i.e. on a true single-URL server.
+Where other venues' lines are set (every umrs-front container sees them all
+through `env_file: .env`, and the converge removes a line that breaks the URL
+rule) the single URL is some venue's own, so the token carries no URL; a
+warning names the set lines and asks for `--gateway-url https://HOST/SITE`
+(replaced by the venue's URL) or the missing line. Earlier text said the
+single URL was always used.
+
 ### List and Revoke Tokens
 
 ```bash

@@ -6,6 +6,8 @@
 #   ./r4-local down                        stop; your data is kept
 #   ./r4-local status                      the stack's containers
 #   ./r4-local doctor                      health probes
+#   ./r4-local check --tutorial            is this machine ready for the tutorial?
+#                                          one read-only PASS/WARN/FAIL table
 #   ./r4-local logs [service]              follow logs (default: all)
 #   ./r4-local register                    register the stack as the r4 source
 #                                          'standalone' again (a fresh 30-day token)
@@ -38,7 +40,7 @@ need_umrs() {
 
 case "${1:-}" in
   up) shift; need_umrs; exec "$STANDALONE" quickstart "$@" ;;
-  down|status|doctor|logs|register) cmd="$1"; shift; exec "$STANDALONE" "$cmd" "$@" ;;
+  down|status|doctor|check|logs|register) cmd="$1"; shift; exec "$STANDALONE" "$cmd" "$@" ;;
   ""|-h|--help|help) usage ;;
   *) usage >&2; printf '\nr4-local: unknown command %s\n' "$1" >&2; exit 2 ;;
 esac

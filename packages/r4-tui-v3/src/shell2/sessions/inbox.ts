@@ -1,0 +1,222 @@
+/**
+ * The Sessions inbox as rows (task s5-03): the listed sessions and the
+ * open ones, merged, grouped Needs you / Working / Recent, filtered and
+ * ordered (plan section 2.2, "Sessions"). Pure.
+ *
+ * ## Which sessions
+ *
+ * 1. Every `live` session whose id is not "". When an entry has the same
+ *    id, the two are one row.
+ * 2. Every entry that is not live and not archived. (An archived entry
+ *    that is live is shown: it is open.)
+ *
+ * ## One row
+ *
+ * A live session L, with its entry E when there is one:
+ *
+ * | Field | Value |
+ * |---|---|
+ * | `title` | `L.title`; when that is "": `E.title`; with no E: `NEW_TITLE` |
+ * | `project` | `L.project`; when that is "": `E.project`; with no E: "" |
+ * | `group` | `needsYou` when `L.needsYou > 0`; else `working` when `L.running > 0`; else `recent` |
+ * | `state` | `needsYou` → "needsYou"; `working` → "running"; `recent` → `entryStateKey(E)`, "waiting" with no E |
+ * | `counts` | the core's `attentionLabel({ running, needsYou }, "")` |
+ * | `question` | group `needsYou`: `questionLine(L)`; else "" |
+ * | `detail` | `entryDetail(E)`; "" with no E |
+ * | `at` | group `needsYou`: `L.askAt`; else `E.updatedAt` (undefined with no E) |
+ * | `open` | true |
+ *
+ * An entry E that is not live:
+ *
+ * | Field | Value |
+ * |---|---|
+ * | `title`, `project` | E's |
+ * | `group` | `working` when `isRemoteRunning(E)`; else `recent` |
+ * | `state` | `working` → "running"; `recent` → `entryStateKey(E)` |
+ * | `counts`, `question` | "" |
+ * | `detail` | `working`: `running on <E.venue>`; `recent`: `entryDetail(E)` |
+ * | `at` | `E.updatedAt` |
+ * | `open` | false |
+ *
+ * `current` is true for the row whose id is `currentId` (never when
+ * `currentId` is "").
+ *
+ * ## Filter
+ *
+ * The filter is split at white space into terms. A row stays when every
+ * term is found, ignoring case, in `title + " " + project + " " + question`.
+ * A blank filter keeps every row.
+ *
+ * ## Order
+ *
+ * Groups in `GROUP_ORDER`. Inside a group the sort is stable:
+ *
+ * - `needsYou`: `at` ascending (the oldest question first); a row without
+ *   `at` last.
+ * - `working`: open rows first, in the order of `live`; then the others,
+ *   `at` descending, a row without `at` last.
+ * - `recent`: open rows first, in the order of `live`; then pinned
+ *   entries; then the rest. Inside "pinned" and inside "the rest": `at`
+ *   descending, a row without `at` last, ties in the order of `entries`.
+ */
+
+import { MARK } from "./render-kit";
+import { attentionLabel } from "../../../../r4-console-core/src/tasks/index";
+import { entryDetail, entryStateKey, isRemoteRunning, oneLine } from "./entry";
+import { type GroupKey, type InboxInput, type InboxRow, type LiveSession, type SessionEntry, GROUP_ORDER, GROUP_TITLES } from "./types";
+
+/** The title of an open session that has none and is not listed. */
+export const NEW_TITLE = "new session";
+
+/** `reviewer › write results/fit.md?`: who asks, the core's crumb mark
+ * (`MARK.crumb`) between blanks, then the question. Only the question when
+ * `askFrom` is ""; "" when `question` is "". */
+export function questionLine(live: Pick<LiveSession, "question" | "askFrom">): string {
+  if (live.question === "") return "";
+  return live.askFrom === "" ? live.question : `${live.askFrom} ${MARK.crumb} ${live.question}`;
+}
+
+interface RankedRow {
+  row: InboxRow;
+  /** Open rows, then pinned/working rows, then the remaining recent rows. */
+  rank: number;
+}
+
+function isCurrent(id: string, currentId: string): boolean {
+  return currentId !== "" && id === currentId;
+}
+
+function liveGroup(live: LiveSession): GroupKey {
+  if (live.needsYou > 0) return "needsYou";
+  if (live.running > 0) return "working";
+  return "recent";
+}
+
+function liveTitle(live: LiveSession, entry: SessionEntry | undefined): string {
+  return oneLine(live.title) || entry?.title || NEW_TITLE;
+}
+
+function liveProject(live: LiveSession, entry: SessionEntry | undefined): string {
+  return live.project || entry?.project || "";
+}
+
+function liveState(group: GroupKey, entry: SessionEntry | undefined): InboxRow["state"] {
+  if (group === "needsYou") return "needsYou";
+  if (group === "working") return "running";
+  return entry ? entryStateKey(entry) : "waiting";
+}
+
+function liveRow(live: LiveSession, entry: SessionEntry | undefined, currentId: string): InboxRow {
+  const group = liveGroup(live);
+  return {
+    id: live.id,
+    title: liveTitle(live, entry),
+    project: liveProject(live, entry),
+    group,
+    state: liveState(group, entry),
+    open: true,
+    current: isCurrent(live.id, currentId),
+    counts: attentionLabel({ running: live.running, needsYou: live.needsYou }, ""),
+    question: group === "needsYou" ? questionLine(live) : "",
+    detail: entry ? entryDetail(entry) : "",
+    at: group === "needsYou" ? live.askAt : entry?.updatedAt,
+  };
+}
+
+function entryRow(entry: SessionEntry, currentId: string): InboxRow {
+  const working = isRemoteRunning(entry);
+  return {
+    id: entry.id,
+    title: entry.title,
+    project: entry.project,
+    group: working ? "working" : "recent",
+    state: working ? "running" : entryStateKey(entry),
+    open: false,
+    current: isCurrent(entry.id, currentId),
+    counts: "",
+    question: "",
+    detail: working ? `running on ${oneLine(entry.venue)}` : entryDetail(entry),
+    at: entry.updatedAt,
+  };
+}
+
+function entryRank(entry: SessionEntry): number {
+  if (isRemoteRunning(entry)) return 1;
+  return entry.pinned ? 1 : 2;
+}
+
+function filterTerms(filter: string | undefined): string[] {
+  return (filter ?? "")
+    .trim()
+    .split(/\s+/u)
+    .filter((term) => term !== "")
+    .map((term) => term.toLowerCase());
+}
+
+function rowMatches(row: InboxRow, terms: readonly string[]): boolean {
+  const text = `${row.title} ${row.project} ${row.question}`.toLowerCase();
+  return terms.every((term) => text.includes(term));
+}
+
+/** Compare times without subtraction: equal infinities and NaN stay ties. */
+function compareTime(a: number | undefined, b: number | undefined, newestFirst: boolean): number {
+  if (a === undefined) return b === undefined ? 0 : 1;
+  if (b === undefined) return -1;
+  if (a < b) return newestFirst ? 1 : -1;
+  if (a > b) return newestFirst ? -1 : 1;
+  return 0;
+}
+
+function compareRanked(a: RankedRow, b: RankedRow): number {
+  if (a.rank === 0 && b.rank === 0) return 0;
+  return a.rank - b.rank || compareTime(a.row.at, b.row.at, true);
+}
+
+function sortGroup(rows: readonly RankedRow[], group: GroupKey): RankedRow[] {
+  const copy = [...rows];
+  if (group === "needsYou") return copy.sort((a, b) => compareTime(a.row.at, b.row.at, false));
+  return copy.sort(compareRanked);
+}
+
+/** The rows of the inbox in display order (the rules are at the top of
+ * this file). */
+export function inboxRows(input: InboxInput): InboxRow[] {
+  const entriesById = new Map(input.entries.map((entry) => [entry.id, entry] as const));
+  const liveIds = new Set<string>();
+  const ranked: RankedRow[] = [];
+  for (const live of input.live) {
+    if (live.id === "") continue;
+    liveIds.add(live.id);
+    ranked.push({ row: liveRow(live, entriesById.get(live.id), input.currentId), rank: 0 });
+  }
+  for (const entry of input.entries) {
+    if (liveIds.has(entry.id) || entry.archived) continue;
+    ranked.push({ row: entryRow(entry, input.currentId), rank: entryRank(entry) });
+  }
+  const terms = filterTerms(input.filter);
+  const matching = ranked.filter((item) => rowMatches(item.row, terms));
+  return GROUP_ORDER.flatMap((group) =>
+    sortGroup(
+      matching.filter((item) => item.row.group === group),
+      group,
+    ).map((item) => item.row),
+  );
+}
+
+export interface InboxSection {
+  key: GroupKey;
+  /** `GROUP_TITLES[key]`. */
+  title: string;
+  rows: InboxRow[];
+}
+
+/** The rows by group, in `GROUP_ORDER`; a group with no row is left out.
+ * The order of the rows inside a group is kept. */
+export function inboxSections(rows: readonly InboxRow[]): InboxSection[] {
+  const sections: InboxSection[] = [];
+  for (const key of GROUP_ORDER) {
+    const grouped = rows.filter((row) => row.group === key);
+    if (grouped.length > 0) sections.push({ key, title: GROUP_TITLES[key], rows: grouped });
+  }
+  return sections;
+}

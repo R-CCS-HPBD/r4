@@ -37,19 +37,19 @@ function record(over: Partial<ToolSelectionRecord> = {}): ToolSelectionRecord {
 describe("toolSelectionRollupLine (honesty)", () => {
   test("passthrough+full catalog says 'no selection' verbatim", () => {
     expect(toolSelectionRollupLine(record())).toBe(
-      "⚙ all 142 tools offered (no selection) · 1 skill",
+      "⚙ all 142 tools offered (no selection) · skills: code",
     );
   });
   test("no-claim language: never says optimized/cached", () => {
     const line = toolSelectionRollupLine(record({ candidate_tools: 78, strategy: "policy_filter" }));
-    expect(line).toBe("⚙ 78 of 142 tools offered (policy_filter) · 1 skill");
+    expect(line).toBe("⚙ 78 of 142 tools offered (policy_filter) · skills: code");
     expect(line).not.toMatch(/optim/i);
   });
   test("skill suffix only when skills selected", () => {
     expect(toolSelectionRollupLine(record({ selected_skills: [] }))).toBe(
       "⚙ all 142 tools offered (no selection)",
     );
-    expect(toolSelectionRollupLine(record({ selected_skills: ["a", "b"] }))).toContain("2 skills");
+    expect(toolSelectionRollupLine(record({ selected_skills: ["a", "b"] }))).toContain("skills: a, b");
   });
 });
 

@@ -124,6 +124,7 @@ def test_platform_ops_tool_names(registry):
         "endpoint_stop",
         "job_list",
         "job_status",
+        "job_receipt",  # ADR-105 S7
         "job_cancel",
         "job_retry",
         "platform_health",
@@ -161,6 +162,9 @@ def test_data_management_tool_names(registry):
         "knowledge_graph_list",
         "knowledge_graph_propose",
         "knowledge_graph_decide",
+        # Tutorial dry run 2026-11-23: the approved proposal's ingest step was
+        # refused by the skill limit.
+        "knowledge_ingest",
     }
     assert expected == set(skill.tool_names)
 
@@ -218,6 +222,8 @@ def test_workflow_ops_tool_names(registry):
         "workflow_run",
         "workflow_trigger",
         "workflow_status",
+        # ADR-105 S6a: the shaped executions list.
+        "workflow_executions",
         "workflow_wait",
         # ADR-105 S2: wait on several runs' pushed end events.
         "job_wait_any",

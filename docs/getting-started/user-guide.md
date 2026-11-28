@@ -280,7 +280,7 @@ r4 endpoint up --model Qwen2.5-32B-Instruct --tier project --gpu-count 2
 r4 endpoint list
 r4 endpoint list --all                 # including stopped
 r4 endpoint status <instance-id>
-r4 endpoint logs <instance-id> --follow
+r4 endpoint logs <instance-id> --tail 100   # follow mode is not supported
 r4 endpoint down <instance-id>
 
 # Shortcuts
@@ -475,15 +475,23 @@ A remote agent session is the same companion running in a CPU-only,
 rootless-Podman sandbox on the front-end, attachable from the console, never
 holding your token or a provider key.
 
+Create the companion session first with `/sessions new` in the console and
+choose **Server (frontend)**. Then use its existing session ID for the CLI
+lifecycle:
+
 ```bash
-r4 session list
-r4 session start --venue frontend --source <pushed-source>
-r4 session show <session-id>
+r4 source push openai-main                  # once per public source
+r4 session list                             # choose an existing session ID
+r4 session start <session-id> --source openai-main
+r4 session venue <session-id>
 r4 session stop <session-id>
-r4 session fork <session-id> --from-turn <turn-id>
-r4 session conclude <session-id>
-r4 session export <session-id>
+r4 companion export <session-id>
 ```
+
+`session start` does not create a session and does not accept `--venue` as its
+venue selector. The console's `/venue sources` flow can also push the source
+before starting. On another workstation, use `r4 session pull <session-id>` to
+retrieve a server-only row before commands that require a local session row.
 
 Venues today: `frontend` and `cluster:<name>`; CPU-only and trusted-host
 venues, and pause/resume, are design targets (D-09, D-48, D-49). Chapter:

@@ -40,6 +40,19 @@
       "tool": "job_list"
     },
     {
+      "method": "GET",
+      "operation_id": "job_receipt",
+      "path": "/umrs/jobs/{job_id}/receipt",
+      "request_schema": null,
+      "response_schema": "JobReceiptResponse",
+      "risk": "safe",
+      "scope": "mcp-eligible",
+      "site": true,
+      "summary": "A job's results as references",
+      "taint": "none",
+      "tool": "job_receipt"
+    },
+    {
       "method": "POST",
       "operation_id": "job_retry",
       "path": "/umrs/jobs/{job_id}/retry",
@@ -142,6 +155,19 @@
       "summary": "Describe Workflow",
       "taint": "none",
       "tool": "workflow_describe"
+    },
+    {
+      "method": "GET",
+      "operation_id": "workflow_executions",
+      "path": "/umrs/workflows/executions",
+      "request_schema": null,
+      "response_schema": "WorkflowExecutionListResponse",
+      "risk": "safe",
+      "scope": "mcp-eligible",
+      "site": true,
+      "summary": "List workflow executions",
+      "taint": "none",
+      "tool": "workflow_executions"
     },
     {
       "method": "GET",

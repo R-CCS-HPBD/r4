@@ -2,7 +2,8 @@
  * A session on the server (ADR-103 VP-3b part 2; the console's
  * `bridge/venue-bridge.ts` and remote source picker, ADR-046 A2).
  *
- * `/venue [status|start|stop [<id>]|sources]` over `session.venue_*` and
+ * `/venue [status|start|stop [<id>]|pause [<id>]|resume [<id>]|sources]`
+ * over `session.venue_*` and
  * `source.*`; the `remote:` chip with its lease, polled while the runtime is
  * live; the start wait while the server provisions. All decisions and texts
  * come from the console's `lib/venue-runtime.ts`. No vscode import: the
@@ -27,10 +28,19 @@ import {
   type VenueRuntime,
 } from "../../../packages/r4-tui-v3/src/lib/venue-runtime";
 import { webAccessLabel, type WebChoice } from "../../../packages/r4-tui-v3/src/lib/web-access";
+import {
+  VENUE_CONTROL_TIMEOUT_MS,
+  venueControlError,
+  venueControlNotice,
+  venueControlRefusal,
+  type VenueControlVerb,
+} from "../../../packages/r4-tui-v3/src/lib/venue-control";
 
-export const VENUE_USAGE = "usage: /venue [status|start|stop [<id>]|sources|approvals|questions]";
+export const VENUE_USAGE =
+  "usage: /venue [status|start|stop [<id>]|pause [<id>]|resume [<id>]|sources|approvals|questions]";
 export const STATUS_POLL_MS = 30_000;
-const LIVE_STATES = new Set(["provisioning", "running"]);
+/** "paused" stays polled (SH-V1): another client may resume it. */
+const LIVE_STATES = new Set(["provisioning", "running", "paused"]);
 
 export type OutputLine = { kind: "info" | "error"; text: string };
 
@@ -305,6 +315,27 @@ export class VenueHost {
     }
   }
 
+  /** `/venue pause|resume [<id>]` (SH-V1; ADR-065: a venue verb — a local
+   * chat has no pause). Texts: the console's lib/venue-control.ts. */
+  async control(verb: VenueControlVerb, sessionId?: string): Promise<boolean> {
+    const refusal = venueControlRefusal(sessionId, this.isRemote);
+    if (refusal) {
+      this.deps.output(`/venue ${verb}`, [{ kind: "error", text: refusal }]);
+      return false;
+    }
+    const own = !sessionId || sessionId === this.deps.sessionId();
+    try {
+      const params = sessionId ? { session_id: sessionId } : {};
+      const result = record(await this.deps.request(`session.venue_${verb}`, params, VENUE_CONTROL_TIMEOUT_MS));
+      if (own) this.setRuntime(mapVenueRuntime(result.venue, { lease_remaining_sec: result.lease_remaining_sec }));
+      this.notice(venueControlNotice(verb, sessionId));
+      return true;
+    } catch (error) {
+      this.deps.output(`/venue ${verb}`, [{ kind: "error", text: venueControlError(verb, errText(error)) }]);
+      return false;
+    }
+  }
+
   /** `/venue sources`: push a row not pushed yet, unpush a pushed one (asks). */
   async sources(): Promise<void> {
     const listed = await this.listSources();
@@ -353,6 +384,8 @@ const VENUE_VERBS: Record<string, (venue: VenueHost, arg: string) => Promise<unk
   status: (venue) => venue.status(),
   start: (venue) => venue.start(),
   stop: (venue, arg) => venue.stop(arg || undefined),
+  pause: (venue, arg) => venue.control("pause", arg || undefined),
+  resume: (venue, arg) => venue.control("resume", arg || undefined),
   sources: (venue) => venue.sources(),
   approvals: (venue) => venue.approvals(),
   questions: (venue) => venue.questions(),

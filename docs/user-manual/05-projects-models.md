@@ -272,10 +272,10 @@ from r4 import Client
 
 client = Client()
 
-# List models
+# List model names (list_models returns strings, not metadata objects)
 models = client.list_models()
-for model in models:
-    print(f"{model.name} ({model.scope}, {model.status})")
+for model_name in models:
+    print(model_name)
 
 # Chat with a specific model
 response = client.chat("Hello", model="my-qwen")

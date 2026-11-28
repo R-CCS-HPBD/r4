@@ -2,8 +2,10 @@
 
 Results above 3x the per-result cap (40,000 -> 120,000 chars) are written
 inside the workspace (``.r4/outputs/<tool>_<sha12>.txt``) and replaced by
-head + tail + the path; an unwritable workspace falls back to the system temp
-dir; results between the cap and 3x keep the head/tail truncation.
+head + tail + the path; an unwritable workspace falls back to this user's
+private temp dir (``$TMPDIR/r4-outputs-<uid>``, 0700; the shared temp dir
+itself until 2026-11-23); results between the cap and 3x keep the head/tail
+truncation.
 """
 
 from __future__ import annotations
@@ -46,6 +48,41 @@ def _spill(content: str, workspace: Path, **kwargs) -> str:
 
 def _sha12(content: str) -> str:
     return hashlib.sha256(content.encode()).hexdigest()[:12]
+
+
+@pytest.fixture(autouse=True)
+def _walk_ends_at_tmp_path(tmp_path, monkeypatch):
+    """Hermetic: the ``.r4`` walk never leaves this test's ``tmp_path`` (a
+    ``.r4`` in a shared ancestor under $TMPDIR must not steer the spills)."""
+    stops = large_response._walk_stops
+    bound = tmp_path.parent.resolve()
+    monkeypatch.setattr(large_response, "_walk_stops", lambda: stops() | {bound})
+
+
+def test_walk_stops_below_the_temp_dir(tmp_path, monkeypatch):
+    """A ``$TMPDIR/.r4`` (anyone can create one) is never a workspace (review 2026-11-23)."""
+    system_tmp = tmp_path / "systmp"
+    (system_tmp / ".r4").mkdir(parents=True)
+    scratch = system_tmp / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(system_tmp))
+    assert workspace_root(scratch) == scratch.resolve()
+
+
+def test_walk_skips_a_symlinked_or_foreign_dot_r4(tmp_path, monkeypatch):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    linked = tmp_path / "linked"
+    (linked / "sub").mkdir(parents=True)
+    (linked / ".r4").symlink_to(elsewhere)
+    assert workspace_root(linked / "sub") == (linked / "sub").resolve()
+    foreign = tmp_path / "foreign"
+    (foreign / ".r4").mkdir(parents=True)
+    (foreign / "sub").mkdir()
+    if hasattr(os, "getuid"):
+        uid = os.getuid()
+        monkeypatch.setattr(os, "getuid", lambda: uid + 1)
+        assert workspace_root(foreign / "sub") == (foreign / "sub").resolve()
 
 
 def test_thresholds_follow_the_per_result_cap():
@@ -130,7 +167,7 @@ def test_tool_name_is_made_file_safe(tmp_path):
 
 
 def _fallback_path(text: str, tool: str = "shell_exec") -> Path:
-    return Path(tempfile.gettempdir()) / f"r4_large_{tool}_{_sha12(text)}.txt"
+    return large_response.private_spill_dir() / f"r4_large_{tool}_{_sha12(text)}.txt"
 
 
 def test_unwritable_workspace_falls_back_to_tmpdir(tmp_path, monkeypatch):
@@ -144,7 +181,7 @@ def test_unwritable_workspace_falls_back_to_tmpdir(tmp_path, monkeypatch):
     text = _big(130_000)
     out = _spill(text, workspace)
     fallback = _fallback_path(text)
-    assert fallback.parent == tmpdir
+    assert fallback.parent.parent == tmpdir
     assert fallback.read_text(encoding="utf-8") == text
     assert str(fallback) in out
     assert out.split("\n\n")[1] == "H" * SPILL_HEAD_CHARS

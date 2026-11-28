@@ -70,7 +70,7 @@ describe("phaseStatusText", () => {
   it("keeps the tool label while running and appends elapsed seconds", () => {
     setWorkspace("chatTurnStatus", "Running find …");
     setWorkspace("thinking", { text: "", open: true, expanded: false, startedAtMs: 1, elapsedMs: 12_000 });
-    expect(phaseStatusText("running")).toBe("Running find …… ⏱ 12s");
+    expect(phaseStatusText("running")).toBe("Running find… ⏱ 12s");
   });
 
   it("shows thinking with ticking seconds (rounded)", () => {
@@ -99,7 +99,7 @@ describe("workStatusLine (status-bar work indicator)", () => {
   it("appends tool and agent counts to the phase text", () => {
     setWorkspace("chatTurnStatus", "Running shell_exec …");
     const line = workStatusLine("running", { tools: 3, agentsActive: 1, agentsTotal: 2 });
-    expect(line).toBe("Running shell_exec …… · tools 3 · agents 1/2");
+    expect(line).toBe("Running shell_exec… · tools 3 · agents 1/2");
   });
 
   it("omits both counts when zero", () => {

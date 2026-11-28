@@ -214,6 +214,8 @@ MUTATING_RPCS: frozenset[str] = frozenset(
         "session.queue_remote",
         "session.venue_start",
         "session.venue_stop",
+        "session.venue_pause",
+        "session.venue_resume",
         "session.venue_sync",  # adopts the journal row (replaces the session)
         "session.venue_decide",
         "session.venue_answer",

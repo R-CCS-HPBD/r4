@@ -60,6 +60,10 @@ Verified 2026-10-02/03 against the tree:
 
 The 2026-10-04 ZMQ follow-up scoped `LIST_WORKFLOWS` to the bound caller but let an admin session's payload through untouched — an empty payload then returned the **entire catalog** (every owner's rows, access lists included), while the HTTP route scoped admins like everyone else. Maintainer-reported symptom: a full cross-project workflow dump from `r4 workflow list`. Fixed: `_scoped_list_payload` scopes every session; the full-catalog audit view is now the explicit `all_users: true` payload key, honoured **only** when the session is admin (stripped otherwise — never a privilege a payload can assert), mirrored as `GET /umrs/workflows?all_users=true` (verified-admin only) and `r4 workflow list --all`. Non-admins see no change. Remaining design fact: catalog entries are **owner-keyed, not project-keyed** — a caller's own workflows from every project still list together; per-project isolation of the catalog is not part of this guard (would be a new catalog field + ADR).
 
+### Note (2026-11-24) — knowledge graphs: own-project circles admit project insiders only
+
+For knowledge graphs only, a `circle:` entry naming a circle of the graph's own project no longer admits every roster member: the reader must also be inside the project (verified into it, a live member or owner, or an admin). A circle manager could otherwise grow the audience past the share gate. See [ADR-118](118-project-knowledge-space.md) D-8, read side (slice KN-S4b). Other families keep the plain list semantics above.
+
 ## Related
 
 - [ADR-078](078-endpoint-access-scopes.md), [ADR-041](041-asset-grants-scope-grammar.md), [ADR-050](050-visibility-and-session-history-build.md), [ADR-074](074-uploaded-step-code-runs-sandboxed.md), [ADR-077](077-per-project-external-storage-binding.md), [ADR-079](079-researcher-self-service-data-path.md)

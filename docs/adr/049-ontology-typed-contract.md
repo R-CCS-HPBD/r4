@@ -176,3 +176,7 @@ because widening write output needs the registry (A) before it can bind.
   (`extraction_fields` covers relations only); richer first-order
   subsumption inference remains the review-tier follow-up if a future
   vocabulary needs it — not overdue.
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.2 KN-2):* The typed-ontology direction now runs through [ADR-081](081-typed-knowledge-spine.md), Accepted 2026-11-24: D-1…D-6 and D-9 now, D-7 (claims) and D-8 (OBO subset import) later. The core namespace is a non-resolvable `tag:` identifier; L2 profiles mint under an `iri_base` from the site file or project profile; `r4-core@2` and `std@1` ship as package data, so stand-alone and air-gapped installs get them on first migration; default graphs stay in warn mode; ADR-081 W2 splits into W2a (terms, columns, warn-mode typing, CI fence) and W2b (registration route and CLI, enforce binding). This ADR's status is unchanged.

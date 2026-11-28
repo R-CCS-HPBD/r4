@@ -48,18 +48,25 @@ COMMENTS = {
     "# listed, off until you write “residual”": "# 一覧に出る。依頼に「残差」と書くまで無効",
     "# a shell pane inside the console, then:": "# コンソール内のシェルペインを開き、続けて：",
     "# back in chat: what the agent can call": "# チャットに戻り、呼べるツールを確認",
-    "# one line each": "# 折り返して表示しているが、各コマンドは 1 行で入力",
+    "# in /term (click the pane), repository folder; one line": (
+        "# /term（ペインをクリック）でリポジトリのフォルダから。1 行で入力"
+    ),
     "# back to an earlier turn": "# 前のターンに戻る",
     "# transcript as markdown": "# 記録を Markdown で書き出す",
-    "# then --model krso, and ask: “Explain residuals.csv”": (
-        "# 次に --model krso で実行し、「residuals.csv を説明して」と頼む"
+    "# then --model krso; /term share 20; ask: “Explain residuals.csv”": (
+        "# 次に --model krso。/term share 20 のあと「residuals.csv を説明して」と頼む"
     ),
     # Part 2
     "# 1  a bucket (+ its -output twin) — no slash command yet": (
         "# 1  バケットを作成（<名前>-output も自動作成）。作成用のスラッシュコマンドはまだない"
     ),
     "# note the full name": "# 正式名を控える",
-    "# 2  upload the bundle and run it": "# 2  バンドル（ワークフロー一式）を登録して実行",
+    "# 2  upload the bundle (stored as seismic-model-search@1.0.0), run it": (
+        "# 2  バンドルを登録（seismic-model-search@1.0.0 として保存）して実行"
+    ),
+    "# 3  changed the bundle? bump version (1.0.0 → 1.1.0), upload again": (
+        "# 3  バンドルを変えたら version を上げて（1.0.0 → 1.1.0）再登録"
+    ),
     "# watch it (Alt+W: graph)": "# 進行を表示（Alt+W：グラフ表示）",
     "# attempts": "# 試行の履歴",
     "# activity pane": "# アクティビティペイン",

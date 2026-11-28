@@ -1,7 +1,7 @@
 ---
 name: workflow_ops
 description: "Registers, runs, monitors, and authors UMRS workflow bundles (registered server pipelines). Use for workflow, pipeline, automate, trigger, dag, orchestration tasks."
-allowed-tools: "workflow_list workflow_describe workflow_upload workflow_plan job_commit workflow_run workflow_trigger workflow_status workflow_wait job_wait_any workflow_results workflow_cancel workflow_approve_gate workflow_save_definition workflow_replay lab_catalog_search search_agentic"
+allowed-tools: "workflow_list workflow_describe workflow_upload workflow_plan job_commit workflow_run workflow_trigger workflow_status workflow_executions workflow_wait job_wait_any workflow_results workflow_cancel workflow_approve_gate workflow_save_definition workflow_replay lab_catalog_search search_agentic"
 metadata:
   x-r4-keywords: "workflow, pipeline, automate, trigger, execution, n8n, dag, orchestrat"
   x-r4-dependencies: "platform_ops"
@@ -16,6 +16,9 @@ first — it runs nothing and answers lane, partition, GPU steps and an
 upper-bound wall time — show the user that plan, then `job_commit` it.
 A project that requires plans refuses `workflow_run` with
 `plan_required`; a stale or expired plan is refused: plan again.
+To find past runs, `workflow_executions` (newest first): `summary=true`
+for counts by status and workflow, `fields=` for only the keys you need,
+and `next_cursor` back as `cursor=` for the next page.
 Return structured JSON tool results; do not paraphrase errors as plain text.
 Manual-approval gate steps pause a run; approve them with workflow_approve_gate.
 Save a good invocation with workflow_save_definition so workflow_replay

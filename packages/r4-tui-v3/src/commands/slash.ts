@@ -32,6 +32,7 @@ import { workflowExportCommand } from "./workflow-export";
 import { parseWorkflowRef } from "../lib/workflow-versions";
 import { trackActiveProjectJob, wireProjectJobEventsOnce } from "./project-job-events";
 import { trackSlashInFlight } from "../lib/slash-in-flight";
+import { longSlashNotice, slashRpcTimeoutMs } from "../lib/slash-timeout";
 import { rpc } from "../bridge/rpc";
 import { isChatPrompt } from "../lib/tui-parity";
 import {
@@ -517,10 +518,19 @@ export function localSlashCommands(): SlashCommandEntry[] {
     },
     {
       name: "files",
-      help: "Gateway file transfer — `/files upload <path> [key]` · `/files download <key> <dest>`",
+      help: "Gateway file transfer — `/files upload <path> [key] [--bucket B [-r]]` · `/files list --bucket B` · `/files download <key> <dest>`",
       category: "endpoint",
       takesArgs: true,
-      argsHint: "<upload <path> [key] | download <key> <dest>>",
+      argsHint: "<upload <path> [key] [--bucket B [-r]] | list --bucket B | download <key> <dest>>",
+      localRun: async () => { /* dispatch via dispatchBuiltinVerbs */ },
+    },
+    {
+      name: "bucket",
+      help: "Your personal buckets — `/bucket list` · `/bucket create <project> <alias>`",
+      category: "endpoint",
+      takesArgs: true,
+      argsHint: "<list | create <project> <alias>>",
+      argsOptional: true,
       localRun: async () => { /* dispatch via dispatchBuiltinVerbs */ },
     },
     {
@@ -1719,6 +1729,10 @@ const WF_CARD_VERBS: Record<string, WfCardHandler> = {
   results: wfResultsCard,
   graph: workflowGraphCommand,
   export: workflowExportCommand,
+  // Tutorial W2 (2026-11-23): versions from workflow_describe; logs from
+  // the r4 CLI (`r4 workflow logs`). Lazy, like /files.
+  versions: async (bridge, tokens) => (await import("./workflow-version-verbs")).wfVersionsCommand(bridge, tokens),
+  logs: async (_bridge, tokens) => (await import("./cli-verbs")).workflowLogsCommand(tokens),
 };
 
 async function dispatchWorkflowManagement(args: string): Promise<SlashDispatchResult | null> {
@@ -1990,14 +2004,16 @@ function settingsToggle(verb: string, value: string | undefined): SlashDispatchR
   return null;
 }
 
-/** /settings — personal prefs for the current session (ambient/bell/matrix/rules). */
+const SETTINGS_SURFACE_VERBS = new Set(["", "status", "matrix", "policy", "rules"]);
+
+/** /settings — the Settings pane; with a verb, personal prefs for the session (ambient/bell/matrix/rules/status). */
 async function handleSettingsCommand(args: string): Promise<SlashDispatchResult> {
   const tokens = args.split(/\s+/).filter(Boolean);
   const verb = (tokens[0] ?? "").toLowerCase();
   const toggled = settingsToggle(verb, tokens[1]);
   if (toggled) return toggled;
-  if (verb !== "" && verb !== "matrix" && verb !== "policy" && verb !== "rules") {
-    return { kind: "error", message: "usage: /settings ambient_cards on|off · /settings bell on|off · /settings rules" };
+  if (!SETTINGS_SURFACE_VERBS.has(verb)) {
+    return { kind: "error", message: "usage: /settings · /settings status · /settings ambient_cards on|off · /settings bell on|off · /settings rules" };
   }
   return handleSettingsSurface(verb, tokens);
 }
@@ -2006,6 +2022,12 @@ async function handleSettingsCommand(args: string): Promise<SlashDispatchResult>
 async function handleSettingsSurface(verb: string, tokens: string[]): Promise<SlashDispatchResult> {
   if (verb === "matrix" || verb === "policy") return settingsMatrixNotice();
   if (verb === "rules") return handleSettingsRules(tokens);
+  // Tutorial W2 F9: bare /settings opens the Settings pane (as F7 and the
+  // palette do); `/settings status` keeps the one-line state notice.
+  if (verb === "") {
+    actions.openPane("settings");
+    return { kind: "handled" };
+  }
   actions.sendSystemNotice(
     `ambient event cards: ${workspace.ambientCardsEnabled ? "ON" : "OFF"}\n` +
       `completion bell: ${workspace.completionBellEnabled ? "ON" : "OFF"}\n` +
@@ -2345,6 +2367,8 @@ const BUILTIN_HANDLERS: Record<string, BuiltinHandler> = {
   // TUI/rccs function sweep (2026-09-27) — lazy import, jail-free cycle.
   files: async (args) => (await import("./files-command")).handleFilesCommand(args),
   explain: async (args) => (await import("./files-command")).handleExplainCommand(args),
+  // Tutorial W2 F7: personal buckets through the r4 CLI (lazy, like /files).
+  bucket: async (args) => (await import("./cli-verbs")).handleBucketCommand(args),
   sweep: async (args) => (await import("./sweep-command")).handleSweepCommand(args),
   evidence: async (args) => (await import("./evidence-command")).handleEvidenceCommand(args),
   // ADR-101: the session's local tool sandbox (lazy, like /files).
@@ -2888,11 +2912,26 @@ function adoptTriggeredRun(parsed: { name: string; args: string }, lines: string
   void umrsWorkflowActions.adoptExecution(id, projectId);
 }
 
+/** Tutorial W2 F3: a long `/code run|compile|test` says it is running. */
+function announceLongSlash(line: string): void {
+  const notice = longSlashNotice(line);
+  if (notice) actions.sendSystemNotice(notice);
+}
+
+/** Tutorial W2 F5: a `/workflow upload` names the version it registered. */
+async function reportWorkflowUpload(parsed: { name: string; args: string }, lines: string[]): Promise<void> {
+  if (parsed.name !== "workflow" || !/^upload\s/i.test(parsed.args.trim())) return;
+  await (await import("./workflow-version-verbs")).reportUploadedVersion(parsed, lines);
+}
+
 /** Generic catalog command: bridge round-trip + output/state application. */
 async function bridgeDispatchSlash(parsed: { name: string; args: string }, line: string): Promise<SlashDispatchResult> {
   const bridge = getCompanionBridge();
+  announceLongSlash(line);
+  // max(60 s, the command's own timeout + 10 s): a fixed 60 s cut off
+  // `/code run --timeout 300` while the script still ran (tutorial W2 F3).
   const result = await trackSlashInFlight(() =>
-    rpc(bridge, "dispatch_slash_command", { command: line.trim() }, 60_000),
+    rpc(bridge, "dispatch_slash_command", { command: line.trim() }, slashRpcTimeoutMs(line)),
   );
 
   if (result.cleared) actions.clearChat();
@@ -2904,6 +2943,7 @@ async function bridgeDispatchSlash(parsed: { name: string; args: string }, line:
     void umrsWorkflowActions.loadCatalog();
   }
   adoptTriggeredRun(parsed, lines);
+  await reportWorkflowUpload(parsed, lines);
   const patch = mapBridgeStateToWorkspace(result.state, result.dashboard);
   applyBridgeStatePatch(patch);
   sendFollowUpTurns(stringList(result.follow_up_messages));

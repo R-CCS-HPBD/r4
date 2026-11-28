@@ -29,6 +29,14 @@ all cloud, hybrid = your agent with a hosted model, all local). Slide numbers
 in the headings follow the 51-slide deck. R4 now has an opt-in OS sandbox
 (ADR-101), see §11.)
 
+(2026-11-23, tutorial wave W5: the 4-bit sizes now match `model.sh` (§5);
+with the RAG router on, the context pack replaces your message, passages
+first, question near the end (§9, §14); memory is the ADR-111 saved memory, one file per fact (§9);
+the permission ladder has 14 rungs, with the memory and relay fences (§11);
+the drifted line numbers in §7–8 became symbol names; the context-pack and
+retrieval-profile code moved to `umrs/protocol/src/umrs_protocol/`. Other
+line numbers still refer to `d1569ef38`.)
+
 ## How to read the scope tags
 
 Most of what a harness does is not R4's invention. Each mechanism below
@@ -167,9 +175,9 @@ model; new knowledge must come in through the context.
 | Model (the stack picks by RAM) | Parameters | 16-bit | 4-bit (download) |
 |---|---|---|---|
 | `llama3.2:3b` | 3 B | ≈ 6 GB | ≈ 2 GB |
-| `qwen2.5:7b` | 7 B | ≈ 14 GB | ≈ 4.5 GB |
+| `qwen2.5:7b` | 7 B | ≈ 14 GB | ≈ 4.7 GB |
 | `qwen2.5:14b` | 14 B | ≈ 28 GB | ≈ 9 GB |
-| `qwen3:30b` (MoE: ≈ 3 B active per token) | 30 B | ≈ 60 GB | ≈ 18 GB |
+| `qwen3:30b` (MoE: ≈ 3 B active per token) | 30 B | ≈ 60 GB | ≈ 18.6 GB |
 
 Memory ≈ parameters × bytes per parameter (weights only; the context needs
 more). Quantizing to 4 bits is what lets a 7-billion-parameter model fit on
@@ -198,7 +206,14 @@ window × 0.90 − 4,096 = **25,395 tokens** on 32k
 - A 50 MB CSV does not fit: ask the agent to compute, not to read it all.
 - The window is also exactly what an external AI service would see.
 
-`/context` in the console prints the real counts for your session.
+`/context` in the console prints the window, the budget and what the last
+request was made of — system prompt, instruction files, skills, tool
+schemas, history kept, retrieval, reply reserve — before the session
+totals (2026-11-23). On a window of 32k or less the tool schemas are the
+biggest part, so R4 then sends only the tool families the message names
+(`tool_selection.resolve_strategy`; `R4_TOOL_SELECTION_STRATEGY` overrides
+it): with all ~125 schemas (~19k tokens) no conversation history fitted in
+the 25,395-token budget (tutorial dry run, 2026-11-23).
 
 > **Note:** R4 takes the window from what the server serves, not from its
 > model-name table (which says 131,072 for `llama3.2` and `qwen3`,
@@ -226,7 +241,8 @@ The model **never runs anything**. It writes a request naming a tool; the
 harness decides whether to run it, runs it, and shows the model the result.
 The real shapes (OpenAI-compatible `/v1/chat/completions`, by default
 through the gateway at `<gateway>/gw/llm`; agent rounds are streamed and
-reassembled, `client.py:1444-1535`; content shortened; checked 2026-11-07):
+reassembled, `Client._stream_request_collect` in `client.py`; content
+shortened; checked 2026-11-07):
 
 ```text
 1  harness → model
@@ -273,13 +289,13 @@ What R4 adds around this:
   that any served model works.
 - **[R4-specific] Argument repair and null dropping.** Broken JSON is
   repaired before it is rejected (control characters, containers sent as
-  strings, trailing text; `_repair_tool_arguments`, `agent.py:1682-1760`; OpenHands and
+  strings, trailing text; `_repair_tool_arguments` in `agent.py`; OpenHands and
   opencode patch similar mistakes).
   An explicit `null` for an optional argument is dropped so the tool's
-  default applies (`_without_null_optionals`, `agent.py:1000-1010`;
+  default applies (`_without_null_optionals` in `agent.py`;
   `llama3.2:3b` broke `file_read` this way). An unrepairable call or an
   unknown tool comes back to the model as an error before the permission
-  gate (`agent.py:5276-5293`) — never guessed; every harness returns such
+  gate (`_prepare_tool_call` in `agent.py`) — never guessed; every harness returns such
   failures to the model.
 
 ## 8. The agent loop, as R4 implements it (slide 19)
@@ -319,7 +335,7 @@ it. Each line, with R4's numbers and how general it is:
 | `range(1000)` + `wrap_up_round()` | `DEFAULT_TOTAL_TOOL_ROUNDS = 1000` (`agent.py:80`). At the roof, one more round **without tools** lets the model write a summary of what it found; a fixed digest is the fallback (`_wrap_up_summary`, `agent.py:3699-3720`). | General · R4 settings | OpenAI Agents SDK `max_turns` (default 10, then an exception); LangGraph `recursion_limit` (25, hard stop); opencode's step limit with a wrap-up prompt, which R4 copied |
 | `finished_background_agents()` | A background agent that has finished lands as one user-role `<subagent-notification>` message at the next round; nothing is added while none has finished, so the cached prefix stays intact (G9, `agent.py:3242-3253`). At most 4 run at once (`async_agents.py:24`). | General · R4 settings | Claude Code's background agents and `<task-notification>` |
 | `fit(messages)` | Old tool results are shortened inside the turn (§10). | General · R4 settings | Claude Code microcompact; Anthropic API context editing |
-| `model(...)` | One streamed `/v1/chat/completions` call (`client.py:1444-1535`). Reasoning longer than 16,000 tokens or 600 s is closed by the harness (`agent.py:237, 277`). | R4-specific (the thinking budget) | Claude `budget_tokens` and OpenAI `reasoning_effort` are enforced by the provider instead |
+| `model(...)` | One streamed `/v1/chat/completions` call (`Client._stream_request_collect`, `client.py`). Reasoning longer than 16,000 tokens or 600 s is closed by the harness (`agent.py:237, 277`). | R4-specific (the thinking budget) | Claude `budget_tokens` and OpenAI `reasoning_effort` are enforced by the provider instead |
 | `parse_tags` | The text fallback (§7). | General · R4 settings | — |
 | nudges | An **empty reply** gets a "continue" message, at most 2 times (`_EMPTY_REPLY_MAX_NUDGES`, `agent.py:141`); a reply that **announces a step** ("Let me …:") **but calls nothing** gets one, at most 3 times (`agent.py:143-150`). | R4-specific | Elsewhere a text-only reply simply ends the turn |
 | output limit | `finish_reason = length`: first one retry with the output cap raised to max(2×, +8,192) tokens, up to 131,072 (G19a, `_escalate_output_budget`, `agent.py:3343-3372`); then up to 4 "continue" nudges that hand back the last 12,000 characters of the cut reasoning (`agent.py:110-128, 196-205`); then a named stop. | General · R4 settings | Claude Code raises its output cap once, then sends up to 3 "resume" messages |
@@ -376,10 +392,16 @@ In this order (`_build_messages`, `agent.py:4580-4607`; `_system_message`,
 2. **history** — earlier questions and answers, **text only**; old tool
    calls and results are not re-sent (`session_turns.py:92-93`).
 3. **user** — your message, plus a `<turn_context>` block at its **end**:
-   active skill bodies, memory (key–value notes in
-   `~/.config/r4/companion/memory.json`), project state, output of your
-   `UserPromptSubmit` hook, and RAG passages `[S1] [S2] …` when the router is
-   on (`session.py:1137-1151`; `turn_context.py`).
+   active skill bodies, saved memory (an index of one line per fact, user
+   and project scopes, from `~/.config/r4/memory/`; ADR-111, edited with
+   `/memory` or `r4 memory`, a body read with `memory_read`), session notes,
+   project state and the output of your `UserPromptSubmit` hook
+   (`CompanionSession._turn_parts`, `session.py`; `with_turn_context`,
+   `turn_context.py`). When the RAG router (§14) is on, your message itself
+   is replaced by the context pack: retrieved passages `[S1] [S2] …` first,
+   then an answer instruction, your question and the cite line; the
+   `<turn_context>` block still follows it
+   (`route_session_turn`, `retrieval_router.py`).
 4. **tools** — the JSON schema of every tool, sorted by name, the **same
    array every turn** (`_tools_to_openai_schema`, `agent.py:620-634`).
 
@@ -458,20 +480,22 @@ tuple and its `_rung_*` methods; ADR-104, 2026-10-31):
 | 2 | Your rule file says deny? | block | General · R4 settings | `_rung_deny_rule`; `permission_rules.py` |
 | 3 | A tool that asks in chat/plan (knowledge-graph and research-loop decisions, team plans and gates)? | ask you (autopilot logs and runs; backend policy still applies) | R4-specific | `_rung_never_auto` |
 | 4 | Do the arguments copy ≥ 24 characters from a `search_docs` / RAG / `web_*` / MCP / lab result, or from data a command downloaded? (taint fence) | ask you (chat, plan; autopilot runs it and notes it) | R4-specific | `_rung_taint`; `r4-contracts/src/r4_contracts/taint.py`; `companion/taint_exec.py` |
-| 5 | A shell command or path touching credentials or identity (`~/.ssh`, keys, tokens, force-push)? | ask you (chat, plan; autopilot logs and runs) | R4-specific | `_rung_fence` |
-| 6 | Your rule file says ask? | ask you (chat, plan; autopilot logs and runs; deny always blocks) | General · R4 settings | `_rung_ask_rule` |
-| 7 | A write to a protected path (`.git/`, `.bashrc`, `.ssh/`, `.mcp.json`, `.r4/hooks.json`, the rule files …; `apply_patch` read from its patch)? | ask you (chat, plan; autopilot runs it and notes it) | General · R4 settings | `_rung_protected_path`; `permission_rules.dangerous_path_reason` |
-| 8 | A template crew's `teamup_start` (its plan card asks)? | run | R4-specific | `_rung_plan_card` |
-| 9 | Your rule file says allow? | run | General · R4 settings | `_rung_allow_rule` |
-| 10 | A read-only tool (chat, plan or autopilot)? | run | General pattern | `_rung_safe` |
-| 11 | You answered **a** for this tool in this session? | run | General · R4 settings | `_rung_session` |
-| 12 | Autopilot? (any tool; an organisation policy's local miss is logged and auto-answered) | run | General · R4 settings | `_rung_trust` |
-| 13 | Otherwise — e.g. a write or a command not yet approved | ask you | General pattern | `decide()` default |
+| 5 | Has untrusted content (documents, RAG, web, MCP, lab files) entered this session, and does the call write saved memory (`memory_write`, `memory_forget`, a file tool on the memory folder, `r4 memory` in a shell)? (memory fence, ADR-111) | ask you (chat, plan; autopilot runs it and notes it) | R4-specific | `_rung_memory_taint`; `touches_memory` |
+| 6 | Has untrusted content entered this session, and does the call send a new message (not a reply) to another of your sessions (`session_send`)? (relay fence, ADR-114) | ask you (chat, plan; autopilot runs it and notes it) | R4-specific | `_rung_relay_taint`; `relays_untrusted` |
+| 7 | A shell command or path touching credentials or identity (`~/.ssh`, keys, tokens, force-push)? | ask you (chat, plan; autopilot logs and runs) | R4-specific | `_rung_fence` |
+| 8 | Your rule file says ask? | ask you (chat, plan; autopilot logs and runs; deny always blocks) | General · R4 settings | `_rung_ask_rule` |
+| 9 | A write to a protected path (`.git/`, `.bashrc`, `.ssh/`, `.mcp.json`, `.r4/hooks.json`, the rule files …; `apply_patch` read from its patch)? | ask you (chat, plan; autopilot runs it and notes it) | General · R4 settings | `_rung_protected_path`; `permission_rules.dangerous_path_reason` |
+| 10 | A template crew's `teamup_start` (its plan card asks)? | run | R4-specific | `_rung_plan_card` |
+| 11 | Your rule file says allow? | run | General · R4 settings | `_rung_allow_rule` |
+| 12 | A read-only tool (chat, plan or autopilot)? | run | General pattern | `_rung_safe` |
+| 13 | You answered **a** for this tool in this session? | run | General · R4 settings | `_rung_session` |
+| 14 | Autopilot? (any tool; an organisation policy's local miss is logged and auto-answered) | run | General · R4 settings | `_rung_trust` |
+| — | Otherwise — e.g. a write or a command not yet approved | ask you | General pattern | `decide()` default |
 
-Rungs 1–7 are the classification floor. Deny still blocks in every mode;
+Rungs 1–9 are the classification floor. Deny still blocks in every mode;
 since amendment 3 (2026-11-09), autopilot auto-answers every local non-delete
-ask from rungs 3–7 with an audit note, then applies allowances (8–12).
-Backend-owned authorization is separate and still applies. The slide groups the 13 rungs into seven rows: the
+ask from rungs 3–9 with an audit note, then applies allowances (10–14).
+Backend-owned authorization is separate and still applies. The slide groups the 14 rungs into seven rows: the
 floor (rows 1–4), "you already said yes" (allow rules and earlier
 "always" answers, row 5), "the mode allows it" (row 6), otherwise ask
 (row 7).
@@ -492,7 +516,7 @@ docstring at `_LADDER`). There is no per-call approval cache any more (the
   amendment 3). An organisation policy can be consulted with
   `R4_AUTOPILOT_SERVER_POLICY=1` (badge `autopilot(policy)`), but its local
   prompt no longer blocks autopilot; backend authorization still applies. *(2026-11-03, ADR-104 amendment 1: autopilot
-  used to come before rungs 10–11 and, signed in, asked the server for every
+  used to come before the read-only and session rungs (now 12–13) and, signed in, asked the server for every
   tool, so `autopilot(server)` asked even for `file_read`.)*
   **Shift+Tab** cycles them; the permission mode (`AUTO_SAFE` / `TRUST`)
   follows from the mode and is never set on its own. Elsewhere: Claude Code
@@ -504,6 +528,11 @@ docstring at `_LADDER`). There is no per-call approval cache any more (the
   `deny` — a file in a repository cannot grant itself permission. Entries
   name a tool (wildcards: `mcp.*`) or a command prefix, e.g.
   `"allow": ["shell_exec(prefix:pytest)"]`. Every rule records its source.
+  A `shell_exec` prefix *allow* covers one simple command only: `;`, `&&`,
+  `||`, pipes, `&`, `$( )`, backticks, redirections and newlines fall
+  through to the mode's ask, and the card names the rule that did not match
+  (`permission_rules.single_simple_command`; before 2026-11-23 a plain
+  "starts with" let `pytest x; touch y` through).
   Claude Code's `settings.json` works the same way, except that its project
   file may allow.
 - **Your answer at the prompt:** **y** this call · **a** this tool for the
@@ -516,7 +545,7 @@ docstring at `_LADDER`). There is no per-call approval cache any more (the
   "always for this project" answer (removed in ADR-104 amendment 1): one
   keypress wrote a durable rule that ignored the arguments — **p** on
   `shell_exec` allowed every command; standing rules go in a rule file.
-- **[R4-specific] Fenced asks** (rungs 4–7): the card shows `fenced:
+- **[R4-specific] Fenced asks** (rungs 4–9): the card shows `fenced:
   <reason> — this call only` and offers only **y** / **n**; no earlier answer
   and no rule answers it, and an "always" sent for it counts as once — no
   session grant, no saved trust (`permissions.py`
@@ -530,12 +559,15 @@ docstring at `_LADDER`). There is no per-call approval cache any more (the
   `shell_exec` / `python_exec` call that reads the network (curl, wget,
   `git clone`, urllib, requests …) counts as web content, together with the
   files it saved: a later call that reads such a file yields web content too
-  (`r4-contracts/src/r4_contracts/taint.py:54-70`,
+  (`TOOL_TAINT_PREFIXES` in `r4-contracts/src/r4_contracts/taint.py`,
   `companion/taint.py:131-305`, `companion/taint_exec.py`). *(Fixed
   2026-10-30: before, downloads and `mcp.*` results were not
   tracked.)* The fence only asks; whether the data are right is still
   yours to check.
-- It **fails closed**: with no approver, the answer is "denied".
+- It **fails closed**: with no approver, the answer is "denied". Headless
+  `r4 -p` runs in `--mode` (default chat), so read-only tools run and an
+  ask is refused with a hint on stderr; `r4 --yolo -p` runs in autopilot
+  and says so on stderr (`companion/ui/__init__.py`, 2026-11-23).
 - **Optional, [R4-specific]: the decision model.** A small scoring model
   (Bespoke-Nimble-9B) can be asked fixed questions at fixed points; it can
   only turn an automatic approval into a question, never remove one
@@ -608,7 +640,7 @@ array (`mcp_first_class.py:126-205`); calls go through the UMRS gateway at
 and starts MCP servers.
 
 Slide 24 walks one call in the same four steps as tool calling: ① the
-server's tools sit in the tool list (`mcp.platform-tools.list_jobs`,
+server's tools sit in the tool list (`mcp.hatch-platform-tools.list_jobs`,
 description `[first-class MCP] …`, the server's own input schema); ② the
 model writes an ordinary tool call with that name; ③ after the gate, the
 harness POSTs `{"tool": "list_jobs", "arguments": {...}}` to the gateway,
@@ -712,8 +744,10 @@ per-turn router with both routes is R4's.
 
 **The `[S1]` labels are R4's own format** (ADR-093 D-4), not an OpenAI
 convention: the pack is a `<passages>` block of `[S1] source › section`
-entries followed by "cite passages as [S1]" and the question
-(`r4-contracts/src/r4_contracts/context_pack.py`); numbering continues across
+entries, then an answer instruction, the question, and "cite passages as
+[S1]" (`build_pack`, `umrs/protocol/src/umrs_protocol/context_pack.py`;
+the reader profiles are `RETRIEVAL_PROFILES` in `umrs_protocol/models.py`);
+numbering continues across
 a session (`evidence_ledger.py`). OpenAI's Chat Completions API has no
 citation convention; its Responses API `file_search` returns
 `file_citation` annotations, and Anthropic's API has document citations —
@@ -768,12 +802,12 @@ the odds.
 
 | Section | In the console (`r4`) |
 |---|---|
-| 1, 6, 10 — tokens and the window | `/context` (totals), `/cost` (turns, prompt and completion tokens) |
+| 1, 6, 10 — tokens and the window | `/context` (window, budget, the last request part by part, then session totals), `/cost` (turns, prompt and completion tokens) |
 | 2–4 — the model | `/models` (which model answers); compare the same question asked twice |
 | 7–8 — tool calls and the loop | **Ctrl+O** (verbose trace), **F9** Activity tray (Agent / Tools / Events) |
 | 11 — the permission gate | the **y / a / n** prompt; **Shift+Tab** cycles the mode; `/settings rules` |
 | 12 — skills, MCP | `/skills`, `/skills on <name>`; `/mcp`, `/mcp tools` |
-| 13–14 — knowledge | `/rag docs`, `/knowledge <query>` (raw snippets), `/rag <question>` (answer with sources); the router only by relaunching with `R4_RAG_ROUTER=on r4` |
+| 13–14 — knowledge | `/rag docs`, `/knowledge <query>` (raw snippets), `/rag <question>` (answer with sources); `/rag router on` (this session; `R4_RAG_ROUTER` sets the default) |
 
 ## 16. Where each piece lives in R4
 

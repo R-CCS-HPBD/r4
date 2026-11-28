@@ -10,6 +10,7 @@ Repro: $C2/security/creds/t01_modes.sh (instr_run.py stats the file at chmod).
 ProfileConfigStore.save and sync_umrs_token are fixed (with tests) by the cli
 lane (wave/c2-cli 25c6e926, test_cli_c2_credential_writes.py); this file
 covers the two writers that lane did not touch.
+(2026-11-24: the s3cfg writer was removed by DEC-016, and its test with it.)
 """
 
 from __future__ import annotations
@@ -54,12 +55,3 @@ def test_api_key_config_json(tmp_path, world_readable_writes):
     APIKeyManager().set_api_key(SECRET, "default")
     assert world_readable_writes == []
     assert _mode(tmp_path / "xdg" / "r4" / "config.json") == 0o600
-
-
-def test_s3cfg(tmp_path, world_readable_writes):
-    from r4._cli.login import _write_file_secure
-
-    target = tmp_path / "xdg" / "umrs" / "s3cfg_alice"
-    _write_file_secure(target.parent, target, f"secret_key = {SECRET}\n", "")
-    assert world_readable_writes == []
-    assert _mode(target) == 0o600

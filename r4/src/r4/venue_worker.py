@@ -7,9 +7,18 @@ Runs inside the sandbox container (``r4 venue worker``):
 2. Bootstrap — pull the owner's mirrored snapshot through the rail, restore
    it into a throw-away local store, load the CompanionSession, point its
    LLM route at the sidecar (``R4_ENDPOINT_URL``; api key = session token).
-3. Loop — heartbeat (lease renew + runtime projection), pop the next queued
-   turn (F9 owner-scope queue), run it with streaming so partial text rides
-   the heartbeats, mirror the snapshot through the rail, repeat.
+3. Loop — heartbeat (lease renew + runtime projection), claim the next
+   queued turn (F9 owner-scope queue), run it with streaming so partial text
+   rides the heartbeats, mirror the snapshot through the rail, ack the turn,
+   repeat.
+
+Exactly-once queued turns (ADR-057 D-8, SH-J3): a claimed turn stays queued
+until the worker acks it after the reply is mirrored, so a worker that dies
+mid-turn leaves it to the next attempt. The turn and its reply carry
+``metadata.queue_id`` in the journal: a redelivered turn whose reply is
+already there is skipped (and acked), and the unanswered user row a dead
+attempt left behind is dropped before the turn runs again. A server without
+``claim`` keeps the legacy ``pop`` (no redelivery, so no dedup either).
 
 Tool approvals become durable T4 intents raised through the rail; the
 worker polls the decision the owner makes from any client. ``ask_user``
@@ -35,7 +44,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .errors import R4Error
-from .venue_rail import VenueRailClient, VenueRailError
+from .venue_rail import VenueRailClient, VenueRailError, claim_unsupported
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +196,10 @@ class VenueWorker:
         # the first read applies the local rule's defaults even at rev 0).
         self._settings_rev = -1
         self._remote_bus: Any = None
+        # ADR-057 D-8: the queue_id of the running turn ("" = not a claimed
+        # turn) and whether the server lacks claim/ack (legacy pop).
+        self._queue_id = ""
+        self._legacy_pop = False
         self.exit_code = EXIT_OK
 
     # ── bootstrap ─────────────────────────────────────────────────────
@@ -339,11 +352,15 @@ class VenueWorker:
 
     def _rail_poster(self, _url: str, json: Any = None, **_kw: Any) -> dict[str, Any]:
         body = dict(json or {})
+        # ADR-057 D-7 (SH-J2): the store's base_revision rides the rail too;
+        # absent (a journal without revisions) the legacy body goes out.
+        base = body.get("base_revision")
         return self.rail.put_snapshot(
             name=str(body.get("name") or ""),
             updated_at=str(body.get("updated_at") or ""),
             payload=str(body.get("payload") or ""),
             state=str(body.get("state") or ""),
+            base_revision=base if type(base) is int else None,
         )
 
     def _turn_seq(self) -> int:
@@ -381,6 +398,7 @@ class VenueWorker:
 
     def _on_turn_started(self, _turn_id: str) -> None:
         try:
+            _stamp_queue_id(self.session, self._queue_id, role="user")
             self._save()
             self._heartbeat("running", detail="turn started")
         except Exception:  # noqa: BLE001 — never blocks a turn
@@ -645,12 +663,65 @@ class VenueWorker:
         self._sync_settings()
         if self._remote_bus is not None:
             self._remote_bus.heartbeat()
-        item = self.rail.pop_queue()
+        item = self._next_item()
         if item is None:
             return False
-        content = self._turn_content(item)
-        self._run_turn(content)
+        queue_id = _claimed_queue_id(item)
+        if self._settle_redelivery(queue_id):
+            journaled = self._journal_holds_session() or self._post_turn_save()
+        else:
+            journaled = self._run_turn(self._turn_content(item), queue_id=queue_id)
+        if not journaled and queue_id:
+            # The reply is not in the journal: the turn stays queued and the
+            # redelivery mirrors it first; back off instead of spinning.
+            logger.warning("queued turn %s not mirrored; ack deferred", queue_id)
+            return False
+        self._ack(item, queue_id)
         return True
+
+    # ── exactly-once queued turns (ADR-057 D-8) ─────────────────────────
+
+    def _next_item(self) -> dict[str, Any] | None:
+        """Claim the next turn; the legacy pop where the server has no claim."""
+        if self._legacy_pop or not callable(getattr(self.rail, "claim_queue", None)):
+            return self.rail.pop_queue()
+        try:
+            return self.rail.claim_queue()
+        except VenueRailError as exc:
+            if not claim_unsupported(exc):
+                raise
+        logger.info("venue worker: the rail has no queue claim; using the legacy pop")
+        self._legacy_pop = True
+        return self.rail.pop_queue()
+
+    def _settle_redelivery(self, queue_id: str) -> bool:
+        """True = the journal already answers this turn (skip it).
+
+        An unanswered user row with this ``queue_id`` is what a dead attempt
+        left behind: it is dropped so the rerun leaves one turn, one reply.
+        """
+        messages = getattr(self.session, "messages", None)
+        if not queue_id or not isinstance(messages, list):
+            return False
+        index = _queue_turn_index(messages, queue_id)
+        if index is None:
+            return False
+        if _answered(messages[index + 1 :], queue_id):
+            logger.info("venue worker: queued turn %s already answered; skipped", queue_id)
+            return True
+        del messages[index:]
+        return False
+
+    def _ack(self, item: dict[str, Any], queue_id: str) -> None:
+        """Remove the claimed turn; a failed ack only means a skipped redelivery."""
+        if not queue_id:
+            return
+        try:
+            self.rail.ack_queue(queue_id, str(item.get("claim_id") or ""))
+        except VenueRailError as exc:
+            if exc.status == 401:
+                raise
+            logger.warning("queue ack refused (%s); the redelivery is skipped", exc.reason)
 
     def _turn_content(self, item: dict[str, Any]) -> str:
         """A session message wakes R4's own turn, never the sender's text."""
@@ -662,28 +733,51 @@ class VenueWorker:
             raise R4Error("venue worker: queued message recipient does not match this session")
         return SESSION_MESSAGE_WAKE
 
-    def _run_turn(self, content: str) -> None:
+    def _run_turn(self, content: str, *, queue_id: str = "") -> bool:
+        """Run one turn; True when its post-turn copy reached the journal."""
         self._partial = ""
+        self._queue_id = queue_id
         self._heartbeat("running", detail="turn accepted")
         error = ""
+        journaled = False
         try:
             self.session.send(content, stream=True)
+            _stamp_queue_id(self.session, queue_id, role="assistant")
         except Exception as exc:  # noqa: BLE001 — the loop reports, never dies
             error = f"{type(exc).__name__}: {str(exc)[:200]}"
             logger.exception("remote turn failed")
         finally:
-            try:
-                # A failed or cancelled turn never reached _finish_turn: the
-                # post-turn copy still outranks the turn-start one.
-                self._bump_marker()
-                self._save()
-            except Exception:  # noqa: BLE001
-                logger.exception("post-turn mirror failed")
+            self._queue_id = ""
+            # A failed or cancelled turn never reached _finish_turn: the
+            # post-turn copy still outranks the turn-start one.
+            journaled = self._post_turn_save()
         if error:
             self._heartbeat("error", detail=error, partial="")
         else:
             self._heartbeat("idle", detail="turn complete", partial="")
         self._partial = ""
+        return journaled
+
+    def _post_turn_save(self) -> bool:
+        """Save + mirror the post-turn copy; True when the journal took it."""
+        try:
+            self._bump_marker()
+            self._save()
+        except Exception:  # noqa: BLE001 — reported, never kills the loop
+            logger.exception("post-turn mirror failed")
+            return False
+        return self._journal_holds_session()
+
+    def _journal_holds_session(self) -> bool:
+        """False when the store's last mirror failed (ADR-057 D-8: ack waits).
+
+        ``save()`` never raises on a mirror failure; it records
+        ``sync_status()["mode"] == "degraded"`` instead.
+        """
+        status = getattr(self.store, "sync_status", None)
+        if not callable(status):
+            return True
+        return str((status() or {}).get("mode") or "") != "degraded"
 
     @staticmethod
     def _rail_exit_code(exc: VenueRailError) -> int:
@@ -771,6 +865,60 @@ class VenueWorker:
         self._remote_bus = None
         if self.session is not None:
             self.session.bus_presence = None
+
+
+def _claimed_queue_id(item: dict[str, Any]) -> str:
+    """The idempotency key of a claimed turn; "" for a message or a legacy pop.
+
+    Only a claim carries ``claim_id``; a legacy pop's ``q-<n>`` ids repeat,
+    so they never key a skip.
+    """
+    if item.get("kind") == "session_message" or not item.get("claim_id"):
+        return ""
+    return str(item.get("id") or "")
+
+
+def _message_field(message: Any, name: str) -> Any:
+    if isinstance(message, dict):
+        return message.get(name)
+    return getattr(message, name, None)
+
+
+def _message_metadata(message: Any) -> dict[str, Any]:
+    metadata = _message_field(message, "metadata")
+    return metadata if isinstance(metadata, dict) else {}
+
+
+def _queue_turn_index(messages: list[Any], queue_id: str) -> int | None:
+    for index, message in enumerate(messages):
+        if _message_field(message, "role") != "user":
+            continue
+        if _message_metadata(message).get("queue_id") == queue_id:
+            return index
+    return None
+
+
+def _answered(messages: list[Any], queue_id: str) -> bool:
+    return any(
+        _message_field(message, "role") == "assistant"
+        and _message_metadata(message).get("queue_id") == queue_id
+        for message in messages
+    )
+
+
+def _stamp_queue_id(session: Any, queue_id: str, *, role: str) -> None:
+    """Stamp ``metadata.queue_id`` on the session's last message of ``role``."""
+    messages = getattr(session, "messages", None)
+    if not queue_id or not isinstance(messages, list) or not messages:
+        return
+    last = messages[-1]
+    if _message_field(last, "role") != role:
+        return
+    if isinstance(last, dict):
+        last.setdefault("metadata", {})
+    metadata = _message_field(last, "metadata")
+    if isinstance(metadata, dict):
+        metadata["queue_id"] = queue_id
 
 
 def restore_started_web_access(session: Any, spec: str) -> None:

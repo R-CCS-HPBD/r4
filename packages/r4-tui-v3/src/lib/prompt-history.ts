@@ -1,12 +1,12 @@
 /**
- * A3 — shared prompt history (~/.config/r4/prompt-history.jsonl, cap 50,
+ * A3 — shared prompt history (<config home>/prompt-history.jsonl, cap 50,
  * dedup). One file across all r4 surfaces so a prompt typed on the console is
  * still there on the TUI and back (opencode prompt/history.tsx paraphrase).
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join as joinPath } from "node:path";
 
+import { configHome } from "./config-home";
 import { carriesSecret } from "./secret-redact";
 
 const HISTORY_LIMIT = 50;
@@ -17,7 +17,7 @@ let cached: State | null = null;
 let cachedPath: string | null = null;
 
 function historyPath(): string {
-  const home = process.env.R4_CONFIG_HOME || joinPath(homedir(), ".config", "r4");
+  const home = configHome();
   // Prompts can be sensitive: a directory this creates is owner-only
   // (c2 security F8, 2026-10-21 — the history was 0644 in a 0755 dir).
   mkdirSync(home, { recursive: true, mode: 0o700 });

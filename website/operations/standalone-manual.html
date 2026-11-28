@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="29. Stand-alone Deployment — the platform on one host, registered as an r4 source · R4 + UMRS documentation manual"><title>29. Stand-alone Deployment — the platform on one host, registered as an r4 source · R4 + UMRS Manual</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+      <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
+      <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
+      <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
+      <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
+    </div></header>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" aria-current="page" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/29-standalone-deployment.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/29-standalone-deployment.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Contains dated tests and some older image-availability claims. The stand-alone operator README and newest ADR rollout take precedence; development/evaluation use does not imply sensitive-data readiness.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>29. Stand-alone Deployment — the platform on one host, registered as an r4 source</h1><blockquote>
+<p><strong>Updated:</strong> 2026-10-16. The one-command path (<code>./r4-local up</code>), the
+<code>register</code> verb and the Docker overlay <strong>ran live on Linux 2026-10-16</strong>
+(a Linux workstation, Docker Engine: build, bootstrap, stack up, register, the smoke
+test, an idempotent re-run, <code>down</code> and a resume). The GPU overlays and
+the macOS and WSL2 one-command paths have
+<strong>not yet been run live</strong>. Verified by hand on macOS on 2026-10-12 (Apple
+M3, podman machine, native ollama with <code>llama3.2:3b</code>, dev profile), with
+the older registration (<code>standalone.sh token</code>, then <code>r4 source add</code>,
+<code>r4 source use</code> and <code>r4 auth login</code>): <code>r4 chat</code>, <code>r4 knowledge query</code>,
+<code>r4 endpoint list</code>, and <code>umrs info</code> in <code>direct</code> mode. The step in which
+<code>register</code> creates the stack's project was added later on 2026-10-16 and
+has not yet been run live.
+<strong>2026-11-13:</strong> new section &quot;Document models (Docling and GLiNER)&quot;: both
+are in the image and on by default; <code>STANDALONE_DOCMODELS=0</code> leaves their
+container out.
+<strong>Status:</strong> a development and evaluation deployment. Do not put sensitive
+research data in it yet. Operator reference:
+<a href="standalone.html">deploy/standalone/README.md</a>.</p>
+</blockquote>
+<p>The stand-alone deployment runs the whole platform in containers on one machine,
+for one scientist:</p>
+<ul>
+<li><code>umrs-server</code>;</li>
+<li>Postgres + pgvector;</li>
+<li>SeaweedFS;</li>
+<li>the NGINX + auth-sidecar edge;</li>
+<li>the RAG service;</li>
+<li>the model, on ollama.</li>
+</ul>
+<p>It is the same UMRS with one configuration line changed (<code>scheduler.kind: compose</code>). To the client it is one more <strong>platform source</strong>
+(<a href="../guide/sources.html">Chapter 11</a>), named <code>standalone</code>, next to any cluster you
+already use.</p>
+<h2 id="one-command">One command</h2>
+<p>From a clone of this repository, with its <code>umrs</code> submodule:</p>
+<pre><code class="language-bash">git clone --recurse-submodules https://github.com/R-CCS-HPBD/r4.git
+cd r4
+./r4-local up
+</code></pre>
+<p><code>./r4-local up</code> runs <code>deploy/standalone/standalone.sh quickstart</code>. In order:</p>
+<ol>
+<li>
+<p><strong>Preflight, with fixes.</strong> It checks:</p>
+<ul>
+<li>the host tools <code>python3</code>, <code>curl</code>, <code>nc</code> and <code>openssl</code>, and prints the
+exact install line for a missing one;</li>
+<li>memory (16 GB, compared in MiB with a 10 % tolerance; under Docker
+Desktop, the memory of its VM);</li>
+<li>disk;</li>
+<li>ports 8080 and 5555–5563;</li>
+<li>the per-OS items in the table below.</li>
+</ul>
+<p>A fix that changes your machine runs only with <code>--yes</code> or your yes;
+otherwise preflight stops and prints the exact command.</p>
+</li>
+<li>
+<p><strong>A model sized to your memory</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Memory</th>
+<th>Model</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&lt; 12 GB</td>
+<td><code>llama3.2:3b</code></td>
+</tr>
+<tr>
+<td>12–24 GB</td>
+<td><code>qwen2.5:7b</code></td>
+</tr>
+<tr>
+<td>≥ 24 GB unified (Apple silicon, model on your ollama), or ≥ 12 GB of GPU memory</td>
+<td><code>qwen2.5:14b</code></td>
+</tr>
+<tr>
+<td>≥ 48 GB</td>
+<td><code>qwen3:30b</code></td>
+</tr>
+</tbody>
+</table>
+<p>For a model inside the stack, the memory is the container engine's:
+Docker Desktop's VM, or the macOS podman machine. The memory steps allow
+5 % (a &quot;48 GB&quot; Linux host reads about 47 GiB); GPU memory allows 2 %, so
+an 11 GB card counts as less than 12 GB. <code>--model NAME</code> overrides the
+table, and so does a model you set yourself. The choice goes to
+<code>deploy/standalone/env/local.env</code>. That file is gitignored; the tracked
+configuration is never edited.</p>
+</li>
+<li>
+<p><strong>ollama</strong>: your own when the stack can use it, otherwise one inside the
+stack. The model is pulled.</p>
+</li>
+<li>
+<p><strong>The stack</strong>: <code>bootstrap</code>, then <code>up</code>. A new stack gets the <strong>dev</strong>
+profile, and the run says so in one line. A stack that
+already exists here (its secrets or its volumes) with no recorded
+profile stays on <strong>hardened</strong>. The profile is recorded in <code>env/.state</code>,
+so later commands need no <code>STANDALONE_PROFILE=dev</code> prefix. On a rerun
+whose stack is up, pending schema migrations are applied.</p>
+</li>
+<li>
+<p><strong>The r4 client</strong> from this checkout. It goes into <code>.venv</code>, through
+<code>uv sync --all-packages --extra client --inexact</code>. Without uv, the
+one-line uv install is printed.</p>
+</li>
+<li>
+<p><strong>Registration.</strong> A 30-day token for the stack's user is
+minted inside the stack. It is piped on stdin into
+<code>r4 source add standalone --kind platform … --api-key-stdin --default-model &lt;the model&gt; --project default --replace</code>. The token is
+never a command-line argument, a temporary file or printed; r4 keeps it
+in your r4 and umrs config (0600), as it does any source's key.
+Registration <strong>never runs <code>r4 source use</code> or <code>r4 auth login</code></strong>: your
+active source, for example rccs, stays exactly as it was. It also
+creates the stack's project, <code>default</code>, on the stack, and prints its
+data class (see <a href="#data-class-on-the-stack">Data class on the stack</a>).</p>
+</li>
+<li>
+<p><strong>A smoke test</strong>, which prints a PASS/FAIL table:</p>
+<ul>
+<li>one chat through the gateway, with the source's own model and
+project, as <code>R4_SOURCE=standalone r4 chat</code> uses them;</li>
+<li>a short bundled sample document, <code>deploy/standalone/sample/r4-local-sample.md</code>,
+ingested. The test reads its knowledge row and vectors in Postgres;</li>
+<li>one <code>r4 knowledge query</code>, which must cite the sample.</li>
+</ul>
+<p>It never reports PASS without that evidence.</p>
+</li>
+</ol>
+<p>Run it again whenever you like. On a working stack it only checks, mints a
+fresh token, and repeats the smoke test without uploading the sample twice
+(unless an earlier upload never got its vectors; then it is uploaded again).
+It never deletes data.</p>
+<h3 id="prerequisites-per-os">Prerequisites per OS</h3>
+<table>
+<thead>
+<tr>
+<th>OS</th>
+<th>Container engine</th>
+<th>Memory and disk</th>
+<th>ollama</th>
+<th>Also</th>
+<th>Run live</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Linux</strong></td>
+<td>Docker Engine with Compose v2 (<code>docker compose version</code>; Engine 20.10 or later for <code>host-gateway</code>), or podman ≥ 4.7 with <code>podman compose</code> backed by Docker Compose v2. The Python <code>podman-compose</code> is refused.</td>
+<td>16 GB RAM; 15 GB free disk to run, 30 GB to build the images.</td>
+<td>Not needed: the stack runs its own. Your own ollama is used only when it listens beyond <code>127.0.0.1</code> and its <code>ollama</code> CLI is installed (see below).</td>
+<td><code>python3 curl nc openssl</code> (Fedora: <code>sudo dnf install -y python3 curl nmap-ncat openssl</code>; Debian/Ubuntu: <code>sudo apt-get install -y python3 curl netcat-openbsd openssl</code>). <a href="https://docs.astral.sh/uv/">uv</a> for the client. Rootless podman: cgroup v2 delegation.</td>
+<td><strong>ran live 2026-10-16</strong> (Docker Engine on a Linux workstation)</td>
+</tr>
+<tr>
+<td><strong>macOS</strong></td>
+<td>podman ≥ 4.7 with a podman machine and Docker Compose v2 as its compose provider (<code>brew install podman docker-compose</code>), or Docker Desktop (Compose v2 included).</td>
+<td>16 GB RAM. The podman machine needs 8 GB with the model on your ollama, 16 GB with it inside; the Mac keeps at least 4 GiB. Quickstart creates, starts or resizes the machine with your yes, using <code>podman machine init/set --memory … --cpus … --disk-size …</code>; a first run with the machine stopped or missing gets that offer too. Docker Desktop: Settings &gt; Resources &gt; Memory; it must be running. With both installed (Docker Desktop means its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) and Desktop not running, a first run uses podman only if its machine already exists (and says so); with no machine it stops and asks you to start Docker Desktop or set <code>STANDALONE_ENGINE=podman</code>. 15 GB free disk to run, 30 GB to build the images (the machine's disk is a sparse file on the Mac's).</td>
+<td>The Ollama app (<a href="https://ollama.com/download">https://ollama.com/download</a>), recommended for Metal. It must serve a 32768-token window: quickstart offers <code>launchctl setenv OLLAMA_CONTEXT_LENGTH 32768</code> and an Ollama restart.</td>
+<td><code>xcode-select --install</code> for the host tools; uv.</td>
+<td>the manual path, by hand (podman machine, native ollama); the one-command path: not yet run live</td>
+</tr>
+<tr>
+<td><strong>WSL2</strong> (Windows)</td>
+<td>Docker Desktop with WSL integration (Compose v2 included), or podman ≥ 4.7 inside the distribution with Docker Compose v2 as its provider (as on Linux).</td>
+<td><code>%UserProfile%\.wslconfig</code> with <code>[wsl2]</code> and <code>memory=16GB</code>, then <code>wsl --shutdown</code>. The check reads the WSL VM's limit (Docker Desktop: its VM's) and prints this fix. 15 GB free disk to run, 30 GB to build the images. Keep the checkout on the Linux file system, not <code>/mnt/c</code>.</td>
+<td>Inside the stack by default.</td>
+<td><code>/etc/wsl.conf</code> with <code>[boot]</code> and <code>systemd=true</code>, then <code>wsl --shutdown</code>: required for podman, only a warning under Docker Desktop. The host tools and uv as on Linux.</td>
+<td>not yet run live</td>
+</tr>
+</tbody>
+</table>
+<p>On a Linux host where ollama is already installed as a service, it listens
+on <code>127.0.0.1</code> only, which containers cannot reach. The stack then runs its
+own ollama: no change to your host, and no route off it. An ollama that
+listens on all addresses with no <code>ollama</code> CLI on the host is usually a
+container (<code>docker run -p 11434:11434 ollama/ollama</code>); the stack runs its own
+then, too. To use yours (for example for its GPU), quickstart prints the fix:</p>
+<ul>
+<li><code>sudo systemctl edit ollama</code> with
+<code>Environment=&quot;OLLAMA_HOST=0.0.0.0:11434&quot;</code> and
+<code>Environment=&quot;OLLAMA_CONTEXT_LENGTH=32768&quot;</code>;</li>
+<li><code>STANDALONE_MODEL_HOST=native</code> in <code>env/local.env</code>.</li>
+</ul>
+<p><code>0.0.0.0</code> serves the unauthenticated ollama API to your network unless a
+firewall blocks port 11434.</p>
+<p>A native ollama whose window is below 32768 tokens, or that does not report
+its window, is never registered silently. It is fixed with your yes
+(macOS), or the run stops with the exact fix and the way out:
+<code>STANDALONE_MODEL_HOST=container</code> in <code>env/local.env</code> runs the stack's own.</p>
+<p>On Linux, with a working NVIDIA GPU and the container toolkit, the container
+ollama gets the GPU through a compose overlay: the <code>nvidia</code> device driver
+under Docker (the toolkit's runtime or its hook), or CDI under podman, and
+under Docker only when its daemon has CDI enabled. When <code>nvidia-smi</code> fails,
+for example after a driver update without a reboot (&quot;Driver/library version
+mismatch&quot;), the host counts as CPU-only and no overlay is added. This has
+not yet been run live.</p>
+<h3 id="use-it">Use it</h3>
+<p>The client is in the checkout's <code>.venv</code>:</p>
+<pre><code class="language-bash">source .venv/bin/activate              # or call .venv/bin/r4 directly
+R4_SOURCE=standalone r4 chat &quot;hello&quot;   # one command against the stack
+export R4_SOURCE=standalone            # this shell: r4 chat, r4 console, r4 knowledge …
+r4 console
+</code></pre>
+<p><code>R4_MODEL</code> or <code>R4_PROJECT_ID</code> exported in the same shell override the
+source's model and project; the quickstart names them when they are set.</p>
+<p><code>r4 source use standalone</code> makes it your default; only you run that, the
+quickstart never does.</p>
+<h3 id="your-choices">Your choices</h3>
+<table>
+<thead>
+<tr>
+<th>To</th>
+<th>Do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pick the model yourself</td>
+<td><code>./r4-local up --model qwen2.5:7b</code> (kept on later runs)</td>
+</tr>
+<tr>
+<td>use the hardened profile</td>
+<td><code>STANDALONE_PROFILE=hardened ./r4-local up</code> (recorded; later commands follow it)</td>
+</tr>
+<tr>
+<td>choose the engine on a host with both</td>
+<td><code>STANDALONE_ENGINE=podman ./r4-local up</code>. Otherwise: the engine recorded in <code>env/.state</code>, else docker when its daemon answers, else podman. A <code>docker</code> that is podman underneath counts as podman. On macOS with Docker Desktop installed (its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) but not running, podman counts only if its machine exists. An exported or recorded engine that does not answer stops the run by name</td>
+</tr>
+<tr>
+<td>move where the Desktop check looks</td>
+<td><code>STANDALONE_DESKTOP_APP=/path/to/Docker.app ./r4-local up</code> — where the script looks for Docker Desktop's app bundle (default <code>/Applications/Docker.app</code>); a bare docker CLI is never mistaken for Desktop</td>
+</tr>
+<tr>
+<td>answer yes to every host fix</td>
+<td><code>./r4-local up --yes</code></td>
+</tr>
+<tr>
+<td>register again (new 30-day token)</td>
+<td><code>./r4-local register</code></td>
+</tr>
+<tr>
+<td>stop, look, follow</td>
+<td><code>./r4-local down</code> (data kept), <code>./r4-local status</code>, <code>./r4-local doctor</code>, <code>./r4-local logs [service]</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="the-manual-path">The manual path</h2>
+<p>Everything above, one command at a time, from <code>deploy/standalone/</code>.</p>
+<h3 id="required-conditions">Required conditions</h3>
+<p>The prerequisites table above applies. In addition:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Model</td>
+<td>Must support tool calling (verified: <code>llama3.2:3b</code>). It must be staged: <code>ollama pull</code> for a model on the host, or <code>./standalone.sh model pull</code> for one in a container. <code>up</code> refuses a model that is not staged.</td>
+</tr>
+<tr>
+<td>Client</td>
+<td><code>r4</code> from this checkout (<code>.venv/bin/r4</code>). An older <code>r4</code> on <code>PATH</code> may lack the team-engine packages.</td>
+</tr>
+</tbody>
+</table>
+<p><code>./standalone.sh preflight</code> checks the host and refuses early, with the reason.</p>
+<h3 id="ports-on-loopback">Ports (on loopback)</h3>
+<table>
+<thead>
+<tr>
+<th>Port</th>
+<th>What</th>
+<th>Used by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>127.0.0.1:8080</code></td>
+<td>NGINX edge (<code>/gw/*</code>, JWT checked by the auth sidecar)</td>
+<td>every <code>r4</code> command</td>
+</tr>
+<tr>
+<td><code>5555</code></td>
+<td>ZeroMQ control plane</td>
+<td><code>umrs</code> CLI, ZMQ-eligible <code>r4</code> operations</td>
+</tr>
+<tr>
+<td><code>5556–5563</code></td>
+<td>ZeroMQ data plane</td>
+<td>file and embedding transfers</td>
+</tr>
+<tr>
+<td><code>11434</code> (host)</td>
+<td>native ollama, when <code>STANDALONE_MODEL_HOST=native</code></td>
+<td>the stack's model endpoint</td>
+</tr>
+</tbody>
+</table>
+<p>The UMRS sidecar (<code>8082</code>) is deliberately <strong>not</strong> published by the hardened
+profile. Only the dev profile publishes it and the stores on loopback, for
+debugging; each of those ports can be moved in <code>env/local.env</code> (operator
+README, &quot;Ports&quot;).</p>
+<h3 id="profiles">Profiles</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>hardened</code> (default)</th>
+<th><code>dev</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chosen by</td>
+<td>the default, and an existing stack with no recorded profile</td>
+<td><code>STANDALONE_PROFILE=dev</code>, <code>./standalone.sh up --dev</code>, or the quickstart on a new stack; recorded in <code>env/.state</code></td>
+</tr>
+<tr>
+<td>Authentication</td>
+<td>strict (JWT)</td>
+<td>strict (JWT)</td>
+</tr>
+<tr>
+<td>ZeroMQ authentication</td>
+<td><code>session</code> (CURVE keys minted at login)</td>
+<td><code>none</code>, loopback only</td>
+</tr>
+<tr>
+<td>Step executor</td>
+<td>sibling podman containers</td>
+<td>in-process</td>
+</tr>
+<tr>
+<td>Code</td>
+<td>the image's</td>
+<td>your checkout, mounted (edit, then <code>./standalone.sh restart umrs</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Both profiles require a JWT for every <code>/gw/*</code> call. Dev relaxes the ZeroMQ
+credential, never the authentication gate.</p>
+<h3 id="bring-the-stack-up">Bring the stack up</h3>
+<pre><code class="language-bash"># once
+echo 'STANDALONE_MODEL_HOST=native' &gt; env/local.env   # macOS: run the model on the host (Metal)
+ollama pull llama3.2:3b                               # the model the stack adopts
+./standalone.sh preflight
+./standalone.sh bootstrap        # secrets, IAM, migrations, bucket; the text embedder is in the image
+
+# every session
+./standalone.sh up --dev         # or plain `up`: the recorded profile, else hardened
+./standalone.sh doctor           # health probes
+</code></pre>
+<p><code>bootstrap</code> writes generated secrets to <code>env/.env.secrets</code>, which is gitignored.
+Among them is <code>UMRS_SECRET_KEY</code>, which signs knowledge bundles. Never commit that
+file or copy it to another machine.</p>
+<h3 id="register-the-stack-as-an-r4-source">Register the stack as an r4 source</h3>
+<pre><code class="language-bash">./standalone.sh register [user] [project]     # defaults: scientist, default
+</code></pre>
+<p><code>register</code> mints a 30-day token inside the <code>umrs</code> container and pipes it
+into <code>r4 source add standalone … --api-key-stdin</code>, with the stack's model as
+the source's default model and its project. It never runs <code>r4 source use</code>
+or <code>r4 auth login</code>, and stops with an error if your active source changed.
+It then creates the project on the stack (<code>POST /gw/projects</code> with a
+one-day token on stdin; a project that exists is left as it is) and prints
+the project's data class.
+<code>source add</code> also writes a matching <code>umrs</code> connection profile,
+<code>~/.config/umrs/connections/standalone.json</code>, in <code>direct</code> mode with no SSH
+tunnel. It does not make that profile the <code>umrs</code> CLI's current one: name
+it with <code>umrs --profile standalone …</code>.</p>
+<p>The older manual login is still available: <code>./standalone.sh token</code> prints the
+<code>r4 source add</code>, <code>r4 source use</code> and <code>r4 auth login … --api-key &lt;JWT&gt;</code>
+commands with the token in them. Those commands <strong>switch your active source</strong>
+and put the token on a command line. Use them only in a config of their own
+(<code>export XDG_CONFIG_HOME=$HOME/.config-standalone</code> in that shell).</p>
+<ul>
+<li><strong>The model matters.</strong> r4's built-in default is a cluster model that does
+not exist here. <code>register</code> sets the stack's model on the source.</li>
+<li><code>http://</code> is allowed for <code>localhost</code> only. Any other host needs <code>https://</code> for
+a credentialed source, or <code>--allow-insecure-http</code>.</li>
+</ul>
+<h3 id="verify">Verify</h3>
+<pre><code class="language-bash">r4 source list                                         # &quot;standalone&quot; with a ✓ in AUTH
+R4_SOURCE=standalone r4 endpoint list                  # standalone-chat  ready  (the adopted model)
+R4_SOURCE=standalone r4 chat &quot;Reply with OK&quot;
+R4_SOURCE=standalone r4 knowledge graphs -p default
+umrs --profile standalone info                         # profile standalone, mode direct, zmq 127.0.0.1:5555
+</code></pre>
+<h2 id="using-it">Using it</h2>
+<p>Everything in Part II works against the stand-alone source, within the limits
+below:</p>
+<ul>
+<li>chat and the TUI;</li>
+<li>projects;</li>
+<li>knowledge upload, search and query;</li>
+<li>research loops;</li>
+<li>team plans;</li>
+<li>MCP through Hatch, with the extra <code>R4_HATCH_BIND_HOST</code> / <code>R4_HATCH_ADVERTISE_HOST</code>
+settings in the operator README.</li>
+</ul>
+<p>The local project <code>default</code> is the one <code>register</code> and <code>token</code> use.</p>
+<h3 id="data-class-on-the-stack">Data class on the stack</h3>
+<p><em>Updated 2026-10-16.</em></p>
+<p>A project's data class decides which model providers may receive its data
+(<a href="../guide/projects-models.html#data-class-what-may-leave-your-machine">Chapter 5</a>):</p>
+<ul>
+<li><code>sensitive</code>: the stack's own models, models on your machine, and the
+providers on the institutional provider list only;</li>
+<li><code>non_sensitive</code>: public and commercial providers too.</li>
+</ul>
+<p>On a stand-alone stack the packaged list applies (RIKEN's Rikyu) and
+cannot be changed yet. The stack does not read a list of your own, so a
+provider your institution runs elsewhere counts as public here.</p>
+<p>On the stack, new projects start as <code>non_sensitive</code>: it runs on your
+machine, for you alone. A shared deployment starts them as <code>sensitive</code>.
+<code>register</code> creates the stack's project through the stack's gateway, as any
+client would, so the project exists with that class from the first run. A
+project that already exists keeps the class it has; registering again never
+changes it. <code>register</code> then prints the project's class, and for a
+<code>non_sensitive</code> project the command that narrows it:</p>
+<pre><code class="language-bash">R4_SOURCE=standalone r4 project data-class get default
+R4_SOURCE=standalone r4 project data-class set default sensitive   # narrow: no confirmation
+</code></pre>
+<p>Widening back to <code>non_sensitive</code> needs the typed confirmation
+(<code>--confirm 'default non_sensitive'</code>). Only the project's owner (the user
+it was first registered for) or an administrator can change its class.
+<code>register</code> names the owner when it is another user.</p>
+<h3 id="document-models-docling-and-gliner">Document models (Docling and GLiNER)</h3>
+<p><em>Added 2026-11-13.</em></p>
+<p>The server image carries the two models the knowledge extraction uses
+(<a href="../research/knowledge.html#how-documents-are-read-docling-and-gliner">Chapter 27</a>):
+Docling, which reads a PDF's layout and tables, and GLiNER, which marks
+likely entity names as hints. Both are on by default. Building the image
+downloads them once (about 1.4 GB more disk), so the stack needs no
+<code>docling pull</code> or <code>gliner pull</code> any more; those commands remain for a model
+directory of your own. At run time nothing is downloaded.</p>
+<p>The stack runs them in a <code>umrs-docmodels</code> container (<code>./r4-local status</code>
+lists it), which keeps both models loaded; the <code>umrs</code> container hands
+parsing and tagging to it over a network only the two share. While that
+container is starting or down, <code>umrs</code> does not load the models itself (they
+would not fit next to the e5 embedder in its 6 GB): the document is read
+with pypdf and without hints. They run on the CPU: expect roughly 20–40 s
+more for a 20-page PDF on a laptop, and a PDF over 80 pages (or a document
+over 64 MiB) is read with pypdf. If a model cannot run, the document is
+still read, without it, and the job notes say why. <code>umrs-docmodels</code> runs as
+an unprivileged user, and its healthcheck only asks whether it serves, so
+<code>up</code> never waits for or fails on the models loading. An older published
+image has no such service: <code>up</code> then starts the stack without it and says
+so (use a newer <code>UMRS_IMAGE</code>, or <code>STANDALONE_BUILD=1</code>).</p>
+<p>Memory: the container holds about 3.4 GB once both models are loaded (more
+while it parses a large PDF). On a podman machine of 8 GB with the chat
+model on your own ollama, that is tight next to the rest of the stack; this
+figure has not been measured on such a machine yet. On a small machine,
+leave the service out with <code>STANDALONE_DOCMODELS=0</code> in <code>env/local.env</code>
+(<code>umrs</code> then runs the models itself, inside its own 6 GB), or switch the
+stages off as below.</p>
+<p>Check it:</p>
+<pre><code class="language-bash">R4_SOURCE=standalone r4 doctor                  # line: knowledge_models (Docling … on, GLiNER on, …)
+R4_SOURCE=standalone r4 doctor --json           # the same, as the &quot;knowledge_models&quot; block
+./standalone.sh exec umrs python -m umrs.knowledge.ingest_models show   # what the server is set to
+</code></pre>
+<p>Turn either off in <code>env/local.env</code>, then run <code>./r4-local up</code> so both
+containers start again with the new setting (a stage switched off is not
+loaded in <code>umrs-docmodels</code> either):</p>
+<pre><code class="language-bash">UMRS_KNOWLEDGE_DOC_PARSER=pypdf        # PDFs read with pypdf
+UMRS_KNOWLEDGE_GLINER_MODEL=off        # no GLiNER hints
+STANDALONE_DOCMODELS=0                 # no umrs-docmodels container; umrs runs the models
+</code></pre>
+<p>Remove the line to turn the model back on.</p>
+<h2 id="limits-2026-10-15">Limits (2026-10-15)</h2>
+<ul>
+<li><strong>Model backends:</strong> only <code>local</code> (ollama, adopted as an endpoint registry row)
+is wired. The <code>hosted</code> and <code>remote</code> backends are not.</li>
+<li><strong>Modalities:</strong> the embedder is text-only. Images, video and audio fail their
+embed step by name.</li>
+<li><strong><code>r4 knowledge health</code></strong> reports chunks that came from artifact ingestion as
+<code>ORPHANED</code>. Its checker keys chunks by document id, so this is a false alarm.
+<code>./standalone.sh orphan-repair</code> (a dry run unless <code>--apply</code>) is the real
+orphan count.</li>
+<li><strong>Speed:</strong> on a laptop a 3B model takes seconds per chat turn, but minutes per
+agentic turn with many tool calls. A model in the container runs on the CPU
+unless the GPU overlay applies. Quickstart sets <code>OLLAMA_NUM_PARALLEL=2</code> for
+the container ollama when the memory allows it (operator README, &quot;Parallel
+slots&quot;).</li>
+<li><strong>Images are built on your machine</strong>, which needs about 30 GB free the
+first time. Prebuilt images are not published yet.</li>
+</ul>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>No active endpoint for '&lt;model&gt;'</code></td>
+<td>the source has no default model, or a manual login without <code>--model</code></td>
+<td><code>./r4-local register</code> (sets the stack's model), or <code>--model &lt;STANDALONE_CHAT_MODEL&gt;</code></td>
+</tr>
+<tr>
+<td><code>503</code> from <code>/gw/*</code> right after <code>restart umrs</code></td>
+<td>NGINX still holds the old upstream</td>
+<td><code>./standalone.sh restart umrs</code> already refreshes the gateway; after a manual container restart, reload NGINX in the gateway container</td>
+</tr>
+<tr>
+<td><code>401</code> on every call</td>
+<td>token expired (30 days) or minted against another stack</td>
+<td><code>./r4-local register</code></td>
+</tr>
+<tr>
+<td><code>register</code> fails with an argument error</td>
+<td>the <code>r4</code> in <code>.venv</code> predates <code>source add --default-model/--project/--replace</code></td>
+<td>update the checkout, then <code>uv sync --all-packages --extra client --inexact</code></td>
+</tr>
+<tr>
+<td><code>r4 project data-class …</code> answers <code>project default not found</code></td>
+<td>the stack's project was never created: a stack set up with <code>token</code>, or registered before 2026-10-16</td>
+<td><code>./r4-local register</code> creates it</td>
+</tr>
+<tr>
+<td><code>creating project 'default' on the stack failed</code></td>
+<td>the gateway or umrs did not answer <code>/gw/projects</code></td>
+<td><code>./r4-local doctor</code>, then <code>./r4-local logs gateway-nginx umrs</code></td>
+</tr>
+<tr>
+<td><code>dev port 127.0.0.1:5432 … is held by …</code></td>
+<td>another program uses a debugging port</td>
+<td><code>./r4-local up</code> moves it; by hand, the printed <code>STANDALONE_…_PORT=</code> line in <code>env/local.env</code></td>
+</tr>
+<tr>
+<td><code>your ollama listens on loopback only</code></td>
+<td><code>STANDALONE_MODEL_HOST=native</code> on Linux with the default ollama unit</td>
+<td>the printed <code>OLLAMA_HOST=0.0.0.0:11434</code> fix, or <code>STANDALONE_MODEL_HOST=container</code></td>
+</tr>
+<tr>
+<td><code>serves &lt;model&gt; with a 4096-token window</code></td>
+<td>a native ollama without <code>OLLAMA_CONTEXT_LENGTH</code></td>
+<td>the printed fix (<code>launchctl setenv …</code> on macOS, <code>systemctl edit ollama</code> on Linux)</td>
+</tr>
+<tr>
+<td><code>umrs info</code> shows another profile, or <code>ssh_tunnel</code></td>
+<td><code>register</code> leaves the <code>umrs</code> CLI's current profile as it was</td>
+<td><code>umrs --profile standalone info</code> (or <code>r4 source use standalone</code> to make the stack your default)</td>
+</tr>
+<tr>
+<td><code>docker is recorded for this stack (env/.state), but its daemon does not answer</code></td>
+<td>Docker Desktop or dockerd not started</td>
+<td>start it, then <code>./r4-local up</code></td>
+</tr>
+<tr>
+<td><code>Docker Desktop is installed but not running, and podman has no machine yet</code></td>
+<td>macOS, first run, Docker Desktop (its app bundle) and podman both installed</td>
+<td>start Docker Desktop, then <code>./r4-local up</code>; or <code>STANDALONE_ENGINE=podman ./r4-local up</code> to make the podman machine</td>
+</tr>
+<tr>
+<td><code>'podman compose' finds no compose provider</code></td>
+<td>podman without Docker Compose v2</td>
+<td>the printed install line (<code>brew install docker-compose</code> on macOS)</td>
+</tr>
+<tr>
+<td><code>up</code> refuses: model not staged</td>
+<td>the configured <code>STANDALONE_CHAT_MODEL</code> is not pulled</td>
+<td><code>ollama pull &lt;model&gt;</code> (native) or <code>./standalone.sh model pull &lt;model&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="stop-reset">Stop, reset</h2>
+<pre><code class="language-bash">./r4-local down                                  # stop; data kept
+deploy/standalone/standalone.sh reset --yes      # DESTROY all volumes (graphs, vectors, buckets, embedder choice)
+r4 source remove standalone                      # forget the source on the client
+</code></pre>
+</article><nav class="prev-next" aria-label="Adjacent manual pages">
+      <a href="../operations/standalone.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Stand-alone R4 + UMRS — the whole platform on one host</strong></a>
+      <a class="next" href="../operations/deployment.html"><span data-i18n="source.next">Next →</span><strong lang="en">16. Deployment Overview</strong></a>
+    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#one-command">One command</a><a class="toc-h3" href="#prerequisites-per-os">Prerequisites per OS</a><a class="toc-h3" href="#use-it">Use it</a><a class="toc-h3" href="#your-choices">Your choices</a><a class="toc-h2" href="#the-manual-path">The manual path</a><a class="toc-h3" href="#required-conditions">Required conditions</a><a class="toc-h3" href="#ports-on-loopback">Ports (on loopback)</a><a class="toc-h3" href="#profiles">Profiles</a><a class="toc-h3" href="#bring-the-stack-up">Bring the stack up</a><a class="toc-h3" href="#register-the-stack-as-an-r4-source">Register the stack as an r4 source</a><a class="toc-h3" href="#verify">Verify</a><a class="toc-h2" href="#using-it">Using it</a><a class="toc-h3" href="#data-class-on-the-stack">Data class on the stack</a><a class="toc-h3" href="#document-models-docling-and-gliner">Document models (Docling and GLiNER)</a><a class="toc-h2" href="#limits-2026-10-15">Limits (2026-10-15)</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h2" href="#stop-reset">Stop, reset</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>

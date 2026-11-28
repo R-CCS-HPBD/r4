@@ -279,3 +279,7 @@ mechanism alone is not enough.
 - `/umrs/knowledge/query` — embeddings lane — with both
   canonical-vector-backed AND legacy-corpus-only corpora:
   dedup of results, verified by row count delta (not qualitative).
+
+## Note (2026-11-24)
+
+*2026-11-24 (decisions-2026-11-24.md §2.2 KN-2, KN-3):* The plane ownership is unchanged: UMRS owns the catalogue, the canonical spine and the vector rows, in one knowledge store. The vector-row plane gains an embedding-space registry (`knowledge_embedding_spaces`, [ADR-083](083-embedding-spaces.md) Accepted): every vector belongs to a registered space, there is one partial HNSW index per space, and a vector query without a space filter is a test failure. The spine's ontologies `r4-core@2` and `std@1` ship as package data (ADR-081). Nothing is implemented yet (slices KN-S5, KN-S6, KN-S7). Status unchanged.
