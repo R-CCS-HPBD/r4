@@ -75,8 +75,8 @@ PATTERNS = (
                 "**費用:**トークン課金(API)か時間課金(クラウド GPU)",
             ),
             (
-                "**You run:** the agent (Claude Code, Codex, R4 …)",
-                "**自分で動かすもの:**エージェント(Claude Code・Codex・R4 など)",
+                "**You run:** the agent application (locally or on your server)",
+                "**自分で動かすもの:**エージェントのアプリケーション(手元または自前サーバ)",
             ),
         ),
     ),
@@ -93,18 +93,18 @@ PATTERNS = (
                 "**費用:**手持ちの機材(モデルの大きさもこれで決まる)",
             ),
             (
-                "**You run:** the stack (one command)",
-                "**自分で動かすもの:**R4・UMRS 一式(1 コマンド)",
+                "**You run:** the model, agent application and any supporting services",
+                "**自分で動かすもの:**モデル・エージェントのアプリケーション・必要な周辺サービス",
             ),
         ),
     ),
 )
 
 CHECK_ITEMS = [
-    ("files: !r4 files list --bucket …", "ファイル:!r4 files list --bucket …"),
-    ("vectors: !r4 knowledge docs list", "ベクトル:!r4 knowledge docs list"),
-    ("model calls: Ctrl+P → Settings pane", "モデル呼び出し:Ctrl+P → 設定ペイン"),
-    ("session log: /export session.md", "セッション記録:/export session.md"),
+    ("model route: provider and settings", "モデルの経路:接続先と設定"),
+    ("prompt: inspect the assembled context", "入力:組み立てたコンテキストを確認"),
+    ("files and index: where are they stored?", "ファイルと索引:どこに保存されるか"),
+    ("run record: messages and tool trace", "実行記録:メッセージとツールトレース"),
 ]
 
 _GAP = Inches(0.3)
@@ -248,37 +248,13 @@ def _check_row(slide) -> None:
 
 
 PATTERNS_NOTES = (
-    "7 min. Three cases, told by WHERE THE MODEL RUNS, because that decides who sees the "
-    "context. Ask the room which one their lab uses (usually 1 or 2). None is wrong; choose "
-    "knowingly. Review 2026-11-01: the old table split case 2 into 'local app + vendor API' "
-    "and 'own server + cloud GPU'; for the data question they are the same — the agent is "
-    "yours, every prompt goes to someone else's model — so they are one column now (the "
-    "cost line keeps the difference: per token vs per hour).\n"
-    "GENERAL question, the same for every harness: by default Claude Code sends the context "
-    "to Anthropic and the OpenAI Agents SDK to OpenAI (case 2); opencode or a LangChain "
-    "agent pointed at a local Ollama is case 3. A provider you trust — a site you belong to, "
-    "such as Rikyu's endpoint — is a reasonable case 2 that keeps large models usable (an "
-    "explicit opt-in in R4, never the default).\n"
-    "R4's settings for case 3: the stand-alone stack runs Ollama (models, on an internal "
-    "network without outside access), Postgres + pgvector (vectors) and SeaweedFS (an "
-    "S3-compatible file store) as containers on your PC (deploy/standalone/compose.yaml); "
-    "sessions are a SQLite file, ~/.config/r4/companion/sessions.db "
-    "(r4/src/r4/companion/session_store.py::DB_PATH). The commands in the check row are in the "
-    "handbook (01-part1-labs). Commercial services: the optional slide in the appendix.",
-    "7 分。「モデルがどこで動くか」で 3 つに分ける。コンテキストを誰が見られるかはそれで決まる。"
-    "自分の研究室がどれかを会場に聞く(多くは 1 か 2)。どれも間違いではない。分かった上で選ぶ。"
-    "2026-11-01 のレビュー:以前の表は 2 を「ローカルアプリ+事業者の API」と「自前サーバ+"
-    "クラウド GPU」に分けていたが、データの観点では同じ(エージェントは手元、全プロンプトは"
-    "他者のモデルへ)なので 1 列にまとめた(違いは費用の行:トークン課金か時間課金か)。\n"
-    "どのハーネスでも同じ「一般的な」問い:既定では Claude Code は Anthropic に、OpenAI "
-    "Agents SDK は OpenAI にコンテキストを送る(2)。opencode や LangChain のエージェントも"
-    "ローカルの Ollama につなげば 3。Rikyu のように自分が所属する、信頼できるサイトのモデルなら、"
-    "2 でも妥当な選択で、大きなモデルも使える(R4 では明示的に選んだときだけ。既定にはしない)。\n"
-    "3 の R4 の設定:stand-alone スタックが Ollama(モデル。外部に出られない内部ネットワーク上)、"
-    "Postgres + pgvector(ベクトル)、SeaweedFS(S3 互換のファイル置き場)を PC 上のコンテナとして"
-    "動かす(deploy/standalone/compose.yaml)。セッションは SQLite ファイル "
-    "~/.config/r4/companion/sessions.db(r4/src/r4/companion/session_store.py::DB_PATH)。"
-    "確認のコマンドはハンドブック(01-part1-labs)にある。商用サービスは付録の任意スライド。",
+    "7 min. Compare the three deployment patterns by where the model runs and therefore who can "
+    "receive the assembled context. Hybrid includes both a hosted model API and a remotely hosted "
+    "GPU. None is universally best: use the check row to make the data boundary, operating cost and "
+    "maintenance responsibility explicit before choosing.",
+    "7 分。モデルがどこで動くか、したがって組み立てたコンテキストを誰が受け取りうるかで、3 つの配置を"
+    "比べる。ハイブリッドには、外部のモデル API とリモートの GPU の両方を含める。常に最適な選択はない。"
+    "確認項目を使い、データの境界・費用・運用責任を明示してから選ぶ。",
 )
 
 
@@ -333,43 +309,21 @@ TURN_STEPS = [
     ),
     ("**4** the gate decides: run, ask you, or block", "**4** 許可ゲートが判断:実行・確認・拒否"),
     (
-        "**5** the tool runs — a local tool, a knowledge search or an MCP tool (the last two "
-        "through UMRS); its result is added to the context → back to 2",
-        "**5** ツールを実行(手元のツール、ナレッジ検索、MCP のツール。後の 2 つは UMRS 経由)。"
+        "**5** the selected tool runs locally or on a service — a knowledge search or an MCP "
+        "server; its result is added to the context → back to 2",
+        "**5** 選ばれたツールを手元またはサービス上で実行(文書検索や MCP サーバを含む)。"
         "結果をコンテキストに足して → 2 に戻る",
     ),
 ]
 
 OVERVIEW_NOTES = (
-    "5 min. The map the rest of the block keeps coming back to (review 2026-11-01: show the "
-    "whole picture first, then explain each part on the same figure). Walk one turn with the "
-    "amber numbers: 1 the harness assembles the context; 2 one HTTP request carries it and "
-    "the tool definitions to the model; 3 the model answers in text — either the final "
-    "answer or a request to call a tool; 4 the permission gate decides; 5 the tool runs "
-    "(locally, or through MCP / knowledge search on UMRS) and the result goes back in; the "
-    "loop repeats until the model answers in plain text.\n"
-    "From here on every background slide carries this map, small, top right, with the part "
-    "it explains in amber and framed in red (review 2026-11-05), and a full-size 'Next' map "
-    "opens each block: the model (next four slides), harness ↔ model (tool calling), the "
-    "loop, the context, the gate, skills, MCP, knowledge.\n"
-    "Code: the turn is _run_agentic_turn (r4/src/r4/companion/agent.py); the "
-    "context is built by send() (agent.py) and _system_message; the gate is "
-    "PermissionManager.decide (companion/permissions.py); MCP tools are "
-    "mcp_first_class.py; knowledge is search_docs (companion/tools.py::_search_docs) asking UMRS.",
-    "5 分。このブロックで何度も戻ってくる全体図(2026-11-01 のレビュー:まず全体像を見せ、"
-    "同じ図で各部分を説明する)。オレンジの番号で 1 ターンをたどる。1 ハーネスがコンテキストを"
-    "組み立てる。2 1 回の HTTP リクエストで、それとツールの定義をモデルへ送る。3 モデルは文章で"
-    "答える。最終回答か、ツールを呼びたいという依頼のどちらか。4 許可ゲートが判断する。5 ツールを"
-    "実行し(手元で、または MCP やナレッジ検索で UMRS を通して)、結果を戻す。モデルが普通の文章で"
-    "答えるまで繰り返す。\n"
-    "このあとの「中身を見る」スライドには右上にこの図を小さく置き、説明している部分をオレンジに"
-    "して赤い枠で囲む(2026-11-05 のレビュー)。各ブロックの最初には全体図の「次は」スライドを"
-    "置く:モデル(次の 4 枚)、ハーネス ↔ モデル(ツール呼び出し)、ループ、コンテキスト、"
-    "許可ゲート、スキル、MCP、ナレッジ。\n"
-    "コード:1 ターンは _run_agentic_turn(r4/src/r4/companion/agent.py)。"
-    "コンテキストは send()(agent.py)と _system_message が組み立てる。"
-    "ゲートは PermissionManager.decide(companion/permissions.py)。MCP のツールは "
-    "mcp_first_class.py。ナレッジは search_docs(companion/tools.py::_search_docs)が UMRS に問い合わせる。",
+    "5 min. Walk one turn through the shared harness diagram. The numbers are conceptual "
+    "responsibilities: assemble context, request a model response, distinguish an answer from a tool "
+    "proposal, apply policy, execute and return evidence. The same map recurs as a small locator on "
+    "the following slides, so implementation details never hide the overall information flow.",
+    "5 分。共通のハーネス図で 1 ターンをたどる。番号は概念的な責任を表す。コンテキストを組み立て、"
+    "モデルの応答を求め、回答とツールの提案を区別し、ポリシーを適用し、実行して根拠を戻す。"
+    "以降のスライドでも同じ図を小さく示し、実装の詳細で情報の流れを見失わないようにする。",
 )
 
 

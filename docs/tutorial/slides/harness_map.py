@@ -123,8 +123,8 @@ NODES = {
         ROW3,
         2.05,
         ROW_H,
-        ("Knowledge", "ナレッジ"),
-        ("search_docs tool (RAG)", "search_docs ツール(RAG)"),
+        ("Retrieval", "検索"),
+        ("document search tool (RAG)", "文書検索ツール(RAG)"),
     ),
     "mcp": Node(
         6.7,
@@ -132,7 +132,7 @@ NODES = {
         2.15,
         ROW_H,
         ("MCP tools", "MCP のツール"),
-        ("mcp.* — run on servers", "mcp.* — サーバで実行"),
+        ("calls forwarded to servers", "呼び出しをサーバへ転送"),
     ),
     "model": Node(
         9.6,
@@ -140,7 +140,7 @@ NODES = {
         2.5,
         ROW2 + ROW_H - ROW1,
         ("Model (LLM)", "モデル(LLM)"),
-        ("Ollama on your PC today — or a hosted API", "今日は PC 上の Ollama。外部の API も可"),
+        ("local model server or hosted API", "ローカルモデルまたは外部 API"),
         False,
     ),
     "umrs": Node(
@@ -148,8 +148,8 @@ NODES = {
         UMRS_Y,
         4.35,
         0.65,
-        ("UMRS", "UMRS"),
-        ("document search · MCP registry → servers", "文書検索・MCP の登録簿 → サーバ"),
+        ("External services", "外部サービス"),
+        ("document index · MCP servers", "文書の索引・MCP サーバ"),
         False,
     ),
 }
@@ -221,7 +221,7 @@ SHORT = {
     "knowledge": ("RAG", "RAG"),
     "mcp": ("MCP", "MCP"),
     "model": ("Model", "モデル"),
-    "umrs": ("UMRS", "UMRS"),
+    "umrs": ("Services", "サービス"),
 }
 FOCUS_CAPTION = {
     "model": ("the model", "モデル"),
@@ -319,7 +319,7 @@ def draw_full(slide, x, y, w, focus: str | None = None) -> int:
         s(hy + 0.08, "y"),
         s(hw - 0.5),
         Inches(0.3),
-        ("Harness — R4, running on your PC", "ハーネス — R4(自分の PC で動く)"),
+        ("Harness — your agent application", "ハーネス — エージェントのアプリケーション"),
         Style(13, OCEAN, True),
     )
     lit = FOCUS[focus][0] if focus else ()

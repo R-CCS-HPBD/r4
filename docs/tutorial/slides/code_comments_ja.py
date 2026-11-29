@@ -9,8 +9,12 @@ values carry full-width ``：（）`` themselves.
 
 COMMENTS = {
     # Opening (slide 7)
-    "# pre-work — already done at home": "# 事前準備：自宅で実施済み",
-    "# installs, pulls the model, registers": "# インストール・モデル取得・登録",
+    "# pre-work — Docker, bun and uv installed; already done at home": (
+        "# 事前準備：Docker・bun・uv を導入し、自宅で実施済み"
+    ),
+    "# 10 GB free + 2 GB model; public image, no registry login": (
+        "# 空き 10 GB＋モデル 2 GB。公開イメージのためレジストリログイン不要"
+    ),
     "# today — the 5-minute check, in a terminal (repository folder)": (
         "# 当日：ターミナル（リポジトリのフォルダ）で 5 分チェック"
     ),
@@ -19,15 +23,7 @@ COMMENTS = {
     "# then everything inside the console": "# あとはすべてコンソールの中で",
     "# pick: standalone": "# standalone を選ぶ",
     "# the local model": "# ローカルモデル",
-    # Part 1 harness (loop pseudocode, slide 16)
-    "# rules, past turns, your request": "# システムプロンプト・履歴・今回の依頼",
-    "# one call = one round": "# 呼び出し 1 回 = 1 ラウンド",
-    "# stop 3: a round limit": "# 終了 3:ラウンドの上限",
-    "# stop 1: a plain answer": "# 終了 1:普通の回答",
-    "# stop 2: the same failure again": "# 終了 2:同じ失敗の繰り返し",
-    "# one last answer, without tools": "# ツールなしで最後の回答",
-    "# the permission gate decides": "# 許可ゲートが判断する",
-    "# the model reads it next round": "# 次のラウンドでモデルが読む",
+    # Part 1 harness pseudocode carries no language-specific comments.
     # Part 1 labs
     "# inside the console": "# コンソールの中で",
     "# pick the chat model": "# チャットモデルを選ぶ",

@@ -1,7 +1,9 @@
 # R4 + UMRS tutorial — materials
 
-Dated 2026-10-27 (deck rows updated 2026-10-29; EN handbook and Part 2
-bundle revised 2026-11-23). Plan: the maintainers'
+Dated 2026-10-27 (deck rows updated 2026-11-29; EN handbook and Part 2
+bundle revised 2026-11-23; slide 7 minimal Docker installation revised 2026-11-29).
+Both GHCR image variants passed anonymous manifest and pull checks on 2026-11-29.
+Plan: the maintainers'
 internal tutorial plan, ../development/tutorial-plan-2026-10-08.md
 (2026-10-27 revision; not part of the public release). Status: **draft** — Opening, Part 1 (~2 h) and Part 2
 (~3 h) complete; Part 3 is an outline until the platform feature study.
@@ -11,7 +13,7 @@ Japanese earthquake, a 1-D model search); it replaced the typhoon thread on
 
 | Path | What |
 |---|---|
-| `slides/tutorial-r4-umrs.en.pptx`, `slides/tutorial-r4-umrs.ja.pptx` | The deck, 55 slides each (2026-11-05; 51 from 2026-11-01, 48 from 2026-10-29): Opening, Part 1 with the three deployment patterns (slide 10), the harness map (slide 11) and the "under the hood" block (slides 12–31, with a "Next" map at each block boundary), Part 2, Part 3 outline, one optional slide (when data leaves: external models and remote tool servers) and the 1.5 h lecture cut. Timing and talk track in the speaker notes |
+| `slides/tutorial-r4-umrs.en.pptx`, `slides/tutorial-r4-umrs.ja.pptx` | The deck, 55 slides each (concept block generalized and slide 7 installation updated 2026-11-29): Opening; Part 1 with three deployment patterns (slide 10), a general harness map (slide 11) and implementation-neutral "under the hood" essentials (slides 12–31) covering models, context, tool calls, loops, permission policy, skills/MCP and RAG. Slide 7 uses the public minimal Docker image and `llama3.2:3b`; its notes keep the 15 GB + model full-image alternative. R4-specific limits, environment variables, internal names and code paths stay out of that concept block and remain with the practical labs. Part 2, Part 3 outline, one optional external-services slide and the 1.5 h lecture cut follow. Timing and talk track are in the speaker notes |
 | `slides/build_tutorial_deck.py` + `deck_kit.py`, `slides_*.py`, `code_comments_ja.py`, `kii_story_data.py` | The deck's source (python-pptx); `kii_story_data.py` loads the Kii Channel picks (the real ISC event for slide 6, the synthetic fallback) and the arrival bins shared with the figure script `render_kii_map.py`. Rebuild: `.venv/bin/python docs/tutorial/slides/build_tutorial_deck.py` |
 | `slides/render_kii_map.py`, `slides/assets/kii-station-map.{en,ja}.png` | The station map on ETOPO1 relief (cartopy, kept out of the deck build). Station map: `uv run --script docs/tutorial/slides/render_kii_map.py --lang both`; the PNGs are committed in `slides/assets/` |
 | `background/` | The measured numbers behind the "under the hood" slides: `next_token_probe.py` (tokens, next-token probabilities on a local Qwen2.5 model) and `embedding_probe.py` (retrieval scores with the stack's embedder), with their JSON output |
@@ -19,7 +21,7 @@ Japanese earthquake, a 1-D model search); it replaced the typhoon thread on
 | `data/` | Knowledge pack for the RAG lab (an invented observatory, EN/JA), the `residual-report` skill, and the **answer key** (`data/README.md`) |
 | `workflows/seismic-wf/` | Part 2 fan-out workflow (`search_low`, `search_high` → `rank`), version `1.0.0`, with `run_local.py` (local dry run; writes no bytecode into the bundle). `workflows/test_seismic_wf_material.py` checks the SemVer version (bundle and Lab 2.1 block) and the dry run |
 | `workflows/make_fault_set.py`, `workflows/legacy/plot_travel_times.py` | Failure-clinic bundles (generated, not committed) and the "existing code" of Lab 2.4 |
-| `en/`, `ja/` | Handbook: `00-prework` (attendee announcement), `01-part1-labs`, `02-part2-labs`, `03-facilitator-guide`, `04-background-model-agent-harness` |
+| `en/`, `ja/` | Handbook: `00-prework` (attendee announcement), `01-part1-labs`, `02-part2-labs`, `03-facilitator-guide`, `04-background-model-agent-harness`. The last is the optional product-specific deep reference; the main concept slides deliberately stay implementation-neutral |
 
 **JA mirror:** `ja/` carries every 2026-11-23 correction of `en/00`–`en/04`
 (checked 2026-11-23: the same marker strings in both, code blocks equal apart

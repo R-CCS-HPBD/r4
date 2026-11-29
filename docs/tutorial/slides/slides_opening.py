@@ -1095,7 +1095,9 @@ def story_slide(deck: Deck) -> None:
 
 _ENV_TAIL = (
     "cd r4\n"
-    "./r4-local up       # installs, pulls the model, registers\n"
+    "STANDALONE_ENGINE=docker STANDALONE_MINIMAL=1 \\\n"
+    "  ./r4-local up --model llama3.2:3b\n"
+    "# 10 GB free + 2 GB model; public image, no registry login\n"
     "\n"
     "# today — the 5-minute check, in a terminal (repository folder)\n"
     "./r4-local doctor\n"
@@ -1107,12 +1109,12 @@ _ENV_TAIL = (
     "/models           # the local model\n"
 )
 ENV_CHECK = (
-    "# pre-work — already done at home\n"
+    "# pre-work — Docker, bun and uv installed; already done at home\n"
     "git clone --recurse-submodules https://github.com/R-CCS-HPBD/r4.git\n"
     + _ENV_TAIL
     + "Say hello in one sentence.\n"
     "/rag docs         # the knowledge store answers",
-    "# pre-work — already done at home\n"
+    "# pre-work — Docker, bun and uv installed; already done at home\n"
     "git clone --recurse-submodules https://github.com/R-CCS-HPBD/r4.git\n"
     + _ENV_TAIL
     + "1 文で挨拶して。\n"
@@ -1125,9 +1127,8 @@ _CHECKS = [
     ("The model answers", "モデルが応答する"),
     ("The knowledge store answers", "ナレッジストアが応答する"),
     (
-        "No login, no /connect — the pre-work register already bound the local stack",
-        "ログインも /connect も不要。事前準備の登録(./r4-local up がアクセストークンを発行)"
-        "で接続済み",
+        "Public image; local source registered — no logins",
+        "公開イメージを使用。接続先は登録済みでログイン不要",
     ),
 ]
 
@@ -1170,13 +1171,21 @@ def env_check_slide(deck: Deck) -> None:
     notes(
         slide,
         (
-            "5 min. Real installs happen in the pre-work (handbook 00). ./r4-local up registers "
+            "5 min. Real installs happen in the pre-work (handbook 00). Docker pulls the public "
+            "minimal image without a registry login; reserve 10 GB to run plus 2 GB for "
+            "llama3.2:3b. The full ./r4-local up default stays 15 GB plus model space. Minimal "
+            "keeps Markdown RAG, e5, pypdf, python-pptx and knowledge extraction, but omits "
+            "Docling, GLiNER and docmodels. ./r4-local up registers "
             "the stack as the r4 source 'standalone' with a 30-day token (./r4-local register "
             "issues a fresh one) but leaves your active source unchanged (r4-local, its header comment), so "
             "/source comes before /health: /health reports on the active source. ./r4-local "
             "doctor runs the health probes (status only lists the containers). Staff walk the "
             "room; anyone still red pairs with a neighbour for Part 1.",
-            "5 分。インストール本体は事前準備(ハンドブック 00)で実施済み。./r4-local up は"
+            "5 分。インストール本体は事前準備(ハンドブック 00)で実施済み。Docker が公開 "
+            "minimal イメージをレジストリログインなしで取得する。実行用に 10 GB、"
+            "llama3.2:3b 用に 2 GB の空きを確保する。full の ./r4-local up の既定は 15 GB＋"
+            "モデル容量のまま。minimal でも Markdown RAG・e5・pypdf・python-pptx・知識抽出を"
+            "使えるが、Docling・GLiNER・docmodels は省略する。./r4-local up は"
             "スタックを r4 の接続先 'standalone' として登録し、30 日間有効のトークンを発行する"
             "(./r4-local register で再発行できる)。ただし現在使っている接続先は切り替えない"
             "(r4-local の冒頭のコメント)。/health は現在の接続先を調べるので、先に /source で選ぶ。"

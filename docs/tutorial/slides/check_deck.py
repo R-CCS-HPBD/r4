@@ -14,6 +14,9 @@
    file that defines that symbol (skipped where the file is not checked out,
    e.g. umrs without its submodule).
 5. Slide count of both built decks (skipped with --no-pptx).
+6. Concept slides 9–31 carry general implementations only: no R4/UMRS
+   references outside the shared footer, with the essential topics retained
+   (also skipped with --no-pptx).
 
 Exit status 1 when any check fails.
 """
@@ -89,6 +92,20 @@ def check_comments() -> list[str]:
     return [f"comment without JA entry: {c!r}" for c in missing] + [
         f"COMMENTS key never used: {c!r}" for c in unused
     ]
+
+
+def check_minimal_install() -> list[str]:
+    """Slide 7 carries the verified Docker/minimal tutorial installation."""
+    import slides_opening
+
+    body = slides_opening.ENV_CHECK[0]
+    required = (
+        "STANDALONE_ENGINE=docker",
+        "STANDALONE_MINIMAL=1",
+        "./r4-local up --model llama3.2:3b",
+        "# 10 GB free + 2 GB model; public image, no registry login",
+    )
+    return [f"minimal installation missing: {text!r}" for text in required if text not in body]
 
 
 def check_punct() -> list[str]:
@@ -213,15 +230,70 @@ def check_slides(expect: int) -> list[str]:
     return errors
 
 
+def _slide_text(slide, slide_height: int) -> str:
+    """Concept-slide content and notes, excluding the shared deck footer."""
+    from pptx.util import Inches
+
+    chunks = []
+    for shape in slide.shapes:
+        if shape.top >= slide_height - Inches(0.6):
+            continue
+        if getattr(shape, "has_text_frame", False):
+            chunks.append(shape.text)
+        if getattr(shape, "has_table", False):
+            chunks.extend(cell.text for row in shape.table.rows for cell in row.cells)
+    chunks.append(slide.notes_slide.notes_text_frame.text)
+    return "\n".join(chunks)
+
+
+def _specific_markers(text: str) -> list[str]:
+    return [marker for marker in ("R4", "r4/", "UMRS") if marker in text]
+
+
+def _missing_essentials(text: str) -> list[str]:
+    essentials = ("token", "context", "tool", "loop", "permission", "skill", "mcp", "rag")
+    return [word for word in essentials if word not in text]
+
+
+def check_general_concepts() -> list[str]:
+    """Slides 9–31 teach transferable concepts, not R4/UMRS implementation."""
+    from pptx import Presentation
+
+    errors = []
+    english = []
+    for code in ("en", "ja"):
+        path = HERE / f"tutorial-r4-umrs.{code}.pptx"
+        prs = Presentation(str(path))
+        for number, slide in enumerate(prs.slides, start=1):
+            if not 9 <= number <= 31:
+                continue
+            text = _slide_text(slide, prs.slide_height)
+            specific = _specific_markers(text)
+            if specific:
+                errors.append(f"{path.name} slide {number}: implementation-specific {specific}")
+            if code == "en":
+                english.append(text.lower())
+    missing = _missing_essentials("\n".join(english))
+    if missing:
+        errors.append(f"English concept block is missing essentials: {missing}")
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Tutorial deck integration checks")
     parser.add_argument("--slides", type=int, default=55)
     parser.add_argument("--no-pptx", action="store_true")
     args = parser.parse_args()
     sys.path.insert(0, str(HERE))
-    checks = [check_comments, check_punct, check_isochrons, check_code_anchors]
+    checks = [
+        check_comments,
+        check_minimal_install,
+        check_punct,
+        check_isochrons,
+        check_code_anchors,
+    ]
     if not args.no_pptx:
-        checks.append(lambda: check_slides(args.slides))
+        checks.extend((lambda: check_slides(args.slides), check_general_concepts))
     errors = [err for check in checks for err in check()]
     for err in errors:
         print("FAIL", err)

@@ -1,12 +1,14 @@
 """Build the R4 + UMRS tutorial deck, English and Japanese (55 slides each).
 
-Plan: the maintainers' internal tutorial plan (2026-10-26 revision).
+Plan: the maintainers' internal tutorial plan (2026-11-29 revision).
 Covers the Opening, Part 1 (short, ~2 h) and Part 2 (middle, ~3 h) in
 full, Part 3 as the deferred outline, and the optional commercial-services
 + MCP set as an appendix. Timing and talk track are in the speaker notes.
 
-Every command on a slide was checked against the code on 2026-10-26; the
-handbook pages (docs/tutorial/{en,ja}/) carry the full copy-paste steps.
+Part 1 teaches implementation-neutral model, context, agent-loop, tool,
+safety, skill/MCP and RAG concepts. Product-specific commands stay in the
+opening and labs; the handbook pages (docs/tutorial/{en,ja}/) carry the
+full copy-paste steps.
 
 Maps: uv run --script docs/tutorial/slides/render_kii_map.py --lang both
 (needs network once; caches ETOPO1 + Natural Earth under
@@ -45,7 +47,7 @@ FOOTER = (
 )
 TITLE = {"en": "R4 + UMRS tutorial", "ja": "R4 + UMRS チュートリアル"}
 # Fixed, so a rebuild with unchanged slides gives the same metadata.
-DECK_DATE = datetime(2026, 11, 7)
+DECK_DATE = datetime(2026, 11, 29)
 
 
 def set_core_properties(prs, code: str) -> None:
