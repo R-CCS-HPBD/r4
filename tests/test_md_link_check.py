@@ -191,3 +191,33 @@ def test_export_overlay_links_resolve_from_the_repository_root():
         mlc.resolve("scripts/public_export/README.md", "SECURITY.md")
         == "scripts/public_export/SECURITY.md"
     )
+
+
+def test_localized_manual_links_resolve_from_their_canonical_sources(tmp_path):
+    routes = """\
+ROUTES = [
+    ('concepts/architecture.html', 'ARCHITECTURE.md', 'concepts', '', None),
+    ('developers/adrs.html', 'docs/adr/README.md', 'developers', '', None),
+]
+"""
+    repo = _repo(
+        tmp_path,
+        {
+            "website/manual_routes.py": routes,
+            "ARCHITECTURE.md": "# Design\n\n[map](docs/R4-UMRS-DESIGN.md)\n",
+            "docs/R4-UMRS-DESIGN.md": "# Design\n",
+            "docs/adr/README.md": "# Index\n\n## Detail\n",
+            "docs/adr/001-one.md": "# One\n## Detail\n",
+            "website/locales/ja/chapters/concepts/architecture.md": (
+                "[設計](docs/R4-UMRS-DESIGN.md)\n[同ページ](#design)\n"
+            ),
+            "website/locales/ja/chapters/developers/adrs/001.md": (
+                "[一](001-one.md#detail)\n[詳細](#detail)\n"
+            ),
+        },
+    )
+    for translated in (
+        "website/locales/ja/chapters/concepts/architecture.md",
+        "website/locales/ja/chapters/developers/adrs/001.md",
+    ):
+        assert mlc.check_file(repo, translated) == []

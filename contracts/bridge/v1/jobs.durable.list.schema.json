@@ -1,0 +1,305 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/bridge/v1/jobs.durable.list.schema.json",
+  "title": "jobs.durable.list",
+  "description": "jobs.durable.list: one raw UMRS durable-job owner-list page.",
+  "x-bridge-protocol": 1,
+  "$ref": "#/$defs/DurableJobListResult",
+  "$defs": {
+    "DurableJobAttemptRecord": {
+      "type": "object",
+      "description": "One raw UMRS ``AttemptResponse`` row, when an owner row includes it.",
+      "properties": {
+        "attempt_id": {
+          "type": "string"
+        },
+        "job_id": {
+          "type": "string"
+        },
+        "attempt_no": {
+          "type": "integer"
+        },
+        "backend": {
+          "type": "string"
+        },
+        "backend_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exit_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "log_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metrics": {
+          "type": "object"
+        },
+        "created_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attempt_id",
+        "job_id",
+        "attempt_no",
+        "backend",
+        "backend_ref",
+        "status",
+        "started_at",
+        "ended_at",
+        "exit_reason",
+        "log_uri",
+        "status_detail",
+        "metrics",
+        "created_at"
+      ],
+      "additionalProperties": true
+    },
+    "DurableJobListResult": {
+      "type": "object",
+      "description": "jobs.durable.list: one raw UMRS durable-job owner-list page.",
+      "properties": {
+        "jobs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DurableJobListRow"
+          }
+        },
+        "total": {
+          "type": "integer"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "jobs",
+        "total",
+        "limit",
+        "offset",
+        "next_cursor"
+      ],
+      "additionalProperties": true
+    },
+    "DurableJobListRow": {
+      "type": "object",
+      "description": "One raw UMRS ``JobResponse`` durable-job owner-list row.",
+      "properties": {
+        "job_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        },
+        "job_type": {
+          "type": "string"
+        },
+        "spec": {
+          "type": "object"
+        },
+        "status": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "desired_max_attempts": {
+          "type": "integer"
+        },
+        "restart_policy": {
+          "type": "string"
+        },
+        "ttl_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "remaining_alive_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fan_out_child_job_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "venue": {
+          "type": "string"
+        },
+        "next_run_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "active_attempt_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commit_attempt_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "last_state_change_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attempts": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DurableJobAttemptRecord"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "execution_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "job_id",
+        "project_id",
+        "user_id",
+        "job_type",
+        "spec",
+        "status",
+        "priority",
+        "desired_max_attempts",
+        "restart_policy",
+        "ttl_seconds",
+        "remaining_alive_seconds",
+        "fan_out_child_job_ids",
+        "venue",
+        "next_run_at",
+        "active_attempt_id",
+        "commit_attempt_id",
+        "created_at",
+        "updated_at",
+        "last_state_change_at"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

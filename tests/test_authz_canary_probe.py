@@ -55,6 +55,17 @@ class TestFileValidation:
         findings = validate_canary_data({"probes": [_probe(expect_denied=False)]})
         assert any(f.code == "probe-expect" for f in findings)
 
+    def test_issue826_and_827_probes_target_live_gateway_families(self) -> None:
+        data, errors = load_canaries(DEFAULT_CANARIES)
+        assert errors == []
+        assert data is not None
+        paths = {probe["id"]: probe["path"] for probe in data["probes"]}
+        assert {
+            "hpc-accounts": "/gw/sites/me/hpc",
+            "scope-tokens": "/gw/scopes",
+            "infer-workstation-leases": "/gw/infer/leases",
+        }.items() <= paths.items()
+
 
 class TestVerdictLogic:
     def test_deny_statuses_pass(self) -> None:

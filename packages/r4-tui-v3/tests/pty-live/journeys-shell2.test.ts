@@ -372,7 +372,7 @@ d("shell2 journeys (fixture bridge)", () => {
 
 /** The approval golden's sizes: the two mockup sizes and the wide tier. */
 const DOCK_SIZES: ReadonlyArray<[number, number]> = [...SIZES, [160, 48]];
-const CARD_KEYS = "1-3 or ↑↓ enter";
+const CARD_KEYS = "1-3 or ↑↓ enter · Pg↑↓ card";
 const TAB = "\t";
 
 const wireDir = RUN ? mkdtempSync(join(tmpdir(), "shell2-dock-wire-")) : "";
@@ -385,22 +385,84 @@ interface Recorded {
   tui: TuiProcess;
   /** The approval and ask_user answers the console sent, in order. */
   answers: () => Record<string, unknown>[];
+  /** Requests of one RPC method, in order, with their params. */
+  requests: (method: string) => Record<string, unknown>[];
+  /** Replies to requests of one RPC method, in order. */
+  replies: (method: string) => Record<string, unknown>[];
+  /** Legacy events of one type, as their `{event}` body. */
+  events: (type: string) => Record<string, unknown>[];
 }
 
 /** shell2 on the fixture bridge, which records every wire line to a file. */
-async function spawnRecorded(): Promise<Recorded> {
+async function spawnRecorded(cols = 80, rows = 24, env: Record<string, string> = {}): Promise<Recorded> {
   wireSeq += 1;
   const file = join(wireDir, `wire-${wireSeq}.jsonl`);
-  const tui = await spawnTui({ fixture: true, cols: 80, rows: 24, extraEnv: { R4_TUI_SHELL: "next", R4_PTY_FIXTURE_RECORD: file } });
-  return { tui, answers: () => answersIn(file) };
+  const tui = await spawnTui({ fixture: true, cols, rows, extraEnv: { R4_TUI_SHELL: "next", ...env, R4_PTY_FIXTURE_RECORD: file } });
+  return {
+    tui,
+    answers: () => answersIn(file),
+    requests: (method) => requestsIn(file, method),
+    replies: (method) => repliesIn(file, method),
+    events: (type) => eventsIn(file, type),
+  };
+}
+
+function wireIn(file: string): Array<{ dir: string; line: Record<string, unknown> }> {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter((raw) => raw.trim() !== "")
+    .map((raw) => JSON.parse(raw) as { dir: string; line: Record<string, unknown> });
 }
 
 function answersIn(file: string): Record<string, unknown>[] {
-  if (!existsSync(file)) return [];
-  const lines = readFileSync(file, "utf8").split("\n").filter((raw) => raw.trim() !== "");
-  const entries = lines.map((raw) => JSON.parse(raw) as { dir: string; line: Record<string, unknown> });
-  const sent = entries.filter((entry) => entry.dir === "in").map((entry) => entry.line);
+  const sent = wireIn(file).filter((entry) => entry.dir === "in").map((entry) => entry.line);
   return sent.filter((line) => "approval_response" in line || "ask_user_response" in line);
+}
+
+function requestsIn(file: string, method: string): Record<string, unknown>[] {
+  return wireIn(file).filter((entry) => entry.dir === "in" && entry.line.method === method).map((entry) => entry.line);
+}
+
+function repliesIn(file: string, method: string): Record<string, unknown>[] {
+  const ids = new Set(requestsIn(file, method).map((line) => line.id));
+  return wireIn(file).filter((entry) => entry.dir === "out" && ids.has(entry.line.id)).map((entry) => entry.line);
+}
+
+function eventsIn(file: string, type: string): Record<string, unknown>[] {
+  return wireIn(file)
+    .filter((entry) => entry.dir === "out" && (entry.line.event as Record<string, unknown> | undefined)?.type === type)
+    .map((entry) => entry.line.event as Record<string, unknown>);
+}
+
+/** Poll a condition that should become false, so an old frame cannot pass. */
+async function expectGone(tui: TuiProcess, text: string, timeoutMs = 5_000): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  let frame = tui.screen.dump();
+  while (frame.includes(text) && Date.now() <= deadline) {
+    await tui.pump(100);
+    frame = tui.screen.dump();
+  }
+  expect(frame).not.toContain(text);
+  return frame;
+}
+
+const SHIFT_TAB = "\x1b[Z";
+
+async function cycleMode(tui: TuiProcess, expected: string): Promise<string> {
+  tui.send(SHIFT_TAB);
+  return expectScreen(tui, expected);
+}
+
+/** A failed owner may be reloaded only as the explicitly fresh listed session. */
+async function openFreshOwnerPlan(tui: TuiProcess): Promise<void> {
+  tui.send(CTRL_K);
+  await expectScreen(tui, "esc close");
+  tui.send("session 1");
+  await expectScreen(tui, "RECENT (1)");
+  tui.send(KEYS.enter);
+  await expectScreen(tui, "fx plan owner B");
+  await expectScreen(tui, "Plan awaiting confirmation");
 }
 
 /** `fx approve`: the turn asks before its shell command; the card has the keys. */
@@ -410,6 +472,198 @@ async function approvalCard(tui: TuiProcess): Promise<string> {
   await expectScreen(tui, "echo fixture-approval-probe");
   return expectScreen(tui, CARD_KEYS);
 }
+
+d("shell2 mode and native plan journeys (fixture bridge)", () => {
+  it(
+    "Shift+Tab cycles through owner replies; autopilot notice outlives a toast without hiding the mode",
+    async () => {
+      const { tui, requests } = await spawnRecorded(120, 40);
+      try {
+        await idle(tui);
+        await cycleMode(tui, "· plan ·");
+        tui.send(SHIFT_TAB);
+        const notice = "autopilot: tools run without asking · deleting your files still asks · shift+tab changes mode";
+        await expectScreen(tui, notice);
+        await expectScreen(tui, " · autopilot");
+        await tui.pump(2_500);
+        expect(tui.screen.dump()).toContain(notice);
+        tui.send(KEYS.backspace);
+        const cleared = await expectGone(tui, notice);
+        expect(cleared).toContain("autopilot");
+        await cycleMode(tui, "· chat ·");
+        expect(requests("set_interaction_mode").map((line) => (line.params as Record<string, unknown>).mode)).toEqual([
+          "plan",
+          "autopilot",
+          "chat",
+        ]);
+        expect(requests("send_message")).toEqual([]);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "tmux and enhanced terminal backtab encodings each request plan exactly once",
+    async () => {
+      const cases = [
+        ["tmux TERM/environment", { TERM: "screen-256color", TERM_PROGRAM: "tmux", TMUX: "fixture-not-a-server,1,0" }, "\x1b[Z"],
+        ["xterm modified backtab", { TERM: "xterm-256color" }, "\x1b[1;2Z"],
+        ["xterm modifyOtherKeys", { TERM: "xterm-256color" }, "\x1b[27;2;9~"],
+        ["kitty CSI-u", { TERM: "xterm-256color" }, "\x1b[9;2u"],
+      ] as const;
+      for (const [label, env, bytes] of cases) {
+        const { tui, requests } = await spawnRecorded(80, 24, env);
+        try {
+          await idle(tui);
+          tui.send(bytes);
+          await expectScreen(tui, "· plan ·");
+          expect(requests("set_interaction_mode").map((line) => (line.params as Record<string, unknown>).mode), label).toEqual(["plan"]);
+          expect(requests("send_message"), label).toEqual([]);
+        } finally {
+          await tui.kill();
+        }
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "native plan revises once, executes once in chat, and never sends a duplicate decision",
+    async () => {
+      const { tui, requests, replies } = await spawnRecorded(120, 40);
+      try {
+        await idle(tui);
+        await cycleMode(tui, "· plan ·");
+        await send(tui, "fx plan");
+        await expectScreen(tui, "Plan awaiting confirmation");
+        await expectScreen(tui, "keep planning — revise with the next message");
+        tui.send("3");
+        await expectGone(tui, "Plan awaiting confirmation");
+        expect(requests("confirm_plan").map((line) => (line.params as Record<string, unknown>).action)).toEqual(["keep_planning"]);
+
+        await send(tui, "fx plan two");
+        await expectScreen(tui, "Plan awaiting confirmation");
+        await expectScreen(tui, "fx plan two");
+        tui.send("2");
+        tui.send("2");
+        await expectScreen(tui, "Executing the fixture plan (execute_ask): step 1 done, step 2 done.");
+        await expectGone(tui, "Plan awaiting confirmation");
+        expect(requests("confirm_plan").map((line) => (line.params as Record<string, unknown>).action)).toEqual([
+          "keep_planning",
+          "execute_ask",
+        ]);
+        expect(replies("confirm_plan").map((line) => line.ok)).toEqual([true, true]);
+        expect(requests("send_message").map((line) => (line.params as Record<string, unknown>).text)).toEqual(["fx plan", "fx plan two"]);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "execute_auto answers once and releases a queued follow-up only after execution settles",
+    async () => {
+      const { tui, requests, replies } = await spawnRecorded(120, 40);
+      try {
+        await idle(tui);
+        await cycleMode(tui, "· plan ·");
+        await send(tui, "fx plan hold");
+        await expectScreen(tui, "Plan awaiting confirmation");
+        tui.send(KEYS.enter);
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "1 running");
+        await send(tui, "after accepted plan");
+        await expectScreen(tui, "(queued");
+        expect(requests("send_message").map((line) => (line.params as Record<string, unknown>).text)).toEqual(["fx plan hold"]);
+        expect(requests("confirm_plan")).toHaveLength(1);
+
+        await expectScreen(tui, "FIXTURE-REPLY (prior turns: 2)");
+        const done = await expectGone(tui, "(queued");
+        expect(done).toContain("autopilot");
+        expect(requests("confirm_plan").map((line) => (line.params as Record<string, unknown>).action)).toEqual(["execute_auto"]);
+        expect(replies("confirm_plan").map((line) => line.ok)).toEqual([true]);
+        expect(requests("send_message").map((line) => (line.params as Record<string, unknown>).text)).toEqual([
+          "fx plan hold",
+          "after accepted plan",
+        ]);
+        expect(done).not.toContain("Plan awaiting confirmation");
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "before_turn conflict answers once, runs nothing, and cannot revive A before a fresh owner snapshot",
+    async () => {
+      const { tui, requests, replies, events } = await spawnRecorded(120, 40, LISTED);
+      try {
+        await idle(tui);
+        await cycleMode(tui, "· plan ·");
+        await send(tui, "fx plan fail before");
+        await expectScreen(tui, "Plan awaiting confirmation");
+        tui.send(KEYS.down);
+        tui.send(KEYS.enter);
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "a newer session revision exists");
+        await expectGone(tui, "Plan awaiting confirmation");
+        expect(requests("confirm_plan").map((line) => (line.params as Record<string, unknown>).action)).toEqual(["execute_ask"]);
+        expect(replies("confirm_plan").map((line) => line.ok)).toEqual([false]);
+        const error = replies("confirm_plan")[0]?.error as Record<string, unknown>;
+        expect((error.data as Record<string, unknown>).stage).toBe("before_turn");
+        expect(events("turn_opened")).toHaveLength(1);
+        expect(events("tool_call")).toEqual([]);
+        await tui.pump(250);
+        expect(requests("send_message")).toHaveLength(1);
+
+        await openFreshOwnerPlan(tui);
+        expect(requests("confirm_plan")).toHaveLength(1);
+        expect(requests("load_session").map((line) => (line.params as Record<string, unknown>).session_id)).toEqual(["fxsess01-0000-0000-0000-000000000000"]);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+
+  it(
+    "after_turn conflict preserves tool evidence and never retries before fresh owner B",
+    async () => {
+      const { tui, requests, replies, events } = await spawnRecorded(120, 40, LISTED);
+      try {
+        await idle(tui);
+        await cycleMode(tui, "· plan ·");
+        await send(tui, "fx plan fail after");
+        await expectScreen(tui, "Plan awaiting confirmation");
+        tui.send(KEYS.enter);
+        tui.send(KEYS.enter);
+        await expectScreen(tui, "PLAN-AFTER-TOOL-RAN");
+        await expectScreen(tui, "another owner saved a newer session; do not send it again");
+        await expectGone(tui, "Plan awaiting confirmation");
+        expect(requests("confirm_plan").map((line) => (line.params as Record<string, unknown>).action)).toEqual(["execute_auto"]);
+        expect(replies("confirm_plan").map((line) => line.ok)).toEqual([false]);
+        const error = replies("confirm_plan")[0]?.error as Record<string, unknown>;
+        expect((error.data as Record<string, unknown>).stage).toBe("after_turn");
+        expect(events("turn_opened")).toHaveLength(2);
+        expect(events("tool_call").map((line) => (line.data as Record<string, unknown>).tool_call_id)).toEqual(["call_plan_after"]);
+        expect(events("tool_result").map((line) => line.message)).toEqual(["PLAN-AFTER-TOOL-RAN"]);
+        await tui.pump(250);
+        expect(requests("confirm_plan")).toHaveLength(1);
+
+        await openFreshOwnerPlan(tui);
+        expect(requests("confirm_plan")).toHaveLength(1);
+        expect(requests("load_session").map((line) => (line.params as Record<string, unknown>).session_id)).toEqual(["fxsess01-0000-0000-0000-000000000000"]);
+      } finally {
+        await tui.kill();
+      }
+    },
+    JOURNEY_MS,
+  );
+});
 
 d("shell2 dock golden screens (fixture bridge)", () => {
   for (const [cols, rows] of DOCK_SIZES) {
@@ -564,6 +818,8 @@ d("shell2 Tasks golden screens (fixture bridge, background work)", () => {
           const lines = rowsOf(await tasksShown(tui, cols));
           expect(lines).toHaveLength(rows);
           expect(lines[0]).toMatch(/^ fixture session/);
+          expect(lines[0]).not.toMatch(/\bidle$/u);
+          expect(lines[0]).toMatch(/[1-9]\d* running/u);
           const side = cols < 120 ? lines[rows - 2] : lines[1]?.charAt(borderColumn(cols));
           expect(side).toBe(cols < 120 ? " › type to filter" : "│");
           checkGolden(`tasks.${cols}x${rows}`, lines.join("\n"));
@@ -676,6 +932,12 @@ d("shell2 dock and Tasks journeys (fixture bridge)", () => {
 
 /** Lane UX-S6a: the pages read canned rows (fixture-bridge/pages.ts). */
 const PAGES_ENV = { R4_PTY_FIXTURE_PAGES: "1" };
+const ACCESSIBILITY_INVOCATIONS = [
+  "r4 console --plain",
+  "NO_COLOR=1 r4 console --shell next",
+  "r4 console --shell next --reduced-motion",
+  "/theme high-contrast",
+] as const;
 
 /** Type a page verb; the page answers in place of the Thread. */
 async function openPage(tui: TuiProcess, verb: string, shown: string): Promise<string> {
@@ -693,7 +955,7 @@ async function closePage(tui: TuiProcess): Promise<void> {
 d("shell2 pages (fixture bridge, lane UX-S6a)", () => {
   for (const [cols, rows] of SIZES) {
     it(
-      `/settings at ${cols}x${rows}: Enter on Mode names its command, Esc gives the composer back`,
+      `/settings at ${cols}x${rows}: every accessibility invocation is visible; Enter on Mode names its command`,
       async () => {
         const tui = await spawnShell2(cols, rows, PAGES_ENV);
         try {
@@ -703,7 +965,9 @@ d("shell2 pages (fixture bridge, lane UX-S6a)", () => {
           expect(lines).toHaveLength(rows);
           expect(lines[0]).toMatch(/› Settings$/u);
           expect(frame).toMatch(/Model\s+fixture-model/u);
+          for (const invocation of ACCESSIBILITY_INVOCATIONS) expect(frame).toContain(invocation);
           expect(frame).toContain("THIS SESSION (6)");
+          expect(frame).toContain("ACCESSIBILITY (4)");
           // The composer row stays, unfocused; the footer names the page's keys.
           expect(lines[rows - 1]).toBe(" enter choose · f5 refresh · esc back");
           checkGolden(`pages-settings.${cols}x${rows}`, frame);
@@ -799,7 +1063,13 @@ async function spawnPlain(env: Record<string, string> = {}): Promise<Recorded> {
   const file = join(wireDir, `wire-${wireSeq}.jsonl`);
   const extraEnv = { R4_TUI_SHELL: "next", R4_TUI_PLAIN: "1", R4_PTY_FIXTURE_RECORD: file, ...env };
   const tui = await spawnTui({ fixture: true, cols: 80, rows: 24, extraEnv });
-  return { tui, answers: () => answersIn(file) };
+  return {
+    tui,
+    answers: () => answersIn(file),
+    requests: (method) => requestsIn(file, method),
+    replies: (method) => repliesIn(file, method),
+    events: (type) => eventsIn(file, type),
+  };
 }
 
 /** Plain mode draws no chrome (header, composer, footer) and never spins. */
@@ -842,9 +1112,28 @@ d("plain mode (fixture bridge, lane UX-S7)", () => {
       const { tui } = await spawnPlain({ NO_COLOR: "1" });
       try {
         tui.send(`fx stream${KEYS.enter}`);
-        const done = await expectScreen(tui, "list_dir data", 30_000);
-        expect(done).toMatch(/^ {3}\+ list_dir data/mu);
-        expect(done).toMatch(/^ {3}└ \+ /mu);
+        const settled = await expectScreen(tui, "+ list_dir data", 30_000);
+        expect(settled).toMatch(/^ {3}\+ list_dir data/mu);
+        expect(settled).not.toContain("STREAM-TURN-DONE");
+        const done = await expectScreen(tui, "STREAM-TURN-DONE", 30_000);
+        const milestones = [
+          "› fx stream",
+          "· context: 3 passages",
+          "∴ thought ",
+          "I will look at the data files first.",
+          "+ list_dir data",
+          "+ file_read data/picks.csv",
+          "STREAM-TURN-DONE",
+        ];
+        let from = 0;
+        for (const milestone of milestones) {
+          const at = done.indexOf(milestone, from);
+          expect(at).toBeGreaterThanOrEqual(from);
+          from = at + milestone.length;
+          expect(done.indexOf(milestone, from)).toBe(-1);
+        }
+        expect(done).toMatch(/^ {3}└ \+ \d+(?:\.\d+)?s · 2 tools · /mu);
+        expect(done.match(/^ {3}└ \+ /gmu)).toHaveLength(1);
         expect(done).not.toContain("✓");
         tui.send(`/help${KEYS.enter}`);
         await expectScreen(tui, "· commands are not in plain mode: /quit, /stop, /reject");

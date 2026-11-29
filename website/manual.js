@@ -8,7 +8,11 @@
   let searchIndex = null;
   let searchRevision = 0;
   const t = (key, fallback) => window.R4I18N ? window.R4I18N.t(key) : fallback;
-  const sectionName = (title) => window.R4I18N ? window.R4I18N.section(title, title) : title;
+  const language = () => window.R4I18N ? window.R4I18N.current() : "en";
+  const sectionName = (page) => language() === "ja" ? page.sectionJa : page.section;
+  const pageTitle = (page) => language() === "ja" ? page.titleJa : page.title;
+  const pagePreview = (page) => language() === "ja" ? page.previewJa : page.preview;
+  const pageSearchText = (page) => `${page.search || ""} ${page.searchJa || ""}`.toLowerCase();
 
   function joinRoot(path) {
     return root === "." ? `./${path}` : `${root}/${path}`;
@@ -37,9 +41,11 @@
       const link = document.createElement("a");
       link.href = joinRoot(page.url);
       const title = document.createElement("strong");
-      title.textContent = page.title;
+      title.textContent = pageTitle(page);
+      title.lang = language();
       const meta = document.createElement("span");
-      meta.textContent = `${sectionName(page.section)} · ${page.preview}`;
+      meta.textContent = `${sectionName(page)} · ${pagePreview(page)}`;
+      meta.lang = language();
       link.append(title, meta);
       results.appendChild(link);
     });
@@ -57,7 +63,7 @@
         const pages = await loadIndex();
         if (revision !== searchRevision || query !== searchInput.value.trim().toLowerCase()) return;
         const terms = query.split(/\s+/);
-        const matches = pages.filter((page) => terms.every((term) => page.search.includes(term)));
+        const matches = pages.filter((page) => terms.every((term) => pageSearchText(page).includes(term)));
         showMatches(matches, query);
       } catch (error) {
         if (revision !== searchRevision || query !== searchInput.value.trim().toLowerCase()) return;

@@ -15,6 +15,15 @@ import type { DockEffect } from "../dock/types";
 
 export type PlainTurnStatus = "running" | "done" | "failed" | "stopped";
 
+/** One independently printable part of a turn. Ids, not row contents, tell
+ * later frames that the part is already in the append-only transcript. */
+export interface PlainTurnPart {
+  id: string;
+  lines: string[];
+  /** Safe to print before the Turn ends. Running and waiting blocks are not. */
+  settled: boolean;
+}
+
 /** One turn of the session's Thread as plain text. */
 export interface PlainTurn {
   id: string;
@@ -24,6 +33,9 @@ export interface PlainTurn {
   lines: string[];
   /** How many of the first `lines` are the user's message. */
   userCount: number;
+  /** Unfolded blocks and the footer. Optional for callers that only provide
+   * whole turns; the transcript supplies these for incremental printing. */
+  parts?: readonly PlainTurnPart[];
 }
 
 /** One open Ask, already written out as lines (`askLines`). */
@@ -40,6 +52,12 @@ export interface PlainFrame {
   asks: readonly PlainAsk[];
 }
 
+/** The stable identity of one printed turn part. */
+export interface PlainPartRef {
+  turn: string;
+  id: string;
+}
+
 /** What has been printed already. Plain data: ids, never rows. */
 export interface PrinterState {
   /** Turns whose user lines are out. */
@@ -48,12 +66,15 @@ export interface PrinterState {
   turns: readonly string[];
   /** Asks whose card is out. */
   asks: readonly string[];
+  /** Settled blocks already out. Absent until an incremental turn is seen,
+   * preserving the original state shape for whole-turn-only callers. */
+  printedParts?: readonly PlainPartRef[];
   /** True once any line was printed. */
   started: boolean;
-  /** The turn whose user lines are the last lines out; "" when something
-   * else was printed after them (an Ask, another turn, a note of the
-   * console). Its blocks then follow them directly; any other turn's
-   * blocks get an empty line first. */
+  /** The turn whose user or block lines are the last lines out; "" when
+   * something else was printed after them (an Ask, another turn, a console
+   * note) or the turn ended. Its next block follows directly; any other
+   * turn's output gets an empty line first. */
   userTail: string;
 }
 

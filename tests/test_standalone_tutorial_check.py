@@ -104,6 +104,19 @@ def test_context_expectation_is_base_env():
     assert _lib_value("TUTORIAL_CONTEXT") == _env("base.env")["OLLAMA_CONTEXT_LENGTH"] == "32768"
 
 
+@pytest.mark.parametrize(
+    "page",
+    [
+        "docs/tutorial/en/00-prework.md",
+        "docs/tutorial/ja/00-prework.md",
+        "docs/tutorial/kit/prework-email.en.md",
+        "docs/tutorial/kit/prework-email.ja.md",
+    ],
+)
+def test_every_tutorial_onboarding_path_selects_the_minimal_package(page):
+    assert "STANDALONE_MINIMAL=1 ./r4-local up" in (ROOT / page).read_text()
+
+
 def test_python_packages_are_the_preworks():
     prework = (ROOT / "docs" / "tutorial" / "en" / "00-prework.md").read_text()
     line = re.search(r'import (numpy[^;"]*);', prework).group(1)

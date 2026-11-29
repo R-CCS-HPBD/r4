@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="13. CLI Reference · R4 + UMRS documentation manual"><title>13. CLI Reference · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="13. CLI Reference" data-title-ja="13. CLI リファレンス"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html" aria-current="page">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" aria-current="page" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../reference/index.html" data-i18n-section="reference">CLI, SDK &amp; API reference</a><span>›</span><span lang="en">13. CLI Reference</span></nav><div class="source-note"><a href="../../docs/user-manual/13-cli-reference.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/13-cli-reference.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>13. CLI Reference</h1><p>Complete command tree for the <code>r4</code> CLI. For exact flags on any command, use <code>r4 &lt;command&gt; --help</code>. (Project-loop, knowledge-transport and skill-review entries refreshed 2026-09-24; <code>r4 project storage</code> added 2026-10-01; <code>r4 bucket</code>, <code>r4 files list/--bucket/--recursive</code>, <code>r4 workflow results</code> added 2026-10-02; access verbs — <code>endpoint/graph/catalog/workflow/bucket access</code>, <code>rag corpus-access</code> — and the <code>r4 circle</code> / <code>r4 grant</code> sections added 2026-10-03; groups renamed to project-scoped circles 2026-10-05; <code>r4 model scale</code> added 2026-10-10; <code>r4 project data-class</code> added 2026-10-16; <code>r4 rag ingest</code> retired 2026-10-18; <code>r4 --sandbox</code> and <code>r4 config sandbox</code> added 2026-10-30; <code>r4 workflow export</code> added 2026-11-07; workflow versions — <code>NAME@VERSION</code> / <code>--version</code>, <code>r4 workflow versions</code>, <code>adopt</code>, <code>list --all-versions</code>, <code>triggers --pin/--unpin</code> — added 2026-11-08.)</p>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" aria-current="page" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../reference/index.html">CLI, SDK &amp; API reference</a><span>›</span><span>13. CLI Reference</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../reference/index.html">CLI・SDK・API リファレンス</a><span>›</span><span>13. CLI リファレンス</span></nav><div class="source-note" lang="en" data-manual-lang="en"><span><a href="../../docs/user-manual/13-cli-reference.md">Original source: docs/user-manual/13-cli-reference.md</a></span><span><strong>Read with care</strong>: Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></div><div class="source-note" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/user-manual/13-cli-reference.md">英語原文: docs/user-manual/13-cli-reference.md</a> · <a href="../locales/ja/chapters/reference/cli/01.md">日本語訳ソース 1: website/locales/ja/chapters/reference/cli/01.md</a> · <a href="../locales/ja/chapters/reference/cli/02.md">日本語訳ソース 2: website/locales/ja/chapters/reference/cli/02.md</a> · <a href="../locales/ja/chapters/reference/cli/03.md">日本語訳ソース 3: website/locales/ja/chapters/reference/cli/03.md</a> · <a href="../locales/ja/chapters/reference/cli/04.md">日本語訳ソース 4: website/locales/ja/chapters/reference/cli/04.md</a> · <a href="../locales/ja/chapters/reference/cli/05.md">日本語訳ソース 5: website/locales/ja/chapters/reference/cli/05.md</a> · <a href="../locales/ja/chapters/reference/cli/06.md">日本語訳ソース 6: website/locales/ja/chapters/reference/cli/06.md</a> · <a href="../locales/ja/chapters/reference/cli/07.md">日本語訳ソース 7: website/locales/ja/chapters/reference/cli/07.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: 利用できる機能とフラグはデプロイ環境によって異なります。実行例は、インストール済みのリリースで確認してください。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>13. CLI Reference</h1><p>Complete command tree for the <code>r4</code> CLI. For exact flags on any command, use <code>r4 &lt;command&gt; --help</code>. (Project-loop, knowledge-transport and skill-review entries refreshed 2026-09-24; <code>r4 project storage</code> added 2026-10-01; <code>r4 bucket</code>, <code>r4 files list/--bucket/--recursive</code>, <code>r4 workflow results</code> added 2026-10-02; access verbs — <code>endpoint/graph/catalog/workflow/bucket access</code>, <code>rag corpus-access</code> — and the <code>r4 circle</code> / <code>r4 grant</code> sections added 2026-10-03; groups renamed to project-scoped circles 2026-10-05; <code>r4 model scale</code> added 2026-10-10; <code>r4 project data-class</code> added 2026-10-16; <code>r4 rag ingest</code> retired 2026-10-18; <code>r4 --sandbox</code> and <code>r4 config sandbox</code> added 2026-10-30; <code>r4 workflow export</code> added 2026-11-07; workflow versions — <code>NAME@VERSION</code> / <code>--version</code>, <code>r4 workflow versions</code>, <code>adopt</code>, <code>list --all-versions</code>, <code>triggers --pin/--unpin</code> — added 2026-11-08; <code>r4 files tree</code> and <code>r4 files stat</code> added 2026-11-27.)</p>
 <h2 id="command-ownership">Command Ownership</h2>
 <table>
 <thead>
@@ -455,6 +455,8 @@ r4 bucket access BUCKET [--set SCOPE ...] [--private]
 r4 files upload PATH [--key KEY] [--bucket B]          # One file (streams; no size cap)
 r4 files upload DIR --bucket B --recursive [--key PFX] # A whole folder, layout kept
 r4 files list --bucket B [--prefix P] [--json]         # Objects in your bucket
+r4 files tree --bucket B [--prefix P] [--provenance]   # One folder level (folders, then objects)
+r4 files stat KEY --bucket B [--json]                  # Raw-key size, type, ETag, server SHA-256
 r4 files download KEY [-o PATH] [--bucket B]           # One object (streams to disk)
 r4 files download PFX --bucket B --recursive -o DIR    # Everything under PFX
 </code></pre>
@@ -463,6 +465,11 @@ r4 files download PFX --bucket B --recursive -o DIR    # Everything under PFX
 one, upload inputs there, and pass it as the workflow's <code>bucket</code> param;
 results land in <code>&lt;bucket&gt;-output</code> under <code>runs/&lt;execution&gt;/&lt;step&gt;/</code>.</li>
 <li>UMRS performs every S3 call — no credentials or presigned URLs reach r4.</li>
+<li><code>tree</code> and <code>stat</code> (added 2026-11-27) work on a bucket you own or
+one shared with you (<code>r4 bucket access</code>); anyone else gets 403. <code>tree --provenance</code> shows each object's server-side SHA-256 state: <code>verified</code>
+(the server hashed the bytes it stored), <code>pending</code>, or <code>legacy</code> (written
+before provenance existed). <code>stat</code> takes the key exactly as the bucket
+holds it, e.g. <code>runs/&lt;execution&gt;/&lt;step&gt;/clip.mp4</code> in a <code>-output</code> bucket.</li>
 <li>Without <code>--bucket</code>, <code>upload</code> keeps the project namespace of the shared
 catalog (cross-object dedup by SHA256, hard-linked originals).</li>
 </ul>
@@ -813,12 +820,22 @@ r4 run ledger JOB_ID [--json]
 execution. Record lineage with <code>r4 artifact derive --parent &lt;id&gt;</code>.</p>
 </blockquote>
 <h3 id="sessions-r4-session">Sessions (<code>r4 session</code>)</h3>
-<pre><code>r4 session [list|show|archive|remove|delete|conclude|pull|reconcile|live|send] [SESSION_ID]
+<pre><code>r4 session [list|show|archive|remove|delete|prune|conclude|pull|reconcile|live|send] [SESSION_ID]
            [--kind {all|agent|companion|teamup}] [--endpoint ID]
            [--project ID] [--venue CSV] [--state CSV] [--no-remote]
-           [--include-archived] [--limit N]
+           [--include-archived] [--include-empty] [--limit N]
            [--older-than-days N] [--yes] [--json]
 </code></pre>
+<blockquote>
+<p><strong>Empty drafts (2026-11-23):</strong> a console start saves its new session before
+you type anything. Until it holds a message, a rename, a pin, a state or a
+session setting (system prompt, queued prompt, sandbox), that session is an
+<em>empty draft</em>: <code>r4 session list</code>, <code>/sessions</code> and the console picker hide it
+(<code>--include-empty</code> shows it), and resuming it by id still works.
+<code>r4 session prune [--older-than-days N]</code> lists the drafts older than N days
+(default 7, at least 1) and skips any whose console is still running on
+this machine; add <code>--yes</code> to remove them.</p>
+</blockquote>
 <blockquote>
 <p><strong>Venue + state (2026-09-09):</strong> companion sessions carry a venue
 (<code>local</code> | <code>frontend</code> | <code>cluster:&lt;name&gt;</code>) and a recorded state
@@ -930,6 +947,43 @@ gateway. On start the console restores the previous chat-tab layout and
 resumes the sessions (auto-resume, 2026-10-05); <code>--fresh</code> starts clean.
 Closing the console always finalizes bridge processes; durable jobs,
 workflows and venue leases keep running and refresh on resume.</p>
+<h3 id="web-console-r4-web">Web console (<code>r4 web</code>)</h3>
+<p><em>Added 2026-11-27.</em></p>
+<pre><code>r4 web [--port N] [--static DIR] [--fs-root DIR]
+</code></pre>
+<p>Serves the console in your browser from this machine. <code>r4 web</code> starts a
+small HTTP server on <code>127.0.0.1</code> only (nothing listens on other
+addresses) and one local bridge process per session, the same bridge the
+TUI runs. It prints one URL that carries a one-time launch token: open it
+in your browser. The first visit exchanges the token for a cookie and
+drops it from the address bar; keep the URL private until then. Requests
+whose <code>Host</code> or <code>Origin</code> is not this server are refused.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--port N</code></td>
+<td>Port to listen on (default: a free one)</td>
+</tr>
+<tr>
+<td><code>--static DIR</code></td>
+<td>Directory of the built web app (default: <code>R4_WEB_STATIC</code>; without either, a placeholder page)</td>
+</tr>
+<tr>
+<td><code>--fs-root DIR</code></td>
+<td>Workspace of the sessions (default: the current directory)</td>
+</tr>
+</tbody>
+</table>
+<p>The sessions routes are the hosted ones (<code>/gw/companion/sessions/...</code>), so
+the web app talks to <code>r4 web</code> and to a hosted gateway the same way. The
+session list shows the sessions this <code>r4 web</code> run opened. Ctrl+C stops the
+server and its bridge processes.</p>
 <h3 id="guide-r4-guide">Guide (<code>r4 guide</code>)</h3>
 <pre><code>r4 guide                  # Print the agent tool playbook
 r4 guide tools            # Companion-relevant tools with contract descriptions
@@ -967,6 +1021,172 @@ R4_WORKTREE=auto r4             # This shell only
 <li><strong>After the move.</strong> Relative paths resolve in the worktree. A write to an absolute path in your checkout is refused (reads still work), so the agent cannot write your checkout even by naming it.</li>
 <li><strong>The agent's tools.</strong> The agent also has <code>worktree_enter</code> / <code>worktree_exit</code>, for when you ask it to work in a worktree.</li>
 <li><strong>When the session ends.</strong> A worktree with no changes is removed; one with changes is kept, so you can review and merge it.</li>
+</ul>
+<h3 id="workers-r4-worker">Workers (<code>r4 worker</code>)</h3>
+<p><em>Added 2026-11-26.</em></p>
+<p>A worker runs <strong>one bounded task</strong> as one headless agent turn on the model you choose, in its own git worktree, and leaves a measured report. You (or another agent) plan the task, read the diff and decide what to take. The worker is not meant to commit, merge or push: deny rules refuse the git verbs that write history (after options such as <code>-C</code>, through <code>env</code>, <code>bash -c</code> and absolute paths), and git measures any commit or moved ref afterwards. With <code>--sandbox off</code> (or a git directory the turn can write) a push to a remote cannot be ruled out: the rules are a filter over command text, and a push leaves no local ref to measure.</p>
+<pre><code class="language-bash">r4 worker run --task-file task.md --model MODEL --validate &quot;pytest -q tests/test_x.py&quot;
+r4 worker run --task-file task.md --id fix-readme --base origin/main --json
+r4 worker report fix-readme --json   # The report again (running / interrupted while it has none)
+r4 worker validate fix-readme        # Run the checks again on the worktree as it is now
+r4 worker list                       # Every task of this repository
+r4 worktree remove w-fix-readme --discard   # Drop the worker's worktree when you are done
+</code></pre>
+<p><strong>What <code>run</code> does.</strong></p>
+<ol>
+<li>Makes the worktree <code>.r4/worktrees/w-&lt;id&gt;</code> on branch <code>r4/w-&lt;id&gt;</code> (the same worktrees as <a href="#worktrees-r4-worktree"><code>r4 worktree</code></a>).</li>
+<li>Runs the task file as one <code>r4 -p</code> turn there, in autopilot: deny rules hold, a deletion of your files is refused.</li>
+<li>Measures the result with git and runs the checks.</li>
+<li>Writes the record to <code>.r4/workers/&lt;id&gt;/</code> and prints the report.</li>
+</ol>
+<p><strong>Options of <code>run</code>.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--task-file F</code></td>
+<td>The task as text. Say what to change, where, and how you will check it.</td>
+</tr>
+<tr>
+<td><code>--id ID</code></td>
+<td>The task id (letters, digits, <code>.</code>, <code>_</code>, <code>-</code>). Generated when omitted. An id is never reused: a re-run takes a new one.</td>
+</tr>
+<tr>
+<td><code>--model M</code>, <code>--source S</code></td>
+<td>The model and the source to run on. Defaults: the session's usual choice.</td>
+</tr>
+<tr>
+<td><code>--base REF</code></td>
+<td>Where the worktree starts: <code>head</code> (default: your current state, uncommitted work included), <code>default</code> (the default branch) or any commit, branch or tag.</td>
+</tr>
+<tr>
+<td><code>--validate CMD</code></td>
+<td>A command that checks the result. It runs with <code>bash -c</code> in the worktree, 600 s limit.</td>
+</tr>
+<tr>
+<td><code>--no-validate</code></td>
+<td>Do not run the checks now (<code>r4 worker validate</code> runs them later).</td>
+</tr>
+<tr>
+<td><code>--timeout SEC</code></td>
+<td>Stop the turn after this long (default 900).</td>
+</tr>
+<tr>
+<td><code>--worktree PATH</code></td>
+<td>Work in this existing linked work tree of this repository instead of making one. It must be clean (exit 2 otherwise, so your own edits are never counted as the worker's); its HEAD is the base, so <code>--base</code> is refused with it. The checkout that holds <code>.r4/workers/</code> is refused: the turn could write its own record.</td>
+</tr>
+<tr>
+<td><code>--sandbox on|off</code></td>
+<td>The <a href="../../docs/user-manual/appendix-d-security.md#local-tool-sandbox-on-your-workstation">local tool sandbox</a>. Default <strong>on</strong>. Without a working backend <code>run</code> refuses; it never falls back to off.</td>
+</tr>
+<tr>
+<td><code>--json</code></td>
+<td>Print the report as JSON.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The record</strong> (<code>.r4/workers/&lt;id&gt;/</code>, never shown by <code>git status</code>):</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>task.json</code>, <code>task.md</code></td>
+<td>What was asked. Written once.</td>
+</tr>
+<tr>
+<td><code>report.json</code></td>
+<td>The report (below).</td>
+</tr>
+<tr>
+<td><code>patch.diff</code></td>
+<td>The worker's change against the base commit, untracked files included.</td>
+</tr>
+<tr>
+<td><code>answer.txt</code>, <code>activity.log</code></td>
+<td>The agent's final answer; one line per tool call and result.</td>
+</tr>
+<tr>
+<td><code>validate-task.log</code>, <code>validate-gate.log</code></td>
+<td>Output of the checks.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The report.</strong> Every field is measured by the command, not taken from the model:</p>
+<ul>
+<li><code>status</code> (<code>completed</code>, <code>error</code>, <code>timeout</code>), <code>exit_code</code>, <code>seconds</code>, <code>model</code>, <code>source</code>, <code>session_id</code></li>
+<li><code>worktree</code> (<code>path</code>, <code>branch</code>, <code>base_commit</code>, <code>removed</code>), <code>sandbox</code></li>
+<li><code>modified_files</code>, <code>diff_stat</code>, <code>patch_sha256</code>, <code>commits_ahead</code>, <code>refs_changed</code> (from git)</li>
+<li><code>measure_error</code>: why git could not measure the worktree (empty when it could). Then <code>modified_files</code> is only what <code>git status</code> names (empty when the worktree is gone) and the patch is empty; never read an empty list as &quot;nothing changed&quot; without it</li>
+<li><code>tool_calls</code>, <code>tool_errors</code>, <code>tool_blocked</code>, <code>usage</code> (from the session)</li>
+<li><code>validation</code>: one entry per check with <code>ran</code>, <code>passed</code>, <code>exit_code</code>, <code>log</code></li>
+<li><code>issues</code>: <code>turn_error</code>, <code>timeout</code>, <code>measure_failed</code>, <code>no_files_modified</code>, <code>worker_committed</code>, <code>refs_changed</code>, <code>validation_failed</code>, <code>sandbox_off</code>, <code>patch_changed</code></li>
+<li><code>claimed.summary</code>: the end of the agent's own answer. This is a claim, not evidence.</li>
+<li><code>requires_review</code>: always <code>true</code></li>
+</ul>
+<p>The JSON schemas are in <code>contracts/worker/v1/</code>. <code>schema_version</code> is <code>1</code>.</p>
+<p><strong>Exit codes.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th><code>run</code></th>
+<th><code>validate</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>The turn completed and every check passed (or there was none)</td>
+<td>Every check passed</td>
+</tr>
+<tr>
+<td>1</td>
+<td>The turn failed, or its change could not be measured (<code>measure_failed</code>)</td>
+<td>The worktree could not be measured</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Not started: a bad id, task file, base or worktree; the id exists; no sandbox backend</td>
+<td>Unknown id, worktree gone, nothing to run</td>
+</tr>
+<tr>
+<td>3</td>
+<td>The turn completed, a check failed</td>
+<td>A check failed or ran out of time</td>
+</tr>
+<tr>
+<td>124</td>
+<td>Timeout</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Exit 0 says the turn ended and the checks passed. It does not say the change is right: read <code>patch.diff</code>.</p>
+<p><strong>The repository gate.</strong> A repository can name one command that every worker result must pass, in <code>.r4/worker.json</code>:</p>
+<pre><code class="language-json">{&quot;schema_version&quot;: 1, &quot;gate&quot;: {&quot;command&quot;: &quot;ruff check {files}&quot;, &quot;timeout_sec&quot;: 600}}
+</code></pre>
+<ul>
+<li><code>{files}</code> is replaced by the modified files, shell-quoted.</li>
+<li>The file is read from the task's <strong>base commit</strong>, never from the worktree, so a worker cannot loosen its own gate.</li>
+<li><code>.r4/</code> is excluded locally, so add the file with <code>git add -f .r4/worker.json</code>.</li>
+<li>The gate runs after the task's <code>--validate</code> command, in the same sandbox as the turn.</li>
+</ul>
+<p><strong>Good to know.</strong></p>
+<ul>
+<li>A worker's session is an ordinary session named <code>worker:&lt;id&gt;</code>: <code>r4 session</code> lists it and the console can open it. Set <code>R4_COMPANION_DB</code> to keep worker sessions in a file of their own.</li>
+<li>A worker that changed nothing has its worktree removed at once. A changed worktree stays until you remove it.</li>
+<li>Several workers at the same time are several <code>r4 worker run</code> processes. R4 does not coordinate them; coordinated agents are a <a href="#team-r4-team">team plan</a>.</li>
+<li>The command needs no server feature: it works with the hosted service, a self-hosted one, or a plain OpenAI-compatible endpoint.</li>
 </ul>
 <h3 id="traces-r4-traces">Traces (<code>r4 traces</code>)</h3>
 <pre><code>r4 traces list [--job ID | --execution ID]
@@ -1317,8 +1537,1554 @@ r4 artifact list --limit 5
 r4 session list
 r4 chat &quot;hello&quot;
 </code></pre>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../reference/index.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">CLI, SDK &amp; API reference</strong></a>
-      <a class="next" href="../reference/sdk.html"><span data-i18n="source.next">Next →</span><strong lang="en">14. SDK Reference</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#command-ownership">Command Ownership</a><a class="toc-h2" href="#interactive-tui-no-subcommand">Interactive TUI (no subcommand)</a><a class="toc-h2" href="#complete-command-tree">Complete Command Tree</a><a class="toc-h3" href="#authentication-r4-auth">Authentication ( r4 auth )</a><a class="toc-h3" href="#chat-r4-chat">Chat ( r4 chat )</a><a class="toc-h3" href="#configuration-r4-config">Configuration ( r4 config )</a><a class="toc-h3" href="#login-r4-login">Login ( r4 login )</a><a class="toc-h3" href="#health-r4-health-r4-doctor">Health ( r4 health / r4 doctor )</a><a class="toc-h3" href="#projects-r4-project">Projects ( r4 project )</a><a class="toc-h3" href="#models-r4-model">Models ( r4 model )</a><a class="toc-h3" href="#endpoints-r4-endpoint-r4-up-r4-down">Endpoints ( r4 endpoint / r4 up / r4 down )</a><a class="toc-h3" href="#rag-r4-rag">RAG ( r4 rag )</a><a class="toc-h3" href="#vision-r4-vision">Vision ( r4 vision )</a><a class="toc-h3" href="#jobs-r4-job">Jobs ( r4 job )</a><a class="toc-h3" href="#workflows-r4-workflow">Workflows ( r4 workflow )</a><a class="toc-h3" href="#buckets-and-files-r4-bucket-r4-files">Buckets and files ( r4 bucket , r4 files )</a><a class="toc-h3" href="#circles-r4-circle-project-scoped-audiences">Circles ( r4 circle ) — project-scoped audiences</a><a class="toc-h3" href="#grants-r4-grant-model-family-read-grants">Grants ( r4 grant ) — model family read grants</a><a class="toc-h3" href="#knowledge-r4-knowledge">Knowledge ( r4 knowledge )</a><a class="toc-h3" href="#scientific-catalogs-r4-catalog">Scientific Catalogs ( r4 catalog )</a><a class="toc-h3" href="#data-r4-data">Data ( r4 data )</a><a class="toc-h3" href="#dashboard-r4-dashboard">Dashboard ( r4 dashboard )</a><a class="toc-h3" href="#mcp-r4-mcp">MCP ( r4 mcp )</a><a class="toc-h3" href="#agent-r4-agent-legacy-sciworkflow-agent">Agent ( r4 agent ) — Legacy SciWorkflow Agent</a><a class="toc-h3" href="#search-r4-search">Search ( r4 search )</a><a class="toc-h3" href="#team-r4-team">Team ( r4 team )</a><a class="toc-h3" href="#admin-r4-admin">Admin ( r4 admin )</a><a class="toc-h3" href="#run-agent-executions-r4-run">Run / Agent Executions ( r4 run )</a><a class="toc-h3" href="#sessions-r4-session">Sessions ( r4 session )</a><a class="toc-h3" href="#memory-r4-memory">Memory ( r4 memory )</a><a class="toc-h3" href="#skills-r4-skill">Skills ( r4 skill )</a><a class="toc-h3" href="#artifacts-r4-artifact">Artifacts ( r4 artifact )</a><a class="toc-h3" href="#explain-r4-explain">Explain ( r4 explain )</a><a class="toc-h3" href="#map-r4-map">Map ( r4 map )</a><a class="toc-h3" href="#recipe-r4-recipe">Recipe ( r4 recipe )</a><a class="toc-h3" href="#schedule-r4-schedule">Schedule ( r4 schedule )</a><a class="toc-h3" href="#onboard-r4-onboard">Onboard ( r4 onboard )</a><a class="toc-h3" href="#console-r4-console">Console ( r4 console )</a><a class="toc-h3" href="#guide-r4-guide">Guide ( r4 guide )</a><a class="toc-h3" href="#acp-r4-acp">ACP ( r4 acp )</a><a class="toc-h3" href="#worktrees-r4-worktree">Worktrees ( r4 worktree )</a><a class="toc-h3" href="#traces-r4-traces">Traces ( r4 traces )</a><a class="toc-h3" href="#sweep-r4-sweep">Sweep ( r4 sweep )</a><a class="toc-h3" href="#course-r4-course">Course ( r4 course )</a><a class="toc-h3" href="#completion-r4-completion">Completion ( r4 completion )</a><a class="toc-h3" href="#usage-r4-usage">Usage ( r4 usage )</a><a class="toc-h3" href="#hpc-sites-r4-hpc">HPC sites ( r4 hpc )</a><a class="toc-h3" href="#sources-r4-source">Sources ( r4 source )</a><a class="toc-h2" href="#renamed-commands">Renamed Commands</a><a class="toc-h2" href="#smoke-test-sequence">Smoke Test Sequence</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · CLI, SDK &amp; API reference</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>13. CLI リファレンス</h1><p><code>r4</code> CLI の完全なコマンドツリー。各コマンドの正確なフラグについては、<code>r4 &lt;command&gt; --help</code> を使用すること。（プロジェクトループ、ナレッジ転送、スキルレビューの項目は 2026-09-24 更新。<code>r4 project storage</code> は 2026-10-01 追加。<code>r4 bucket</code>、<code>r4 files list/--bucket/--recursive</code>、<code>r4 workflow results</code> は 2026-10-02 追加。アクセス動詞 <code>endpoint/graph/catalog/workflow/bucket access</code>、<code>rag corpus-access</code>、および <code>r4 circle</code> / <code>r4 grant</code> の各節は 2026-10-03 追加。グループは 2026-10-05 にプロジェクトスコープのサークルへ改名。<code>r4 model scale</code> は 2026-10-10 追加。<code>r4 project data-class</code> は 2026-10-16 追加。<code>r4 rag ingest</code> は 2026-10-18 廃止。<code>r4 --sandbox</code> と <code>r4 config sandbox</code> は 2026-10-30 追加。<code>r4 workflow export</code> は 2026-11-07 追加。ワークフローバージョン <code>NAME@VERSION</code> / <code>--version</code>、<code>r4 workflow versions</code>、<code>adopt</code>、<code>list --all-versions</code>、<code>triggers --pin/--unpin</code> は 2026-11-08 追加。<code>r4 files tree</code> と <code>r4 files stat</code> は 2026-11-27 追加。）</p>
+<h2 id="ja-command-ownership">コマンドの担当範囲</h2>
+<table>
+<thead>
+<tr>
+<th>CLI</th>
+<th>対象者</th>
+<th>境界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>r4</code></td>
+<td>エンドユーザー</td>
+<td>ゲートウェイ経由のユーザーワークフロー</td>
+</tr>
+<tr>
+<td><code>umrs</code></td>
+<td>オペレーター</td>
+<td>UMRS の直接診断</td>
+</tr>
+<tr>
+<td><code>umrs-server admin</code></td>
+<td>サイト管理者</td>
+<td>信頼されたホスト上でのオフライン管理</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-interactive-tui-no-subcommand">対話型 TUI（サブコマンドなし）</h2>
+<pre><code class="language-bash">r4                              # Launch JS companion TUI
+r4 companion                    # Same
+r4 -p &quot;hello&quot;                   # One-shot prompt
+r4 --mode plan                  # Launch in planning mode
+r4 --yolo                       # Auto-approve tool calls
+r4 --fs-root .                  # Enable filesystem tools
+r4 --secure                     # Content scan mode
+r4 --sandbox on                 # Run the agent's shell, Python and MCP servers in the local tool sandbox
+r4 --worktree feat              # Work in an isolated git worktree (.r4/worktrees/feat, branch r4/feat)
+</code></pre>
+<p><code>r4 --worktree NAME</code>（2026-11-03）は、Claude Code をモデルに、
+現在のリポジトリーの分離された git worktree でコンソールを起動する。
+NAME が新しい場合、未コミットおよび未追跡のファイルを含む現在の状態から
+作成される。チェックアウト、そのブランチ、インデックスは変更されない。
+NAME が存在する場合、コンソールはその worktree に入る。コンソール内では、
+<code>/worktree &lt;name&gt;</code> が同じ操作を行い、<code>/worktree exit</code> で退出し、
+<code>/worktree list</code> ですべてを表示する。ステータスバーには <code>wt:&lt;name&gt;</code> と表示される。
+後述の<a href="#ja-worktrees-r4-worktree">Worktrees</a>を参照。</p>
+<p><code>r4 --sandbox on|off</code>（2026-10-30。
+<a href="../../docs/user-manual/appendix-d-security.md#local-tool-sandbox-on-your-workstation">付録 D</a>参照）は、
+この起動で開くセッションのローカルツールサンドボックスを、コンソール、<code>r4 -p</code>、REPL で設定する。
+サンドボックスはデフォルトでオフであり、すべてのローカルセッションがその旨を1行で表示する
+（<code>r4 -p</code> と REPL では stderr に表示。これら2つには <code>/sandbox</code> コマンドがないため、
+そこで有効にするには <code>r4 --sandbox on</code>、<code>R4_SANDBOX=on</code>、または <code>r4 config sandbox on</code> を使用する）。有効にすると、エージェントが
+起動するプロセスはワークスペースとセッションごとの一時ディレクトリーにのみ書き込め、
+<code>~/.config/r4</code>、<code>~/.ssh</code>、その他の認証情報ストアを読み取れず、
+環境から API キーとトークンを失い、ネットワークにはセッションの Web アクセス
+（<code>--web</code>）に従う r4 のループバックプロキシ経由でのみ到達できる。
+オンだった再開セッションはオンのままとなり、<code>--sandbox off</code> で緩和されることはない
+（コンソールで <code>/sandbox off</code> を使用する）。動作するバックエンドがない場合
+（bubblewrap がない、ユーザー名前空間がブロックされている）、<code>on</code> はコマンドを
+制限なしで実行するのではなく拒否し、通知に修正方法を示す。詳細:
+<a href="../guide/console.html#7-sessions-local-and-remote">TUI リファレンス §7</a>および
+<a href="../../docs/user-manual/appendix-d-security.md#local-tool-sandbox-on-your-workstation">付録 D</a>。</p>
+<h2 id="ja-complete-command-tree">完全なコマンドツリー</h2>
+<h3 id="ja-authentication-r4-auth">認証（<code>r4 auth</code>）</h3>
+<pre><code>r4 auth login [--gateway-url URL]
+              [--api-key-stdin | --api-key-env VAR | --api-key TOKEN | --oidc]
+              [--project ID] [--model NAME] [--umrs-username NAME]
+</code></pre>
+<p>主要なフラグ（2026-10-15）。<code>r4 source add</code> と同じ意味を持つ。</p>
+<ul>
+<li><code>--api-key-stdin</code> はパイプから、または端末上の非表示プロンプトから
+トークンを読み取る。エコーされることはない。</li>
+<li><code>--api-key-env VAR</code> は環境変数からトークンを読み取る。</li>
+<li><code>--api-key TOKEN</code> も引き続き動作するが、トークンがシェル履歴と
+プロセスリストに残ることを警告する。</li>
+</ul>
+<p>トークンが JWT の場合、対応するフラグが設定されていなければ、
+次のクレームが自動抽出される: <code>gateway_url</code>、<code>project_id</code>、<code>profile</code>。
+これにより、単一フラグでログインできる:
+<code>printf '%s' &quot;$JWT&quot; | r4 auth login --api-key-stdin</code>。
+r4 auth logout [--profile NAME] [--revoke-server-session]   # ローカルのみ。第3章を参照
+r4 auth status [--profile NAME]
+r4 auth refresh [--profile NAME]</p>
+<h3 id="ja-chat-r4-chat">チャット（<code>r4 chat</code>）</h3>
+<pre><code>r4 chat [MESSAGE] [--model NAME] [--system PROMPT] [--stream]
+        [--temperature FLOAT] [--max-tokens INT] [--interactive | -i]
+        [--companion] [--resume SESSION_ID]
+        [--skill NAME] [--fs-root PATH] [--task HINT] [--agent HINT]
+        [--source NAME] [--secure] [--no-discover]
+        [--knowledge BUNDLE]                       # Load .kb bundle/project for RAG
+</code></pre>
+<h3 id="ja-configuration-r4-config">設定（<code>r4 config</code>）</h3>
+<pre><code>r4 config show
+r4 config init [--profile NAME] [--gateway-url URL] ...
+r4 config context [--project ID] [--umrs-username NAME]
+                   [--clear-project] [--clear-user]
+r4 config context list [--json]
+r4 config sandbox [on|off|show]   # Local tool sandbox default for this profile (2026-10-30)
+</code></pre>
+<p><code>r4 config sandbox on|off</code> は、プロファイルのデフォルト <code>sandbox_default</code> を
+<code>config.json</code> に書き込み（リポジトリーの <code>.r4/</code> ファイルには決して書き込まないため、
+クローンしたプロジェクトがこれをオフにすることはできない）、ローカル MCP サーバーも
+それに合わせて移動する。<code>on</code> はまず、ここでバックエンドが動作するかを確認する
+（<code>/sandbox on</code> と同じプローブおよび自己テスト）。動作しない場合は何も書き込まず、
+理由を stderr に表示して終了コード 1 で終了する（2026-10-30）。
+再起動した stdio サーバーを表示し、実行中の MCP デーモンが追従できなかった場合は
+stderr に1行を出力して終了コード 1 で終了する。<code>off</code> は、保存されたどのプロファイルの
+デフォルトもオンでなくなって初めて、MCP サーバーをサンドボックスの外へ出す。
+<code>show</code>（デフォルト）は、デフォルト、ここでバックエンド（<code>bwrap</code> または <code>seatbelt</code>）が
+動作するか、<code>sandbox_policy</code> の追加設定（<code>extra_write_paths</code>、
+<code>extra_deny_read_paths</code>、<code>env_keep</code>）、およびサンドボックスが制限する対象を表示する。
+セッションでの優先順位: <code>r4 --sandbox</code>、セッション自体で以前に行った選択、
+<code>R4_SANDBOX</code>、このデフォルト、それ以外はオフ。起動時の <code>off</code> が、
+すでにオンのセッションを緩和することは決してない。</p>
+<h3 id="ja-login-r4-login">ログイン（<code>r4 login</code>）</h3>
+<p>統合ログインコマンド。認証、プロファイル設定、オプションのオンボーディングを
+1つのステップで行う。初回セットアップでは <code>r4 auth login</code> よりこちらを推奨。</p>
+<pre><code>r4 login [--gateway-url URL]
+         [--api-key-stdin | --api-key-env VAR | --api-key TOKEN | --oidc]
+         [--oidc-issuer URL] [--oidc-client-id ID]
+         [--provider {gakunin|orcid|github}] [--timeout SECS]
+         [--profile NAME] [--project ID] [--model NAME]
+         [--umrs-username NAME] [--full]
+</code></pre>
+<p>フラグ:</p>
+<ul>
+<li><code>--full</code> — 拡張セットアップ: モデルプロンプト、<code>R4.md</code> プロジェクトスキャフォールディング、ヘルスチェック</li>
+<li><code>--provider</code> — OIDC プロバイダープリセット（<code>gakunin</code>、<code>orcid</code>、<code>github</code>）。発行者／スコープを設定</li>
+<li><code>--umrs-username</code> — ジョブ／データ操作用のデフォルト UMRS ユーザー名を設定</li>
+</ul>
+<p>（いずれかのキーフラグから得た）トークンが JWT の場合、対応するフラグが指定されていなければ、
+<code>gateway_url</code>、<code>project_id</code>、<code>profile</code> の各クレームが自動抽出される。</p>
+<h3 id="ja-health-r4-health-r4-doctor">ヘルス（<code>r4 health</code> / <code>r4 doctor</code>）</h3>
+<pre><code>r4 health                         # Default: quick check
+r4 health quick [--direct-umrs] [--json] [--all-sources]
+r4 health full [--json] [--all-sources]
+r4 health account [--json] [--all-sources]
+r4 doctor [--json] [--verbose] [--all-sources] [--sovereignty]
+</code></pre>
+<p><code>r4 doctor</code> はスタンドアロンの診断コマンド（ゲートウェイ、UMRS、ローカル環境、
+ツールキット）である。<code>--sovereignty</code> はデータ主権レポートを出力する。対象は
+オフライン推論、ゲートウェイ認証、 egress ガード、監査証跡、認証情報の衛生状態で、
+判定を1語で示す。2026-10-30 以降、<code>r4 doctor</code> は情報提供目的のローカルツール
+サンドボックスチェックもローカルチェック内にネストして実行する。<code>r4 doctor --json</code>
+はこれを <code>local.checks.sandbox</code> として報告する（<code>backend</code>、<code>available</code>、
+<code>default</code>、<code>message</code>: <code>sandbox: bwrap available</code>、または <code>seatbelt</code>、
+あるいは <code>sandbox: unavailable (&lt;reason&gt;)</code>）。プレーンテキスト出力では、
+プロファイルのデフォルトを添えて同じ行を表示する（<code>sandbox: bwrap available · default: off</code>。このテキスト行は 2026-10-30 以降）。このチェックが診断を失敗させることはない。
+<code>r4 config sandbox show</code> も同じバックエンド状態をテキストで表示する。</p>
+<p>サブコマンド:</p>
+<ul>
+<li><code>quick</code> — ゲートウェイの高速 readiness プローブ（サブコマンド省略時のデフォルト）</li>
+<li><code>full</code> — ゲートウェイ、UMRS、エンドポイント、ストレージ全体の包括的診断</li>
+<li><code>account</code> — ローカル認証情報をゲートウェイに対して検証</li>
+<li><code>--direct-umrs</code> — ゲートウェイを迂回して UMRS のヘルスも直接プローブ</li>
+<li><code>--all-sources</code> — アクティブなソースだけでなく、登録済みのすべてのソースに対してチェックを実行</li>
+</ul>
+<h3 id="ja-projects-r4-project">プロジェクト（<code>r4 project</code>）</h3>
+<pre><code>r4 project list
+r4 project create ID [--name NAME] [--gateway URL] [--model NAME]
+                      [--security-level LEVEL]
+r4 project switch ID
+r4 project current
+r4 project delete ID
+
+# Research project commands (see 26. Autonomous Research)
+r4 project import [ID] PATH...      # Seed papers/code/notebooks/data (ID defaults to active project)
+r4 project ingest ID PATH...        # [DEPRECATED] alias of import
+r4 project init [ID]                # Extract knowledge + build graph
+r4 project understand [ID]          # [DEPRECATED] alias of init
+r4 project verify ID QUESTION       # Verify knowledge with evidence
+r4 project verify_job ID QUESTION   # Verification as a durable job (k2)
+r4 project readiness ID [--approve] # Gap report; --approve gates research runs
+r4 project plan ID GOAL [--emit-workflow FILE]
+r4 project emit_workflow ID         # Emit a workflow draft from a plan
+r4 project status ID
+r4 project ask ID QUESTION          # Ask with citations
+r4 project findings ID
+r4 project transition ID FINDING_ID STATUS
+r4 project approve ID
+r4 project lineage ID
+r4 project loop {start|status|list|iterations|watch|stop|pause|resume}
+                  [--workflow NAME] [--approve] [--max-iterations N]
+                  [--session SESSION] [--runtime {umrs|local|hybrid}]
+                  [--requires JSON] [--tracks N]
+                                          # start: --workflow names the registered
+                                          # workflow each experiment runs; omit when
+                                          # exactly one is registered (UMRS uses it);
+                                          # --tracks 1–4 parallel hypothesis tracks
+r4 project loop approvals [LOOP_ID]          # Pending ask-mode gates (durable inbox)
+r4 project loop decide APPROVAL_ID --decision {once|always|no}
+r4 project ask_policy [ID] [--stage {bootstrapped|learning|competent|autonomous}
+                        | --mode {auto|ask|profile} [--triggers A,B] | --clear]
+                                    # When loops pause for you (ch. 26)
+r4 project sessions                 # Durable research sessions
+r4 project storage {show|set|check|clear} [ID]
+                     [--env-file FILE|-] [--s3-url-file F] [--postgres-uri-file F]
+                     [--s3-url URL] [--postgres-uri URI] [--unset-s3] [--unset-postgres]
+                     [--no-check]
+                                    # Keep the project's objects / Postgres outside the
+                                    # front-end: locators are sent once, sealed
+                                    # server-side, never shown back; set probes first
+r4 project data-class get [ID] [--json]
+                                    # The project's data class and what it allows
+r4 project data-class set [ID] {sensitive|non_sensitive}
+                     [--confirm 'ID CLASS'] [--json]
+                                    # Owner/admin. Widening (→ non_sensitive) needs the
+                                    # typed confirmation naming project and class;
+                                    # narrowing needs none (ch. 5, &quot;Data class&quot;)
+r4 project export [ID] [--strict] [--with-raw [--acknowledge-sensitive]]
+                                    # Signed server export job → .kb.tar.gz (ch. 27)
+</code></pre>
+<h3 id="ja-models-r4-model">モデル（<code>r4 model</code>）</h3>
+<pre><code>r4 model list [--scope {system|project|user}] [--type {llm|embedding|vision}]
+              [--project ID] [--status {staging|available|deprecated}] [--limit N]
+r4 model info NAME
+r4 model stage HF_REPO [--name NAME] [--scope SCOPE] [--project ID]
+                        [--type TYPE] [--token TOKEN] [--revision REV]
+                        [--description TEXT] [--tags TAGS]
+r4 model register NAME --path PATH [--scope SCOPE] [--project ID]
+                        [--type TYPE] [--backend BACKEND] [--service-kind KIND]
+r4 model publish NAME --project ID
+r4 model detect [NAME]              # Detect capabilities from model files
+r4 model use NAME                   # Set the active model for chat
+r4 model route NAME --source SRC    # Bind model to a named source for cross-source routing
+r4 model delete NAME [--force]
+r4 model scale [MODEL] [--source S] [--refresh] [--json]
+                                    # Detected size class (small/medium/large) and retrieval profile
+r4 model scale set MODEL small|medium|large [--source S] [--params B] [--active B] [--note T]
+r4 model scale unset MODEL [--source S]
+r4 model scale list [--json]        # Pins and cached detections
+</code></pre>
+<h4 id="ja-model-scale">モデルスケール</h4>
+<p><em>2026-10-10 追加。</em> R4 は、パッセージを読むモデルに合わせて、
+読み取るパッセージ数、トークン数、クエリーを拡張するかどうかという検索の規模を決定する。
+<code>r4 model scale</code> は、MODEL（デフォルト: アクティブモデル）について、そのソース
+（<code>--source</code> または <code>MODEL@SOURCE</code>。デフォルト: モデルのルーティング先ソース）で
+検出されたクラスを表示する。プローブはソースによって異なる。</p>
+<ul>
+<li>ollama: <code>/api/show</code>。パラメーター数、および MoE モデルではエキスパート数を返す。</li>
+<li>platform: モデルレジストリー。</li>
+<li>rikyu、vLLM、LiteLLM などの OpenAI 互換エンドポイント: <code>/v1/models</code>。</li>
+<li>bedrock と anthropic: large。</li>
+</ul>
+<p>プローブで判別できない場合、R4 は名前規則へフォールバックする。出力には各ステップの
+<code>basis</code> と <code>detail</code> が示される。スケールが <code>unknown</code> のモデルは <code>medium</code>
+プロファイルで読み取りを行い、設定方法がセッションごとに1回コンソールで案内される。
+<code>set</code> は <code>&lt;config&gt;/model_scales.json</code> 内の <code>&lt;source&gt;/&lt;model&gt;</code>、またはソースなしの場合は
+<code>*/&lt;model&gt;</code> の下にクラスを固定する。固定値はすべてのプローブより優先され、
+実行中のセッションへ即時適用される。<code>--params</code> と <code>--active</code> は、総サイズと
+アクティブサイズを10億単位で記録する。<code>R4_MODEL_SCALE=&lt;class&gt;</code> は、1つのプロセス内の
+すべてのモデルを固定する。プローブ結果は7日間キャッシュされる。
+<code>--refresh</code> で再プローブする。</p>
+<h3 id="ja-endpoints-r4-endpoint-r4-up-r4-down">エンドポイント（<code>r4 endpoint</code> / <code>r4 up</code> / <code>r4 down</code>）</h3>
+<p><code>r4 up</code> は簡易ショートカットである（単一エンドポイントの場合は <code>r4 endpoint up ... --wait</code>、
+<code>--pool-file</code> ではガイド付きプール）。すべてのフラグは <code>r4 endpoint up</code> に用意されている。</p>
+<pre><code>r4 up [--model NAME] [--source NAME] [--max-model-len N]
+      [--ttl-sec N] [--timeout SECS] [--json]
+      [--pool-file FILE] [--dry-run] [--continue-on-error] [--sequential]
+      [--public URL_OR_PROVIDER] [--api-key KEY]
+      [--aws-region REGION] [--aws-profile PROFILE]
+      [--knowledge BUNDLE] [--local]
+
+r4 down [INSTANCE_ID] [--all] [--pool-file FILE]
+        [--continue-on-error] [--force] [--json]
+r4 down --public
+
+r4 endpoint up [--model NAME] [--tier {system|project|user}] [--wait]
+               [--mount-mcp SRC:DST] [--mount-data SRC:DST] [--mount-rag SRC:DST]
+               [--egress-domains DOMAINS] [--max-model-len N]
+               [--gpu-count N] [--node-count N]
+               [--partition NAME] [--nodelist NODES]
+               [--parallel-strategy {tp_pp|tep}]
+               [--ttl-sec N] [--container-image IMAGE]
+               [--vision-adapter NAME] [--vision-task TASK] [--env-var K=V]
+               [--backend {vllm|bentoml}] [--service-kind KIND]
+               [--launch-profile NAME] [--co-locate-vllm]
+               [--source NAME] [--access SCOPE ...]
+
+r4 endpoint list [--source NAME] [--all-sources] [--tier TIER] [--all] [--json]
+r4 endpoint describe ID
+r4 endpoint status ID
+r4 endpoint logs ID [--tail N]
+r4 endpoint upgrade ID --model NAME   # Rolling model-version upgrade (no downtime)
+r4 endpoint down ID [--force]
+r4 endpoint access ID [--set SCOPE ...] [--private]   # who may use it
+</code></pre>
+<p><code>SCOPE</code> は <code>user:&lt;id&gt;</code>、<code>project:&lt;id&gt;</code>、<code>circle:&lt;project&gt;/&lt;id&gt;</code>、または <code>system</code>
+（認証済み全ユーザー。管理者のみ）である。所有プロジェクトは常にアクセス権を保持する。
+同じ文法が、後述のグラフ、カタログ、ワークフロー、バケット、RAG コーパスの
+アクセスリストでも使われる。</p>
+<h3 id="ja-rag-r4-rag">RAG（<code>r4 rag</code>）</h3>
+<pre><code>r4 rag upload FILE [--project ID]           # single file per call
+r4 rag bulk-upload DIR [--project ID]       # all supported files in a directory
+r4 rag stats [--project ID]
+r4 rag query TEXT --project ID [--top-k N] [--threshold FLOAT] [--no-sources]
+r4 rag docs list [--project ID]
+r4 rag docs delete ID [--project ID] [--yes]
+r4 rag corpus-access PROJECT [--set SCOPE ...] [--private]
+                                            # corpus read-sharing
+r4 rag ingest ...                           # retired 2026-10-18: prints the replacement
+r4 rag retriever {list|show|create|update|delete} [--project ID]
+r4 rag retriever components {chunkers|embedders|rerankers}
+</code></pre>
+<h3 id="ja-vision-r4-vision">ビジョン（<code>r4 vision</code>）</h3>
+<pre><code>r4 vision submit IMAGE --model NAME [--adapter NAME]
+                [--config KEY=VALUE] [--config-json JSON]
+                [--key KEY] [--output-bucket BUCKET] [--endpoint-id ID] [--json]
+r4 vision status TASK_ID --model NAME [--endpoint-id ID] [--json]
+r4 vision get TASK_ID --model NAME [--output PATH] [--endpoint-id ID] [--json]
+r4 vision cancel TASK_ID --model NAME [--endpoint-id ID] [--json]
+r4 vision ui [--model NAME]                 # Local Gradio inference UI
+</code></pre>
+<h3 id="ja-jobs-r4-job">ジョブ（<code>r4 job</code>）</h3>
+<pre><code>r4 job list [--project ID] [--status STATUS] [--type TYPE] [--limit N]
+r4 job describe ID
+r4 job cancel ID [--force]
+r4 job retry ID
+</code></pre>
+<h3 id="ja-workflows-r4-workflow">ワークフロー（<code>r4 workflow</code>）</h3>
+<pre><code>r4 workflow list [--scope SCOPE] [--name NAME] [--all] [--all-versions]   # --all: full catalog, admin only
+r4 workflow versions NAME [--json]     # every registered version; * = the default
+r4 workflow access NAME [--set SCOPE ...] [--private]   # who may run it (every version)
+r4 workflow export NAME[@VERSION] [--version V] [-o PATH] [--force] [--extract DIR] [--json]   # download a workflow you can see as a verified zip
+r4 workflow upload WORKFLOW_DIR|.zip [--name NAME]
+r4 workflow run WORKFLOW_DIR|.zip [--param KEY=VALUE ...] [--wait]   # upload + trigger
+r4 workflow lint PATH                  # Check a bundle against the upload contract (description, depends_on), offline
+r4 workflow adopt OLD_NAME --as NAME --version V   # re-register a name-versioned workflow as NAME@V
+r4 workflow delete NAME[@VERSION] [--version V] [--yes]   # one version, or every version
+r4 workflow trigger NAME[@VERSION] [--version V] [--param KEY=VALUE] [--params-file FILE]
+                         [--params-json JSON] [--input-file FILE_ID_OR_S3]
+                         [--project ID] [--wait]
+r4 workflow trigger NAME[@VERSION] --site SITE [--project ID] [--param KEY=VALUE]
+                         [--params-file FILE] [--params-json JSON]
+                         [--input-file FILE_ID_OR_S3] [--listed-input STEP S3_URI FILE]
+                         [--show-inputs] [--yes]
+                                       # sign one run under my own account at SITE (chapter 31)
+r4 workflow status EXEC_ID
+r4 workflow results EXEC_ID [--json]   # Per-step output keys + extras, and the
+                                       # `r4 files download … --recursive` line
+r4 workflow watch EXEC_ID [--interval SEC]
+r4 workflow show NAME[@VERSION] [--version V] [--graph [--mermaid]]
+r4 workflow triggers NAME[@VERSION] [--pin VERSION | --unpin] [--owner USER] [--json]
+r4 workflow approve EXEC_ID STEP [--approver NAME] [--comment TEXT]
+r4 workflow reject EXEC_ID STEP [--comment TEXT]
+r4 workflow cancel EXEC_ID
+</code></pre>
+<ul>
+<li>
+<p><code>upload</code> が受け取るのは、単一の YAML ファイルではなく、ワークフローの
+<strong>ディレクトリーまたは .zip バンドル</strong>（<code>workflow.json</code> とソースを含む）である。</p>
+</li>
+<li>
+<p><code>export</code> は <code>./NAME.zip</code>（または <code>DIR/NAME.zip</code>。後者は <code>-o</code> がディレクトリーであるか
+<code>/</code> で終わる場合で、存在しない <code>DIR/</code> は作成される）を、参照可能なすべての
+ワークフロー（自分のもの、<code>system</code>、または自分もしくはアクティブプロジェクトと
+共有されたもの）について書き込む。zip にはソースツリー、<code>workflow.json</code>、
+<code>EXPORT.json</code>（ファイルごとの sha256。シークレットらしいパスは除外）が入る。
+コンテナーイメージは含まれない。所定の位置へ名前を変更する前に検証される。
+<code>--force</code> は上書きし、<code>--extract DIR</code> は展開して <code>DIR</code> の外へ出るパスを拒否する
+（§9「ワークフローのエクスポート」）。</p>
+</li>
+<li>
+<p><code>--input-file</code> は繰り返し指定可能な<strong>入力ファイル ID または S3 キー</strong>である。
+実行パラメーターは <code>--param</code>、<code>--params-file</code>、または <code>--params-json</code> で渡す。</p>
+</li>
+<li>
+<p>バージョン: <code>@VERSION</code> / <code>--version</code> がなければ、コマンドは登録済みの最高バージョンを
+使用する。<code>run</code> はアップロードしたばかりのバージョンをトリガーする。
+<code>status</code>、<code>results</code>、<code>watch</code> は <code>NAME@VERSION</code> とコードダイジェストを表示する
+（§9「ワークフローバージョン」）。</p>
+</li>
+<li>
+<p><strong><code>trigger --site SITE</code>: 自分自身のアカウントでの署名付き実行</strong>
+（2026-11-09。まだデプロイされていない）。<code>user_account</code> を提供し、
+自分にアクティブなアカウントとプロジェクトへのリンクがあるサイトで利用できる
+（<code>r4 hpc add</code>、<code>r4 hpc link</code>）。
+<a href="../research/hpc-accounts.html#317-run-work">第31章 §31.7</a>を参照。</p>
+<ul>
+<li><code>SITE</code> の指定方法は <code>r4 hpc status</code> と同じである。<code>--site</code> がない通常のトリガーに
+UMRS が <code>hpcaccess.signature_required</code> で応答した場合も同じフローが始まる。
+その場合 <code>--yes</code> は適用されず、r4 が必ず確認を求める（2026-11-08 レビュー）。</li>
+<li><code>@VERSION</code> / <code>--version</code> は通常のトリガーと同様に登録済みバージョンを選択し、
+サマリーには <code>workflow@version</code> が表示される。</li>
+<li>r4 はサイトに提案されたインテントを要求し
+（<code>POST /umrs/workflows/{name}/intent-proposal</code>）、その正確なバージョンの
+エクスポートをダウンロードして、全ファイルのハッシュを自身で計算し、ステップ、
+その順序と依存関係、連鎖した入力、各ステップの構成を再計算する。何らかの差異、
+またはログイン、アロケーション、パラメーター、サイトプロファイル、時間枠の不一致が
+あれば、差分を示して拒否し、何も署名しない。</li>
+<li>続いてサマリーを表示する。サイト、ログイン、アロケーション、プロジェクト、
+<code>workflow@version</code>、実行 ID、有効期限、実行の制限時間、信頼されたプラットフォーム
+イメージ、ステップごとのエントリーポイント、イメージ（参照と ID）、パーティション、
+CPU、メモリー、GPU、時間、モデルエンドポイントまたは「ネットワークなし」、
+変更された構成キー、および<em>ユーザーが選択</em>、<em>UMRS が選択したデータ</em>、
+<em>ステップ <code>&lt;p&gt;</code> の出力</em>のいずれかでラベル付けされた入力である。
+入力が20を超える場合はラベルごとの数を表示する。<code>--show-inputs</code> はすべてを列挙する。</li>
+<li><code>--listed-input STEP s3://BUCKET/KEY FILE</code>（繰り返し可能）は、自分が選択する
+<code>STEP</code> の入力を指定する。r4 はローカルコピー <code>FILE</code> のハッシュを自身で計算し、
+サイトがオブジェクトをそのダイジェストと照合し、サマリーでは<em>ユーザーが選択</em>と
+ラベル付けされる。</li>
+<li><code>y/N</code> の確認を求める。<code>--yes</code> が省略するのはこの質問だけであり、署名鍵には
+引き続きタッチ、PIN、またはパスフレーズが必要である。インテント
+（名前空間 <code>umrs-intent-v1@&lt;signing domain&gt;</code>）に署名し、<code>intent</code> と <code>signature</code>
+を指定してトリガーする。応答には <code>intent_id</code> が追加される。</li>
+<li>アシスタントのシェル内（<code>R4_COMPANION_SESSION</code>）および端末がない場合は拒否する。
+シェル経由では、<code>r4 workflow trigger|run … --site</code> がチャット／プランで確認を求める。
+オートパイロットはそのローカルプロンプトにのみ自動応答し、署名したり
+アシスタントシェルでの拒否を迂回したりすることは依然としてできない
+（2026-11-09、オートパイロットポリシー更新）。</li>
+</ul>
+</li>
+<li>
+<p><code>r4 workflow show --graph</code> — ステップ依存関係のレイヤー化された ASCII DAG
+（ステップタイプのアイコンとステータスグリフ付き）。</p>
+</li>
+<li>
+<p><code>r4 workflow show --graph --mermaid</code> — 同じ DAG を Mermaid フローチャートとして
+出力（ドキュメント／Web に貼り付け可能）。</p>
+</li>
+<li>
+<p><code>r4 workflow watch</code> — 実行をライブポーリングし、終了状態になるまでステップごとの
+ステータスを反映して DAG を再描画（アドバイザリーロックによる永続性: UMRS 再起動時に
+実行は Postgres から復元される）。</p>
+</li>
+<li>
+<p><code>r4 workflow approve|reject EXEC STEP</code> — 待機中の手動ゲートステップに対する決定
+（<code>gate: true</code> のステップは、承認、期限切れ、キャンセルのいずれかまで
+<code>waiting_approval</code> で待機し、結果は実行のゲート監査に記録される）。</p>
+</li>
+<li>
+<p><code>r4 workflow triggers NAME</code> — ワークフローで宣言されたイベントサブスクリプション
+（<code>triggers: [{on: ingest, project|bucket|prefix}]</code>）。
+取り込みイベントにより、アップロード後に一致するワークフローが自動的に起動する。</p>
+</li>
+</ul>
+<h3 id="ja-buckets-and-files-r4-bucket-r4-files">バケットとファイル（<code>r4 bucket</code>、<code>r4 files</code>）</h3>
+<pre><code>r4 bucket create PROJECT ALIAS          # Your &lt;user&gt;.&lt;project&gt;.&lt;alias&gt; + its -output pair
+r4 bucket list                          # Personal and provisioned buckets you own
+r4 bucket access BUCKET [--set SCOPE ...] [--private]
+                                        # who may read/write objects (system = admin)
+r4 files upload PATH [--key KEY] [--bucket B]          # One file (streams; no size cap)
+r4 files upload DIR --bucket B --recursive [--key PFX] # A whole folder, layout kept
+r4 files list --bucket B [--prefix P] [--json]         # Objects in your bucket
+r4 files tree --bucket B [--prefix P] [--provenance]   # One folder level (folders, then objects)
+r4 files stat KEY --bucket B [--json]                  # Raw-key size, type, ETag, server SHA-256
+r4 files download KEY [-o PATH] [--bucket B]           # One object (streams to disk)
+r4 files download PFX --bucket B --recursive -o DIR    # Everything under PFX
+</code></pre>
+<ul>
+<li>HPC レーンでのワークフロー実行では、実行所有者のバケットだけがステージングされる。
+バケットを1つ作成して入力をそこへアップロードし、ワークフローの <code>bucket</code>
+パラメーターとして渡す。結果は <code>&lt;bucket&gt;-output</code> 内の <code>runs/&lt;execution&gt;/&lt;step&gt;/</code> に入る。</li>
+<li>すべての S3 呼び出しは UMRS が実行する。認証情報や事前署名 URL が r4 に届くことはない。</li>
+<li><code>tree</code> と <code>stat</code>（2026-11-27 追加）は、自分が所有するバケット、または自分と共有された
+バケット（<code>r4 bucket access</code>）で動作する。その他のユーザーには 403 が返る。
+<code>tree --provenance</code> は各オブジェクトのサーバーサイド SHA-256 状態を表示する。
+<code>verified</code>（サーバーが保存したバイト列のハッシュを計算済み）、<code>pending</code>、
+または <code>legacy</code>（provenance が導入される前に書き込まれた）である。
+<code>stat</code> は、バケットに保持されているキーをそのまま受け取る。例えば
+<code>runs/&lt;execution&gt;/&lt;step&gt;/clip.mp4</code> は <code>-output</code> バケット内のキーである。</li>
+<li><code>--bucket</code> がない場合、<code>upload</code> は共有カタログのプロジェクト名前空間を維持する
+（SHA256 によるオブジェクト間重複排除、原本のハードリンク）。</li>
+</ul>
+<h3 id="ja-circles-r4-circle-project-scoped-audiences">サークル（<code>r4 circle</code>）— プロジェクトスコープの共有対象</h3>
+<pre><code class="language-bash">r4 circle enter PROJECT                      # join: your personal cell (casual)
+r4 circle mine [--include-retired]           # my circles + derived projects
+r4 circle list PROJECT                       # circles of one project
+r4 circle create PROJECT ID [--name TEXT] [--for-user UID]
+r4 circle show PROJECT ID
+r4 circle members PROJECT ID
+r4 circle member-add PROJECT ID USER [--role member|admin]
+r4 circle member-remove PROJECT ID USER
+r4 circle retire PROJECT ID                  # owner-or-admin; tombstone
+</code></pre>
+<p>サークルは、アクセスリスト（エンドポイント／グラフ／カタログ／ワークフロー／バケット／
+RAG コーパス）で <code>circle:&lt;project&gt;/&lt;id&gt;</code> ターゲットとして使われるプロジェクトスコープの
+セルであり、1つのプロジェクト内で作業コンテキストを隔離する境界かつ、最小の共有対象である。
+ユーザーはいくつのサークルにも参加でき、すべてのメンバーシップが決定時に考慮される。
+retire を実行すると、そのサークルの付与は<em>あらゆる場所で即時に</em>解決されなくなる
+（リゾルバーには <code>active</code> グループだけが見える）。converge も再起動も不要である。
+別のユーザーのグループを作成できるのは管理者だけである（<code>--for-user</code>）。</p>
+<h3 id="ja-grants-r4-grant-model-family-read-grants">付与（<code>r4 grant</code>）— モデルファミリーの読み取り付与</h3>
+<pre><code class="language-bash">r4 grant create ASSET_KIND ASSET_ID {--user UID | --project PID} [--expires TS]
+r4 grant list ASSET_KIND ASSET_ID    # writers on that asset only
+r4 grant mine                        # grants addressed to you/projects
+r4 grant revoke ASSET_KIND ASSET_ID {--user UID | --project PID}
+</code></pre>
+<p>付与が認可するのは<strong>読み取りのみ</strong>であり、バージョンを固定でき、取り消すと
+廃止標識（tombstone）が付く（監査証跡は残る）。これらは引き続き<strong>モデルレジストリー</strong>の
+読み取り共有メカニズムである。ナレッジグラフ、エンドポイント、ワークフロー、カタログ、
+バケット、RAG コーパスには、上記の <code>access</code> 動詞を使用すること。これらの種類の
+付与行は互換性のために作成できるが、それらを保護するのは付与ではなくアクセスリストである。
+バケット（<code>r4-data/&lt;project&gt;/&lt;key&gt;</code>）は、従前どおり。</p>
+<h3 id="ja-knowledge-r4-knowledge">ナレッジ（<code>r4 knowledge</code>）</h3>
+<pre><code>r4 knowledge export-download JOB_ID|ARCHIVE_KEY [--output PATH]
+                                    # Fetch a finished `r4 project export`
+r4 knowledge import BUNDLE [--allow-unsigned] [--no-raw] [--json]
+                                    # .kb.tar.gz or directory → your current project
+r4 knowledge export [PROJECT] --output PATH
+                                    # Client-side projection (graph + catalog, unsigned)
+r4 knowledge bundles                # local .kb bundles (alias: list; K1.3 2026-10-24)
+r4 knowledge info BUNDLE            # .kb, .kb.tar.gz or directory
+r4 knowledge validate BUNDLE
+r4 knowledge restore BUNDLE_DIR [--retarget PROJECT_ID] [--no-verify] [--json]
+                                    # Admin only: bundle already on the server
+r4 knowledge query Q [PROJECT] [--scope all|catalog|knowledge_graph|embeddings|rag]
+                               [--limit N] [--graphs G1,G2]
+                               [--exclude-graphs G3] [--json]
+r4 knowledge explore [PROJECT]
+
+# Multigraph management
+r4 knowledge graphs [--project-id ID] [--all] [--query Q] [--json]
+r4 knowledge graph ID_OR_NAME [--json]
+r4 knowledge graph-create NAME [--description TEXT] [--project-id ID] [--kind KIND]
+                           [--ontology ID[@VERSION]]
+r4 knowledge graph-archive ID_OR_NAME      # soft delete (archive is the only delete)
+r4 knowledge graph-access ID_OR_NAME [--set SCOPE ...] [--private]
+                                        # who may read the graph
+r4 knowledge graph-ingest ID_OR_NAME PATH... [--url URL ...]
+r4 knowledge graph-bind ID_OR_NAME ONTOLOGY_ID[@VERSION] [--json]
+                                    # Bind a graph to an ontology (2026-11-12)
+r4 knowledge allowlist [--check URL] [--project ID] [--json]
+                                    # Web sites URL/repo ingest may fetch here
+
+# Ontologies (2026-11-12)
+r4 knowledge ontology register FILE [--format linkml|json] [--global] [--project ID] [--json]
+r4 knowledge ontology list [--all] [--project ID] [--json]
+r4 knowledge ontology show ID[@VERSION] [--project ID] [--json]
+r4 knowledge ontology retire ID@VERSION [--yes] [--project ID] [--json]
+
+# Review proposed knowledge (K1.5, 2026-10-24)
+r4 knowledge review [--project ID] [--graph G] [--rows] [--json]
+r4 knowledge review approve|reject PROPOSAL_ID      # no project needed
+r4 knowledge review establish ROW_ID | --run RUN_ID
+
+# What the project knows, with who added it (K1.3, 2026-10-24)
+r4 knowledge ls [--project ID] [--mine | --by USER] [--graph G] [--kind K]
+                [--status S] [--since 7d|ISO] [--limit N] [--page N] [--json]
+
+# Delete
+r4 knowledge delete ARTIFACT_ID [--project ID] [--yes] [--json]
+                                    # Artifact + everything derived; asks unless --yes
+
+# Corpus verbs (same surface as `r4 rag upload/docs/stats`)
+r4 knowledge upload FILE [--project ID]
+r4 knowledge bulk-upload DIR [--project ID]
+r4 knowledge docs {list|delete} [--project ID]
+r4 knowledge stats [--project ID]
+r4 knowledge inventory [--project ID]      # Catalogue rows with canonical badges
+r4 knowledge health                        # Plane reconciliation health per asset
+</code></pre>
+<ul>
+<li><code>r4 knowledge ls</code> — プロジェクトのナレッジを新しい順に表示する。各項目を誰がいつ追加したか、
+種類、サイズ、検索ですでに発見可能か（INDEXED: yes、pending、stale）、所属するグラフを示す。
+同じサーバーリスト（<code>/k2/artifacts</code>）が <code>r4 knowledge docs list</code>、<code>r4 knowledge stats</code>、
+TUI の Knowledge ペインを支える。別メンバーの個人グラフの項目が列挙されることはない。
+<code>r4 knowledge list</code> は、新しい名前 <code>bundles</code> でローカルバンドルを列挙する
+（旧名はエイリアスとして残る）。WHO は各ユーザーが項目をどのように追加したかを示す。
+<code>(kept)</code> は保持した回答（提案）、<code>(vouched)</code> は保証、<code>(agent)</code> はエージェント（提案）である。
+使用法エラー（不正な <code>--since</code>、ユーザー ID のない <code>--mine</code>）は終了コード 2 で終了する。
+<code>--json</code> ではエラーは <code>{&quot;error&quot;, &quot;exit_code&quot;}</code> として出力される。</li>
+<li><code>r4 knowledge query</code>（コーパス動詞）は、指定されなければ <code>--threshold</code> を送信しない。
+サーバーの適応カットと十分性判定が決定する（2026-10-24 までは 0.7 が強制されていた）。</li>
+<li><code>r4 knowledge restore</code> — サーバーサイドで <code>.kb</code> バンドルを復元し、マニフェストの
+完全性を検証する（ハッシュ、設定時は HMAC）。再実行は冪等である。
+<code>--retarget</code> はすべての行のスコープを別プロジェクトへ変更する（DR パス）。</li>
+<li><code>r4 knowledge query</code> — K3 ファサードによる統合検索
+（<code>wired_backends</code> と <code>unavailable_backends</code> がカバレッジを正直に報告する）。</li>
+<li><code>r4 knowledge delete</code> — プロジェクトの1つのアーティファクトを1つのサーバーサイド
+トランザクションで削除する。対象は、その行、派生したすべてのノード（ファイル、チャンク、
+セマンティックノード、rag upload が作成したチャンク）、それらのベクトルとエッジ、
+IR 行、検証結果である。イベントはリンクを外されて残る。続いて、別のアーティファクトが
+依然として参照していない限り、保存されたバイト列も削除される。オブジェクト削除に
+失敗した場合は出力でその旨が示され、行は削除されたままとなる。種類ごとの削除行数と、
+オブジェクトごとに1行を表示する。<code>--yes</code> がなければ確認を求める。別プロジェクトの ID、
+不明な ID、すでに削除された ID は 404 となる。エージェントは削除できない。
+<code>r4 knowledge docs delete DOC_ID</code> は、コーパスドキュメント ID が指すアーティファクトに
+対して同じ削除を実行する。</li>
+<li><code>r4 knowledge allowlist</code>（2026-10-25）— URL および git リポジトリーの取り込みで
+UMRS サーバーが取得してよい Web サイトを、サイトでの適用内容どおりに示す
+（<code>site.yaml</code> の <code>extra.knowledge_ingest.allowed_domains</code>。<code>[*.]x.org</code> は x.org と
+そのサブドメイン）。すべての公開サイトが許可されている場合はその旨、サイトが決して
+取得しないネットワーク（<code>denied_networks</code>）、リストの変更方法（UMRS オペレーターに
+依頼）も示す。<code>--check URL</code> は、その URL のホストとポートがリストにあるか
+（終了コード 0）、ないか（終了コード 1）を示す。http/https 以外のスキームと
+scp 形式の <code>git@host:repo</code> は、実際の取得と同様に拒否される。
+アドレス、サイズ、コンテンツのチェックは取得時に実行される。使用法エラーは
+終了コード 2 で終了する。2026-10-25 以降は、現在のプロジェクトにおける自分の
+Web ポリシー（別プロジェクトは <code>-p ID</code>）も表示する。off、allowlist（双方のリストが
+許可するサイト付き）、public のいずれかと、それを設定した規則である。
+<code>--check</code> には双方が適用される。</li>
+<li><code>r4 knowledge ontology</code>（2026-11-12）— LinkML YAML ファイル（<code>.yaml</code>/<code>.yml</code>）または
+プレーンなオントロジー JSON（<code>.json</code>）からオントロジーを登録する。
+<code>--format</code> は拡張子からの推測を上書きする。オントロジーは、<code>--global</code>（管理者のみ）
+がない限り現在のプロジェクトに属する（書き込みアクセスが必要）。エージェントは
+登録も廃止もできない。<code>list</code> は ID、バージョン、スコープ（<code>builtin</code>、プロジェクト ID、
+または <code>global</code>）、ステータス、クラス数とリレーション数を表示する。
+<code>--all</code> は廃止済みバージョンも追加する。バージョンなしの <code>show ID</code> は、ライブの
+最高バージョン（<code>graph-bind</code> が固定するもの）を表示する。<code>retire ID@VERSION</code> には
+バージョンが必要で、<code>--yes</code> がなければ確認を求める。以後、どのグラフもそれを
+バインドできない。すでにバインドされているグラフは引き続きそれを使用する。
+<code>graph-create --ontology</code> と <code>graph-bind</code> は <code>ID</code> または <code>ID@VERSION</code> を受け取る。
+バージョンがなければ、サーバーはライブの最高バージョンを固定する。<code>graph-bind</code> には
+グラフの ID または名前を指定する。各プロジェクト（およびグローバルスコープ）には
+独自のオントロジー ID がある。同じ ID とバージョンを持つグローバルレコードより、
+プロジェクト自身のレコードが優先される。サーバーが拒否した場合は、原因を示す1行を
+出力する。無効なファイル、このスコープに登録済みの ID とバージョン、許可されていない、
+そのようなライブオントロジーがない、のいずれかである。使用法エラーは終了コード 2 で
+終了し、<code>--json</code> ではエラーは <code>{&quot;error&quot;, &quot;exit_code&quot;}</code> として出力される。
+ガイド: <a href="../research/knowledge.html#ontologies-linkml">27 ナレッジ管理、オントロジー（LinkML）</a>。</li>
+<li><code>r4 knowledge explore</code> — 対話型3ペイン TUI。セクションツリー
+（readiness バッジ付きのアーティファクト／結果／メモリー／プラン）、ドキュメント、
+詳細／証拠ペイン（アーティファクトの A2L 系譜）で構成される。<code>e</code> はプロジェクトの
+<code>.kb</code> バンドルをエクスポートし、<code>r</code> は更新し、<code>q</code> は終了する。</li>
+</ul>
+<h3 id="ja-scientific-catalogs-r4-catalog">サイエンティフィックカタログ（<code>r4 catalog</code>）</h3>
+<pre><code>r4 catalog access ID [--set SCOPE ...] [--private]
+                                        # who may read the catalog
+</code></pre>
+<p>（データカタログではない。そちらは <code>r4 data catalog</code> の下にある。）</p>
+<h3 id="ja-data-r4-data">データ（<code>r4 data</code>）</h3>
+<pre><code>r4 data intake
+r4 data catalog search [query] [--modality M] [--state S] [--tag T] [--prefix P] [--limit N] [--json]
+r4 data catalog read &lt;s3_key&gt; [--offset N] [--length N] [--source auto|raw|extracted] [--json]
+r4 data catalog stats [--json]
+</code></pre>
+<p>コネクター取り込みボード: プローブカード（available／詳細付き errored）、
+コネクターごとの同期状態（status @ last_sync_at、docs/errors/DLQ）、および
+ジョブ／ワークフローのサマリーフッター。</p>
+<p><code>r4 data catalog</code> はカタログプレーン（物理的に存在するもの）である。
+検索／読み取り行には、サーバーで補完された <code>links</code> ブロックが含まれる
+（<code>document=… · chunk_nodes=… · vector row(s)…</code>）。canonical mint がない行には
+<code>links: none (no canonical document minted)</code> が表示される。リンクがないことは
+決してエラーではない。統計には、サーバーが計算できる場合、下流プレーンの数
+（<code>canonical_documents</code>、<code>chunk_nodes</code>、<code>vector_rows</code>）が含まれる
+（2026-09-09 の science-catalog wave で追加。<code>null</code> は計算不能であり、ゼロではない）。</p>
+<h3 id="ja-dashboard-r4-dashboard">ダッシュボード（<code>r4 dashboard</code>）</h3>
+<pre><code>r4 dashboard [--section {jobs|models|health|workflows|connectors}] [--json]
+</code></pre>
+<p>統合運用ボード: システムヘルスグリフと、ジョブ、モデル、ワークフロー、コネクターの
+各セクションを1つのビューに表示する。<code>--section</code> は1つのブロックだけを描画する。</p>
+<p>すべてのワークフロー／データ／ダッシュボードコマンドは、機械可読出力用の
+<code>--json</code> を受け付ける。</p>
+<h3 id="ja-mcp-r4-mcp">MCP（<code>r4 mcp</code>）</h3>
+<pre><code>r4 mcp list [--servers | --tools] [--server NAME] [--healthy]
+r4 mcp register NAME --url URL [--description TEXT]
+                     [--auth-type TYPE] [--auth-token TOKEN]
+r4 mcp unregister SERVER_ID
+r4 mcp info SERVER_ID
+r4 mcp health SERVER_ID
+r4 mcp hatch create NAME [--description TEXT] [--output PATH]
+r4 mcp hatch install PATH [--name NAME]
+r4 mcp hatch search QUERY
+r4 mcp hatch registry list
+r4 mcp hatch connect NAME
+r4 mcp hatch disconnect NAME
+r4 mcp hatch uninstall NAME
+r4 mcp hatch share NAME --project ID
+r4 mcp hatch list
+</code></pre>
+<h3 id="ja-agent-r4-agent-legacy-sciworkflow-agent">エージェント（<code>r4 agent</code>）— レガシー SciWorkflow エージェント</h3>
+<pre><code>r4 agent [OBJECTIVE]                     # No subcommand: routes how-to -&gt; chat, actions -&gt; run
+r4 agent chat [--mode interactive]
+r4 agent run OBJECTIVE                   # Plan and run a workflow from natural language
+r4 agent create DESCRIPTION              # Create a workflow from description
+r4 agent sessions
+r4 agent tools [--search QUERY]
+r4 agent scan PATH                       # Scan content for sensitive data
+r4 agent audit                           # Show this user's egress audit trail
+</code></pre>
+<p>新しい作業では、代わりに Research Companion を使う <code>r4 team</code> と <code>r4 acp</code> を使用する。</p>
+<h3 id="ja-search-r4-search">検索（<code>r4 search</code>）</h3>
+<pre><code>r4 search QUERY [--project ID]
+                [--scope {rag_only|web_only|code_only|lab_only|all}]
+                [--depth {shallow|moderate|deep}] [--max-steps N]
+                [--max-sources N] [--no-citations]
+                [--no-web] [--no-rag] [--no-code]
+                [--stream] [--json] [--source NAME]
+</code></pre>
+<h3 id="ja-team-r4-team">チーム（<code>r4 team</code>）</h3>
+<pre><code>r4 team create NAME [--code PATH] [--goal TEXT] [--roles pm,se,pg] [--hardware H]
+                                   # The HPC optimisation preset (PM/SE/PG/CD session)
+r4 team list
+r4 team crews                      # Each crew and what it runs
+r4 team status ID
+r4 team run ID [--iterations N]
+r4 team pause ID
+r4 team resume ID
+r4 team cancel ID
+r4 team logs ID
+r4 team report ID
+r4 team engines                    # List installed team engines
+r4 team launch --spec FILE         # Spec-driven run via engine SPI (supersedes create+run)
+r4 team launch NAME --team research --goal TEXT [--dry-run]
+                                   # The research crew's plan (research-round)
+r4 team create NAME --crew CREW [--goal TEXT] [--start]
+                                   # A plan crew: shows its plan; --start runs it
+r4 team hardware                   # List hardware profiles
+r4 team plan list|show|validate|run|resume|result|cancel|clean   # Team plans
+r4 team plan run REF --venue server --source NAME[,NAME] [--detach]
+                                   # Hosted by a sandboxed worker on the UMRS site (slice 8)
+</code></pre>
+<p><strong>サーバーベニュー。</strong> <code>--venue server</code> は実行を UMRS サイトへ渡す。UMRS はそれを記録し、
+プランを実行するサンドボックス化されたフロントエンドベニューワーカーを1つ起動する。
+そのモデルには、プッシュした <code>--source</code> が使われる。CLI はそのレコードを通じて実行を追跡する。
+<code>result</code>、<code>resume --venue server</code>、<code>cancel</code> は、どのマシンからでも実行 ID でアクセスできる。
+ゲートは UMRS の承認インボックスで待機する
+（<code>r4 project loop decide &lt;approval_id&gt; --decision once|no</code>）。
+フロントエンドベニューのないサイトは <code>plan_iteration_needs_server_venue</code> と、
+不足している設定を示して拒否する。<code>--source site</code>（単独、またはプッシュしたソースと併用）は、
+サイト自身のモデルを実行に提供し、プランでは <code>model@site</code> と名付けられる（slice 8b）。
+プランを伴う UMRS ランタイム上の研究ループでは、各イテレーションがこの方式で実行される
+（<code>research_loop_start(plan=…, sources=[…])</code>）。</p>
+<p><strong>クルー。</strong> クルーとは、チームの形に付けた名前である。<code>hpc</code> は HPC 最適化プリセットで、
+<code>r4 team create</code> が開く PM/SE/PG/CD セッションであり、SOTA ファイル、ハードウェア
+プロファイル、ChangeLog を備え、<code>r4 team run</code> で進める。その他のすべてのクルーは
+組み込みプランテンプレートのエイリアスであり、<code>r4 team plan run &lt;template&gt;</code> とまったく
+同様にプランエンジンを通じて実行される。</p>
+<table>
+<thead>
+<tr>
+<th>クルー（エイリアス）</th>
+<th>テンプレート</th>
+<th>エージェント（順序）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>research</code>（<code>science</code>、<code>research-team</code>）</td>
+<td><code>research-round</code></td>
+<td>プランナー → 実験者 → 分析者 → レビュアーパネル</td>
+</tr>
+<tr>
+<td><code>code</code>（<code>coding</code>、<code>dev</code>、<code>development</code>、<code>claude-code</code>）</td>
+<td><code>code</code></td>
+<td>アーキテクト → 実装者 → テスター → レビュアーのラウンド。レビューで新たな指摘がなくなるまで繰り返す</td>
+</tr>
+<tr>
+<td><code>paper-writing</code>（<code>paper</code>、<code>manuscript</code>）</td>
+<td><code>paper-writing</code></td>
+<td>編集者 → セクションごとの起草者 → セクションごとの検証者 → コピーエディター</td>
+</tr>
+<tr>
+<td><code>kakenhi-report</code>（<code>kaken</code>、<code>reporting</code>）</td>
+<td><code>kakenhi-report</code></td>
+<td>リード → 執筆者（進捗、成果物マップ、将来計画）→ チェッカー → リードが様式に合わせる</td>
+</tr>
+<tr>
+<td><code>peer-review</code>（<code>review</code>、<code>referee</code>）</td>
+<td><code>peer-review</code></td>
+<td>議長 → 監査者（方法、結果、再現性）→ 議長がレビューを書く</td>
+</tr>
+</tbody>
+</table>
+<p><code>r4 team create NAME --crew CREW</code> は <code>--goal</code>（または NAME）をテンプレートの最初の
+テキストパラメーターにバインドしてプランを表示する。実行するには <code>--start</code> を追加する。
+CLI はプランエージェントをフェイルクローズで実行する（安全なツールのみ）。チャットからは、
+<code>teamup_start(crew=…)</code> がまずプランの承認カードで確認を求める。</p>
+<p>クルーユーザー向けの変更点: slice 4 より前、これらのクルーはイテレーションループ内で
+4つの HPC スロットを再利用していた（paper-writing、kakenhi-report、peer-review が
+HPC ロールプロンプトを実行していた）。現在はそれぞれが自身のプロンプトをテンプレートの
+順序で実行し、1回の bounded プラン実行となる。<code>research</code> のロールは自身のプロンプトを
+維持する。計算量の <code>--budget</code> と <code>--target-perf</code> オプションは廃止された。これまで
+予算が課金されたり、目標が記録されたりしたことはなかったためである。</p>
+<h3 id="ja-admin-r4-admin">管理（<code>r4 admin</code>）</h3>
+<p><code>r4 admin</code> はオペレーター専用であり、<code>analytics</code>（ガバナンスダッシュボード）と
+<code>trace</code>（リクエスト監査証跡）を提供する。ソース管理はトップレベルの <code>r4 source</code>
+コマンドへ、エンドポイント名簿は <code>r4 pool</code> へ移動した。</p>
+<h4 id="ja-analytics">分析</h4>
+<pre><code>r4 admin analytics [--project ID] [--since SINCE] [--json]
+</code></pre>
+<h4 id="ja-governance">ガバナンス</h4>
+<pre><code>r4 governance quotas PROJECT_ID [--json]
+r4 governance ownership [--owner OWNER] [--project PROJECT]
+                        [--resource-type TYPE] [--json]
+r4 governance audit [--project PROJECT] [--since SINCE] [--limit N] [--json]
+r4 governance shares [--resource-type TYPE] [--resource-id ID] [--json]
+</code></pre>
+<h4 id="ja-trace">トレース</h4>
+<pre><code>r4 admin trace [REQUEST_ID] [--event EVENT] [--actor ACTOR] [--limit N]
+               [--since SINCE] [--until UNTIL] [--json] [--summary]
+</code></pre>
+<h4 id="ja-pool-r4-pool">プール（<code>r4 pool</code>）</h4>
+<pre><code>r4 pool up ROSTER_FILE [--continue-on-error] [--json] [--dry-run] [--sequential]
+r4 pool down ROSTER_FILE [--continue-on-error] [--force] [--json]
+</code></pre>
+<h3 id="ja-run-agent-executions-r4-run">実行／エージェント実行（<code>r4 run</code>）</h3>
+<pre><code>r4 run list [--agent NAME] [--status {pending|running|completed|failed|cancelled}]
+            [--project ID] [--user ID] [--limit N] [--offset N] [--json]
+r4 run show EXEC_ID [--json]
+r4 run create --agent NAME [--version V] [--model REF] [--prompt-hash SHA256]
+              [--params JSON] [--project ID]
+r4 run update EXEC_ID [--status {running|completed|failed|cancelled}]
+              [--error TEXT] [--trace JSON]
+r4 run ledger JOB_ID [--json]
+</code></pre>
+<blockquote>
+<p><strong>A2L サイドカーが必要。</strong> デプロイの詳細は <a href="../../docs/user-manual/24-a2l.md">24. A2L</a> を参照。</p>
+</blockquote>
+<blockquote>
+<p><strong>注記（2026-10-17）:</strong> <code>r4 run create</code> / <code>update</code> は <code>--input</code>、
+<code>--output</code>、<code>--json</code> を受け取らない。実行に関するアーティファクトリンクは
+台帳に記録されない。系譜は <code>r4 artifact derive --parent &lt;id&gt;</code> で記録する。</p>
+</blockquote>
+<h3 id="ja-sessions-r4-session">セッション（<code>r4 session</code>）</h3>
+<pre><code>r4 session [list|show|archive|remove|delete|prune|conclude|pull|reconcile|live|send] [SESSION_ID]
+           [--kind {all|agent|companion|teamup}] [--endpoint ID]
+           [--project ID] [--venue CSV] [--state CSV] [--no-remote]
+           [--include-archived] [--include-empty] [--limit N]
+           [--older-than-days N] [--yes] [--json]
+</code></pre>
+<blockquote>
+<p><strong>空の下書き（2026-11-23）:</strong> コンソールを起動すると、何も入力する前に新しいセッションが
+保存される。メッセージ、名前変更、ピン留め、状態、セッション設定（システムプロンプト、
+キュー投入プロンプト、サンドボックス）のいずれも持つまでは、そのセッションは
+<em>空の下書き</em>である。<code>r4 session list</code>、<code>/sessions</code>、コンソールの選択画面はこれを隠し
+（<code>--include-empty</code> で表示）、ID による再開は引き続き可能である。
+<code>r4 session prune [--older-than-days N]</code> は N 日より古い下書きを列挙し
+（デフォルト 7、最小 1）、このマシンでコンソールが依然として実行中のものはスキップする。
+削除するには <code>--yes</code> を追加する。</p>
+</blockquote>
+<blockquote>
+<p><strong>ベニューと状態（2026-09-09）:</strong> コンパニオンセッションはベニュー
+（<code>local</code> | <code>frontend</code> | <code>cluster:&lt;name&gt;</code>）と記録された状態
+（<code>ongoing</code> | <code>stopped</code> | <code>completed</code> | <code>error</code>。<code>archived</code> はアーカイブの
+廃止標識から計算され、<code>--include-archived</code> が必要）を持つ。<code>r4 session list</code> は
+ローカル SQLite ストアとサーバーのスナップショットジャーナルを統合する。
+SYNC 列には <code>local-only</code> / <code>remote-only</code> / <code>mirrored</code> / <code>degraded</code> が表示される。
+ジャーナルをスキップするには <code>--no-remote</code> を追加する。<code>r4 session conclude &lt;id&gt;</code> は
+<code>completed</code> を記録する（明示的な動詞のみ。エンジンが設定することはない）。
+プロファイルごとのデフォルトベニューは <code>r4 config context --default-venue VENUE</code> で
+設定する（削除は <code>--clear-default-venue</code>）。<code>r4 session pull &lt;id&gt;</code> は <code>remote-only</code>
+の行をサーバージャーナルからローカルストアへ取得する。ローカル行が常に優先され、
+既存の ID が上書きされることはない。</p>
+</blockquote>
+<p>自分の実行中セッション間でメッセージをやり取りするには:</p>
+<pre><code>r4 session live [--json]
+r4 session send &lt;session-id|unique-prefix|name&gt; &lt;message…&gt; [--json]
+</code></pre>
+<p>対話型コンソールのタブと Rich REPL セッションは、実行中に自身の存在を通知する。
+ワンショットの <code>r4 -p &quot;…&quot;</code> 実行は意図的に <code>session live</code> に表示されず、
+セッションメッセージングツールも使用できない。直接呼び出しても、一時的な存在エントリーは
+作成されず拒否される。REPL はメッセージ到着時に作業を開始せず、次の明示的な
+ユーザーターンで未読数と送信者名を伝え、エージェントは <code>session_inbox</code> で
+メッセージ本文を読む。対話型セッションもバスに参加させないようにするには、
+<code>R4_SESSION_BUS=0</code> を設定する。</p>
+<h3 id="ja-memory-r4-memory">メモリー（<code>r4 memory</code>）</h3>
+<p><em>2026-11-07 追加。</em> エージェントが各ターンで読み取る、自分専用の保存メモリー
+（<a href="../guide/chat-companion.html#saved-memory">4. チャット</a>参照）。ローカルファイルのみ。
+プロジェクトスコープは、アクティブプロファイルのプロジェクト、なければ現在の
+リポジトリーに従う。</p>
+<pre><code>r4 memory [list]
+r4 memory show &lt;name&gt;
+r4 memory add [--user] [--type user|feedback|project|reference] [--expires YYYY-MM-DD] &lt;text&gt;
+r4 memory forget &lt;name&gt; [--user]
+r4 memory lessons [clear | forget &lt;n&gt;]
+r4 memory promote &lt;name&gt; briefing              # append to R4.md, then review and commit
+r4 memory promote &lt;name&gt; knowledge &lt;graph&gt;     # stage a knowledge proposal
+r4 memory path
+</code></pre>
+<p>プラットフォーム上のプロジェクトの科学的メモリー（失敗した実験、撤回）である
+<code>r4 evidence memory</code> と混同しないこと。</p>
+<h3 id="ja-skills-r4-skill">スキル（<code>r4 skill</code>）</h3>
+<pre><code>r4 skill list
+r4 skill test NAME                  # Run the skill's tests/run.sh (exit 0 = green)
+r4 skill pending [--json]           # Proposals awaiting review
+r4 skill approve ID [--skill-dir DIR] [--note N] [--timeout S]
+                                    # Merge only when the suite is green
+r4 skill reject ID [--note N]
+r4 skill search QUERY
+r4 skill install NAME
+r4 skill uninstall NAME
+r4 skill info NAME
+r4 skill scan PATH                  # Security-scan a skill directory
+r4 skill update                     # Update installed skills from sources
+r4 skill github REPO                # Install from any GitHub repository
+r4 skill skills-sh                  # Browse/install Skills.sh marketplace
+r4 skill nvidia                     # Browse/install NVIDIA Agent Skills
+</code></pre>
+<h3 id="ja-artifacts-r4-artifact">アーティファクト（<code>r4 artifact</code>）</h3>
+<pre><code>r4 artifact list [--type TYPE] [--status {pending|running|completed|failed}]
+                 [--project ID] [--user ID] [--limit N] [--offset N] [--json]
+r4 artifact show ARTIFACT_ID [--json]
+r4 artifact create --type TYPE --uri URI [--metadata JSON] [--project ID]
+r4 artifact derive --type TYPE --uri URI --parent ID [--parent ID ...]
+                   [--metadata JSON] [--project ID]
+r4 artifact status ARTIFACT_ID {running|completed|failed} [--error MSG]
+r4 artifact lineage ARTIFACT_ID [--direction {up|down|both}]
+                                 [--depth N] [--json]
+</code></pre>
+<blockquote>
+<p><strong>系譜ルール:</strong> エージェントと自動化パイプラインは、出所チェーンを保持するため、
+<code>r4 artifact derive</code> を使用しなければならない（<code>create</code> ではない）。</p>
+</blockquote>
+<p>リクエスト／相関 ID の監査証跡を調査する。相対タイムスタンプ
+（<code>1h</code>、<code>30m</code>、<code>2d</code>）をサポートする。</p>
+<h3 id="ja-explain-r4-explain">説明（<code>r4 explain</code>）</h3>
+<pre><code>r4 explain ERROR_ID          # e.g. r4 explain auth.failed
+r4 explain --list            # List all known error IDs
+r4 explain --list --json     # JSON output
+</code></pre>
+<h3 id="ja-map-r4-map">マップ（<code>r4 map</code>）</h3>
+<pre><code>r4 map [--dot] [--json] [--from-file PATH]
+</code></pre>
+<p>ユーザー → ゲートウェイ → エンドポイント（複数可）→ 外部ドメインという接続マップを描画し、
+セキュリティ境界を越えるエッジを強調表示する。出力形式: 人間が読めるテーブル
+（デフォルト）、Graphviz DOT（<code>--dot</code>）、または JSON（<code>--json</code>）。</p>
+<h3 id="ja-recipe-r4-recipe">レシピ（<code>r4 recipe</code>）</h3>
+<pre><code>r4 recipe list
+r4 recipe validate FILE
+r4 recipe run FILE [--param KEY=VALUE ...]
+</code></pre>
+<h3 id="ja-schedule-r4-schedule">スケジュール（<code>r4 schedule</code>）</h3>
+<pre><code>r4 schedule list
+r4 schedule add --name NAME --cron EXPR --job-type TYPE [--param KEY=VALUE ...]
+r4 schedule pause SCHEDULE_ID
+r4 schedule resume SCHEDULE_ID
+r4 schedule remove SCHEDULE_ID
+</code></pre>
+<p>ジョブタイプ: <code>connector_sync</code>、<code>recipe_run</code>、<code>maintenance</code>。</p>
+<h3 id="ja-onboard-r4-onboard">オンボード（<code>r4 onboard</code>）</h3>
+<pre><code>r4 onboard [--profile PROFILE]
+</code></pre>
+<p>初回ユーザー向けのガイド付き対話型セットアップウィザード。</p>
+<h3 id="ja-console-r4-console">コンソール（<code>r4 console</code>）</h3>
+<pre><code>r4 console [--demo] [--offline] [--backend {cli|offline}] [--fresh]
+</code></pre>
+<p>コンソール v3 — Research Workspace / Mission Control TUI（カタログ、ナレッジ、
+研究ループ）。<code>--demo</code>/<code>--offline</code> はゲートウェイなしでフィクスチャデータに対して
+実行する。起動時に、コンソールは以前のチャットタブレイアウトを復元してセッションを
+再開する（自動再開、2026-10-05）。<code>--fresh</code> はクリーンな状態で起動する。
+コンソールを閉じると必ずブリッジプロセスが終了処理される。永続ジョブ、ワークフロー、
+ベニューリースは実行を継続し、再開時に更新される。</p>
+<h3 id="ja-web-console-r4-web">Web コンソール（<code>r4 web</code>）</h3>
+<p><em>2026-11-27 追加。</em></p>
+<pre><code>r4 web [--port N] [--static DIR] [--fs-root DIR]
+</code></pre>
+<p>このマシンからブラウザーでコンソールを提供する。<code>r4 web</code> は <code>127.0.0.1</code> のみで
+小さな HTTP サーバーを起動し（ほかのアドレスでは何もリッスンしない）、TUI が実行する
+ものと同じブリッジプロセスをセッションごとに1つ起動する。ワンタイム起動トークンを
+含む URL を1つ表示するので、ブラウザーで開く。最初の訪問でトークンが Cookie と
+交換され、アドレスバーから削除される。それまでは URL を非公開に保つこと。
+<code>Host</code> または <code>Origin</code> がこのサーバーではないリクエストは拒否される。</p>
+<table>
+<thead>
+<tr>
+<th>オプション</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--port N</code></td>
+<td>リッスンするポート（デフォルト: 空きポート）</td>
+</tr>
+<tr>
+<td><code>--static DIR</code></td>
+<td>ビルド済み Web アプリのディレクトリー（デフォルト: <code>R4_WEB_STATIC</code>。どちらもなければプレースホルダーページ）</td>
+</tr>
+<tr>
+<td><code>--fs-root DIR</code></td>
+<td>セッションのワークスペース（デフォルト: 現在のディレクトリー）</td>
+</tr>
+</tbody>
+</table>
+<p>セッションのルートはホスト側のもの（<code>/gw/companion/sessions/...</code>）であるため、
+Web アプリは <code>r4 web</code> とホスト型ゲートウェイのどちらとも同じ方法で通信する。
+セッションリストには、この <code>r4 web</code> 実行が開いたセッションが表示される。
+Ctrl+C でサーバーとそのブリッジプロセスが停止する。</p>
+<h3 id="ja-guide-r4-guide">ガイド（<code>r4 guide</code>）</h3>
+<pre><code>r4 guide                  # Print the agent tool playbook
+r4 guide tools            # Companion-relevant tools with contract descriptions
+r4 guide install          # Write generated editor playbook files into cwd
+</code></pre>
+<h3 id="ja-acp-r4-acp">ACP（<code>r4 acp</code>）</h3>
+<pre><code>r4 acp
+</code></pre>
+<p>エディター統合用の Agent Client Protocol JSON-RPC サーバー（stdin/stdout、
+改行区切り JSON）を起動する。<code>shell_output</code> イベントを含むコンパニオンループを
+ストリーミングする。</p>
+<h3 id="ja-worktrees-r4-worktree">Worktree（<code>r4 worktree</code>）</h3>
+<p><em>2026-11-03 追加。</em></p>
+<pre><code class="language-bash">r4 worktree list                # Every worktree, its parent, branch and whether it has changes
+r4 worktree create feat         # Make one (from the current worktree's state when run inside one)
+r4 worktree create feat --base default   # From the default branch instead of HEAD
+r4 worktree remove feat         # Remove it and its branch (refused while it has changes)
+r4 worktree remove feat --discard        # ...also when it has changes
+r4 worktree clean               # Remove every unchanged worktree that has none made from it
+</code></pre>
+<ul>
+<li><strong>配置場所。</strong> 各 worktree は実際の <code>git worktree</code> で、<code>.r4/worktrees/&lt;name&gt;</code> にあり、
+ブランチは <code>r4/&lt;name&gt;</code> である。<code>.r4/</code> はローカルで除外される（<code>.git/info/exclude</code>）
+ため、<code>git status</code> に表示されることはない。</li>
+<li><strong>開始元。</strong> 別の worktree 内で作成された worktree は、未コミットの作業を含め、
+その worktree の状態から始まる。その作業は <code>refs/r4/snap/&lt;name&gt;</code> にスナップショット
+コミットとして保存され、親のブランチとインデックスは移動しない。</li>
+<li><strong>作業の保持。</strong> ブランチは自分でマージする（<code>git merge r4/feat</code>）。退出やクリーンで
+変更のある worktree が削除されることは、<code>--discard</code> を指定しない限りない。</li>
+<li><strong>今後の予定。</strong> チームと研究ループにも、後の wave で独自の worktree が提供される。</li>
+</ul>
+<p><strong>エージェント自身が worktree を作成できる</strong>（2026-11-04）。</p>
+<pre><code class="language-bash">r4 config worktree auto         # Profile default: the agent isolates its writes by itself
+r4 config worktree off          # Back to manual (the default)
+R4_WORKTREE=auto r4             # This shell only
+</code></pre>
+<ul>
+<li><strong>auto の動作。</strong> git リポジトリー内でエージェントが最初に書き込みツールを呼び出す前
+（ファイルの書き込みまたは編集、パッチ、シェルまたは Python コマンド）、セッションは
+worktree <code>auto-&lt;session&gt;</code> へ移動し、その旨を1行で表示する。読み取りで起動することはない。</li>
+<li><strong>適用範囲。</strong> コンソール、<code>r4 -p</code>、REPL、VS Code のいずれでも同様である。
+コンソールでは <code>/worktree mode auto</code> が1つのセッションに設定する。</li>
+<li><strong>移動後。</strong> 相対パスは worktree 内で解決される。チェックアウト内の絶対パスへの
+書き込みは拒否される（読み取りは可能）ため、エージェントはパスを明示しても
+チェックアウトへ書き込めない。</li>
+<li><strong>エージェントのツール。</strong> worktree で作業するよう依頼した場合のため、エージェントには
+<code>worktree_enter</code> / <code>worktree_exit</code> も用意されている。</li>
+<li><strong>セッション終了時。</strong> 変更のない worktree は削除される。変更のある worktree は
+保持されるため、レビューしてマージできる。</li>
+</ul>
+<h3 id="ja-workers-r4-worker">ワーカー（<code>r4 worker</code>）</h3>
+<p><em>2026-11-26 追加。</em></p>
+<p>ワーカーは、選択したモデル上で<strong>1つの限定されたタスク</strong>をヘッドレスエージェントの
+1ターンとして、独自の git worktree 内で実行し、測定済みレポートを残す。ユーザー
+（または別のエージェント）がタスクを計画し、差分を読み、採用する内容を決定する。
+ワーカーはコミット、マージ、プッシュを意図していない。拒否ルールは履歴を書き込む
+git 動詞を拒否し（<code>-C</code> などのオプションの後、<code>env</code>、<code>bash -c</code>、絶対パスを経由した
+場合も）、その後に git がコミットや移動した ref を測定する。<code>--sandbox off</code>
+（またはターンが書き込める git ディレクトリー）では、リモートへのプッシュを排除できない。
+ルールはコマンドテキストに対するフィルターであり、プッシュでは測定可能なローカル ref が
+残らないためである。</p>
+<pre><code class="language-bash">r4 worker run --task-file task.md --model MODEL --validate &quot;pytest -q tests/test_x.py&quot;
+r4 worker run --task-file task.md --id fix-readme --base origin/main --json
+r4 worker report fix-readme --json   # The report again (running / interrupted while it has none)
+r4 worker validate fix-readme        # Run the checks again on the worktree as it is now
+r4 worker list                       # Every task of this repository
+r4 worktree remove w-fix-readme --discard   # Drop the worker's worktree when you are done
+</code></pre>
+<p><strong><code>run</code> の動作。</strong></p>
+<ol>
+<li>worktree <code>.r4/worktrees/w-&lt;id&gt;</code> をブランチ <code>r4/w-&lt;id&gt;</code> 上に作成する
+（<a href="#ja-worktrees-r4-worktree"><code>r4 worktree</code></a>と同じ worktree）。</li>
+<li>そこでタスクファイルを <code>r4 -p</code> の1ターンとしてオートパイロットで実行する。
+拒否ルールは有効であり、ファイルの削除は拒否される。</li>
+<li>git で結果を測定し、チェックを実行する。</li>
+<li>レコードを <code>.r4/workers/&lt;id&gt;/</code> に書き込み、レポートを表示する。</li>
+</ol>
+<p><strong><code>run</code> のオプション。</strong></p>
+<table>
+<thead>
+<tr>
+<th>オプション</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--task-file F</code></td>
+<td>テキスト形式のタスク。変更内容、場所、確認方法を記述する。</td>
+</tr>
+<tr>
+<td><code>--id ID</code></td>
+<td>タスク ID（英数字、<code>.</code>、<code>_</code>、<code>-</code>）。省略時は生成される。ID が再利用されることはなく、再実行では新しい ID が使われる。</td>
+</tr>
+<tr>
+<td><code>--model M</code>、<code>--source S</code></td>
+<td>実行に使うモデルとソース。デフォルト: セッションで通常選択しているもの。</td>
+</tr>
+<tr>
+<td><code>--base REF</code></td>
+<td>worktree の開始元: <code>head</code>（デフォルト: 未コミットの作業を含む現在の状態）、<code>default</code>（デフォルトブランチ）、または任意のコミット、ブランチ、タグ。</td>
+</tr>
+<tr>
+<td><code>--validate CMD</code></td>
+<td>結果をチェックするコマンド。worktree 内で <code>bash -c</code> により実行され、制限時間は 600 秒。</td>
+</tr>
+<tr>
+<td><code>--no-validate</code></td>
+<td>この時点ではチェックを実行しない（後で <code>r4 worker validate</code> が実行する）。</td>
+</tr>
+<tr>
+<td><code>--timeout SEC</code></td>
+<td>この時間が経過したらターンを停止する（デフォルト 900）。</td>
+</tr>
+<tr>
+<td><code>--worktree PATH</code></td>
+<td>新たに作成せず、このリポジトリーの既存のリンクされたワークツリーで作業する。クリーンでなければならない（そうでなければ終了コード 2。これにより自分の編集がワーカーのものとして数えられることはない）。その HEAD がベースとなるため、同時に <code>--base</code> を指定すると拒否される。<code>.r4/workers/</code> を保持するチェックアウトは拒否される。ターンが自身のレコードへ書き込めるためである。</td>
+</tr>
+<tr>
+<td><code>--sandbox on|off</code></td>
+<td><a href="../../docs/user-manual/appendix-d-security.md#local-tool-sandbox-on-your-workstation">ローカルツールサンドボックス</a>。デフォルトは <strong>on</strong>。動作するバックエンドがなければ <code>run</code> は拒否し、off へフォールバックすることはない。</td>
+</tr>
+<tr>
+<td><code>--json</code></td>
+<td>レポートを JSON として出力する。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>レコード</strong>（<code>.r4/workers/&lt;id&gt;/</code>。<code>git status</code> には表示されない）:</p>
+<table>
+<thead>
+<tr>
+<th>ファイル</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>task.json</code>、<code>task.md</code></td>
+<td>依頼内容。1回だけ書き込まれる。</td>
+</tr>
+<tr>
+<td><code>report.json</code></td>
+<td>レポート（後述）。</td>
+</tr>
+<tr>
+<td><code>patch.diff</code></td>
+<td>未追跡ファイルを含む、ベースコミットに対するワーカーの変更。</td>
+</tr>
+<tr>
+<td><code>answer.txt</code>、<code>activity.log</code></td>
+<td>エージェントの最終回答、ツール呼び出しと結果を1行ずつ記録したもの。</td>
+</tr>
+<tr>
+<td><code>validate-task.log</code>、<code>validate-gate.log</code></td>
+<td>チェックの出力。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>レポート。</strong> すべてのフィールドはモデルから取得したものではなく、コマンドによって測定される。</p>
+<ul>
+<li><code>status</code>（<code>completed</code>、<code>error</code>、<code>timeout</code>）、<code>exit_code</code>、<code>seconds</code>、<code>model</code>、<code>source</code>、<code>session_id</code></li>
+<li><code>worktree</code>（<code>path</code>、<code>branch</code>、<code>base_commit</code>、<code>removed</code>）、<code>sandbox</code></li>
+<li><code>modified_files</code>、<code>diff_stat</code>、<code>patch_sha256</code>、<code>commits_ahead</code>、<code>refs_changed</code>（git から取得）</li>
+<li><code>measure_error</code>: git が worktree を測定できなかった理由（測定できた場合は空）。この場合
+<code>modified_files</code> は <code>git status</code> が挙げるものだけ（worktree がなければ空）となり、
+パッチも空となる。これがない限り、空のリストを「変更なし」と解釈してはならない</li>
+<li><code>tool_calls</code>、<code>tool_errors</code>、<code>tool_blocked</code>、<code>usage</code>（セッションから取得）</li>
+<li><code>validation</code>: チェックごとに1つのエントリーで、<code>ran</code>、<code>passed</code>、<code>exit_code</code>、<code>log</code> を持つ</li>
+<li><code>issues</code>: <code>turn_error</code>、<code>timeout</code>、<code>measure_failed</code>、<code>no_files_modified</code>、<code>worker_committed</code>、<code>refs_changed</code>、<code>validation_failed</code>、<code>sandbox_off</code>、<code>patch_changed</code></li>
+<li><code>claimed.summary</code>: エージェント自身の回答の末尾。これは主張であり、証拠ではない。</li>
+<li><code>requires_review</code>: 常に <code>true</code></li>
+</ul>
+<p>JSON スキーマは <code>contracts/worker/v1/</code> にある。<code>schema_version</code> は <code>1</code> である。</p>
+<p><strong>終了コード。</strong></p>
+<table>
+<thead>
+<tr>
+<th>コード</th>
+<th><code>run</code></th>
+<th><code>validate</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>ターンが完了し、すべてのチェックに合格した（またはチェックがなかった）</td>
+<td>すべてのチェックに合格</td>
+</tr>
+<tr>
+<td>1</td>
+<td>ターンが失敗した、または変更を測定できなかった（<code>measure_failed</code>）</td>
+<td>worktree を測定できなかった</td>
+</tr>
+<tr>
+<td>2</td>
+<td>未開始: ID、タスクファイル、ベース、worktree のいずれかが不正、ID がすでに存在、サンドボックスバックエンドがない</td>
+<td>不明な ID、worktree がない、実行するものがない</td>
+</tr>
+<tr>
+<td>3</td>
+<td>ターンは完了したが、チェックに失敗した</td>
+<td>チェックに失敗した、または時間切れになった</td>
+</tr>
+<tr>
+<td>124</td>
+<td>タイムアウト</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>終了コード 0 は、ターンが終了してチェックに合格したことを示す。変更が正しいことを
+示すものではない。<code>patch.diff</code> を読むこと。</p>
+<p><strong>リポジトリーゲート。</strong> リポジトリーは <code>.r4/worker.json</code> で、すべてのワーカー結果が
+合格しなければならないコマンドを1つ指定できる。</p>
+<pre><code class="language-json">{&quot;schema_version&quot;: 1, &quot;gate&quot;: {&quot;command&quot;: &quot;ruff check {files}&quot;, &quot;timeout_sec&quot;: 600}}
+</code></pre>
+<ul>
+<li><code>{files}</code> は変更されたファイルで置き換えられ、シェル用にクォートされる。</li>
+<li>ファイルはタスクの<strong>ベースコミット</strong>から読み取られ、worktree からは読み取られない。
+したがって、ワーカーが自分のゲートを緩和することはできない。</li>
+<li><code>.r4/</code> はローカルで除外されるため、<code>git add -f .r4/worker.json</code> でファイルを追加する。</li>
+<li>ゲートはターンと同じサンドボックス内で、タスクの <code>--validate</code> コマンドの後に実行される。</li>
+</ul>
+<p><strong>補足事項。</strong></p>
+<ul>
+<li>ワーカーのセッションは <code>worker:&lt;id&gt;</code> という名前の通常のセッションである。
+<code>r4 session</code> で列挙され、コンソールで開ける。ワーカーセッションを独自のファイルに
+保持するには <code>R4_COMPANION_DB</code> を設定する。</li>
+<li>何も変更しなかったワーカーの worktree は即座に削除される。変更された worktree は、
+削除するまで保持される。</li>
+<li>複数のワーカーを同時に実行する場合は、複数の <code>r4 worker run</code> プロセスとなる。
+R4 はそれらを調整しない。調整されたエージェントについては<a href="#ja-team-r4-team">チームプラン</a>を参照。</li>
+<li>このコマンドにサーバー機能は不要であり、ホスト型サービス、セルフホストサービス、
+プレーンな OpenAI 互換エンドポイントのいずれでも動作する。</li>
+</ul>
+<h3 id="ja-traces-r4-traces">トレース（<code>r4 traces</code>）</h3>
+<pre><code>r4 traces list [--job ID | --execution ID]
+r4 traces show TRACE_ID
+r4 traces lineage TRACE_ID      # ancestor chain
+r4 traces children TRACE_ID
+</code></pre>
+<p>永続ジョブのステップレベル実行トレース。ステップ、モデル、アーティファクト、
+所要時間の DAG。<code>r4 admin trace</code>（リクエスト監査証跡）とは異なる。</p>
+<h3 id="ja-sweep-r4-sweep">スイープ（<code>r4 sweep</code>）</h3>
+<pre><code>r4 sweep templates        # List installed sweep templates
+r4 sweep render ...       # Render parameterized sbatch bundles from a template
+</code></pre>
+<h3 id="ja-course-r4-course">コース（<code>r4 course</code>）</h3>
+<pre><code>r4 course create ...      # Scaffold a university course kit on the platform
+</code></pre>
+<h3 id="ja-completion-r4-completion">補完（<code>r4 completion</code>）</h3>
+<pre><code>r4 completion bash            # Print bash completion script
+r4 completion zsh             # Print zsh completion script
+r4 completion install         # Install into shell RC file
+r4 completion uninstall       # Remove from shell RC file
+</code></pre>
+<h3 id="ja-usage-r4-usage">使用量（<code>r4 usage</code>）</h3>
+<pre><code>r4 usage                    # token usage summary, grouped by model
+r4 usage -g day             # …grouped by day (model | day | user | user_model | project | model_day)
+r4 usage --records          # raw records (--limit, default 100)
+r4 usage --billing          # per-user billing aggregation (admin)
+r4 usage --json             # JSON for scripting
+</code></pre>
+<p>フィルター: <code>--since/--until</code>（日付）、<code>--user</code>（管理者）、<code>--project</code>、<code>--model</code>。
+パスはクライアントのモードプレフィックスに従う（エッジの背後では <code>/gw/usage/*</code>、
+直接アクセスでは <code>/umrs/usage/*</code>）。<code>--cost</code> はない（そのエンドポイントは実装されておらず、
+<code>billing/</code> は凍結されている）。</p>
+<h3 id="ja-hpc-sites-r4-hpc">HPC サイト（<code>r4 hpc</code>）</h3>
+<p>1つのプロファイルから複数の HPC サイトを利用（multi-HPC plan S2/S3、2026-10-24）。
+<a href="../guide/sources.html#several-hpc-sites-in-one-session-2026-10-24">第11章</a>を参照。</p>
+<pre><code>r4 hpc sites [--json] [--refresh]   # every site: health, access mode, own account, capabilities
+r4 hpc jobs [--json] [--status S] [--limit N]   # my jobs at every site, each once (&lt;id&gt;@&lt;site&gt;)
+r4 hpc cancel &lt;id&gt;[@&lt;site&gt;]         # through the gateway of the site that runs the job
+r4 hpc retry &lt;id&gt;[@&lt;site&gt;]
+</code></pre>
+<p>サイトは、登録済みプラットフォームソースまたはプロファイル自身のゲートウェイである。
+サイトの詳細は <code>GET /gw/sites/me</code> から取得する（検証済みアイデンティティー。
+このルートのないゲートウェイでは <code>unknown</code> と表示する）。</p>
+<p><strong>サイトでの自分自身のアカウント</strong>（2026-11-08。<a href="../research/hpc-accounts.html">第31章</a>）。
+これには <code>user_account</code> を <code>hpc_access.modes_allowed</code> で提供するサイトが必要である。
+それ以外では、サイトが <code>hpcaccess.mode_undeclared</code> で拒否する。
+<a href="../research/hpc-accounts.html">第31章</a>を参照。</p>
+<pre><code>r4 hpc add &lt;site&gt; [--ssh HOST] [--key-type sk|ed25519]   # signing key, transport key, gate install over my own ssh, then verify
+r4 hpc add &lt;site&gt; --manual --home &lt;dir&gt;   # print the three gate files and the authorized_keys line instead
+r4 hpc verify &lt;site&gt; --login &lt;login&gt;      # the site reaches my gate (probe, then hello) and stores my allocations
+r4 hpc status [site] [--json]             # my account and links; warns when the site's gate sha differs from this r4's
+r4 hpc link --project &lt;id&gt; --account &lt;allocation&gt; [--site &lt;site&gt;]
+r4 hpc unlink --project &lt;id&gt; [--site &lt;site&gt;]
+r4 hpc revoke &lt;site&gt; [--remove-line --ssh HOST]   # the site destroys my transport key; optionally remove the line
+r4 hpc rotate &lt;site&gt; [--ssh HOST] [--manual --home &lt;dir&gt;]   # new transport key; the line is replaced, then verify
+r4 hpc profile &lt;site&gt;                     # (wave B2) show, diff and reinstall the site profile only, then verify
+r4 hpc status &lt;site&gt; --witness            # (wave B2) check the gate's log chain over my own ssh; flag intents r4 did not sign
+r4 hpc status &lt;site&gt; --witness --ack ID   # (wave B2) clear an unsigned intent I checked; it is flagged on every witness until then
+r4 hpc status &lt;site&gt; --live               # (wave B2) ask the site for a live hello of my gate: version, site profile, log head
+</code></pre>
+<p><em>（2026-11-09: B2 は #815 までマージ済み。デプロイと各サイトの最初の受領証は別の
+受け入れステップである。）</em> <code>add</code> を再実行するとゲートがバージョン 2 へアップグレードされる。
+ゲートと <code>gate.json</code> を置き換え、サイトプロファイル <code>~/.umrs/gate/site.json</code>
+（0600。最初に差分を表示し、そのハッシュは <code>~/.config/r4/hpc/sites/&lt;site&gt;.json</code> に
+記録される）を書き込み、<code>allowed_signers</code>、<code>state/</code>、<code>log/</code> は保持する。
+署名付き実行: <code>r4 workflow trigger NAME --site SITE</code>（上記「ワークフロー」）。</p>
+<ul>
+<li><strong>署名鍵。</strong> <code>add</code> は <code>~/.config/r4/hpc/signing/</code> の下に専用鍵を作成する
+（ディレクトリーは 0700）。<code>ed25519-sk</code>（<code>verify-required</code> 指定、PIN 付き FIDO2 鍵。
+OpenSSH 8.2 以降）、または <code>--key-type ed25519</code> による
+パスフレーズ保護鍵（OpenSSH 8.1 以降）である。パスフレーズのない鍵は拒否される。
+署名は鍵ファイルに対して <code>ssh-keygen -Y sign -f &lt;key&gt;</code> を実行し、
+エージェントを経由することはない。</li>
+<li><strong>本人による行為。</strong> <code>status</code> を除くすべてのアカウントコマンドはアシスタントの
+シェル内（<code>R4_COMPANION_SESSION</code>）で拒否され、その背後にある r4 クライアント呼び出しも
+同様に拒否される（<code>python -c</code> でも同じ拒否となる）。エージェントによるものと
+マークされたリクエストは UMRS が拒否する。<code>add</code>、<code>revoke</code>、<code>rotate</code> には端末も必要で、
+何かを変更する前に確認を求める。シェル経由では、
+<code>r4 hpc add|rotate|revoke|sign|grant|grant-cancel|profile</code>
+（クォートまたは展開された動詞も含む）と、<code>R4_COMPANION_SESSION</code> に触れるすべての
+コマンドがチャット／プランで確認を求める。オートパイロットが自動応答するのは
+そのローカルプロンプトのみであり（2026-11-09、修正 3）、これらのコマンドをラップまたは
+署名するアシスタントツールはない。これらのガードは、誤操作と通常の誤用を検出するもので、
+サンドボックスではない。ゲートがユーザーの署名だけを信頼するのはこのためである。
+<em>（2026-11-08 レビュー: この項目は以前、エージェントツールではこれらをまったく
+実行できないと記載していた。）</em></li>
+<li><strong>使用する署名鍵。</strong> <code>add</code> はサイトにインストールした鍵の種類を記録する
+（<code>~/.config/r4/hpc/sites/&lt;site&gt;.json</code>）。<code>verify</code> と <code>rotate</code> はそれを使用する。
+<code>sk</code> と <code>ed25519</code> の両方の鍵があり記録がない場合、<code>--key-type</code> の指定を求める。</li>
+<li><strong>rotate は事前に確認。</strong> <code>rotate</code> は UMRS が新しい鍵を作成する前に確認する。
+その後 SSH で行を置き換えられない場合、手作業で行う正確な入れ替え手順を表示する。</li>
+<li><strong>r4 のチェック内容。</strong> サーバーの転送鍵は厳密に
+<code>ssh-ed25519 &lt;key&gt; umrs-transport-&lt;site&gt;-&lt;key_id&gt;</code> でなければならない
+（1行、オプションなし、32バイト鍵）。<code>authorized_keys</code> と <code>allowed_signers</code> の行は、
+チェック済みの要素からローカルで組み立てられる。ゲートの sha256 は、この r4 が同梱する
+ゲートと一致しなければならず、一致しなければ <code>add</code> はバージョン差異のメッセージを
+表示して停止する。</li>
+<li><strong>インストール。</strong> <code>add</code> は <code>ssh &lt;HOST&gt;</code>（デフォルト: サイト名）経由で固定スクリプトを
+実行する。可変部分はすべて stdin で送られ、コマンドラインでは送られない。
+<code>~/.umrs/gate/</code>（0700）に <code>umrs_gate.py</code>、<code>gate.json</code>、<code>allowed_signers</code>
+（0600）を書き込み、その行が存在しない場合のみ <code>~/.ssh/authorized_keys</code>
+（0600）へ追加する。</li>
+<li><strong>B1 での revoke。</strong> 署名付き制御をゲートへ転送するルートはサイトにまだない。
+したがって <code>revoke</code> はサイトに鍵の破棄を要求してから、削除すべき行のコメントを表示する。
+<code>--remove-line</code> では、代わりにユーザー自身の ssh セッション経由でその行を削除する。</li>
+</ul>
+<p><strong>恒常的な権限（付与）と使用状況</strong>（2026-11-09、wave C および D。
+<code>wave/gated-cd-grants-ledger</code> 上（UMRS <code>22dffbd1</code>）。レビュー待ち、未マージ、未デプロイ。
+<a href="../research/hpc-accounts.html">第31章</a>）。付与により UMRS は、有効期限切れまたは
+取り消しまで、1つのサイトにおいて、ユーザー自身のログインの下、設定した制限内で、
+列挙したワークフローバージョンの実行を開始できる。ゲートがすべての実行を付与と照合する。</p>
+<pre><code>r4 hpc grant --site S --project P --workflow NAME[@VERSION] [--workflow ...]
+             --max-jobs N --max-gpu-hours H --days D
+             [--max-core-hours C] [--max-concurrent K]
+             [--inputs listed|chained|any] [--listed-input FILE ...] [--yes]
+r4 hpc grants [--site S] [--json]          # my grants: status, limits against live usage, warnings
+r4 hpc grant-cancel ID [--site S] [--direct] [--ssh HOST]   # sign, verify, optionally deliver directly over my own ssh
+r4 hpc usage [--site S] [--since DATE] [--json] [--witness] [--ssh HOST]   # my usage, totals, optional gate-log evidence
+r4 hpc usage --project P [--site S] [--since DATE] [--json] [--witness] [--ssh HOST]   # project usage/budget; witness needs S
+r4 hpc status S --witness --clear-fork     # after investigating a fork, accept the log as the new baseline
+</code></pre>
+<ul>
+<li><strong>デフォルト。</strong> <code>--max-core-hours 0</code> はコア時間に制限がないことを意味し、サマリーにも
+その旨が示される。<code>--max-concurrent</code> のデフォルトは 4 で、<code>--max-jobs</code> を超えることは
+ない。<code>--inputs chained</code>。<code>--days</code> は 1～30 である。</li>
+<li><strong>サイトと SSH 接続先。</strong> <code>--site S</code> はサイトのゲートウェイと記録された署名者を選択する。
+<code>r4 hpc add S --ssh HOST</code> は物理ゲートの接続先とベニューを記録する。後の <code>add</code> で
+その署名者を別の物理ゲートへ向き直らせることはできず、別のサイトレコードが同じベニューを
+主張することもできない。実際に別のサイト／ベニューを使用するか、キャンセル／失効には
+既存レコードを保持すること。これらは拒否であり、新しい署名経路ではない。
+キャンセルまたは証拠取得では、<code>--ssh HOST</code> のデフォルトはサイト名であり、
+自分自身のゲート検証または直接配送の接続先としてのみ使われる。</li>
+<li><strong>署名前に r4 がチェックすること。</strong> 各ワークフローについて、r4 は正確なバージョンの
+エクスポートを読み、コードマニフェスト、ステップグラフと構成、パラメータースキーマを
+自身で再計算し、サイトの提案が異なる場合は差分を示して拒否する。各イメージは、
+ステップが宣言するものか、プラットフォームイメージでなければならない。
+r4 はコードを運び得るパラメーターを、その名前を挙げて拒否する。対象は <code>string</code>、
+<code>integer</code>、<code>number</code>、<code>boolean</code> 以外の型、<code>format</code>、<code>pattern</code>、<code>items</code>、<code>$ref</code>
+などのキーワード、または <code>script</code>、<code>cmd</code>、<code>path</code>、<code>url</code>、<code>prompt</code>、<code>api_base</code>
+などの名前である。宣言された長さのないテキストパラメーターには 1024 文字が設定され、
+小数の境界は整数へ狭められる。どちらも表示される。</li>
+<li><strong>分離されたイメージの役割。</strong> ステップイメージは <code>images</code> にあり、ヘルパー／
+ポスチャーイメージは <code>trusted_images</code> で個別に固定される。各ヘルパーは <code>images</code> にも
+含まれていなければならない。ゲートがそのヘルパーの代わりにステップイメージを
+使うことはない。レガシーの単一イメージ付与は引き続き読み取り／キャンセル可能である。
+<code>trusted_images</code> のない古い複数イメージ付与は、取り消して再発行しなければならない。</li>
+<li><strong>データルール。</strong> <code>listed</code>: <code>--listed-input</code> でハッシュを計算したファイルのみ。
+<code>chained</code>（デフォルト）: それらのファイル（ある場合）と、この権限に基づく実行の出力で、
+UMRS が選択するもの。<code>any</code>: サマリーには「ユーザーが与えた恒常的な権限の下で、
+承認したワークフローを実行するデータは UMRS が選択します」と表示される。</li>
+<li><strong>UMRS が依然として決定すること。</strong> サマリーにはその内容が列挙される。実行を開始するか
+どうかとそのタイミング（ユーザーの制限まで）、表示された範囲内のパラメーター値、
+上記ルールに基づくデータ、インストール済みサイトプロファイル内での各ステップの
+パーティション、CPU、メモリー、GPU、walltime、および実行が使用する列挙済みアカウントと
+プロジェクトである。UMRS はすべての出力も参照する。ただし、ほかのコードやイメージの実行、
+固定されたステップの変更、モデルエンドポイントの呼び出し、制限の超過、有効期限切れ、
+キャンセル、再登録後の実行はできない。有効期限時点で進行中の実行もそこで停止する。</li>
+<li><strong>本人による行為。</strong> <code>grant</code> と <code>grant-cancel</code> はアシスタントのシェル内および端末がない
+場合に拒否され、権限ラダーでは常に確認を求められる。時刻は確認後、署名の直前に設定される。
+r4 は署名した各付与のレコードを <code>~/.config/r4/hpc/grants/&lt;id&gt;.json</code> に保持する。
+<code>grants</code> と <code>usage</code> は読み取り専用で、どこでも実行できる。</li>
+<li><strong>証拠付きのキャンセル。</strong> <code>grant-cancel</code> は5分間有効なキャンセルに署名し、まず
+サイトのリレーを試す。そのリレーが有効とみなされるのは、リレーが主張するキャンセルが、
+ユーザー自身の SSH 経由で読み取ったゲートログの同じヘッドで確認された場合のみである。
+それ以外の場合、<code>--direct</code> は署名付きの新しい制御をゲートへ直接送り
+（接続先が異なる場合は <code>--ssh HOST</code> 指定）、その受領証を確認する。どちらの証明もなければ、
+コマンドは終了コード 1 で終了し、保留／未確認の UMRS ミラーを示す。再試行するか、
+<code>--direct</code> を使用する。実行中ジョブは停止しない。停止するには <code>r4 hpc cancel</code> で
+キャンセルする。</li>
+<li><strong>再登録。</strong> サイトから不在または失効と報告されるアカウントに対する <code>add</code> は、
+ユーザー自身の ssh 経由で <code>~/.umrs/gate/state/grants/epoch</code> も書き込む。
+これにより、ゲートはそれ以前に署名されたすべての付与を拒否する。
+アクティブなアカウントのアップグレードでは何も書き込まれない。</li>
+<li><strong>監視証跡。</strong> <code>status S --witness</code> は、前回のチェック以降の付与の送信とキャンセルも
+列挙し、この r4 が署名していない付与に（<code>--ack ID</code> まで）フラグを付け、
+ログ全体で各付与の送信回数を数え、署名したジョブ数を超えるものに <code>OVER CAP</code> の
+フラグを付け、サイトが認識するログヘッドが r4 の読み取ったログ上にあることを確認する。
+書き換えられたログや分割されたビューはフォークである。<code>✗ FORK</code> 行を表示して
+終了コード 1 で終了する。その後 r4 は、そのサイトの実行、付与、<code>rotate</code> に、
+ユーザーが調査して <code>--clear-fork</code> を実行するまで署名しない。<code>grant-cancel</code> と <code>revoke</code> は引き続き動作する。
+<code>status S --live</code> は、ライブヘッドが r4 の確認したヘッドより遅れている場合に
+フォークを報告する。これとは独立に、<code>usage --witness [--ssh HOST]</code> は、返された
+使用状況行がログに記録された送信と結合できること、記録された GPU／コア課金が
+ゲートの証拠を下回っていないことを検証する。行の欠落、壊れたチェーン、過小報告は
+エラーである。<code>--project</code> では明示的な <code>--site</code> が必要である。</li>
+<li><strong>使用状況。</strong> 行はサイトの使用状況台帳から取得する。<code>(estimate)</code> とマークされた行は
+まだ確定していない。プロジェクト予算は、プロジェクトの存続期間全体、全サイトを
+合計した GPU 時間で表される。個人使用状況エンドポイントでは、<code>limit</code> が制限するのは
+返される行だけであり、合計ではない。合計は一致する現在のすべての行を対象とする。
+必要な価格設定がないか不正な場合、submit はより安価な推定を使うのではなく、
+<code>hpcaccess.ledger_unavailable</code> で停止する。<code>hpc_script</code> の推定値は <code>sbatch_args</code>
+から解析される。r4 と UMRS がスクリプト本文を読んでリソース要求を導出することはない。</li>
+</ul>
+<h3 id="ja-sources-r4-source">ソース（<code>r4 source</code>）</h3>
+<p>ユーザーレベルのソース管理（管理者の <code>source</code> グループは削除された。これが唯一の
+エントリーポイントである）。</p>
+<pre><code>r4 source list [--json]           # --json rows: default_model, project, has_api_key (never the key)
+r4 source add NAME --url URL [--kind {platform|public}]
+              [--api-key KEY]             # plain flag — warns (history/ps leak; prefer stdin/env)
+              [--api-key-env VAR]         # read key from environment variable (preferred)
+              [--api-key-stdin]           # read key from stdin/prompt (preferred)
+              [--allow-insecure-http]     # permit credentialed http:// (off by default)
+              [--provider {bedrock|anthropic|openai-compatible}]
+              [--aws-region REGION] [--aws-profile PROFILE]
+              [--description TEXT]
+              [--zmq-host HOST] [--zmq-port PORT] [--zmq-tunnel]
+              [--default-model NAME]      # model used for this source when none is named
+              [--project ID]              # X-Project-ID sent to this source
+              [--replace]                 # drop the old row and its stored credentials
+r4 source add-ollama [--use]      # Add a local Ollama source (OpenAI-compatible)
+r4 source set NAME [--api-key-stdin | --api-key-env VAR | --api-key KEY]
+              [--allow-insecure-http] [--default-model NAME] [--project ID]
+                                  # change the named fields; every other field is kept
+r4 source remove NAME             # also deletes the UMRS profile JSON, .token,
+                                  # auth-store row and CURVE session file for
+                                  # the source (audit G-2); local files only
+r4 source use [NAME]              # Omit NAME to clear active source
+r4 source push NAME [--allow-paths P,..] [--yes] [--json]   # public, non-loopback sources only
+r4 source unpush NAME [--json]
+r4 source audit NAME [--limit N] [--json]
+</code></pre>
+<p>認証情報の衛生（2026-09-09、監査 G-1/G-2/G-4）: <code>source add</code> は、localhost 以外の
+<code>http://</code> URL に対する認証情報の保存を、明示的に <code>--allow-insecure-http</code> を
+渡さない限り拒否する。ソース削除後に平文のキー素材がディスクへ残ることはなくなった。</p>
+<p>ソースごとの分離（2026-10-15）。
+<a href="../guide/sources.html#each-source-gets-only-its-own-credential-and-identity-2026-10-15">第11章</a>を参照。</p>
+<ul>
+<li>ソースへのリクエストには、そのソース自身の認証情報、プロジェクト、ユーザーだけが
+含まれる。ソース自身の認証情報がない場合、<code>Authorization</code> ヘッダーは送信されない。
+その場合 CLI は、認証情報を設定しつつ行のその他すべてのフィールドを保持する
+<code>printf '%s' &quot;$TOKEN&quot; | r4 source set NAME --api-key-stdin</code> の行を表示する。</li>
+<li><code>r4 login</code> / <code>r4 auth login</code> は、どのデプロイに対してログインしたかを記録する
+（プロファイル内の <code>login_gateway_url</code>）。そのログイン、プロジェクト、ユーザーが
+別のデプロイに届くことはない（アクティブソース、<code>R4_GATEWAY_URL</code>。
+何も記録しないログインに関する1つのレガシー例外は第11章を参照）。明示的な
+<code>R4_SOURCE</code> は <code>R4_GATEWAY_URL</code> より優先される。</li>
+<li>ゲートウェイを指定しないログイン（<code>--gateway-url</code> なし、<code>gateway_url</code> クレームなし、
+プロンプトで Enter）では、置き換えるログインが記録していたデプロイが保持される。
+別のソースがアクティブな間のトークン更新も自身のデプロイにとどまり、CLI は移動方法
+（<code>--gateway-url URL</code>）を案内する。以前の記録が何もなければ、<code>R4_GATEWAY_URL</code>
+またはアクティブソースを記録する。組み込みの <code>http://localhost:8080</code> は、
+これら2つのどちらかが指定しない限り記録されない（2026-10-15）。</li>
+<li><code>--source</code> は ZMQ データプレーンもそのソースへ移動する。サブコマンドなしの
+<code>r4 --source NAME</code> は、そのソースでコンソール v3 を開く。</li>
+<li><code>NAME</code> に <code>site</code> または <code>local</code> は使えない。これらの名前は、大文字小文字に関係なく、
+<code>sources.json</code> に書き込むすべての機能で予約されている。</li>
+<li><code>--default-model</code> は、コマンドでモデルが指定されない場合に使用される。
+<code>--model</code>、<code>model@source</code>、<code>R4_MODEL</code> が優先される。</li>
+<li><code>--project</code> は <code>X-Project-ID</code> として送信される。アクティブデプロイでは
+<code>R4_PROJECT_ID</code> が優先される。</li>
+<li><code>--replace</code> がなければ、既存の <code>NAME</code> の追加は従前どおり行を更新する。
+<code>--replace</code>、または <code>NAME</code> を別のデプロイへ向ける更新では、古い行に保存された
+認証情報も削除される。プロファイル自身のログインが変更されることはない。</li>
+<li><code>source push</code> は、ネットワーク呼び出しの前に次を拒否する。プラットフォームソース、
+URL が何らかの表記でこのマシンを指すソース（IDNA の全角ピリオド <code>。．｡</code> を含む）、
+登録済みプラットフォームソースのデプロイ上にある public 行、ゲートウェイを指定する
+トークンであるキー。</li>
+<li><code>source remove</code> が削除するのはローカルファイルのみである。これらのソースについて
+ゲートウェイへ接続することはない（unpush なし、ZMQ セッション失効なし）。</li>
+<li>回復ヒントでは、パイプからトークンを読み取る:
+<code>printf '%s' &quot;$TOKEN&quot; | r4 auth login --api-key-stdin</code>。</li>
+</ul>
+<h2 id="ja-renamed-commands">改名されたコマンド</h2>
+<p>次のコマンドは<strong>削除された</strong>。新しい形式を使用すること。</p>
+<table>
+<thead>
+<tr>
+<th>旧形式</th>
+<th>現在の形式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>r4 init</code></td>
+<td>引き続き動作（非表示）。<code>r4 auth login</code> または <code>r4 login</code> を推奨</td>
+</tr>
+<tr>
+<td><code>r4 config init</code></td>
+<td>引き続き動作。初回セットアップでは <code>r4 login</code> を推奨</td>
+</tr>
+<tr>
+<td><code>r4 logout</code></td>
+<td><code>r4 auth logout</code></td>
+</tr>
+<tr>
+<td><code>r4 sessions</code></td>
+<td><code>r4 session</code></td>
+</tr>
+<tr>
+<td><code>r4 ask search</code></td>
+<td><code>r4 search</code></td>
+</tr>
+<tr>
+<td><code>r4 ask agent</code></td>
+<td><code>r4 agent</code></td>
+</tr>
+<tr>
+<td><code>r4 ask teamup</code></td>
+<td><code>r4 team</code></td>
+</tr>
+<tr>
+<td><code>r4 ask companion</code></td>
+<td><code>r4</code>（引数なし）</td>
+</tr>
+<tr>
+<td><code>r4 admin source</code>（削除済み）</td>
+<td><code>r4 source</code></td>
+</tr>
+<tr>
+<td><code>r4 trace</code></td>
+<td><code>r4 admin trace</code></td>
+</tr>
+<tr>
+<td><code>r4 admin pool</code>（削除済み）</td>
+<td><code>r4 pool</code></td>
+</tr>
+<tr>
+<td><code>r4 agent-exec</code></td>
+<td><code>r4 run</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-smoke-test-sequence">スモークテスト手順</h2>
+<pre><code class="language-bash">r4 config show
+r4 auth status
+r4 health
+r4 doctor --json
+r4 model list --limit 10
+r4 endpoint list
+r4 source list
+r4 knowledge graphs
+r4 project list
+r4 artifact list --limit 5
+r4 session list
+r4 chat &quot;hello&quot;
+</code></pre>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../reference/index.html"><span>← Previous</span><strong>CLI, SDK &amp; API reference</strong></a>
+      <a class="next" href="../reference/sdk.html"><span>Next →</span><strong>14. SDK Reference</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../reference/index.html"><span>← 前のページ</span><strong>CLI・SDK・API リファレンス</strong></a>
+      <a class="next" href="../reference/sdk.html"><span>次のページ →</span><strong>14. SDK リファレンス</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#command-ownership">Command Ownership</a><a class="toc-h2" href="#interactive-tui-no-subcommand">Interactive TUI (no subcommand)</a><a class="toc-h2" href="#complete-command-tree">Complete Command Tree</a><a class="toc-h3" href="#authentication-r4-auth">Authentication ( r4 auth )</a><a class="toc-h3" href="#chat-r4-chat">Chat ( r4 chat )</a><a class="toc-h3" href="#configuration-r4-config">Configuration ( r4 config )</a><a class="toc-h3" href="#login-r4-login">Login ( r4 login )</a><a class="toc-h3" href="#health-r4-health-r4-doctor">Health ( r4 health / r4 doctor )</a><a class="toc-h3" href="#projects-r4-project">Projects ( r4 project )</a><a class="toc-h3" href="#models-r4-model">Models ( r4 model )</a><a class="toc-h3" href="#endpoints-r4-endpoint-r4-up-r4-down">Endpoints ( r4 endpoint / r4 up / r4 down )</a><a class="toc-h3" href="#rag-r4-rag">RAG ( r4 rag )</a><a class="toc-h3" href="#vision-r4-vision">Vision ( r4 vision )</a><a class="toc-h3" href="#jobs-r4-job">Jobs ( r4 job )</a><a class="toc-h3" href="#workflows-r4-workflow">Workflows ( r4 workflow )</a><a class="toc-h3" href="#buckets-and-files-r4-bucket-r4-files">Buckets and files ( r4 bucket , r4 files )</a><a class="toc-h3" href="#circles-r4-circle-project-scoped-audiences">Circles ( r4 circle ) — project-scoped audiences</a><a class="toc-h3" href="#grants-r4-grant-model-family-read-grants">Grants ( r4 grant ) — model family read grants</a><a class="toc-h3" href="#knowledge-r4-knowledge">Knowledge ( r4 knowledge )</a><a class="toc-h3" href="#scientific-catalogs-r4-catalog">Scientific Catalogs ( r4 catalog )</a><a class="toc-h3" href="#data-r4-data">Data ( r4 data )</a><a class="toc-h3" href="#dashboard-r4-dashboard">Dashboard ( r4 dashboard )</a><a class="toc-h3" href="#mcp-r4-mcp">MCP ( r4 mcp )</a><a class="toc-h3" href="#agent-r4-agent-legacy-sciworkflow-agent">Agent ( r4 agent ) — Legacy SciWorkflow Agent</a><a class="toc-h3" href="#search-r4-search">Search ( r4 search )</a><a class="toc-h3" href="#team-r4-team">Team ( r4 team )</a><a class="toc-h3" href="#admin-r4-admin">Admin ( r4 admin )</a><a class="toc-h3" href="#run-agent-executions-r4-run">Run / Agent Executions ( r4 run )</a><a class="toc-h3" href="#sessions-r4-session">Sessions ( r4 session )</a><a class="toc-h3" href="#memory-r4-memory">Memory ( r4 memory )</a><a class="toc-h3" href="#skills-r4-skill">Skills ( r4 skill )</a><a class="toc-h3" href="#artifacts-r4-artifact">Artifacts ( r4 artifact )</a><a class="toc-h3" href="#explain-r4-explain">Explain ( r4 explain )</a><a class="toc-h3" href="#map-r4-map">Map ( r4 map )</a><a class="toc-h3" href="#recipe-r4-recipe">Recipe ( r4 recipe )</a><a class="toc-h3" href="#schedule-r4-schedule">Schedule ( r4 schedule )</a><a class="toc-h3" href="#onboard-r4-onboard">Onboard ( r4 onboard )</a><a class="toc-h3" href="#console-r4-console">Console ( r4 console )</a><a class="toc-h3" href="#web-console-r4-web">Web console ( r4 web )</a><a class="toc-h3" href="#guide-r4-guide">Guide ( r4 guide )</a><a class="toc-h3" href="#acp-r4-acp">ACP ( r4 acp )</a><a class="toc-h3" href="#worktrees-r4-worktree">Worktrees ( r4 worktree )</a><a class="toc-h3" href="#workers-r4-worker">Workers ( r4 worker )</a><a class="toc-h3" href="#traces-r4-traces">Traces ( r4 traces )</a><a class="toc-h3" href="#sweep-r4-sweep">Sweep ( r4 sweep )</a><a class="toc-h3" href="#course-r4-course">Course ( r4 course )</a><a class="toc-h3" href="#completion-r4-completion">Completion ( r4 completion )</a><a class="toc-h3" href="#usage-r4-usage">Usage ( r4 usage )</a><a class="toc-h3" href="#hpc-sites-r4-hpc">HPC sites ( r4 hpc )</a><a class="toc-h3" href="#sources-r4-source">Sources ( r4 source )</a><a class="toc-h2" href="#renamed-commands">Renamed Commands</a><a class="toc-h2" href="#smoke-test-sequence">Smoke Test Sequence</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-command-ownership">コマンドの担当範囲</a><a class="toc-h2" href="#ja-interactive-tui-no-subcommand">対話型 TUI（サブコマンドなし）</a><a class="toc-h2" href="#ja-complete-command-tree">完全なコマンドツリー</a><a class="toc-h3" href="#ja-authentication-r4-auth">認証（ r4 auth ）</a><a class="toc-h3" href="#ja-chat-r4-chat">チャット（ r4 chat ）</a><a class="toc-h3" href="#ja-configuration-r4-config">設定（ r4 config ）</a><a class="toc-h3" href="#ja-login-r4-login">ログイン（ r4 login ）</a><a class="toc-h3" href="#ja-health-r4-health-r4-doctor">ヘルス（ r4 health / r4 doctor ）</a><a class="toc-h3" href="#ja-projects-r4-project">プロジェクト（ r4 project ）</a><a class="toc-h3" href="#ja-models-r4-model">モデル（ r4 model ）</a><a class="toc-h3" href="#ja-endpoints-r4-endpoint-r4-up-r4-down">エンドポイント（ r4 endpoint / r4 up / r4 down ）</a><a class="toc-h3" href="#ja-rag-r4-rag">RAG（ r4 rag ）</a><a class="toc-h3" href="#ja-vision-r4-vision">ビジョン（ r4 vision ）</a><a class="toc-h3" href="#ja-jobs-r4-job">ジョブ（ r4 job ）</a><a class="toc-h3" href="#ja-workflows-r4-workflow">ワークフロー（ r4 workflow ）</a><a class="toc-h3" href="#ja-buckets-and-files-r4-bucket-r4-files">バケットとファイル（ r4 bucket 、 r4 files ）</a><a class="toc-h3" href="#ja-circles-r4-circle-project-scoped-audiences">サークル（ r4 circle ）— プロジェクトスコープの共有対象</a><a class="toc-h3" href="#ja-grants-r4-grant-model-family-read-grants">付与（ r4 grant ）— モデルファミリーの読み取り付与</a><a class="toc-h3" href="#ja-knowledge-r4-knowledge">ナレッジ（ r4 knowledge ）</a><a class="toc-h3" href="#ja-scientific-catalogs-r4-catalog">サイエンティフィックカタログ（ r4 catalog ）</a><a class="toc-h3" href="#ja-data-r4-data">データ（ r4 data ）</a><a class="toc-h3" href="#ja-dashboard-r4-dashboard">ダッシュボード（ r4 dashboard ）</a><a class="toc-h3" href="#ja-mcp-r4-mcp">MCP（ r4 mcp ）</a><a class="toc-h3" href="#ja-agent-r4-agent-legacy-sciworkflow-agent">エージェント（ r4 agent ）— レガシー SciWorkflow エージェント</a><a class="toc-h3" href="#ja-search-r4-search">検索（ r4 search ）</a><a class="toc-h3" href="#ja-team-r4-team">チーム（ r4 team ）</a><a class="toc-h3" href="#ja-admin-r4-admin">管理（ r4 admin ）</a><a class="toc-h3" href="#ja-run-agent-executions-r4-run">実行／エージェント実行（ r4 run ）</a><a class="toc-h3" href="#ja-sessions-r4-session">セッション（ r4 session ）</a><a class="toc-h3" href="#ja-memory-r4-memory">メモリー（ r4 memory ）</a><a class="toc-h3" href="#ja-skills-r4-skill">スキル（ r4 skill ）</a><a class="toc-h3" href="#ja-artifacts-r4-artifact">アーティファクト（ r4 artifact ）</a><a class="toc-h3" href="#ja-explain-r4-explain">説明（ r4 explain ）</a><a class="toc-h3" href="#ja-map-r4-map">マップ（ r4 map ）</a><a class="toc-h3" href="#ja-recipe-r4-recipe">レシピ（ r4 recipe ）</a><a class="toc-h3" href="#ja-schedule-r4-schedule">スケジュール（ r4 schedule ）</a><a class="toc-h3" href="#ja-onboard-r4-onboard">オンボード（ r4 onboard ）</a><a class="toc-h3" href="#ja-console-r4-console">コンソール（ r4 console ）</a><a class="toc-h3" href="#ja-web-console-r4-web">Web コンソール（ r4 web ）</a><a class="toc-h3" href="#ja-guide-r4-guide">ガイド（ r4 guide ）</a><a class="toc-h3" href="#ja-acp-r4-acp">ACP（ r4 acp ）</a><a class="toc-h3" href="#ja-worktrees-r4-worktree">Worktree（ r4 worktree ）</a><a class="toc-h3" href="#ja-workers-r4-worker">ワーカー（ r4 worker ）</a><a class="toc-h3" href="#ja-traces-r4-traces">トレース（ r4 traces ）</a><a class="toc-h3" href="#ja-sweep-r4-sweep">スイープ（ r4 sweep ）</a><a class="toc-h3" href="#ja-course-r4-course">コース（ r4 course ）</a><a class="toc-h3" href="#ja-completion-r4-completion">補完（ r4 completion ）</a><a class="toc-h3" href="#ja-usage-r4-usage">使用量（ r4 usage ）</a><a class="toc-h3" href="#ja-hpc-sites-r4-hpc">HPC サイト（ r4 hpc ）</a><a class="toc-h3" href="#ja-sources-r4-source">ソース（ r4 source ）</a><a class="toc-h2" href="#ja-renamed-commands">改名されたコマンド</a><a class="toc-h2" href="#ja-smoke-test-sequence">スモークテスト手順</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="reference">CLI, SDK &amp; API reference</span></footer></body></html>

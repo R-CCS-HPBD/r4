@@ -34,6 +34,15 @@ describe("route", () => {
   test("the same links under the r4 web base", () => {
     expect(parseRoute("/app/s/abc", "/app/")).toEqual({ page: "session", sid: "abc" });
     expect(parseRoute("/app/s/abc/t/x", "/app/")).toEqual({ page: "task", sid: "abc", taskId: "x" });
+    expect(parseRoute("/app/models", "/app/")).toEqual({ page: "models" });
+    expect(parseRoute("/app/workflows/run%2F1", "/app/")).toEqual({ page: "workflow", executionId: "run/1" });
+  });
+
+  test("model, workflow library and workflow execution deep links", () => {
+    expect(parseRoute("/app/next/models", NEXT)).toEqual({ page: "models" });
+    expect(parseRoute("/app/next/workflows", NEXT)).toEqual({ page: "workflows" });
+    expect(parseRoute("/app/next/workflows/wf-123", NEXT)).toEqual({ page: "workflow", executionId: "wf-123" });
+    expect(parseRoute("/app/next/workflows/a%2Fb", NEXT)).toEqual({ page: "workflow", executionId: "a/b" });
   });
 
   test("a trailing or doubled slash changes nothing", () => {
@@ -63,6 +72,11 @@ describe("route", () => {
     "/app/next/s/%20%20",
     "/app/next/s/a%0Ab",
     "/app/next/s/a/t/%09",
+    "/app/next/models/unknown",
+    "/app/next/workflows/a/b",
+    "/app/next/workflows/%20%20",
+    "/app/next/workflows/%E0%A4%A",
+    "/elsewhere/models",
   ])("%s is missing", (path) => {
     expect(parseRoute(path, NEXT)).toEqual({ page: "missing", path });
   });
@@ -71,6 +85,9 @@ describe("route", () => {
     expect(routePath({ page: "home" }, NEXT)).toBe("/app/next/");
     expect(routePath({ page: "session", sid: "abc" }, NEXT)).toBe("/app/next/s/abc");
     expect(routePath({ page: "task", sid: "a/b", taskId: "t 1" }, NEXT)).toBe("/app/next/s/a%2Fb/t/t%201");
+    expect(routePath({ page: "models" }, NEXT)).toBe("/app/next/models");
+    expect(routePath({ page: "workflows" }, NEXT)).toBe("/app/next/workflows");
+    expect(routePath({ page: "workflow", executionId: "wf/a 1" }, NEXT)).toBe("/app/next/workflows/wf%2Fa%201");
     expect(routePath({ page: "missing", path: "/x" }, NEXT)).toBe("/app/next/");
     expect(routePath({ page: "session", sid: "abc" }, "/")).toBe("/s/abc");
   });
@@ -80,6 +97,9 @@ describe("route", () => {
     { page: "session", sid: "abc" },
     { page: "session", sid: "with space/and?query#hash" },
     { page: "task", sid: "s-1", taskId: "あ%" },
+    { page: "models" },
+    { page: "workflows" },
+    { page: "workflow", executionId: "wf/a ?#" },
   ];
   test.each(roundTrips)("parseRoute(routePath(r)) is r: %j", (route) => {
     expect(parseRoute(routePath(route, NEXT), NEXT)).toEqual(route);
@@ -96,6 +116,12 @@ describe("route", () => {
     expect(sameRoute({ page: "missing", path: "/x" }, { page: "missing", path: "/x" })).toBe(true);
     expect(sameRoute({ page: "missing", path: "/x" }, { page: "missing", path: "/y" })).toBe(false);
     expect(sameRoute({ page: "home" }, { page: "missing", path: "/x" })).toBe(false);
+    expect(sameRoute({ page: "models" }, { page: "models" })).toBe(true);
+    expect(sameRoute({ page: "models" }, { page: "workflows" })).toBe(false);
+    expect(sameRoute({ page: "workflows" }, { page: "workflows" })).toBe(true);
+    expect(sameRoute({ page: "workflow", executionId: "a" }, { page: "workflow", executionId: "a" })).toBe(true);
+    expect(sameRoute({ page: "workflow", executionId: "a" }, { page: "workflow", executionId: "b" })).toBe(false);
+    expect(sameRoute({ page: "workflow", executionId: "a" }, { page: "workflows" })).toBe(false);
   });
 
   test("routeSid", () => {
@@ -103,5 +129,8 @@ describe("route", () => {
     expect(routeSid({ page: "missing", path: "/x" })).toBeUndefined();
     expect(routeSid({ page: "session", sid: "a" })).toBe("a");
     expect(routeSid({ page: "task", sid: "b", taskId: "t" })).toBe("b");
+    expect(routeSid({ page: "models" })).toBeUndefined();
+    expect(routeSid({ page: "workflows" })).toBeUndefined();
+    expect(routeSid({ page: "workflow", executionId: "wf-1" })).toBeUndefined();
   });
 });

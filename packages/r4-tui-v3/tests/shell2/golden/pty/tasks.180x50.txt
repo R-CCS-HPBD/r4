@@ -1,4 +1,4 @@
- fixture session                                                                                                                                                                idle
+ fixture session                                                                                                                                                           1 running
    R4 · fixture-model via local                                                                                                         │ Tasks                       type to filter
    Type to chat · / commands · ^K sessions · ^T tasks · ? keys                                                                          │ RUNNING (1)
                                                                                                                                         │   ▶ fx-residual-team ◦ 0/3 queued       #s

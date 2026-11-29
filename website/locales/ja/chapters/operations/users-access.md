@@ -1,0 +1,362 @@
+<!-- r4-source-sha256: 5b8aed09c494d9b2573a850f2506adf105f79f2bde08ce4fdff6c521ac9dd9c4 -->
+
+# 20. ユーザーとアクセス管理
+
+本章では、ユーザー登録、トークン管理、Slurm アカウントの関連付け、プロジェクトメンバーシップについて説明します。
+
+> **ユーザー登録を初めて行いますか？** 管理者とユーザーの手順を 1 か所にまとめた段階的な説明については、[第 0 章 — アカウント作成とオンボーディング](00-onboarding.md)を参照してください。
+
+## 管理者 CLI
+
+すべての管理タスクでは、UMRS ホスト上で `umrs-server admin` を使用します。
+
+```bash
+umrs-server admin --help
+```
+
+## ユーザーライフサイクル
+
+### ユーザーの追加
+
+```bash
+# Basic user creation
+umrs-server admin user add alice --project team-alpha
+
+# Create user with immediate token
+umrs-server admin user add alice --project team-alpha --issue-token
+
+# Create with specific role
+umrs-server admin user add alice --project team-alpha --role admin
+```
+
+### ユーザーの一覧表示
+
+```bash
+umrs-server admin user list
+umrs-server admin user show alice
+```
+
+### 無効化 / 有効化 / 削除
+
+```bash
+umrs-server admin user disable alice
+umrs-server admin user enable alice
+umrs-server admin user delete alice
+```
+
+**無効化すると、アカウントが保持するものは終了します（2026-10-22、RS-0 S-2）。**
+`disable`、`delete`（ソフト削除、`--purge`、`--deprovision`）は、このサイトでのアカウントの作業を
+1 つの監査イベント（`audit_events.event = 'account.cascade'`）として終了します。
+
+- ユーザーがこのサイトで保持するすべてのリースが取り消され、推論プロキシーと
+  ベニューレールはそのリースを直ちに拒否します。
+- ユーザーのリモートセッションは、取り消されたリースを通じて、
+  次回のステータス確認時（約 5 秒）に終了します。
+- このサイトでユーザーが計画済み、キュー登録済み、実行中のジョブはキャンセルされます
+  （永続キャンセル。実行中の Slurm ジョブ自体は強制終了されません）。
+- ユーザーの CURVE/ZMQ セッションは、サーバーが次にキーストアをスイープする際（60 秒）に終了します。
+- 管理者トークンを含むユーザーのトークンは、30 秒以内にゲートウェイで機能しなくなります
+  （`GATEWAY_MEMBERSHIP_CACHE_TTL_SEC`）。管理者トークンを含め、すべてのリクエストは
+  コード `account_disabled` 付きの 403 を受け取ります。これには
+  `GATEWAY_PROJECT_MEMBERSHIP=live`（デプロイのデフォルト）または `enforce` が必要です。
+  `token` の場合、ゲートウェイは何も照会せず、トークンは有効期限まで機能します。
+  無効化された管理者の JWT は、UMRS の管理ルートでも拒否されます
+  （`umrs-server admin endpoint|session`）。`enable` を実行すると、同じ 30 秒以内に
+  両方が復元されます。IdP 経由でサインインするアカウントは照合されます。照合対象は
+  `oidc_subject` です。`users` テーブルに到達できない間も無効化は維持されます
+  （JSON レコードが先に読み取られます）。*（2026-10-23、ADR-097 Amendment D-8。）*
+
+コマンドは、終了した内容を出力します。これにはサイトデータベースが必要です（サーバーが使用するのと同じ
+`DATABASE_URL` / `DB_*` / `POSTGRES_*` 環境であるため、
+サーバーコンテナー内で実行してください）。データベースがない場合はその旨が表示され、サーバーの
+アカウントスイープ（後述）が 1 分以内に同じ処理を行います。
+
+サイトで有効な唯一の管理者は、無効化または削除できません。先に別の
+アカウントを管理者にしてください（`set-role <name> admin`）。
+
+**アカウントスイープ。** 各 UMRS サーバーは、そのサイトで有効なリースの所有者を
+`UMRS_ACCOUNT_SWEEP_SEC` 秒ごと（デフォルト 30、最大 60）に再確認します。
+無効化されたアカウントには上記のカスケードが適用されます。
+`UMRS_PROJECT_MEMBERSHIP=enforce` の場合（ゲートウェイの
+`GATEWAY_PROJECT_MEMBERSHIP=enforce` と一緒に設定します）、所有者がメンバーではなくなった
+プロジェクト内のリースにも、プロジェクトスコープのカスケードが適用されます。管理者アカウントとサービス
+アカウントがプロジェクトからスイープで除外されることはありません。`UMRS_ACCOUNT_SWEEP_ENABLED=false`
+でスイープを無効にできます。
+
+### ロールの設定
+
+```bash
+umrs-server admin user set-role alice admin
+umrs-server admin user set-role alice user
+```
+
+## トークン管理
+
+### 管理者トークンの生成
+
+UMRS への直接アクセス（umrs）用：
+
+```bash
+umrs-server admin token generate
+```
+
+### JWT の生成
+
+Gateway/r4 認証用：
+
+```bash
+umrs-server admin token generate-jwt \
+  --user alice \
+  --project team-alpha \
+  --days 30
+```
+
+出力には `sub`、`project_id`、`roles`、`gateway`、`expires` が表示されます。配布前に確認してください。
+
+**トークン内のゲートウェイ URL（2026-10-03）。** `token generate-jwt` と
+`user add --issue-token` はどちらも、公開ゲートウェイ URL を `gateway_url`
+クレームとして埋め込みます。`--gateway-url URL` が指定されていればその値、なければ `UMRS_PUBLIC_GATEWAY_URL` を使用します。
+後者はデプロイによって各サイトのサーバーコンテナーに設定されます（例：
+`https://data0.ai.r-ccs.riken.jp/rccs`）。サイトのコンテナー内で発行してください。
+`podman exec <server-container> umrs-server admin token generate-jwt ...` を実行すれば、
+ユーザーは `r4 auth login --api-key TOKEN` だけを実行すればよくなり、出力されたログイン行にも
+その旨が示されます。`--no-gateway-url` を指定するとクレームは含まれません。その場合、ログイン行には
+`--gateway-url https://HOST/SITE` が含まれるため、値を入力します。同一の URL ルールが適用されるのは
+`--gateway-url`、`UMRS_PUBLIC_GATEWAY_URL`、デプロイの `.env` 行です。
+`http(s)://HOST[:PORT][/PATH]` は、英数字と `. _ ~ / -` だけで構成します（user:password、
+クエリー、フラグメント、空白、シェル文字は不可）。末尾のスラッシュは削除されます。
+このルールに反する明示的な `--gateway-url`、またはリテラル例
+`https://HOST/SITE` では、何も作成される前に終了コード 2 で終了します。ルールに反する環境変数の値は、
+警告付きで無視されます。`user add` で `--issue-token` を指定しない場合に出力されるのは、
+`generate-jwt` という、同じトークンを発行するコマンドです（複数プロジェクトには `--projects P1 P2` を指定します）。
+また、`--profile` も転送されます。すべての値はシェル用に引用符で囲まれます。
+
+*2026-11-24（S-D47c、DEC-D47）：* 複数のベニュー向けに発行するサーバーでは、
+`--venue VENUE` を両方のコマンドで指定できます。この場合、クレームは
+`UMRS_<VENUE>_PUBLIC_GATEWAY_URL` から取得されます（VENUE は大文字化され、A～Z/0～9 以外の
+すべての文字は `_` になるため、`octopus` は `UMRS_OCTOPUS_PUBLIC_GATEWAY_URL` を読み取ります）。
+この変数は `UMRS_PUBLIC_GATEWAY_URL` より優先されます。ベニュー用の行が設定されているものの URL
+ルールに違反している場合、トークンには URL が含まれません（他のベニューの URL が使われることは決してありません）。`--gateway-url`
+と `--no-gateway-url` は依然として優先されます。`--venue` を指定しなければ動作は変わらないため、
+URL を 1 つだけ持つスタンドアロン環境では従来どおり発行されます。
+*2026-11-24 修正（S-D47c レビュー）：* ベニュー用の行が未設定の場合に
+`UMRS_PUBLIC_GATEWAY_URL` へフォールバックするのは（注記が stderr に出力され）、他の
+`UMRS_<VENUE>_PUBLIC_GATEWAY_URL` が 1 つも設定されていない場合、つまり真に URL が 1 つだけのサーバーの場合だけです。
+他のベニューの行が設定されている環境では（すべての umrs-front コンテナーはそれらすべてを参照します。
+設定は `env_file: .env` を通じて行われます。また、converge は URL ルールに違反する行を削除します）、
+その 1 つの URL はいずれかのベニュー固有の URL であるため、トークンには URL が含まれません。
+警告には設定済みの行が列挙され、`--gateway-url https://HOST/SITE`
+（ベニューの URL に置き換えます）を指定するか、不足している行を設定するよう求められます。以前の記述では、
+その 1 つの URL が常に使用されるとされていました。
+
+### トークンの一覧表示と取り消し
+
+```bash
+umrs-server admin token list
+umrs-server admin token revoke <token-id>
+```
+
+## Slurm アカウントの関連付け
+
+エンドポイントをプロビジョニングするすべてのユーザーには、Slurm アカウントが必要です。
+
+```bash
+# Set user's Slurm account
+umrs-server admin user set-slurm-account alice my-slurm-project
+
+# List available Slurm accounts
+umrs-server admin slurm accounts
+```
+
+> **重要：** Slurm アカウントが設定されていないユーザーは、エンドポイントをプロビジョニングできません。Gateway は `X-User-ID` を UMRS に転送し、UMRS はユーザーのアカウントを解決して `--account=` を sbatch に渡します。
+
+> **注記（2026-11-08）：** Slurm アカウントは*帰属先*（どのアロケーションに課金されるか）です。ジョブを実行するログインを選択するものではありません。ログインは現在、サイトごとに `scheduler.hpc_access` で宣言します（[ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md) D-1、D-2）。旧来のユーザーごとの SSH 委譲（`slurm_delegation: per_user_ssh`）は廃止されました。あるログインから別のログインへのフォールバックはありません。サイトで宣言されたアイデンティティでは実行できない作業は、`hpcaccess.*` コードで拒否されます。ログインがオペレーターに属するサイトでは、ユーザー作業（ステージングされたステップ、`hpc_script`、クラスターループ）は、管理者と列挙されたプロジェクトに対してのみ実行されます。
+>
+> ```yaml
+> scheduler:
+>   hpc_access:
+>     modes_allowed: [service_account]
+>     default_mode: service_account
+>     service_account:
+>       login: <operator-account>     # must equal extra.ssh_user
+>       personal: true
+>       consent_ref: ""               # empty = interim
+>       allowed_projects: [<project>] # empty list = admins only
+> ```
+>
+> 自分の HPC アカウントの登録、および UMRS がそのアカウントでできることとできないことについては、[第 31 章](31-own-hpc-accounts.md)を参照してください。
+
+## プロジェクトメンバーシップ
+
+```bash
+# Add user to a project
+umrs-server admin user add-to-project alice team-beta
+
+# Remove from project
+umrs-server admin user remove-from-project alice team-beta
+```
+
+**新しいトークンは不要です（2026-10-22）。**
+ゲートウェイは各リクエストのプロジェクトを、ユーザーの*現在の*
+メンバーシップと照合します。対象は、このレコード内のプロジェクトと、ユーザーが所有するプロジェクトです。
+変更は 30 秒以内に有効になり（`GATEWAY_MEMBERSHIP_CACHE_TTL_SEC`）、
+新しいトークンは不要です。ユーザーが次に `r4 auth login` を実行すると新しいプロジェクトが一覧表示され、
+`r4 project switch <id>` でそのプロジェクト内の操作を行えるようになります。
+
+設定は、ゲートウェイサイドカーの `GATEWAY_PROJECT_MEMBERSHIP` です。
+
+| 値 | 動作 |
+|---|---|
+| `token` | 旧動作：トークン内のプロジェクトのみ。照会を行わないため、無効化されたアカウントのトークンは有効期限まで機能します。 |
+| `live` | デプロイのデフォルト。現在有効な任意のメンバーシップを選択できます。 |
+| `enforce` | トークン自体のプロジェクトも、現在有効なメンバーシップでなければなりません。 |
+
+モードが `live` の場合、削除されたユーザーはトークンの有効期限まで、トークン自体の
+プロジェクトだけを保持します。`enforce` の場合、削除が直ちに有効になります。
+
+**削除すると、そのプロジェクトでのユーザーの作業は終了します（2026-10-22、RS-0 S-2）。**
+`remove-from-project` は、そのプロジェクト内のユーザーのリースを取り消し、そこでの
+リモートセッションを終了し、ジョブをキャンセルします。これらは 1 つの監査イベントとして処理されます。
+ユーザーの他のプロジェクトには影響しません。ユーザーが引き続きそのプロジェクトへのアクセス権を持つ場合、
+つまり管理者アカウントまたはサービスアカウントである場合、あるいはプロジェクトの所有者である場合は、何も終了しません。
+
+*修正（2026-10-22）：* RS-0 より前では、管理者 CLI はユーザーの JSON
+ファイルだけを書き込んでいましたが、サーバーは `users` 行を先に読み取ります。そのため、CLI で行った
+無効化やメンバーシップ変更がサーバーに反映されるのは次回の再起動時であり、
+30 秒以内ではありませんでした。現在は、CLI もその行を書き込みます。
+`UMRS_ADMIN_CLI_DB=off` を指定すると、JSON のみの旧動作に戻ります。
+
+拒否は JSON 形式の 403 としてクライアントに返されます。
+- `project_not_member`：要求されたプロジェクトは、ユーザーのメンバーシップのいずれでもありません。
+- `project_membership_revoked`：`enforce` のみ。トークン自体のプロジェクトは、もはやメンバーシップではありません。
+
+UMRS に照会できない場合、クライアントは 503 `membership_unavailable` を受け取ります。
+
+**ZMQ レール（2026-10-22、ADR-097 Amendment D-7）。** r4 の DIRECT モードと
+HPC_LOCAL モードは、ゲートウェイを経由せず、ZMQ 経由でコマンドを送信します。UMRS は
+コマンドディスパッチャーで、そこにも同じルールを適用します。設定は UMRS サーバーの
+`UMRS_ZMQ_PROJECT_MEMBERSHIP` で、同じ 3 つの値を取ります。
+デフォルトは `live` です。セッションのトークンプロジェクトが、
+トークンのプロジェクトの代わりに使用されます。拒否は、同じコードを持つ JSON エラー応答です。
+管理者は任意のプロジェクトで操作できます。
+
+## サークル（2026-10-05 — 2026-10-03 のグループを置き換え）
+
+サークルは、**プロジェクトスコープ**のセルです。1 つのプロジェクト内で作業のコンテキストを
+隔離する境界であり、共有可能なリソースのアクセスリストにおいて、アドレス指定可能な最小の
+共有対象（`circle:<project>/<id>`）でもあります。対象リソースは、エンドポイント、ナレッジグラフ、
+サイエンティフィックカタログ、ワークフロー、バケット、RAG コーパスです
+（§06、§09、§13 を参照）。置き換えられた
+`group:<id>` エントリーは誰も許可せず、書き込み時には拒否されます。
+
+```bash
+r4 circle enter proj-a                      # join a project: your personal cell
+r4 circle mine                              # my circles + derived project list
+r4 circle list proj-a                       # circles of one project
+r4 circle create proj-a team-x              # named cell (needs affiliation)
+r4 circle members proj-a team-x
+r4 circle member-add proj-a team-x bob      # owner / circle-admin / project-owner / admin
+r4 circle member-add proj-a team-x cleo --role admin
+r4 circle member-remove proj-a team-x bob
+r4 circle retire proj-a team-x              # owner-or-admin tombstone
+```
+
+同じ読み取りと名簿書き込みは、コンソールからも実行できます。`/circles [project]`
+は一覧表示し、`/circles <project> <id>`（または `/circles members <p> <id>`）は
+サークルのアカウントを表示します。`/circles enter|create|add|remove …` はセルを作成し、
+アカウントを追加・削除します（2026-10-19。retire は CLI のみのままです）。
+
+モデルのルール（UMRS が `/umrs/circles` で適用）：
+
+- **個人セル**：`circle_id == your user id` は、そのプロジェクトにおけるプライベートコンテキストです。
+  これを作成することが、プロジェクトに参加することになります（簡易参加。すべての認証済みユーザーが可能）。
+  他のメンバーが追加されることはありません。
+- **名簿の権限階層**（4 段階、ADR-086、2026-10-19 修正）：サークルの
+  所有者、任意の `role=admin` メンバー、包含する**プロジェクトの所有者**、または
+  プラットフォーム管理者が、メンバーを追加・削除できます。retire は引き続き
+  サークル所有者またはプラットフォーム管理者に限定されます。プロジェクト所有者の権限は
+  名簿だけを対象とし、ライフサイクルには及びません。メンバーシップは存在だけで判断されます（有効期限、
+  ネスト、上限はありません）。
+- **複数メンバーシップ**：ユーザーは任意の数のサークルに参加できます。
+  アクセスエントリー `circle:<proj>/<id>` の確認時には、すべてのメンバーシップが考慮されます。
+- **retire は削除ではなく Tombstone**：retire されたサークルの解決は直ちに停止します。
+  そのサークルを指定したすべてのアクセスリストは、通知なく許可を停止します（行は監査用に保持されます）。
+  retire されたサークルにメンバーを追加することはできません。
+- 反映は即時です。メンバーシップの変更は次回のアクセス判定時に有効になります
+  （LLM ルーティングキャッシュでは最悪でも 1 分）。converge は不要です。
+- **管理者**だけが、別のユーザーのためにサークルを作成できます（`--for-user`）。
+
+## ユーザー設定テンプレート
+
+新しいユーザー向けの設定テンプレートを生成します。
+
+```bash
+umrs-server admin user config-template alice
+```
+
+これにより、ユーザーが保存する必要がある設定が出力されます。
+
+## ユーザーオンボーディングフロー
+
+### 管理者側
+
+```bash
+# USERNAME, PROJECT_ID, ACCOUNT: your values
+# 1. Create user
+umrs-server admin user add USERNAME --project PROJECT_ID
+
+# 2. Set Slurm account (HPC deployments)
+umrs-server admin user set-slurm-account USERNAME ACCOUNT
+
+# 3. Generate token (embeds the site's gateway URL when run in its container)
+umrs-server admin token generate-jwt \
+  --user USERNAME \
+  --project PROJECT_ID \
+  --days 90
+
+# 4. Give the user the token and the login line the command printed
+```
+
+### ユーザー側
+
+```bash
+# 1. Install client
+pip install r4
+
+# 2. Authenticate (the token carries the gateway URL and project)
+r4 auth login --api-key TOKEN
+# A token without a gateway URL needs it named:
+#   r4 auth login --gateway-url "https://HOST/SITE" --api-key TOKEN
+
+# 3. Verify
+r4 health
+r4 model list
+```
+
+## サーバー設定
+
+### 設定の再読み込み
+
+```bash
+umrs-server admin config show
+umrs-server admin reload
+```
+
+### ブート（1 回限り）
+
+```bash
+umrs-server admin boot
+```
+
+## マルチユーザー分離
+
+各ユーザーには、以下が提供されます。
+- ファイルストレージ用の**独立した S3 バケット**
+- 共有リソースへの**プロジェクトスコープのアクセス**
+- リソース追跡用の**ユーザーごとの Slurm アカウンティング**
+- **エンドポイント階層の分離**（system/project/user）
+
+## 次のステップ
+
+- [第 21 章 — UMRS 運用](21-umrs-operations.md)
+- [第 22 章 — デモスイート](22-demos.md)

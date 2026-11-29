@@ -77,7 +77,9 @@ services:
       -metricsPort=9327
     volumes:
       - s3_data:/data
-      - ./seaweedfs:/etc/seaweedfs:ro,z
+      # Mount only the 0644 IAM file: the host's 0700 private parent directory
+      # is not traversable by every Docker user-namespace mapping.
+      - ./seaweedfs/iam.json:/etc/seaweedfs/iam.json:ro,z
     mem_limit: 2g
     cpus: 2
     healthcheck:
@@ -169,6 +171,10 @@ services:
       UMRS_ENDPOINT_REGISTRY_SHARED: "1"
       UMRS_JOBS_DB: ${POSTGRES_DB:-umrs}
       UMRS_ZMQ_AUTH_TYPE: ${UMRS_ZMQ_AUTH_TYPE:-session}
+      # Persisted in the state volume by ensure_curve_server_keys on bootstrap:
+      # file paths only, never raw private key material through a compose env file.
+      UMRS_ZMQ_CURVE_SERVER_PUBLIC_KEY_FILE: ${UMRS_ZMQ_CURVE_SERVER_PUBLIC_KEY_FILE:-/var/lib/umrs/curve-keys/server.key}
+      UMRS_ZMQ_CURVE_SERVER_SECRET_KEY_FILE: ${UMRS_ZMQ_CURVE_SERVER_SECRET_KEY_FILE:-/var/lib/umrs/curve-keys/server.key_secret}
       # ZeroMQ advertises its own container IP (MessageQueue.py:879-881) unless
       # told otherwise; on a bridge network that address is unreachable from the
       # host where r4 runs.
@@ -331,8 +337,8 @@ services:
       # BLAS/OpenMP threads = this container's CPU quota (cpus: 4). torch sees
       # every host core, and a cgroup quota throttles the extra threads: the
       # document embedder stalls in bursts (live 2026-10-10, see rag below).
-      OMP_NUM_THREADS: "4"
-      MKL_NUM_THREADS: "4"
+      OMP_NUM_THREADS: ${STANDALONE_UMRS_CPUS:-4}
+      MKL_NUM_THREADS: ${STANDALONE_UMRS_CPUS:-4}
     volumes:
       - umrs_state:/var/lib/umrs
       - umrs_models:/models:ro
@@ -357,7 +363,7 @@ services:
     # lifted for this service only. No effect where SELinux is off.
     security_opt: ["label=disable"]
     mem_limit: 6g
-    cpus: 4
+    cpus: ${STANDALONE_UMRS_CPUS:-4}
     healthcheck:
       test: ["CMD-SHELL", "python -c 'import urllib.request;urllib.request.urlopen(\"http://localhost:8082/health\",timeout=5).close()'"]
       interval: 10s
@@ -405,14 +411,14 @@ services:
       HOME: /tmp
       XDG_CACHE_HOME: /tmp/.cache
       # Threads = this container's CPU quota (cpus: 4), as for umrs.
-      OMP_NUM_THREADS: "4"
-      MKL_NUM_THREADS: "4"
+      OMP_NUM_THREADS: ${STANDALONE_UMRS_CPUS:-4}
+      MKL_NUM_THREADS: ${STANDALONE_UMRS_CPUS:-4}
       PYTHONUNBUFFERED: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - umrs_models:/models:ro
     mem_limit: ${STANDALONE_DOCMODELS_MEM:-6g}
-    cpus: 4
+    cpus: ${STANDALONE_UMRS_CPUS:-4}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8091/livez',timeout=5).close()"]
       interval: 15s

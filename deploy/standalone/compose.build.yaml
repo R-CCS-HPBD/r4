@@ -14,6 +14,8 @@ services:
       context: ../..
       dockerfile: umrs/docker/Dockerfile.server
       args:
+        # STANDALONE_MINIMAL=1 excludes Docling + GLiNER dependencies and weights.
+        UMRS_LEAN: ${STANDALONE_MINIMAL:-0}
         # CPU-only wheels. Measured 2026-10-08: the default (CUDA) pull brought
         # torch 454 MB + cudnn 651 MB + cublas 543 MB + cuda_toolkit onto an
         # aarch64 Mac with no GPU, and filled the host disk during the first

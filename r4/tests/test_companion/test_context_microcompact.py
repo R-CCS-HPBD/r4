@@ -97,9 +97,12 @@ def test_microcompact_skips_the_llm_summary(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_surviving_pressure_still_summarizes(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = _manager(monkeypatch)
+    manager = ContextManager(max_context_tokens=4_000, response_reserve_tokens=100)
     turns = [
-        {"role": "user" if index % 2 == 0 else "assistant", "content": "x" * 3_000}
+        {
+            "role": "user" if index % 2 == 0 else "assistant",
+            "content": "x" * 3_000 if index < 24 else f"small recent turn {index}",
+        }
         for index in range(30)
     ]
 

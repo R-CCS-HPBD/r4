@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="7. RAG (Retrieval-Augmented Generation) · R4 + UMRS documentation manual"><title>7. RAG (Retrieval-Augmented Generation) · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="7. RAG (Retrieval-Augmented Generation)" data-title-ja="7. RAG（検索拡張生成）"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html" aria-current="page">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" aria-current="page" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../research/index.html" data-i18n-section="research">Research &amp; knowledge</a><span>›</span><span lang="en">7. RAG (Retrieval-Augmented Generation)</span></nav><div class="source-note"><a href="../../docs/user-manual/07-rag.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/07-rag.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>7. RAG (Retrieval-Augmented Generation)</h1><p>R4's RAG system lets you upload documents, build embeddings, and query your data using semantic search with LLM-augmented answers.</p>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" aria-current="page" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../research/index.html">Research &amp; knowledge</a><span>›</span><span>7. RAG (Retrieval-Augmented Generation)</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../research/index.html">研究・ナレッジ</a><span>›</span><span>7. RAG（検索拡張生成）</span></nav><div class="source-note" lang="en" data-manual-lang="en"><span><a href="../../docs/user-manual/07-rag.md">Original source: docs/user-manual/07-rag.md</a></span><span><strong>Read with care</strong>: Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></div><div class="source-note" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/user-manual/07-rag.md">英語原文: docs/user-manual/07-rag.md</a> · <a href="../locales/ja/chapters/research/rag.md">日本語訳ソース: website/locales/ja/chapters/research/rag.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: 利用できる機能とフラグはデプロイ環境によって異なります。実行例は、インストール済みのリリースで確認してください。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>7. RAG (Retrieval-Augmented Generation)</h1><p>R4's RAG system lets you upload documents, build embeddings, and query your data using semantic search with LLM-augmented answers.</p>
 <h2 id="quick-start">Quick Start</h2>
 <pre><code class="language-bash"># Upload a document
 r4 rag upload paper.pdf --project mylab
@@ -216,7 +216,7 @@ and for answering with your own model, see
 <p>In the console, the agent's <code>search_docs</code> tool uses the same verb. To have R4
 search before the model's first round, and to check the citations in the
 answer, see the <code>R4_RAG_*</code> variables in
-<a href="../reference/environment.html#r4-retrieval-adr-093">Appendix B</a>.</p>
+<a href="../reference/environment.html#r4-retrieval">Appendix B</a>.</p>
 <h2 id="how-rag-works-internally">How RAG Works Internally</h2>
 <ol>
 <li><strong>Upload:</strong> Files are uploaded to UMRS (S3/MinIO).</li>
@@ -245,8 +245,247 @@ top <code>k</code> dense hits above that absolute similarity.</p>
 <li><a href="../guide/mcp-tools.html">Chapter 8 — MCP Tools</a></li>
 <li><a href="../guide/workflows-jobs.html">Chapter 9 — Workflows &amp; Jobs</a></li>
 </ul>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../research/index.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Research &amp; knowledge</strong></a>
-      <a class="next" href="../research/autonomous-loop.html"><span data-i18n="source.next">Next →</span><strong lang="en">26. Autonomous Research — Project → Knowledge → Loop</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#quick-start">Quick Start</a><a class="toc-h2" href="#document-upload">Document Upload</a><a class="toc-h2" href="#sharing-a-corpus-2026-10-03">Sharing a corpus (2026-10-03)</a><a class="toc-h2" href="#querying">Querying</a><a class="toc-h2" href="#document-management">Document Management</a><a class="toc-h2" href="#chunking-and-embedding">Chunking and Embedding</a><a class="toc-h3" href="#chunker-options">Chunker Options</a><a class="toc-h3" href="#embedding-models">Embedding Models</a><a class="toc-h2" href="#retriever-components">Retriever Components</a><a class="toc-h3" href="#search-methods">Search Methods</a><a class="toc-h3" href="#reranker-options">Reranker Options</a><a class="toc-h2" href="#python-sdk">Python SDK</a><a class="toc-h2" href="#how-rag-works-internally">How RAG Works Internally</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · Research &amp; knowledge</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>7. RAG（検索拡張生成）</h1><p>R4 の RAG システムでは、ドキュメントのアップロード、埋め込みの構築、および LLM による回答拡張を組み合わせたセマンティック検索でデータを照会できます。</p>
+<h2 id="ja-quick-start">クイックスタート</h2>
+<pre><code class="language-bash"># Upload a document
+r4 rag upload paper.pdf --project mylab
+
+# Query with semantic search
+r4 rag query &quot;What are the key findings?&quot; --project mylab
+
+# List uploaded documents
+r4 rag docs list --project mylab
+</code></pre>
+<h2 id="ja-document-upload">ドキュメントのアップロード</h2>
+<pre><code class="language-bash"># Upload a single file (one file per call)
+r4 rag upload paper.pdf --project mylab
+
+# Upload every supported file in a directory
+r4 rag bulk-upload ./research-papers/ --project mylab
+
+# Corpus statistics
+r4 rag stats --project mylab
+</code></pre>
+<p>サポートされているファイル形式には、PDF、TXT、Markdown、HTML、CSV、JSON、その他のテキスト形式が含まれます。
+同じコーパス操作は、次のコマンド体系でも実行できます: <code>r4 knowledge upload|bulk-upload|docs|stats</code></p>
+<h2 id="ja-sharing-a-corpus-2026-10-03">コーパスの共有（2026-10-03）</h2>
+<p>デフォルトでは、そのコーパスを読み取れるのは自分のプロジェクトだけです（これとは別に、プラットフォームの <code>system</code>
+コーパスは全員が読み取れます）。プロジェクトのメンバーは、指定したユーザー、サークル、
+プロジェクト、または全員に読み取りアクセスを開放できます。各種類のエントリーを複数指定でき、
+呼び出し元が所属するすべてのサークルのメンバーシップが考慮されます。</p>
+<pre><code class="language-bash">r4 rag corpus-access mylab --set circle:proj-a/lab --set user:bob   # share reads
+r4 rag corpus-access mylab                                     # show the list
+r4 rag corpus-access mylab --private                           # project only again
+</code></pre>
+<p>このリストは<strong>読み取り</strong>（<code>query</code>、<code>docs</code>、<code>stats</code>、検索）を制御します。取り込みと
+削除は、引き続き所有プロジェクトだけが実行できます。<code>system</code> エントリーは管理者だけが付与できます。
+同僚は <code>--project mylab</code> を指定して、共有されたコーパスを読み取ります
+（<a href="knowledge.html">27. ナレッジ管理</a>を参照）。</p>
+<h2 id="ja-querying">照会</h2>
+<pre><code class="language-bash"># Basic query
+r4 rag query &quot;What causes MPI_Init failures?&quot; --project mylab
+
+# Control result count
+r4 rag query &quot;UCX shmget error&quot; --project mylab --top-k 10
+
+# Force the legacy absolute cut (omitted by default since 2026-10-10: the server's adaptive cut decides)
+r4 rag query &quot;quantum computing&quot; --project mylab --threshold 0.7
+
+# Query without source citations
+r4 rag query &quot;summarize findings&quot; --project mylab --no-sources
+</code></pre>
+<h2 id="ja-document-management">ドキュメント管理</h2>
+<pre><code class="language-bash"># List all documents
+r4 rag docs list --project mylab
+
+# Delete a specific document
+r4 rag docs delete &lt;doc-id&gt; --project mylab --yes
+</code></pre>
+<h2 id="ja-chunking-and-embedding">チャンク分割と埋め込み</h2>
+<p>チャンク分割と埋め込みはプロジェクトごとの定義ではなく、サイト設定です。UMRS は
+チャンク分割に <code>UMRS_RAG_CHUNK_MAX_TOKENS</code> を使用し、
+<code>UMRS_RAG_EMBEDDING_MODEL</code> を使用して埋め込みます。変更が必要な場合はサイト運用者に依頼してください。
+サイトで提供されているコンポーネントは、次のコマンドで一覧表示できます。</p>
+<pre><code class="language-bash">r4 rag retriever components chunkers
+r4 rag retriever components embedders
+r4 rag retriever components rerankers
+</code></pre>
+<blockquote>
+<p><strong>2026-10-18 に廃止:</strong> <code>r4 rag ingest list|show|create|update|delete</code>。
+保存された取り込みパイプラインはサーバーメモリー内にのみ存在し、再起動のたびに消失し、
+取り込みや検索から読み取られることもありませんでした。現在、このコマンドはこの
+説明への案内を表示するだけで、何も送信しません。</p>
+</blockquote>
+<h3 id="ja-chunker-options">チャンカーのオプション</h3>
+<table>
+<thead>
+<tr>
+<th>チャンカー</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>token</code></td>
+<td>トークン数が固定のチャンク</td>
+</tr>
+<tr>
+<td><code>sentence</code></td>
+<td>SpaCy の文境界に基づくチャンク</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-embedding-models">埋め込みモデル</h3>
+<table>
+<thead>
+<tr>
+<th>モデル</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sentence-transformers/all-MiniLM-L6-v2</code></td>
+<td>デフォルト。高速な汎用モデル</td>
+</tr>
+<tr>
+<td>カスタムモデルのパス</td>
+<td>ユーザーが配置した埋め込みモデル</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-retriever-components">リトリーバーコンポーネント</h2>
+<blockquote>
+<p><em>2026-10-18 更新:</em> リトリーバープロファイルの CRUD は廃止され、そのルートも削除されました。
+プロファイルはサーバーメモリー内に保持され、再起動のたびに失われ、
+取り込み時や検索時に読み取られることもありませんでした（2026-08-22 以降は 410 を返し、削除コマンドは
+<code>r4 rag retriever list|show|create|update|delete</code>。強化 H-10.1 の
+rag-profiles フェーズで削除されました）。検索の調整はサイト設定
+（<code>UMRS_RAG_CHUNK_MAX_TOKENS</code>、<code>UMRS_RAG_EMBEDDING_MODEL</code>）で行います。コンポーネント
+カタログは残っています。</p>
+</blockquote>
+<pre><code class="language-bash"># List available retriever components
+r4 rag retriever components chunkers
+r4 rag retriever components embedders
+r4 rag retriever components rerankers
+</code></pre>
+<h3 id="ja-search-methods">検索方式</h3>
+<table>
+<thead>
+<tr>
+<th>方式</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vector</code></td>
+<td>pgvector によるコサイン類似度</td>
+</tr>
+<tr>
+<td><code>hybrid</code></td>
+<td>BM25 とベクトル検索を Reciprocal Rank Fusion（RRF）で組み合わせる方式</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-reranker-options">リランカーのオプション</h3>
+<table>
+<thead>
+<tr>
+<th>リランカー</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>none</code></td>
+<td>リランキングなし</td>
+</tr>
+<tr>
+<td><code>cross-encoder</code></td>
+<td>Cross-encoder/ms-marco-MiniLM-L-6-v2</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-python-sdk">Python SDK</h2>
+<p><em>2026-10-10 更新:</em> <code>chat_with_context()</code> と <code>inject_context()</code>
+は削除されました。<code>retrieve()</code> と <code>fetch_passage()</code> が新たに追加され、<code>query()</code> は
+類似度しきい値を渡さない限り送信しなくなりました。</p>
+<pre><code class="language-python">from r4 import Client
+
+client = Client()
+
+# Upload
+client.rag.upload(&quot;paper.pdf&quot;, project_id=&quot;mylab&quot;)
+
+# Passages, best first, with UMRS's sufficiency verdict (no model call)
+result = client.rag.retrieve(&quot;What are the key findings?&quot;, project_id=&quot;mylab&quot;)
+print(result.sufficiency.status)   # sufficient | partial | insufficient | unknown
+for p in result.passages:
+    print(f&quot;[{p.rank}] {p.source_name} › {p.section}: {p.text[:100]}&quot;)
+
+# More text around one passage (window = neighbouring chunks on each side, 0-2)
+if result.passages:
+    more = client.rag.fetch_passage(result.passages[0].source_id, project_id=&quot;mylab&quot;, window=1)
+    print(more[&quot;text&quot;])
+
+# An answer composed on the platform, with its sources
+response = client.rag.query(&quot;What are the key findings?&quot;, project_id=&quot;mylab&quot;, top_k=5)
+print(response.answer)
+for src in response.sources:
+    print(f&quot;{src.source_name}: {src.content[:100]}&quot;)
+
+# List documents (dicts from the server)
+for doc in client.rag.list_documents(project_id=&quot;mylab&quot;):
+    print(doc.get(&quot;document_id&quot;), doc.get(&quot;filename&quot;))
+
+# Delete document: the knowledge artifact it names, with everything derived
+# 404 when the id names no artifact of the project
+result = client.rag.delete_document(doc_id, project_id=&quot;mylab&quot;)
+print(result.counts)   # rows deleted per kind; result.objects: stored bytes
+</code></pre>
+<p>UMRS が、どのパッセージが関連しているか、およびそれらが質問に回答できるかを判定します
+（<code>sufficient</code>、<code>partial</code>、<code>insufficient</code>。オフラインバンドルや古いサーバーでは <code>unknown</code> が返されます）。
+スコアでパッセージを再度絞り込まないでください。パラメーターと、
+独自モデルで回答する方法については、
+<a href="../reference/sdk.html#rag">第 14 章</a>を参照してください。</p>
+<p>コンソールでは、エージェントの <code>search_docs</code> ツールも同じ動詞を使用します。モデルの最初のラウンドの前に R4 に
+検索を実行させ、回答内の引用を確認するには、
+設定に使う <code>R4_RAG_*</code> 変数について、
+<a href="../reference/environment.html#r4-retrieval">付録 B</a>を参照してください。</p>
+<h2 id="ja-how-rag-works-internally">RAG の内部動作</h2>
+<ol>
+<li><strong>アップロード:</strong> ファイルは UMRS（S3/MinIO）にアップロードされます。</li>
+<li><strong>チャンク分割:</strong> ドキュメントはチャンクに分割されます（トークンまたは文ベース）。</li>
+<li><strong>埋め込み:</strong> 設定された埋め込みモデルを使用してチャンクを埋め込みます。</li>
+<li><strong>保存:</strong> 埋め込みは pgvector を使用して PostgreSQL に保存されます。</li>
+<li><strong>照会:</strong> ユーザーのクエリーを埋め込み、保存済みチャンクと比較します。</li>
+<li><strong>検索:</strong> 関連性の高い上位 k 件のチャンクを取得します（ベクトル検索またはハイブリッド検索）。</li>
+<li><strong>リランキング:</strong> 必要に応じてクロスエンコーダーでリランキングし、精度を高めます。</li>
+<li><strong>回答:</strong> 取得したコンテキストを LLM に渡し、コンテキストに基づく回答を生成します。</li>
+</ol>
+<blockquote>
+<p><strong>注:</strong> RAG のインデックス作成と埋め込みは mini-RiVault コンテナー内で実行され、Gateway 内では実行されません。<em>（2026-10-10 修正: retrieve 動詞のランキングは、以下で説明するように UMRS 内で実行されます。）</em></p>
+</blockquote>
+<p><em>2026-10-10 更新:</em> retrieve 動詞（<code>GET /gw/rag/retrieve</code>、
+これは <code>client.rag.retrieve()</code> とコンソールの <code>search_docs</code> が使用）は、スコアリングを行う
+UMRS 検索コア内の単一のパス
+（<code>umrs/src/umrs/knowledge/retrieval/pipeline.py</code>）です。まず RAG サービスに
+クエリーの埋め込みを要求します。次に、密検索と字句検索を実行し、各レーンの結果を融合し、
+必要に応じてリランキングを行い、十分性の判定を伴う適応的カットを適用します。チャットモデルは
+呼び出されません。パッセージ数とプールのサイズは、パッセージを読み取る
+モデルに合わせて決定されます。<code>threshold</code> を渡すとレガシーパスが維持され、
+その絶対類似度を超える密検索の上位 <code>k</code> 件が返されます。</p>
+<h2 id="ja-next-steps">次のステップ</h2>
+<ul>
+<li><a href="../guide/mcp-tools.html">第 8 章 — MCP ツール</a></li>
+<li><a href="../guide/workflows-jobs.html">第 9 章 — ワークフローとジョブ</a></li>
+</ul>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../research/index.html"><span>← Previous</span><strong>Research &amp; knowledge</strong></a>
+      <a class="next" href="../research/autonomous-loop.html"><span>Next →</span><strong>26. Autonomous Research — Project → Knowledge → Loop</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../research/index.html"><span>← 前のページ</span><strong>研究・ナレッジ</strong></a>
+      <a class="next" href="../research/autonomous-loop.html"><span>次のページ →</span><strong>26. 自律的研究 — プロジェクト → ナレッジ → ループ</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#quick-start">Quick Start</a><a class="toc-h2" href="#document-upload">Document Upload</a><a class="toc-h2" href="#sharing-a-corpus-2026-10-03">Sharing a corpus (2026-10-03)</a><a class="toc-h2" href="#querying">Querying</a><a class="toc-h2" href="#document-management">Document Management</a><a class="toc-h2" href="#chunking-and-embedding">Chunking and Embedding</a><a class="toc-h3" href="#chunker-options">Chunker Options</a><a class="toc-h3" href="#embedding-models">Embedding Models</a><a class="toc-h2" href="#retriever-components">Retriever Components</a><a class="toc-h3" href="#search-methods">Search Methods</a><a class="toc-h3" href="#reranker-options">Reranker Options</a><a class="toc-h2" href="#python-sdk">Python SDK</a><a class="toc-h2" href="#how-rag-works-internally">How RAG Works Internally</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-quick-start">クイックスタート</a><a class="toc-h2" href="#ja-document-upload">ドキュメントのアップロード</a><a class="toc-h2" href="#ja-sharing-a-corpus-2026-10-03">コーパスの共有（2026-10-03）</a><a class="toc-h2" href="#ja-querying">照会</a><a class="toc-h2" href="#ja-document-management">ドキュメント管理</a><a class="toc-h2" href="#ja-chunking-and-embedding">チャンク分割と埋め込み</a><a class="toc-h3" href="#ja-chunker-options">チャンカーのオプション</a><a class="toc-h3" href="#ja-embedding-models">埋め込みモデル</a><a class="toc-h2" href="#ja-retriever-components">リトリーバーコンポーネント</a><a class="toc-h3" href="#ja-search-methods">検索方式</a><a class="toc-h3" href="#ja-reranker-options">リランカーのオプション</a><a class="toc-h2" href="#ja-python-sdk">Python SDK</a><a class="toc-h2" href="#ja-how-rag-works-internally">RAG の内部動作</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="research">Research &amp; knowledge</span></footer></body></html>

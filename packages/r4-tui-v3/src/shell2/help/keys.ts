@@ -4,9 +4,12 @@
  * Words only, never an internal command id. Pure data.
  *
  * The rows say what the keys do in this preview. A key the plan lists that
- * no lane has wired yet is left out rather than promised (Thread focus,
- * `{` `}`, the Thread search).
+ * no lane has wired yet is left out rather than promised (`!` shell
+ * execution, `{` `}`, the Thread search).
  */
+
+import { OBJECT_KEY_BINDINGS } from "../objects";
+import { ACCESSIBILITY_OPTIONS } from "../settings/discovery";
 
 export interface KeyRow {
   keys: string;
@@ -19,7 +22,7 @@ export interface KeySection {
 }
 
 /** What had the keys when help opened. */
-export type HelpFocus = "composer" | "ask" | "tasks" | "sessions" | "page";
+export type HelpFocus = "composer" | "ask" | "tasks" | "sessions" | "page" | "objects";
 
 export const GLOBAL_KEYS: KeySection = {
   title: "Everywhere",
@@ -28,7 +31,6 @@ export const GLOBAL_KEYS: KeySection = {
     { keys: "Alt+Enter, Ctrl+J", action: "new line" },
     { keys: "Esc", action: "close a menu, page or drawer; go up one Task level" },
     { keys: "Esc Esc", action: "stop the running turn" },
-    { keys: "Shift+Tab", action: "mode: chat → plan → autopilot" },
     { keys: "Up, Down", action: "on an empty composer: take back the last queued message, then history" },
     { keys: "Ctrl+T", action: "Tasks: page, drawer or dock (no longer the Logs pane: /log)" },
     { keys: "Ctrl+K", action: "Sessions: switch, rename, resume" },
@@ -36,10 +38,10 @@ export const GLOBAL_KEYS: KeySection = {
     { keys: "Ctrl+O", action: "detail: open or close every fold" },
     { keys: "Ctrl+P", action: "palette: actions and commands" },
     { keys: "/", action: "commands; an exactly typed command wins over the highlighted one" },
-    { keys: "@, !", action: "mention a file; run a shell command" },
+    { keys: "@", action: "mention a file" },
     { keys: "Ctrl+R", action: "history search" },
     { keys: "Ctrl+E", action: "edit the draft in $EDITOR" },
-    { keys: "PgUp, PgDn", action: "scroll the Thread" },
+    { keys: "PgUp, PgDn", action: "scroll the Thread; a card's choose stage pages evidence; note/confirm stages scroll the Thread" },
     { keys: "Ctrl+C", action: "clear the input; twice quits" },
     { keys: "?, F1", action: "this page (? on an empty composer)" },
   ],
@@ -49,8 +51,16 @@ const FOCUS_SECTIONS: Readonly<Record<HelpFocus, KeySection>> = {
   composer: {
     title: "The composer",
     rows: [
-      { keys: "Tab", action: "complete the highlighted command or file" },
+      { keys: "Shift+Tab", action: "mode: chat → plan → autopilot" },
+      { keys: "Tab", action: "complete a command or file; on an empty composer, focus the last Thread object" },
       { keys: "Enter on an empty line", action: "restart the bridge when it is down" },
+    ],
+  },
+  objects: {
+    title: "Thread objects",
+    rows: [
+      ...OBJECT_KEY_BINDINGS.map((binding) => ({ keys: binding.keys, action: binding.action })),
+      { keys: "1…9", action: "in the object menu: run that supported action on this object" },
     ],
   },
   ask: {
@@ -58,6 +68,7 @@ const FOCUS_SECTIONS: Readonly<Record<HelpFocus, KeySection>> = {
     rows: [
       { keys: "1…9", action: "answer with that option" },
       { keys: "Up, Down, Enter", action: "move the selection, answer with it" },
+      { keys: "PgUp, PgDn", action: "choose: page the preview and reason, options stay; note/confirm: scroll the Thread" },
       { keys: "y, a, n", action: "an approval: once, always, reject" },
       { keys: "Tab", action: "add a note to the selected option" },
       { keys: "Esc", action: "asks \"reject? enter confirms\"; never rejects by itself" },
@@ -96,6 +107,11 @@ const FOCUS_SECTIONS: Readonly<Record<HelpFocus, KeySection>> = {
   },
 };
 
+const ACCESSIBILITY_KEYS: KeySection = {
+  title: "Accessibility",
+  rows: ACCESSIBILITY_OPTIONS.map((option) => ({ keys: option.invocation, action: option.action })),
+};
+
 export const PAGE_KEYS: KeySection = {
   title: "On this page",
   rows: [
@@ -107,5 +123,5 @@ export const PAGE_KEYS: KeySection = {
 /** The sections in the order the page shows them: what has the focus
  * first, then the global table. */
 export function helpSections(focus: HelpFocus): KeySection[] {
-  return [FOCUS_SECTIONS[focus], GLOBAL_KEYS, PAGE_KEYS];
+  return [FOCUS_SECTIONS[focus], GLOBAL_KEYS, ACCESSIBILITY_KEYS, PAGE_KEYS];
 }

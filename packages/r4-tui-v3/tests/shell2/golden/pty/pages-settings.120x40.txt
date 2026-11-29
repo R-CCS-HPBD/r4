@@ -1,16 +1,16 @@
  › Settings
  THIS SESSION (6)
- ▌ Model          fixture-model                                                                              enter picks
-   Mode           chat                                                                                  shift+tab cycles
-   Web access     unknown                                                                                   /web changes
-   Local sandbox  unknown                                                                               /sandbox changes
-   Venue          local
-   Project        none                                                                                       enter picks
-
-
-
-
-
+ ▌ Model           fixture-model                                                                             enter picks
+   Mode            chat                                                                                 shift+tab cycles
+   Web access      unknown                                                                                  /web changes
+   Local sandbox   unknown                                                                              /sandbox changes
+   Venue           local
+   Project         none                                                                                      enter picks
+ ACCESSIBILITY (4)
+   Plain           r4 console --plain                                                                        enter shows
+   No colour       NO_COLOR=1 r4 console --shell next                                                        enter shows
+   Reduced motion  r4 console --shell next --reduced-motion                                                  enter shows
+   High contrast   /theme high-contrast                                                                      enter shows
 
 
 

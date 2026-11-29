@@ -29,9 +29,9 @@ download is the "plus the model" in the disk row:
 | 16–48 GB RAM without a ≥ 12 GB GPU (and Apple silicon without the Ollama app) | `qwen2.5:7b` | 4.7 GB |
 | a ≥ 12 GB NVIDIA GPU, or ≥ 24 GB Apple silicon **with the [Ollama app](https://ollama.com/download) installed** | `qwen2.5:14b` | 9.0 GB |
 | 48 GB RAM or more | `qwen3:30b` | 18.6 GB |
-| only on request: `./r4-local up --model llama3.2:3b` | `llama3.2:3b` | 2.0 GB |
+| only on request: `STANDALONE_MINIMAL=1 ./r4-local up --model llama3.2:3b` | `llama3.2:3b` | 2.0 GB |
 
-On a slow network, `./r4-local up --model qwen2.5:7b` keeps the download
+On a slow network, `STANDALONE_MINIMAL=1 ./r4-local up --model qwen2.5:7b` keeps the download
 small. On a laptop CPU the model is slow but works; plan for answers that
 take tens of seconds.
 
@@ -53,8 +53,13 @@ bun will not install, `r4 tui install` (after this step) fetches the
 release binary instead.
 
 ```bash
-./r4-local up
+STANDALONE_MINIMAL=1 ./r4-local up
 ```
+
+The prefix selects the smaller tutorial UMRS package: Markdown RAG, e5
+embeddings, ordinary PDF/PPTX text parsing and chat remain, while Docling
+layout extraction and GLiNER pre-tagging are omitted. Use the same prefix
+whenever you rerun `up`; without it, the full image remains the default.
 
 This checks your machine (memory, disk, ports, tools), chooses and
 downloads the model, starts the local UMRS (database, object store, model
@@ -62,7 +67,7 @@ server) in containers, installs the `r4` client into `.venv/` (it needs
 [`uv`](https://docs.astral.sh/uv/) and prints how to install it if
 missing), registers the stack as the `r4` source `standalone`, and ends
 with a smoke test: one chat, one document upload, one query.
-`./r4-local up --yes` answers the questions with the defaults.
+`STANDALONE_MINIMAL=1 ./r4-local up --yes` answers the questions with the defaults.
 
 If you installed bun *after* this step, or after a later `git pull`, bring
 the client and the console up to date (a re-run of `./r4-local up` keeps
@@ -137,7 +142,7 @@ send us the whole table.
 
 All green in `/health`, a one-sentence answer, `labs ok` and no FAIL row?
 You are ready. Stop the stack until the day with
-`./r4-local down` (your data stays); `./r4-local up` starts it again.
+`./r4-local down` (your data stays); `STANDALONE_MINIMAL=1 ./r4-local up` starts it again.
 
 *Outside the console* (fallback): `r4 source use standalone`, `r4 doctor`
 and `r4 chat "…"` do the same checks from a plain terminal.

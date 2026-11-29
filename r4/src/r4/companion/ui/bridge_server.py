@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, cast
 
-from r4.errors import APIError, RateLimitError
+from r4.errors import APIError, AuthenticationError, RateLimitError
 from r4.tui.commands import SUBCOMMANDS, get_slash_registry
 from r4.tui.dashboard import collect_backend_snapshot
 
@@ -250,6 +250,11 @@ BRIDGE_PROTOCOL_VERSION = 1
 
 MAX_RECENT_MESSAGES = 40
 MAX_MESSAGE_CHARS = 6000
+
+# Owner inventory reads are one bounded UMRS page, never a hidden full walk.
+OWNER_LIST_DEFAULT_LIMIT = 50
+OWNER_LIST_MAX_LIMIT = 100
+OWNER_LIST_CURSOR_MAX = 512
 
 
 def _loop_not_found(loop_id: str, project_id: str) -> dict[str, Any]:
@@ -3419,6 +3424,14 @@ class CompanionBridgeServer(
         )
         return {"jobs": jobs}
 
+    def jobs_durable_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        """One page of the current client's UMRS durable-job owner list."""
+        query = _owner_list_params(params, "jobs.durable.list")
+        return _owner_list_payload(
+            "jobs.durable.list",
+            lambda: self.session.client.jobs.list_shaped(query),
+        )
+
     def get_job(self, params: dict[str, Any]) -> dict[str, Any]:
         """Get status of a background job."""
         job_id = str(params.get("job_id") or "")
@@ -3472,6 +3485,14 @@ class CompanionBridgeServer(
             "workflows": [_workflow_catalog_row(workflow) for workflow in workflows],
             "count": len(workflows),
         }
+
+    def workflow_executions_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        """One page of the current client's UMRS workflow-execution owner list."""
+        query = _owner_list_params(params, "workflow.executions.list")
+        return _owner_list_payload(
+            "workflow.executions.list",
+            lambda: self.session.client.workflows.list_executions(query),
+        )
 
     # -- sessions rail (T5 topic-20 tail — owner-scope turn-level detail) --
 
@@ -5397,10 +5418,12 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "get_event_log": server.get_event_log,
         "inspect_subagent": server.inspect_subagent,
         "list_jobs": server.list_jobs,
+        "jobs.durable.list": server.jobs_durable_list,
         "get_job": server.get_job,
         "get_job_log": server.get_job_log,
         "stop_job": server.stop_job,
         "workflow.list": server.workflow_list,
+        "workflow.executions.list": server.workflow_executions_list,
         "assets.snapshot": server.assets_snapshot,
         "assets.patch": server.assets_patch,
         "quota.units": server.quota_units,
@@ -5533,6 +5556,7 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "list_active_agents",
         "list_checkpoints",
         "list_jobs",
+        "jobs.durable.list",
         "list_mcp_servers",
         "list_mcp_tools",
         "set_mcp_server_enabled",
@@ -5659,6 +5683,7 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "workflow.cancel",
         "workflow.detail",
         "workflow.list",
+        "workflow.executions.list",
         "workflow.export",
         "workflow.package",
         "workflow.results",
@@ -5821,6 +5846,44 @@ def _version_param(params: dict[str, Any]) -> str | None:
     """Optional ``version`` of a workflow verb (ADR-113 D-3); None = default."""
     value = str(params.get("version") or "").strip()
     return value or None
+
+
+def _owner_list_params(params: dict[str, Any], verb: str) -> dict[str, Any]:
+    """A bounded page query; caller/project overrides never reach UMRS."""
+    unknown = set(params) - {"limit", "cursor"}
+    if unknown:
+        raise ValueError(f"{verb}: unsupported parameters: {', '.join(sorted(unknown))}")
+    limit = params.get("limit", OWNER_LIST_DEFAULT_LIMIT)
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= OWNER_LIST_MAX_LIMIT
+    ):
+        raise ValueError(f"{verb}: limit must be an integer between 1 and {OWNER_LIST_MAX_LIMIT}")
+    query: dict[str, Any] = {"limit": limit}
+    cursor = params.get("cursor")
+    if cursor is None or cursor == "":
+        return query
+    if not isinstance(cursor, str) or len(cursor) > OWNER_LIST_CURSOR_MAX:
+        raise ValueError(f"{verb}: cursor must be a non-empty opaque string")
+    query["cursor"] = cursor
+    return query
+
+
+def _owner_list_payload(verb: str, call: Callable[[], Any]) -> dict[str, Any]:
+    """Relay a raw owner page; a typed denial has no backend detail echo."""
+    try:
+        payload = call()
+    except (APIError, AuthenticationError) as exc:
+        status = getattr(exc, "status_code", None)
+        if status is None:
+            status = (getattr(exc, "details", None) or {}).get("status_code")
+        if status == 403:
+            raise APIError(f"{verb}: access denied (403) for the current client", 403) from None
+        raise
+    if not isinstance(payload, dict):
+        raise TypeError(f"{verb}: UMRS returned a non-object owner list")
+    return payload
 
 
 def _run_pin(run: Any) -> dict[str, str]:

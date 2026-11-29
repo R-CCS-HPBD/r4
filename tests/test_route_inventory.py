@@ -248,3 +248,35 @@ class TestDecisionWave3JoinRows:
         for row in data["routes"]:
             counts[row["auth"]] = counts.get(row["auth"], 0) + 1
         assert data["summary"] == counts
+
+
+class TestIssue983BaselineReconciliation:
+    """U3 S4a retirements and later mounted routes share one full-app baseline."""
+
+    _BASE = Path(__file__).resolve().parents[1] / "tools/route_inventory.base.json"
+    _RETIRED = {
+        ("POST", "/umrs/companion/chat"),
+        ("GET", "/umrs/companion/turns/{attempt_id}"),
+        ("GET", "/umrs/companion/turns/{attempt_id}/events"),
+        ("POST", "/umrs/companion/workers"),
+        ("GET", "/umrs/companion/workers/{registry_key}"),
+    }
+    _CURRENT = {
+        ("POST", "/umrs/admin/sessions/{session_id}/pause"),
+        ("POST", "/umrs/admin/sessions/{session_id}/resume"),
+        ("POST", "/umrs/companion/sessions"),
+        ("GET", "/umrs/companion/sessions/{session_id}/events"),
+        ("POST", "/umrs/companion/sessions/{session_id}/rail/view-ops"),
+        ("GET", "/umrs/files/metadata/{key:path}"),
+        ("GET", "/umrs/workflows/executions/{execution_id}/outputs"),
+    }
+
+    def _keys(self) -> set[tuple[str, str]]:
+        data = json.loads(self._BASE.read_text())
+        return {(method, row["path"]) for row in data["routes"] for method in row["methods"]}
+
+    def test_retired_companion_worker_routes_are_absent(self):
+        assert self._keys().isdisjoint(self._RETIRED)
+
+    def test_later_full_app_routes_are_registered(self):
+        assert self._keys() >= self._CURRENT

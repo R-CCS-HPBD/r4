@@ -5,13 +5,30 @@
  */
 
 import { act } from "react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { App } from "../../src/App";
 import type { AppEnv } from "../../src/env";
 import type { ApiFetch } from "../../src/types";
-import type { EventSourceLike, FetchLike } from "../../src/ui";
+import type { EventSourceLike } from "../../src/ui";
 import { Ops, T0, all, cleanup, click, mount, one, press, typeInto } from "../helpers";
+
+vi.mock("../../src/models/ModelServicesPage", () => ({
+  ModelServicesPage: ({ session }: { session: { project: string } }) => (
+    <section aria-label="Model Services" data-project={session.project}>
+      Model Services · {session.project}
+      <input aria-label="Model scratch" defaultValue="" />
+    </section>
+  ),
+}));
+
+vi.mock("../../src/workflows/WorkflowWorkbenchPage", () => ({
+  WorkflowWorkbenchPage: ({ session, executionId }: { session: { project: string }; executionId?: string }) => (
+    <section aria-label="Workflow Workbench" data-project={session.project} data-execution={executionId ?? ""}>
+      Workflow Workbench · {session.project}
+    </section>
+  ),
+}));
 
 afterEach(cleanup);
 
@@ -25,14 +42,28 @@ const HOSTED_SESSION = {
   expires_at: null,
 };
 
+function hostedMembership(mode: "live" | "enforce", user = "u-17") {
+  return { ...HOSTED_SESSION, user_id: user, membership_mode: mode, project_memberships: ["p-alpha", "p-beta"] };
+}
+
+function chooseProject(container: HTMLElement, project: string): void {
+  const select = one(container, "select.r4-app-project") as HTMLSelectElement;
+  act(() => {
+    select.value = project;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
 class FakeSource implements EventSourceLike {
   onopen: ((event: unknown) => void) | null = null;
   onmessage: ((event: { data: unknown; lastEventId?: string }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   readyState = 0;
   closed = false;
+  closeCalls = 0;
   constructor(readonly url: string) {}
   close(): void {
+    this.closeCalls += 1;
     this.closed = true;
     this.readyState = 2;
   }
@@ -50,11 +81,13 @@ class FakeSource implements EventSourceLike {
 interface Harness {
   env: AppEnv;
   sources: FakeSource[];
-  posts: { url: string; body: unknown; headers: Record<string, string> }[];
+  posts: { url: string; body: unknown; headers: Record<string, string>; signal?: AbortSignal }[];
   gets: string[];
+  requests: { url: string; method: string; headers: Record<string, string>; signal?: AbortSignal }[];
   pushed: string[];
   assigned: string[];
   titles: string[];
+  history(path: string): void;
 }
 
 function reply(status: number, body: unknown) {
@@ -62,8 +95,9 @@ function reply(status: number, body: unknown) {
 }
 
 /** GET /auth/session, GET the session list, POST /auth/logout. */
-function apiFetch(h: Harness, signedIn: boolean): ApiFetch {
+function apiFetch(h: Harness, signedIn: boolean, hosted: unknown): ApiFetch {
   return (url, init) => {
+    h.requests.push({ url, method: init.method, headers: init.headers, signal: init.signal });
     if (init.method === "POST") {
       h.posts.push({ url, body: JSON.parse(init.body ?? "null"), headers: init.headers });
       return reply(204, {});
@@ -72,23 +106,35 @@ function apiFetch(h: Harness, signedIn: boolean): ApiFetch {
     if (url !== "/auth/session") {
       return reply(200, { snapshots: [{ session_id: "s-old", name: "Older work", state: "stopped", updated_at: 1 }], count: 1 });
     }
-    return signedIn ? reply(200, HOSTED_SESSION) : reply(401, { detail: "No session" });
+    return signedIn ? reply(200, hosted) : reply(401, { detail: "No session" });
   };
 }
 
 /** The Transport's POSTs; creating a session answers `s-new`. */
-function commandFetch(h: Harness): FetchLike {
+function commandFetch(h: Harness): AppEnv["commandFetch"] {
   return (url, init) => {
-    h.posts.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    h.requests.push({ url, method: init.method, headers: init.headers, signal: init.signal });
+    h.posts.push({ url, body: JSON.parse(init.body), headers: init.headers, signal: init.signal });
     return url === "/gw/companion/sessions" ? reply(201, { session_id: "s-new", name: "" }) : reply(200, { ok: true });
   };
 }
 
-function harness(path: string, signedIn = true): Harness {
-  const h: Harness = { env: undefined as unknown as AppEnv, sources: [], posts: [], gets: [], pushed: [], assigned: [], titles: [] };
+function harness(path: string, signedIn = true, hosted: unknown = HOSTED_SESSION): Harness {
+  const h: Harness = {
+    env: undefined as unknown as AppEnv,
+    sources: [],
+    posts: [],
+    gets: [],
+    requests: [],
+    pushed: [],
+    assigned: [],
+    titles: [],
+    history: () => undefined,
+  };
   let current = path;
+  let popState: (() => void) | undefined;
   h.env = {
-    fetch: apiFetch(h, signedIn),
+    fetch: apiFetch(h, signedIn, hosted),
     commandFetch: commandFetch(h),
     eventSource: (url) => {
       const source = new FakeSource(url);
@@ -101,10 +147,19 @@ function harness(path: string, signedIn = true): Harness {
       current = next;
       h.pushed.push(next);
     },
-    onPopState: () => () => undefined,
+    onPopState: (listener) => {
+      popState = listener;
+      return () => {
+        popState = undefined;
+      };
+    },
     now: () => T0 + 60_000,
     setTitle: (title) => void h.titles.push(title),
     assign: (url) => void h.assigned.push(url),
+  };
+  h.history = (next) => {
+    current = next;
+    act(() => popState?.());
   };
   return h;
 }
@@ -115,8 +170,14 @@ async function settle(): Promise<void> {
   });
 }
 
-async function start(path: string, signedIn = true) {
-  const h = harness(path, signedIn);
+async function flush(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 8; i += 1) await Promise.resolve();
+  });
+}
+
+async function start(path: string, signedIn = true, hosted: unknown = HOSTED_SESSION) {
+  const h = harness(path, signedIn, hosted);
   const mounted = mount(<App env={h.env} />);
   await settle();
   return { ...mounted, h };
@@ -278,6 +339,155 @@ describe("the web app", () => {
     expect(crumbs).toEqual(["Notes", "explorer"]);
     click(one(panel, "button.r4-app-crumb"));
     expect(h.pushed.at(-1)).toBe("/app/next/s/s1");
+  });
+
+  test("Model Services and Workflows are real routes in the Workspace sidebar", async () => {
+    const { container, h } = await start("/app/next/models");
+    expect(one(container, '[aria-label="Model Services"]').dataset.project).toBe("p-alpha");
+    expect(one(container, 'button[data-service="models"]').getAttribute("aria-current")).toBe("page");
+    click(one(container, 'button[data-service="workflows"]'));
+    await settle();
+    expect(h.pushed).toEqual(["/app/next/workflows"]);
+    expect(one(container, '[aria-label="Workflow Workbench"]').getAttribute("data-execution")).toBe("");
+  });
+
+  test("workflow execution deep link, back navigation and mobile drawer", async () => {
+    const { container, h } = await start("/app/next/workflows/wf%2Fone%20two");
+    expect(one(container, '[aria-label="Workflow Workbench"]').getAttribute("data-execution")).toBe("wf/one two");
+    expect(one(container, 'button[data-service="workflows"]').getAttribute("aria-current")).toBe("page");
+    click(one(container, ".r4-app-menu"));
+    expect(one(container, ".r4-app").getAttribute("data-drawer")).toBe("open");
+    click(one(container, 'button[data-service="models"]'));
+    await settle();
+    expect(h.pushed.at(-1)).toBe("/app/next/models");
+    expect(one(container, ".r4-app").getAttribute("data-drawer")).toBe("closed");
+    expect(one(container, '[aria-label="Model Services"]')).toBeDefined();
+    h.history("/app/next/workflows/wf%2Fone%20two");
+    await settle();
+    expect(one(container, '[aria-label="Workflow Workbench"]').getAttribute("data-execution")).toBe("wf/one two");
+    expect(h.pushed).toEqual(["/app/next/models"]);
+  });
+
+  test("project selection rekeys the page and every later request; illegal membership is ignored", async () => {
+    const { container, h } = await start("/app/next/models", true, hostedMembership("live"));
+    expect(one(container, ".r4-app-membership").textContent).toContain("token fallback");
+    typeInto(one(container, ".r4-app-filter") as HTMLInputElement, "old filter");
+    typeInto(one(container, '[aria-label="Model scratch"]') as HTMLInputElement, "old draft");
+    const before = h.requests.length;
+    chooseProject(container, "outside-membership");
+    await settle();
+    expect(h.requests).toHaveLength(before);
+    expect(one(container, '[aria-label="Model Services"]').dataset.project).toBe("p-alpha");
+    chooseProject(container, "p-beta");
+    await settle();
+    expect(one(container, '[aria-label="Model Services"]').dataset.project).toBe("p-beta");
+    expect((one(container, ".r4-app-filter") as HTMLInputElement).value).toBe("");
+    expect((one(container, '[aria-label="Model scratch"]') as HTMLInputElement).value).toBe("");
+    expect(one(container, ".r4-app-user").textContent).toBe("ada@example.org");
+    expect(h.requests.filter((request) => request.url === "/auth/session")).toHaveLength(1);
+    for (const request of h.requests.slice(before)) expect(request.headers["X-Project-ID"]).toBe("p-beta");
+  });
+
+  test("project switch closes the old stream once and never reuses its project on new commands", async () => {
+    const { container, h } = await start("/app/next/s/s1", true, hostedMembership("enforce"));
+    const older = liveSource(h, "s1");
+    const before = h.requests.length;
+    chooseProject(container, "p-beta");
+    await settle();
+    expect(older.closeCalls).toBe(1);
+    const newer = liveSource(h, "s1");
+    expect(newer).not.toBe(older);
+    for (const request of h.requests.slice(before)) expect(request.headers["X-Project-ID"]).toBe("p-beta");
+    click(one(container, ".r4-app-sidebar .r4-app-new"));
+    await settle();
+    expect(h.posts.at(-2)?.url).toBe("/gw/companion/sessions");
+    expect(h.posts.slice(-2).every((post) => post.headers["X-Project-ID"] === "p-beta")).toBe(true);
+    cleanup();
+    expect(older.closeCalls).toBe(1);
+    expect(newer.closeCalls).toBe(1);
+  });
+
+  test("an older session-list completion cannot commit after project switch", async () => {
+    const h = harness("/app/next/models", true, hostedMembership("live"));
+    const original = h.env.fetch;
+    let deferFirst = true;
+    let resolveOld: ((value: unknown) => void) | undefined;
+    const oldList = new Promise((resolve) => {
+      resolveOld = resolve;
+    });
+    h.env.fetch = (url, init) => {
+      if (url.includes("/sessions?") && deferFirst) {
+        deferFirst = false;
+        h.requests.push({ url, method: init.method, headers: init.headers, signal: init.signal });
+        return oldList as ReturnType<ApiFetch>;
+      }
+      return original(url, init);
+    };
+    const { container } = mount(<App env={h.env} />);
+    await settle();
+    chooseProject(container, "p-beta");
+    await settle();
+    expect(one(container, 'button[data-sid="s-old"]')).toBeDefined();
+    resolveOld?.({ ok: true, status: 200, text: () => Promise.resolve('{"snapshots":[{"session_id":"alpha-only","name":"Old project"}]}') });
+    await settle();
+    expect(all(container, 'button[data-sid="alpha-only"]')).toHaveLength(0);
+    const switchedAt = h.requests.findIndex((request) => request.headers["X-Project-ID"] === "p-beta");
+    expect(switchedAt).toBeGreaterThanOrEqual(0);
+    for (const request of h.requests.slice(switchedAt)) expect(request.headers["X-Project-ID"]).toBe("p-beta");
+  });
+
+  test("an older create completion cannot navigate or start a venue after switch", async () => {
+    const h = harness("/app/next/", true, hostedMembership("enforce"));
+    const original = h.env.commandFetch;
+    let resolveCreate: ((value: unknown) => void) | undefined;
+    const pendingCreate = new Promise((resolve) => {
+      resolveCreate = resolve;
+    });
+    h.env.commandFetch = (url, init) => {
+      if (url === "/gw/companion/sessions") return pendingCreate as ReturnType<AppEnv["commandFetch"]>;
+      return original(url, init);
+    };
+    const { container } = mount(<App env={h.env} />);
+    await settle();
+    click(one(container, ".r4-app-sidebar .r4-app-new"));
+    await settle();
+    chooseProject(container, "p-beta");
+    await settle();
+    resolveCreate?.({ ok: true, status: 201, text: () => Promise.resolve('{"session_id":"old-project-session"}') });
+    await settle();
+    expect(h.pushed).toEqual([]);
+    expect(h.posts.some((post) => post.url.endsWith("/venue/start"))).toBe(false);
+    expect(one(container, ".r4-app-home")).toBeDefined();
+  });
+
+  test("logout while pending immediately closes resources, clears timers but does not claim signed out", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness("/app/next/s/s1");
+      const original = h.env.fetch;
+      let resolveLogout: ((value: unknown) => void) | undefined;
+      const pendingLogout = new Promise((resolve) => {
+        resolveLogout = resolve;
+      });
+      h.env.fetch = (url, init) => (url === "/auth/logout" ? (pendingLogout as ReturnType<ApiFetch>) : original(url, init));
+      const { container } = mount(<App env={h.env} />);
+      await flush();
+      const source = liveSource(h, "s1");
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      click(one(container, ".r4-app-logout"));
+      expect(source.closeCalls).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(one(container, ".r4-app-gate").getAttribute("data-status")).toBe("signing-out");
+      expect(all(container, ".r4-app-signin")).toHaveLength(0);
+      resolveLogout?.({ ok: true, status: 204, text: () => Promise.resolve("") });
+      await flush();
+      expect(one(container, ".r4-app-gate").getAttribute("data-status")).toBe("signed-out");
+      expect(one(container, ".r4-app-signin")).toBeDefined();
+      expect(source.closeCalls).toBe(1);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   test("Sign out ends the session and shows the gate", async () => {

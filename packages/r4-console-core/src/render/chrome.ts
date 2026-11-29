@@ -236,11 +236,32 @@ function exceptions(ctx: RenderCtx): string[] {
   return [...(ctx.ui.exceptions ?? []), ...limited];
 }
 
+function noticePreview(text: string): string {
+  return truncateSpans([span(text)], 24).map((part) => part.text).join("");
+}
+
 function footerLefts(ctx: RenderCtx): string[] {
-  if (ctx.ui.toast) return [ctx.ui.toast];
   const { model, mode, ctxPct } = ctx.view.session;
   const ctxText = `ctx ${Math.round(ctxPct)}%`;
-  return [[model, mode, ctxText].filter((part) => part !== "").join(SEP), `${mode}${SEP}${ctxText}`, mode];
+  const withoutModel = `${mode}${SEP}${ctxText}`;
+  const ordinary = [[model, mode, ctxText].filter((part) => part !== "").join(SEP), withoutModel, mode];
+  if (!ctx.ui.toast) return ordinary;
+  const preview = noticePreview(ctx.ui.toast);
+  return [
+    `${ctx.ui.toast}${SEP}${withoutModel}`,
+    `${ctx.ui.toast}${SEP}${mode}`,
+    `${preview}${SEP}${mode}`,
+    `${preview}${SEP}${withoutModel}`,
+  ];
+}
+
+/** The last resort truncates only the notice: its mode tail stays intact. */
+function toastFallback(ctx: RenderCtx, right: readonly Span[]): Span[] {
+  const tail = `${SEP}${ctx.view.session.mode}`;
+  const fittedRight = truncateSpans(right, ctx.width);
+  const room = ctx.width - spansWidth(fittedRight) - displayWidth(tail) - 2;
+  const preview = truncateSpans([span(ctx.ui.toast ?? "")], Math.max(0, room));
+  return [span(" "), ...preview, span(tail)];
 }
 
 function footerRights(ctx: RenderCtx, card: Ask | undefined): Span[][] {
@@ -251,20 +272,52 @@ function footerRights(ctx: RenderCtx, card: Ask | undefined): Span[][] {
   return [joinedBy([...warn, ...keys, help]), joinedBy([...warn, help]), joinedBy(warn)];
 }
 
+interface ToastLayout {
+  left: string;
+  right: Span[];
+  rank: number;
+  full: boolean;
+}
+
+function betterToastLayout(current: ToastLayout | undefined, full: boolean, rank: number): boolean {
+  if (!current) return true;
+  if (full !== current.full) return full;
+  return rank < current.rank;
+}
+
+/** Fit a toast without losing its warning unnecessarily: preserve its full
+ * text first, the focus's keys second, and optional model/ctx detail third. */
+function toastRow(ctx: RenderCtx, lefts: readonly string[], rights: readonly Span[][]): Row | undefined {
+  let best: ToastLayout | undefined;
+  for (const [rank, right] of rights.entries()) {
+    for (const left of lefts) {
+      if (displayWidth(left) + spansWidth(right) + 2 > ctx.width) continue;
+      const full = left.startsWith(ctx.ui.toast ?? "");
+      if (betterToastLayout(best, full, rank)) best = { left, right, rank, full };
+    }
+  }
+  return best ? { region: "footer", spans: justify([span(` ${best.left}`)], best.right, ctx.width) } : undefined;
+}
+
 /** `glm-5.3 · chat · ctx 9%` and, at the right, exceptions, keys, `? help`.
  * Keys go first when the row is narrow, then the model; the mode chip and
  * an exception are never cut. */
 export function pageFooterRow(ctx: RenderCtx, card?: Ask): Row {
   const lefts = footerLefts(ctx);
   const rights = footerRights(ctx, card);
+  if (ctx.ui.toast) {
+    const row = toastRow(ctx, lefts, rights);
+    if (row) return row;
+  }
   for (const left of lefts) {
     for (const right of rights) {
       const fits = displayWidth(left) + spansWidth(right) + 2 <= ctx.width;
       if (fits) return { region: "footer", spans: justify([span(` ${left}`)], right, ctx.width) };
     }
   }
-  const last = [span(` ${lefts[lefts.length - 1]}`)];
-  return { region: "footer", spans: justify(last, rights[rights.length - 1] as Span[], ctx.width) };
+  const right = rights[rights.length - 1] as Span[];
+  const last = ctx.ui.toast ? toastFallback(ctx, right) : [span(` ${lefts[lefts.length - 1]}`)];
+  return { region: "footer", spans: justify(last, right, ctx.width) };
 }
 
 // ── welcome ─────────────────────────────────────────────────────────────────

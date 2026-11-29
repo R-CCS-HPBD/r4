@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import runpy
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -167,6 +168,7 @@ class Repo:
         self.submodules = tuple(s.rstrip("/") for s in submodules)
         self.sources = sorted(sources if sources is not None else self.files)
         self._anchors: dict[str, set[str]] = {}
+        self.localized_sources = localized_source_map(root, self.sources)
 
     @classmethod
     def from_git(cls, root: Path) -> Repo:
@@ -190,6 +192,34 @@ class Repo:
 # export (scripts/public_export/export.py apply_overlay), so their links are
 # written for the root and resolved from there (2026-11-07).
 EXPORT_OVERLAY = "scripts/public_export/public-overlay/"
+LOCALIZED_CHAPTERS = "website/locales/ja/chapters/"
+
+
+def localized_source_map(root: Path, sources: list[str]) -> dict[str, str]:
+    """Localized chapter source -> canonical English Markdown source.
+
+    Japanese links deliberately match their English source, so they resolve
+    from the English source's directory rather than the translation checkout.
+    The manual's one route registry covers exact files and numeric fragments.
+    """
+    route_file = root / "website/manual_routes.py"
+    if not route_file.is_file():
+        return {}
+    tracked = set(sources)
+    localized: dict[str, str] = {}
+    routes = runpy.run_path(str(route_file))["ROUTES"]
+    for url, source, *_ in routes:
+        chapter = PurePosixPath(url).with_suffix(".md").as_posix()
+        exact = LOCALIZED_CHAPTERS + chapter
+        if exact in tracked:
+            localized[exact] = source
+        prefix = exact.removesuffix(".md") + "/"
+        localized.update(
+            (path, source)
+            for path in tracked
+            if path.startswith(prefix) and re.fullmatch(r"\d+\.md", path[len(prefix) :])
+        )
+    return localized
 
 
 def link_base(source: str) -> PurePosixPath:
@@ -224,7 +254,8 @@ def check_target(repo: Repo, source: str, target: str) -> str | None:
         return None
     path_part, _, fragment = target.partition("#")
     path_part = path_part.split("?", 1)[0]
-    resolved = resolve(source, path_part) if path_part else source
+    link_source = repo.localized_sources.get(source, source)
+    resolved = resolve(link_source, path_part) if path_part else link_source
     if resolved is None:
         return "points outside the repository"
     if repo.in_submodule(resolved):

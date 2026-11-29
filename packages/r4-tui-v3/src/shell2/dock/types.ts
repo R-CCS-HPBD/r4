@@ -28,7 +28,8 @@ export type { Ask };
 /** What the focused card shows.
  * `choose`: the numbered options. `note`: a one-line text input (a note
  * for the option `pending`, or a free answer when `pending` is undefined).
- * `confirm`: "reject? enter confirms" (Esc never rejects by itself). */
+ * `confirm`: "reject?" for an approval, "revise?" for a plan (Esc never
+ * performs that action by itself). */
 export type DockStage = "choose" | "note" | "confirm";
 
 /** The dock's own state. Plain data; every function returns a new object
@@ -73,6 +74,14 @@ export interface DockFace {
   note: string;
   /** Open Asks beside the one shown. */
   more: number;
+  /** Wrapped preview/reason row at the top of the card's evidence window. */
+  scroll?: number;
+}
+
+/** Local scroll state for one focused card; it is never an answer decision. */
+export interface DockScrollPosition {
+  askId: string;
+  offset: number;
 }
 
 /** What a key asked for. The shell runs it (answer.ts). */
@@ -98,10 +107,19 @@ export interface KeyResult {
 /** ADR-104 D-3: what the bridge accepts as the answer to an approval. */
 export type ApprovalDecision = "once" | "always" | "reject";
 
+/** ADR-104 D-1: the only actions accepted by the existing confirm_plan RPC. */
+export type PlanAction = "execute_auto" | "execute_ask" | "keep_planning";
+export const PLAN_ACTIONS = ["execute_auto", "execute_ask", "keep_planning"] as const;
+
+export function isPlanAction(value: unknown): value is PlanAction {
+  return typeof value === "string" && (PLAN_ACTIONS as readonly string[]).includes(value);
+}
+
 /** One thing to send, in order. */
 export type DockCall =
   | { call: "approval"; id: string; decision: ApprovalDecision }
   | { call: "question"; id: string; answer: string | null }
+  | { call: "plan"; sessionId: string; action: PlanAction }
   | { call: "message"; text: string }
   | { call: "toast"; text: string };
 
@@ -109,6 +127,8 @@ export type DockCall =
 export interface DockPorts {
   answerApproval(id: string, decision: ApprovalDecision): void;
   answerQuestion(id: string, answer: string | null): void;
+  /** Present where the shell routes plan confirmations; other shells toast. */
+  confirmPlan?(action: PlanAction, sessionId: string): void;
   /** Send (or queue) a message as the user typed it. */
   submit(text: string): void;
   toast(text: string): void;
@@ -126,6 +146,7 @@ export const NOTE_LEAD = "note › ";
 export const ANSWER_LEAD = "answer › ";
 export const NOTE_KEYS = "enter sends · esc back";
 export const CONFIRM_REJECT = "reject? enter confirms";
+export const CONFIRM_REVISE = "revise? enter confirms";
 export const CONFIRM_DISMISS = "dismiss this question? enter confirms";
 export const CONFIRM_KEYS = "esc goes back";
 /** Toast: the Ask has an id the console has no bridge call for. */

@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Architecture Decision Records · R4 + UMRS documentation manual"><title>Architecture Decision Records · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="Architecture Decision Records" data-title-ja="アーキテクチャ決定記録"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" aria-current="page" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../developers/index.html" data-i18n-section="developers">Architecture &amp; contributors</a><span>›</span><span lang="en">Architecture Decision Records</span></nav><div class="source-note"><a href="../../docs/adr/README.md"><span data-i18n="source.original">Original source</span>: docs/adr/README.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>Architecture Decision Records</h1><p>Index verified on 2026-10-11 against the ADR files (status lines and dated rollout blocks) and, where a fresher record exists outside the ADR, against the record each row names.</p>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" aria-current="page" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../developers/index.html">Architecture &amp; contributors</a><span>›</span><span>Architecture Decision Records</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../developers/index.html">アーキテクチャ・開発者</a><span>›</span><span>アーキテクチャ決定記録</span></nav><div class="source-note" lang="en" data-manual-lang="en"><span><a href="../../docs/adr/README.md">Original source: docs/adr/README.md</a></span><span><strong>Read with care</strong>: Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></div><div class="source-note" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/adr/README.md">英語原文: docs/adr/README.md</a> · <a href="../locales/ja/chapters/developers/adrs/001.md">日本語訳ソース 1: website/locales/ja/chapters/developers/adrs/001.md</a> · <a href="../locales/ja/chapters/developers/adrs/002.md">日本語訳ソース 2: website/locales/ja/chapters/developers/adrs/002.md</a> · <a href="../locales/ja/chapters/developers/adrs/003.md">日本語訳ソース 3: website/locales/ja/chapters/developers/adrs/003.md</a> · <a href="../locales/ja/chapters/developers/adrs/004.md">日本語訳ソース 4: website/locales/ja/chapters/developers/adrs/004.md</a> · <a href="../locales/ja/chapters/developers/adrs/005.md">日本語訳ソース 5: website/locales/ja/chapters/developers/adrs/005.md</a> · <a href="../locales/ja/chapters/developers/adrs/006.md">日本語訳ソース 6: website/locales/ja/chapters/developers/adrs/006.md</a> · <a href="../locales/ja/chapters/developers/adrs/007.md">日本語訳ソース 7: website/locales/ja/chapters/developers/adrs/007.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: 利用できる機能とフラグはデプロイ環境によって異なります。実行例は、インストール済みのリリースで確認してください。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>Architecture Decision Records</h1><p>Index verified on 2026-10-11 against the ADR files (status lines and dated rollout blocks) and, where a fresher record exists outside the ADR, against the record each row names.</p>
 <p>This directory contains Architecture Decision Records (ADRs) for the R4 Platform.</p>
 <p>ADRs document <strong>non-obvious</strong> architectural decisions — the choices that would
 surprise a new contributor or that an AI assistant might accidentally reverse.</p>
@@ -185,7 +185,7 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 </tr>
 <tr>
 <td><a href="../../docs/adr/032-knowledge-package-portability-contract.md">032</a></td>
-<td>Draft (preconditions only; addenda through 2026-09-24: #1 v1 identity map, #4, #5 landed — #2 open, #3 pin partial)</td>
+<td>Accepted (2026-11-24, maintainer delegation; as the v1 contract; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>) — earlier: Draft (preconditions only; addenda through 2026-09-24: #1 v1 identity map, #4, #5 landed — #2 open, #3 pin partial)</td>
 <td>Knowledge Package — portability contract (preconditions) — <a href="../../docs/adr/032-amendment-2026-09-06-bundle-contract-v12.md">Amendment 2026-09-06 (Proposed; addenda 1–8 through 2026-09-24): bundle contract + r4-kb v1.2</a> — <a href="../../docs/adr/032-amendment-2026-09-24-raw-materials-carriage.md">Amendment 2026-09-24 (Accepted, agent decision under delegation): opt-in raw source materials</a></td>
 </tr>
 <tr>
@@ -305,7 +305,7 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 </tr>
 <tr>
 <td><a href="../../docs/adr/057-chat-turn-identity-and-durable-chat-authority.md">057</a></td>
-<td>Proposed (design wave 2026-09-17; legs 1–2 landed 2026-09-17; legs 3–4 landed 2026-09-17/18 per STATE T4-20260917-001 (commits <code>0d317b68</code>, <code>053a275e</code>), not in this ADR; leg 5 TUI open)</td>
+<td>Accepted (2026-11-24, maintainer delegation; with amendment D-6..D-9; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>) — earlier: Proposed (design wave 2026-09-17; legs 1–2 landed 2026-09-17; legs 3–4 landed 2026-09-17/18 per STATE T4-20260917-001 (commits <code>0d317b68</code>, <code>053a275e</code>), not in this ADR; leg 5 TUI open)</td>
 <td>Chat turns assigned retainable ids at commit; server turns accessor is the read authority; <code>fork(from_turn)</code> slices with a named error; chat-turn pending approvals become durable intents; legs 1–5 land by wave</td>
 </tr>
 <tr>
@@ -331,7 +331,7 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 <tr>
 <td><a href="../../docs/adr/062-model-locality-data-class.md">062</a></td>
 <td>Accepted (policy, design reset wave 2026-09-22; data-class gates landed per gap row D-51 — venue start 2026-09-23, inference-proxy lease 2026-09-24; 2026-10-15 amendment implemented 2026-10-16 merged 2026-10-16 (PR #465, <code>d5334944</code>) and deployed to rccs, ai4s and bdrt the same day — see its rollout-status block)</td>
-<td>Model locality: per-project <code>data_class</code> flag (sensitive default); public providers only for non-sensitive projects via the front-end proxy; fine-tuning behind explicit per-project flag (D-51/D-54) — <a href="../../docs/adr/062-amendment-2026-10-15-institutional-and-local.md">amendment 2026-10-15</a>: an <code>institutional</code> class (Rikyu) sensitive projects may use; loopback models are local; stand-alone projects default to <code>non_sensitive</code>; owners set the class from r4; Decision 3 clarified 2026-10-16: its remote-gateway clause binds the server gates (venue start, lease), the workstation gate treats loopback as local for any project; Decision 5 clarified 2026-10-16: a class change is recorded by the server audit event <code>project.data_class_changed</code></td>
+<td>Model locality: per-project <code>data_class</code> flag (sensitive default); public providers only for non-sensitive projects via the front-end proxy; fine-tuning behind explicit per-project flag (D-51/D-54) — <a href="../../docs/adr/062-amendment-2026-10-15-institutional-and-local.md">amendment 2026-10-15</a>: an <code>institutional</code> class (Rikyu) sensitive projects may use; loopback models are local; stand-alone projects default to <code>non_sensitive</code>; owners set the class from r4; Decision 3 clarified 2026-10-16: its remote-gateway clause binds the server gates (venue start, lease), the workstation gate treats loopback as local for any project; Decision 5 clarified 2026-10-16: a class change is recorded by the server audit event <code>project.data_class_changed</code> — <a href="../../docs/adr/062-amendment-2026-11-24-public-via-proxy.md">amendment 2026-11-24 (Accepted): public providers through the deployment's proxy; no packaged institution</a>: platform-bound projects reach public providers through <code>umrs-infer</code> on a <code>kind=workstation</code> lease once connect-info advertises <code>public_via_proxy</code> (direct dial only for local-only projects or, with a notice, older servers); the stand-alone graph gains <code>umrs-infer</code>; the local-<code>sbatch</code> fallback is removed; the packaged institutional default becomes empty in r4 and the stand-alone compose (decisions-2026-11-24 DEC-037, DEC-062-SITE)</td>
 </tr>
 <tr>
 <td><a href="../../docs/adr/063-de-facto-answers-recorded.md">063</a></td>
@@ -345,7 +345,7 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 </tr>
 <tr>
 <td><a href="../../docs/adr/065-entry-point-console-surface-ladder.md">065</a></td>
-<td>Accepted (ROADMAP 5.1, maintainer proceed authority 2026-09-22; decision 3 amended for the VS Code extension by <a href="../../docs/adr/103-vscode-console-parity.md">ADR-103</a>, 2026-10-31)</td>
+<td>Accepted (ROADMAP 5.1, maintainer proceed authority 2026-09-22; decision 3 amended for the VS Code extension by <a href="../../docs/adr/103-vscode-console-parity.md">ADR-103</a>, 2026-10-31; amended again by <a href="../../docs/adr/119-console-view-contract-and-web-host.md">ADR-119</a>, 2026-11-24: a web app is a third host of the console contract)</td>
 <td>Entry point = the console; CLI for scripting; REPL/VS Code/web/Jupyter demoted (no new features); no pause/resume on chat sessions — venue pause/resume is the ROADMAP 3.2 job-level leg (D-25/D-30)</td>
 </tr>
 <tr>
@@ -425,27 +425,27 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 </tr>
 <tr>
 <td><a href="../../docs/adr/081-typed-knowledge-spine.md">081</a></td>
-<td>Proposed (2026-10-03, KG multimodal investigation; amends ADR-049, keeps ADR-063)</td>
+<td>Accepted (2026-11-24, maintainer delegation; D-1…D-6, D-9; D-7/D-8 scheduled; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>) — earlier: Proposed (2026-10-03, KG multimodal investigation; amends ADR-049, keeps ADR-063)</td>
 <td>Typed knowledge spine: <code>node_class</code> (FK term registry) beside the 7-bucket <code>node_type</code> facet; <code>knowledge_terms</code> + reflexive closure + per-record admitted sets with imports; one <code>TypingContext</code> in <code>KnowledgeStore.upsert_*</code> for every writer (CI fence); warn/enforce per graph + vocab-gap ledger; graph-salted short ids, merge upsert; <code>knowledge_claims</code> with currency (one current claim per subject/property); OBO/OWL subset import; write-batch audit (D-60, D-41, D-38, D-35, D-39); <a href="../../docs/adr/093-retrieval-for-small-local-models.md">ADR-093</a> (Accepted 2026-10-12) amends D-1: a writer-maintained <code>search_text</code> with an expression GIN index replaces the STORED generated <code>search_tsv</code></td>
 </tr>
 <tr>
 <td><a href="../../docs/adr/082-multimodal-anchors-catalogue-plane.md">082</a></td>
-<td>Proposed (2026-10-03, KG multimodal investigation; amends ADR-031)</td>
+<td>Accepted (2026-11-24, maintainer delegation; D-5/D-6 gated on D-12; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>) — earlier: Proposed (2026-10-03, KG multimodal investigation; amends ADR-031)</td>
 <td>Multimodal anchors in the catalogue plane: <code>catalog_objects</code> facets (sha256, size, mime, storage_ref, asset class, A/V/volume facets, never-guessed time origin, clip offsets, <code>node_id</code> downward anchor); <code>catalog_regions</code> (addressing only: PTS <code>t_range</code> + declared <code>time_basis</code>/<code>raw_t</code>, wall range, bbox/polygon/mask, slice/tile/voxel, RFC 7111 rows, RFC 5147 chars, canonical fragment; clip regions mirrored to source); sandboxed <code>MEDIA_PROBE</code>; <code>media_excerpt</code> instead of presigned URLs (D-14, D-15, D-18, D-38, D-60)</td>
 </tr>
 <tr>
 <td><a href="../../docs/adr/083-embedding-spaces.md">083</a></td>
-<td>Proposed (2026-10-03, KG multimodal investigation; amends EMBEDDING-POLICY's HNSW gate, keeps the ADR-031 R6.1 boundary; 2026-10-09: partial, text only — the vector lane is reachable through the RAG query encoder and spaces match by model basename, both interim; D-1 registry, D-2 HNSW, D-3 spaces and D-5 calibration not landed; ADR-093, unmerged, implements D-5 for text)</td>
+<td>Accepted (2026-11-24, maintainer delegation; D-3/D-4 amended; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>) — earlier: Proposed (2026-10-03, KG multimodal investigation; amends EMBEDDING-POLICY's HNSW gate, keeps the ADR-031 R6.1 boundary; 2026-10-09: partial, text only — the vector lane is reachable through the RAG query encoder and spaces match by model basename, both interim; D-1 registry, D-2 HNSW, D-3 spaces and D-5 calibration not landed; ADR-093, unmerged, implements D-5 for text)</td>
 <td>Embedding spaces: <code>knowledge_embedding_spaces</code> registry (pinned revision, locality <code>site</code>); one partial expression HNSW per space on the untyped 0075 column with a mandatory <code>model_name</code> filter; multilingual-E5, image↔text, HMAE spaces; local query encoders behind ADR-068 (<code>unavailable</code> when down); INSUFFICIENT from lexical hits or per-space null calibration, never absolute cosine (D-14, D-15, D-51)</td>
 </tr>
 <tr>
 <td><a href="../../docs/adr/084-growth-governance.md">084</a></td>
-<td>Proposed (2026-10-03, KG multimodal investigation; tier rule needs maintainer sign-off; 2026-10-09: D-3's server-side refusal of agent decisions on the proposal route landed ahead of acceptance, KG-05 wave)</td>
+<td>Accepted (2026-11-24, maintainer delegation; D-1…D-3; D-4…D-9 as direction; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>) — earlier: Proposed (2026-10-03, KG multimodal investigation; tier rule needs maintainer sign-off; 2026-10-09: D-3's server-side refusal of agent decisions on the proposal route landed ahead of acceptance, KG-05 wave)</td>
 <td>Growth governance: tier and validity as two axes (nothing deleted); judgements always proposed, deterministic adapter records inherit the triggering actor; fact-level proposals execute exactly their ops, rollback by <code>proposal_id</code>; <code>run_key</code> memo + failure signatures (<code>platform_internal</code> hidden from science); <code>KNOWLEDGE_RESULTS</code> adapters (<code>kg_emit</code> / <code>kg_fragment</code> v2); <code>KgReadPort</code> + pre-flight in the existing loop; findings and negatives proposed (D-32…D-36, D-43, D-44, D-45)</td>
 </tr>
 <tr>
 <td><a href="../../docs/adr/085-agent-kg-verb-contract.md">085</a></td>
-<td>Proposed (2026-10-03, KG multimodal investigation; benchmark in the dev report)</td>
+<td>Accepted (2026-11-24, maintainer delegation; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>) — earlier: Proposed (2026-10-03, KG multimodal investigation; benchmark in the dev report)</td>
 <td>Agent KG verb contract: ten <code>kg_*</code> verbs, one UMRS call each — nine side-effect-free read verbs plus <code>kg_propose_facts</code>, which stages proposals and mutates nothing until a human decides (ADR-080 guard, server byte caps, hidden-history counts); KGL v1 line format, short handles, <code>graph_version</code> ETag; ≤1,200-char context pack in the turn suffix counted in <code>fit_payload</code>; consolidation of <code>knowledge_*</code> and duplicate MCP tools (<code>knowledge_query</code> alias one release); builtin <code>knowledge</code> skill; success criterion on the site model after W1 and W4 — beat files-only on mean score and hallucinations at ≤ +10% tokens, tokens tracked not gating (report §7.5, decision pending) (D-28, D-25, D-42, D-57, D-59); <a href="../../docs/adr/093-retrieval-for-small-local-models.md">ADR-093</a> (Accepted 2026-10-12) lands D-1's fusion and quota part and amends D-3: the pack sits in the user turn, passages first and question last, and its size follows the reader's profile (small: 3 passages, 1,200 tokens; large: 10 passages, 8,000 tokens) in place of the 1,200-char cap</td>
 </tr>
 <tr>
@@ -470,8 +470,13 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 </tr>
 <tr>
 <td><a href="../../docs/adr/090-standalone-single-host-deployment.md">090</a></td>
-<td>Proposed (2026-10-08, maintainer request 2026-10-07; D-2/D-3/D-6/D-7/D-8 answered by the maintainer and recorded verbatim — acceptance is the maintainer's; merged to <code>main</code> 2026-10-09; 2026-10-09: M0 — the stack boots and <code>r4 chat</code> works end to end on macOS, the e5-base-v2 embedder ships in the image; SL-CONF T0 pins the profiles, the D-2 validator is not written yet; SL-CONF T2 green on dev 2026-10-09 per wave ledger 2026-10-09 (10) and gap row D-62, commit <code>5f990aea</code> — T2 on hardened and in CI open)</td>
+<td>Accepted (2026-11-24, maintainer delegation; dual-mode profiles P1/P2/P3; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>) — earlier: Proposed (2026-10-08, maintainer request 2026-10-07; D-2/D-3/D-6/D-7/D-8 answered by the maintainer and recorded verbatim — acceptance is the maintainer's; merged to <code>main</code> 2026-10-09; 2026-10-09: M0 — the stack boots and <code>r4 chat</code> works end to end on macOS, the e5-base-v2 embedder ships in the image; SL-CONF T0 pins the profiles, the D-2 validator is not written yet; SL-CONF T2 green on dev 2026-10-09 per wave ledger 2026-10-09 (10) and gap row D-62, commit <code>5f990aea</code> — T2 on hardened and in CI open)</td>
 <td>Stand-alone deployment: the whole platform on one host for one scientist, as a SITE and not a second product line — <code>scheduler.kind: compose</code> is already a legal execution authority and <code>r4</code>'s built-in defaults are already loopback, so no fourth DeployMode and no second scheduler; two profiles differing by configuration only (hardened default, opt-in self-announcing dev, no <code>if dev:</code> in product code); the model backend is ONE seam with three adoptions (local ollama with small models / hosted API under the existing ADR-062 gate / remote endpoint) registered as EndpointRegistry rows — provisioning is NOT funded and the <code>gpu_count &gt;= 1</code> floor is not relaxed; the chat backend and the embedder are separate knobs (local-CPU embedder by default); MCP stays Hatch/Hatchling identical to remote, repointed at the in-repo registry, with the SSRF-allowlist and advertise-host fixes landing together; the edge stays (CONSTITUTION §1.5, OPERATION_GATEWAY_ONLY); Linux + macOS (step lane measured working inside podman machine) + WSL2, native Windows refused by name; <code>deploy/standalone/compose.yaml</code> becomes the one-host graph, created additively (the mock leg kept as a <code>ci</code> profile), and <code>docker-compose.e2e.yaml</code> (unbootable since its <code>a2l/Dockerfile</code> was deleted 2026-09-11) is retired only after the new file boots; offline is a LATER milestone than local — with-internet → proxy → air-gapped (D-62, D-63, D-64); <a href="../../docs/adr/093-retrieval-for-small-local-models.md">ADR-093</a> (Accepted 2026-10-12) repairs D-4's same-model reindex path</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/091-local-podman-step-lane.md">091</a></td>
+<td>Accepted (2026-11-24, maintainer delegation; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a> DEC-091, DEC-064-WD, DEC-064-VENUE; nothing landed yet, slices S-D64-1…4)</td>
+<td>Local podman step lane for uploaded step code: a new staged podman executor on the remote-slurm step contract (<code>step_staging</code>: files only, no credential, <code>--network=none</code>, <code>--cap-drop=ALL</code>, read-only root, pids/memory limits, image allow-list, JSON reply ≤ 4 MiB); site opt-in <code>step_executor.uploaded_code_lane: podman</code> (stand-alone hardened opts in, hosted fronts do not); the existing <code>PodmanExecutor</code> is not admitted for uploaded code; workdir knob <code>step_executor.workdir_root</code> / <code>UMRS_STEP_WORKDIR</code>; on one host <code>local</code> and <code>frontend</code> collapse onto <code>frontend_podman</code> (the ADR-075 addendum)</td>
 </tr>
 <tr>
 <td><a href="../../docs/adr/092-team-plans-declarative-orchestration.md">092</a></td>
@@ -502,6 +507,11 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 <td><a href="../../docs/adr/097-live-project-membership.md">097</a></td>
 <td>Accepted (2026-10-22, maintainer; implementation #537, circle-share check #538; Amendment D-7 ZMQ rail 2026-10-22; Amendment D-8 disabled accounts 2026-10-23)</td>
 <td>Live project membership: the token proves who, the server decides which project. The venue's live user record (<code>users.projects</code>, what <code>umrs admin user add-to-project</code> edits) plus owned projects is the membership; <code>GET /umrs/projects</code> adds <code>memberships</code>; the gateway sidecar resolves the client's <code>X-Project-ID</code> against it per request (30 s cache) and signs the result, so UMRS routes are unchanged; modes <code>token</code> → <code>live</code> → <code>enforce</code> (<code>GATEWAY_PROJECT_MEMBERSHIP</code>); r4 login adopts memberships; ZMQ/CURVE rail: Amendment D-7 (2026-10-22, <code>wave/rs0-zmq-project</code>) applies the same rule at <code>CommandRegistry.dispatch</code> (<code>UMRS_ZMQ_PROJECT_MEMBERSHIP</code>, default <code>live</code>) and drops a client-supplied <code>_identity_verified</code>; Amendment D-8 (2026-10-23, <code>wave/hard-disabled-token</code>): <code>GET /umrs/projects</code> adds <code>disabled</code>, the sidecar refuses a disabled account (admins included) with 403 <code>account_disabled</code> in <code>live</code>/<code>enforce</code> (<code>token</code> mode does no lookup), and UMRS's admin checks refuse a disabled account's admin credential</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/098-session-and-mcp-hosts.md">098</a></td>
+<td>Accepted (2026-11-24, maintainer delegation; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a> SH-D3…SH-D6; nothing landed yet, slices SH-M1, SH-H0…H3, SH-M2/M3)</td>
+<td>Session and MCP hosts: UMRS stays the control plane, sandboxes run on hosts; one core <code>umrs.hosts.HostRuntime</code> in two modes, <code>inline</code> (default, permanent for single node and stand-alone) and the outbound-only agent <code>umrs-hostd</code> (roles <code>session</code>, <code>mcp</code>); Postgres hosts registry (the inline front registers itself), admin enrollment with a one-time token and an ed25519 key, short-lived signed host tokens (mTLS optional, no platform CA); leases bound to host + session; isolation tiers reported per host (crun/runsc, nft/squid-only; sudo helper optional); images by site config; placement with typed refusals (<code>venue.host_unavailable</code>, <code>venue.no_host</code>); a real <code>MCP_SERVER</code> executor, trusted-host-only servers reached through <code>/gw/mcp</code> only. Supersedes ADR-046 Amendment 2's &quot;API drives podman&quot; (now the inline mode)</td>
 </tr>
 <tr>
 <td><a href="../../docs/adr/099-session-policy-and-quotas.md">099</a></td>
@@ -541,7 +551,7 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 <tr>
 <td><a href="../../docs/adr/106-service-model-tier.md">106</a></td>
 <td>Accepted (2026-11-01, maintainer: &quot;lets use DeepSeek-V4.1-Flash-1017. others are ok as it is. proceed with your recommendations&quot;; sub-decisions drafted by the agent in the service-model fleet plan; <code>wave/service-model-fleet-plan</code>)</td>
-<td>Service-model tier: fixed role aliases (<code>svc-chat</code>, <code>svc-fast</code>, <code>svc-decision</code>, <code>svc-vision</code>, <code>svc-ocr</code>, <code>svc-embed</code>, <code>svc-rerank</code>) that clients call instead of model ids; initial bindings (svc-chat = DeepSeek-V4.1-Flash-1017 on bdrt via TensorFold, GLM-5.3-Flash until its go-live checks pass); the ADR-076 walltime relay generalized into a replica controller (<code>service:</code> block: replicas, min_available, max_surge, placements, stagger, readiness, drain); surge / no-surge rolls for walltime, planned, upgrade (canary + stop) and failure; <code>DRAINING</code> status + one pre-first-byte retry in <code>/umrs/llm</code>; cross-front forwarding to the owning front (no peer registry reads); readiness = role probe passed; engine adapters (TensorFold first); <code>connect-info.default_models</code> replaces the dead <code>rivault-gpt-oss-static</code> default (D-67) — <a href="../../docs/adr/106-amendment-2026-11-07-public-service-badge.md">amendment 2026-11-07 (Proposed): a public service-model badge per site</a>: anonymous <code>GET /umrs/status/service-badge</code> (family <code>status</code>) behind the gateway's <code>/status/models.json</code> (own rate-limit zone, 30 s micro-cache, no client header/body/query forwarded, fixed red/grey answers on error); exact shields JSON from counts only; <code>health_backend</code> split into edge and direct buckets so a flood cannot fail the converge probe; anonymous non-<code>/gw</code> upstream routes pinned by test; 2026-11-10 D-7: the README consumes only #796's address-free <code>status/&lt;site&gt;-models.json</code> publication, never a gateway URL</td>
+<td>Service-model tier: fixed role aliases (<code>svc-chat</code>, <code>svc-fast</code>, <code>svc-decision</code>, <code>svc-vision</code>, <code>svc-ocr</code>, <code>svc-embed</code>, <code>svc-rerank</code>) that clients call instead of model ids; initial bindings (svc-chat = DeepSeek-V4.1-Flash-1017 on bdrt via TensorFold, GLM-5.3-Flash until its go-live checks pass); the ADR-076 walltime relay generalized into a replica controller (<code>service:</code> block: replicas, min_available, max_surge, placements, stagger, readiness, drain); surge / no-surge rolls for walltime, planned, upgrade (canary + stop) and failure; <code>DRAINING</code> status + one pre-first-byte retry in <code>/umrs/llm</code>; cross-front forwarding to the owning front (no peer registry reads); readiness = role probe passed; engine adapters (TensorFold first); <code>connect-info.default_models</code> replaces the dead <code>rivault-gpt-oss-static</code> default (D-67) — <a href="../../docs/adr/106-amendment-2026-11-07-public-service-badge.md">amendment 2026-11-07 (Proposed): a public service-model badge per site</a>: anonymous <code>GET /umrs/status/service-badge</code> (family <code>status</code>) behind the gateway's <code>/status/models.json</code> (own rate-limit zone, 30 s micro-cache, no client header/body/query forwarded, fixed red/grey answers on error); exact shields JSON from counts only; <code>health_backend</code> split into edge and direct buckets so a flood cannot fail the converge probe; anonymous non-<code>/gw</code> upstream routes pinned by test; 2026-11-10 D-7: the README consumes only #796's address-free <code>status/&lt;site&gt;-models.json</code> publication, never a gateway URL — <a href="../../docs/adr/106-amendment-2026-11-24-knowledge-pipeline-roles.md">amendment 2026-11-24 (Accepted): knowledge pipeline stages on service roles</a>: stages declare a role resolved through the site file's <code>service_roles</code> map and <code>resolve_registry_endpoint</code>; a missing role is a named <code>skipped: role_unavailable</code> stage; svc-embed is a candidate ADR-083 space filled by a resumable per-project re-embed job, default only after winning the eval (decisions-2026-11-24 DEC-108W5-106AM)</td>
 </tr>
 <tr>
 <td><a href="../../docs/adr/107-code-ops-repository-split.md">107</a></td>
@@ -598,6 +608,26 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 <td>Accepted (2026-11-13, maintainer: &quot;good. proceed&quot; on the plan revision 2; details agent-decided under delegation; UMRS co-maintainer accepted the same day)</td>
 <td>One UMRS branch: UMRS owns its wire contracts (<code>umrs-protocol</code>, with <code>r4-contracts</code> as re-exports); core <code>umrs</code> never imports r4; r4 support is the <code>umrs-r4</code> entry-point extension; umrs CI/CD lives in UMRS-org/umrs on hosted runners without secrets. Amends ADR-005, ADR-010 and ADR-052.</td>
 </tr>
+<tr>
+<td><a href="../../docs/adr/118-project-knowledge-space.md">118</a></td>
+<td>Accepted (2026-11-24, maintainer delegation; <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a> KN-8; knowledge-sharing plan K-2; nothing landed yet, KN-S4 first)</td>
+<td>Project knowledge space: contributions table as the record of who added what to which graph; restricted project graphs (K-3); catalog lists cascade read to member graphs (K-4); delete rules, contribution vs artifact (K-6); default retrieval stays the project minus hidden graphs until a recall benchmark (K-7); retention, 90-day purge of declined proposals and admin-only audited redaction (K-8); server-derived actor in hosted sessions (K-12); outside-project sharing only by owner/admin behind a <code>data_class</code> gate (K-14, security fix); a leaving member's personal graph frozen, contributions attributed (K-15); pseudonymized contributors in exports (K-16)</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/119-console-view-contract-and-web-host.md">119</a></td>
+<td>Accepted (2026-11-24, maintainer delegation: &quot;i think TUI needs overwhole level changing&quot;, &quot;or create from scratch is necessary&quot;; sub-decisions UI-D1…UI-D10 written by the agent in the <a href="../../docs/development/ui-overhaul-plan-2026-11-24.md">console overhaul plan</a>; nothing landed yet, UX-C1 first)</td>
+<td>One console view contract, a rewritten terminal shell and a web host: six nouns (Session, Turn, Block, Task, Ask, Artifact) and eleven ops folded by one framework-free reducer in <code>packages/r4-console-core</code>, schemas in <code>contracts/view/v1</code>; the terminal shell is rewritten in place of the pane model at <code>packages/r4-tui-v3/src/shell2</code> behind <code>r4 console --shell next</code> (<code>slash.ts</code> untouched); a new web app (<code>packages/r4-console-ui</code> + <code>packages/r4-app</code>) is a third host whose agent loop runs in the existing venue session or the local bridge (<code>r4 web</code>); SSE for ops with <code>Last-Event-ID</code>, POST for commands, no second store; cookie-only web auth (<code>GET /auth/session</code>, <code>POST /auth/logout</code>); the SPA ships in the stand-alone image; four-stage cut-over (flag, parity, flip, removal). Amends ADR-065 decision 3; dated note on ADR-103.</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/120-r4-worker-command.md">120</a></td>
+<td>Accepted (2026-11-26, maintainer: &quot;i accept the plan for r4 worker command&quot;; decisions D-1…D-6 agent-decided under delegation; slices W1+W2 implemented the same day on <code>wave/r4-worker-cmd</code>, W3 open)</td>
+<td><code>r4 worker run|report|validate|list</code>: one bounded task is one headless session turn (the <code>r4 -p</code> path, shared as <code>run_headless_turn</code>) in an ADR-108 worktree entered through the session's own <code>WorktreeController</code>; no second engine, job store or work level; a versioned record under the repository's <code>.r4/workers/&lt;id&gt;/</code> (<code>task.json</code>, <code>report.json</code>, <code>patch.diff</code>, schemas in <code>contracts/worker/v1</code>) whose fields are measured by the command, the model's summary kept apart as <code>claimed</code>; autopilot with worker deny rules, the delete ask refused, sandbox on by default (refuses rather than falls back), sessions in the normal store tagged <code>metadata.worker</code>; <code>validate</code> runs the task's command and the gate named by <code>.r4/worker.json</code> at the base commit, both sandboxed; exit codes 0/1/2/3/124; coordination (team plans), R4 as orchestrator, remote workers and recovery deferred; the dev script becomes a shim, then is removed. Dated notes on ADR-092 and ADR-108.</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/121-native-web-workspace-component-composition.md">121</a></td>
+<td>Accepted (2026-11-28, maintainer selected &quot;Accept and start RW-1&quot;; whole-Open-WebUI wrapping rejected)</td>
+<td>Native R4 Workspace in <code>packages/r4-app</code> with assistant-ui only behind <code>useExternalStoreRuntime</code>: R4 keeps the reducer, journal, venue, auth and commands. Dynamic capability-correct Model Services plus full immutable-version workflow plan/launch/monitor/intervene/artifacts are first-class; cookie-only static P1/P2/P3, ARIA/Playwright evidence, <code>/app/next/</code> staged cut-over; no Open WebUI, assistant-cloud or second store/scheduler. Amends ADR-119 UI-D3 on acceptance; plan <a href="../../docs/development/r4-web-workspace-replan-2026-11-28.md">r4-web-workspace-replan-2026-11-28</a>.</td>
+</tr>
 </tbody>
 </table>
 <h3 id="numbers-not-allocated">Numbers not allocated</h3>
@@ -605,14 +635,9 @@ surprise a new contributor or that an AI assistant might accidentally reverse.</
 <li><strong>038</strong>: reserved for the renumber of the ADR-027 workflow-upload-authorization
 record (the two 027 rows above share a number; the collision is registered in
 <code>tools/adr_index_uniqueness_validator.py</code>).</li>
-<li><strong>091</strong>: named by the
-<a href="../../docs/development/standalone-deployment-plan-2026-10-08.md">stand-alone deployment plan</a>
-(WS-09) for the local podman step lane for uploaded step code; not yet written.</li>
-<li><strong>098</strong>: named by the
-<a href="../../docs/development/remote-session-platform-plan-2026-10-22.md">remote-session platform plan</a>
-(§9) for session hosts (control/data-plane split, the host agent); written
-after the plan is ratified.</li>
 </ul>
+<p>(2026-11-24: 091 and 098 were listed here until ADR-091 and ADR-098 were
+written and accepted under <a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>.)</p>
 <p>(2026-10-18: <code>tools/adr_linkage_validator.py</code> reads this list. A reference to a
 number listed here is not a broken reference. Add a number here only together
 with the plan that names it.)</p>
@@ -641,7 +666,10 @@ with the plan that names it.)</p>
 <h2 id="process">Process</h2>
 <ol>
 <li>Copy <a href="../../docs/adr/_template.md"><code>_template.md</code></a> to <code>NNN-short-title.md</code>. The next free
-number is 117; 038, 091 and 098 are not free (see <em>Numbers not allocated</em>).
+number is 122; 038 is not free (see <em>Numbers not allocated</em>).
+(2026-11-28: was 120, held by ADR-120. ADR-121 now holds the proposed native web workspace component-composition record.)
+(2026-11-24, later: was 119, which ADR-119 now holds on the console overhaul plan's lane UX-ADR.)
+(2026-11-24: 091, 098 and 118 are held by ADR-091, ADR-098 and ADR-118, written under decisions-2026-11-24.)
 (2026-11-12: 115 is held by ADR-115 on <code>wave/adr115-media-browser</code>, Proposed. 2026-11-13: Accepted.)
 (2026-11-08: 112 is held by ADR-112 on <code>wave/hpc-account-custody</code>.)
 (2026-11-07: 111 is held by ADR-111 on <code>wave/local-memory</code>.)
@@ -683,8 +711,713 @@ convention — they keep &quot;freshness&quot; visible without minting new statu
 When a record outside the ADR (a gap-analysis row, the wave ledger) is fresher
 than the ADR's own rollout block, the qualifier names that record.</p>
 <p><em>(2026-11-06: partner-demo specifics replaced with neutral wording; the originals are kept in the private r4-private-demo repository (repo-rename plan P5b-3).)</em></p>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../developers/onboarding.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Developer onboarding — day 1 to first PR</strong></a>
-      <a class="next" href="../status/index.html"><span data-i18n="source.next">Next →</span><strong lang="en">Current state &amp; design gaps</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#index">Index</a><a class="toc-h3" href="#numbers-not-allocated">Numbers not allocated</a><a class="toc-h3" href="#other-files-in-this-directory">Other files in this directory</a><a class="toc-h2" href="#process">Process</a><a class="toc-h2" href="#status-values">Status Values</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · Architecture &amp; contributors</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>アーキテクチャ決定記録</h1><p>この索引は 2026-10-11 に ADR ファイル（ステータス行と日付付きロールアウトブロック）に照らして検証され、ADR の外部により新しい記録が存在する場合には、各行が明示するその記録にも照らして検証されています。</p>
+<p>このディレクトリには、R4 Platform のアーキテクチャ決定記録（ADR）が含まれています。</p>
+<p>ADR は<strong>自明ではない</strong>アーキテクチャ上の決定、すなわち新しい貢献者を驚かせるような選択、
+または AI アシスタントが誤って覆してしまう可能性のある選択を記録するものです。</p>
+<h2 id="ja-index">索引</h2>
+<table>
+<thead>
+<tr>
+<th>ADR</th>
+<th>ステータス</th>
+<th>決定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../docs/adr/001-zmq-http-dual-transport.md">001</a></td>
+<td>採用済み（2026-09-22、ADR-059 による：設計はこのデュアルトランスポートを採用。D-01/D-02/D-50 はクローズ）</td>
+<td>ZMQ データプレーン + HTTP コントロールプレーンの共存</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/002-durable-job-attempt-separation.md">002</a></td>
+<td>採用済み（修正 2026-09-07：提案済み、WP-10 ラウンド 1 で実装）</td>
+<td>クラッシュ回復のための Job/Attempt 分離 — <a href="../../docs/adr/002-amendment-2026-09-07-manifests-and-reproduce.md">修正 2026-09-07</a>：attempt ごとの実行マニフェスト + エグゼキューターに基づく再現</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/003-three-component-gateway.md">003</a></td>
+<td>採用済み（Policy Gateway レグは 2026-09-11 に ADR-014 により廃止。NGINX + Auth Sidecar がエッジ、2026-09-22 の ADR-059 により UMRS のエッジプロセス）</td>
+<td>NGINX + Sidecar + Policy Gateway — Policy Gateway は 2026-09-11 に削除（<a href="../../docs/adr/014-python-gateway-retirement.md">ADR-014</a>）。NGINX + Auth Sidecar がエッジとして残る</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/004-execution-authority-invariant.md">004</a></td>
+<td>採用済み</td>
+<td>execution_authority は決して変更しない</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/005-r4-contracts-stdlib-only.md">005</a></td>
+<td>採用済み</td>
+<td>依存関係ゼロの契約パッケージ</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/006-mini-rivault-container-security.md">006</a></td>
+<td>採用済み（2026-07-05 修正：mini-RiVault はセキュリティパターン。INV-09 を緩和）</td>
+<td>オフライン推論 + エグレスモデル</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/007-gen1-gen2-bridge-pattern.md">007</a></td>
+<td>採用済み</td>
+<td>同期 ZMQ と非同期永続ジョブの共存</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/008-site-config-env-overlay.md">008</a></td>
+<td>採用済み</td>
+<td>SiteConfig.inject_env() の上書き禁止規則</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/009-research-loop-architecture.md">009</a></td>
+<td>置換済み（2026-09-22、<a href="../../docs/adr/036-loop-hosting-companion-job-kind.md">ADR-036</a> + <a href="../../docs/adr/064-one-loop-driver-engine-runner.md">ADR-064</a> による：サーバーホスト型の単一エンジン + ResearchRuntime SPI。D-32。ADR-064 に記録。ADR-009 自体のヘッダーは依然として提案済み）</td>
+<td>Research Loop は teamup + orchestrator + UMRS パイプラインを構成する</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/010-umrs-submodule-branch-policy.md">010</a></td>
+<td>採用済み（ロールアウト 2026-09-15：<code>.gitmodules</code> → 正準の <code>UMRS-org/umrs</code>、ブランチ <code>ai4s-platform</code>。フォーク <code>mnagaso/umrs</code> は push ミラー）</td>
+<td>UMRS サブモジュールのブランチポリシー（<code>ai4s-platform</code> 統合ブランチは正準の <code>UMRS-org/umrs</code> 上にあり、<code>main</code> ではない）— D-1（WP-13）の下で 2026-09-07 に索引へ追加</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/011-data-catalog-and-ingestion.md">011</a></td>
+<td>採用済み（2026-07-06 修正：Postgres メタデータ SoT）</td>
+<td>エージェントが探索可能なカタログ（Postgres <code>catalog_objects</code> + S3 BLOB）+ DATA_INGESTION ジョブ</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/012-assistant-service-and-conversational-surfaces.md">012</a></td>
+<td>採用済み（2026-07-05 修正：フロントエンドのみのデプロイ、コンピュートノードでの同時起動を削除）</td>
+<td>umrs-front 上の CPU のみのフロントエンドサービスとしての Assistant Service（2026-07-05 の修正によりコンピュートノードでの同時起動を削除）+ 2 つの公開会話サーフェス — <a href="../../docs/adr/012-assistant-api-v1-contract.md">Assistant API v1 契約附属文書</a>付き（附属文書として番号を共有、登録済み。D-1 の下で 2026-09-07 に索引化）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/013-knowledge-portability-and-compute-separation.md">013</a></td>
+<td>採用済み</td>
+<td>可搬ナレッジバンドル（.kb）+ コンピュート分離</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/014-python-gateway-retirement.md">014</a></td>
+<td>採用済み（実使用前の免除の下、フェーズ 1–4 を 2026-09-11 に実行。Python Gateway を削除）</td>
+<td>NGINX + Auth Sidecar のエッジのみ。Python Gateway、Ink TUI、<code>r4 research</code> CLI を 2026-09-11 に削除。<code>sat_kg_*</code> テーブルを削除（umrs 0089）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/015-knowledge-ingest-egress.md">015</a></td>
+<td>採用済み</td>
+<td>ナレッジ取り込みは、エグレスを持つ唯一の非モデルジョブクラス</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/016-workflow-cli.md">016</a></td>
+<td>採用済み</td>
+<td>Workflow CLI サーフェス</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/017-a2l-knowledge-graph-bridge.md">017</a></td>
+<td>採用済み（ADR-034 のロールアウトブロックによる：独立した A2L サービスは 2026-09-11 に削除。2026-10-09 には <code>knowledge/a2l_bridge.py</code> の <code>/gw/a2l/resolve</code> 呼び出しが台帳ルートを持たず既にデッドであると記録。<code>a2l_artifact_refs</code> テーブル、<code>/umrs/a2l/resolve</code>、<code>.kb</code> の <code>a2l_refs</code> エクスポートは残存）</td>
+<td>A2L ナレッジグラフブリッジ</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/018-reverse-ssh-tunnel-hpc-login-nodes.md">018</a></td>
+<td>採用済み</td>
+<td>ログインノードから data0 へ発信。<code>-R</code> 転送はオフセット +10000</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/019-deployment-tree-consolidation.md">019</a></td>
+<td>採用済み（フェーズ 0–2 + 3a は 2026-07-27 に実装、3b は延期、4–6 は未実装。ホストチェックアウト修正 2026-09-14、2026-09-15 から夜間 converge チェックが稼働）</td>
+<td>クラスターごとのデプロイクローンを統合。ベースラインでゲートされたフェーズ — <a href="../../docs/adr/019-amendment-2026-09-14-host-checkout-discipline.md">修正 2026-09-14（採用済み）：ホストチェックアウトは読み取り専用のデプロイ入力 — ホットパッチ = リポジトリコミット + converge。夜間 converge チェック + 失敗時の issue 作成。reconcile の順序を明示</a></td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/020-team-engine-spi.md">020</a></td>
+<td>採用済み（2026-09-24、ADR-072 による）</td>
+<td>プラガブルなマルチエージェント Team Engine SPI（contracts/SPI/adapters、ラップではなくコンパイル、逆制御ブローカー）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/021-workflow-model-unification.md">021</a></td>
+<td>採用済み（修正 1、2026-10-02：アップロード契約）</td>
+<td>正準ワークフローモデル = pipeline_sdk StepSpec。両エグゼキューターで共通の単一の retry/timeout ポリシー語彙 — 修正 1（2026-10-02、ADR 内）：アップロードには空白でない <code>description</code> と全ステップでの明示的な <code>depends_on</code> が必要であり、UMRS と r4 の単一の実装（<code>r4_contracts.workflow_package</code>）で検査する</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/022-default-mcp-stdio-adapters.md">022</a></td>
+<td>採用済み（フェーズ 0 は 2026-07-31 に実装。デプロイ + ハードニングは未完了）</td>
+<td>デフォルト MCP セット — stdio アダプター、ケーパビリティマニフェスト、HPC パッケージ</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/023-default-mcp-hardening-contract.md">023</a></td>
+<td>採用済み（契約レイヤーは 2026-07-31 に実装）</td>
+<td>デフォルト MCP ハードニング契約 — 信頼境界の不変条件（C1–C10）+ 予約済みの発展（E1–E6）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/024-knowledge-module-boundary.md">024</a></td>
+<td>採用済み</td>
+<td>ナレッジの階層化：サテライトはリーフストア、knowledge/ はコンポジション。エッジのマウントは決して逆転させない</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/025-research-session-schema.md">025</a></td>
+<td>採用済み（スキーマ + API は 2026-08-06 に実装）</td>
+<td>Research Session Schema — 調査スレッドの永続的なセッション識別子</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/026-sat-kg-disposition.md">026</a></td>
+<td>採用済み（ロールアウト 2026-09-11：終了ウェーブ A–C が実装 — ファサードとルートを削除、<code>sat_kg_*</code> テーブルは umrs 0089 で削除）</td>
+<td>sat_kg は非推奨化（2026-08-15）後、終了ウェーブ A–C により廃止（2026-09-11）：コンシューマーを正準グラフビューへ移行し、ファサード + <code>/umrs/knowledge-graph/*</code> ルートを削除、<code>sat_kg_*</code> テーブルを削除（umrs 0089）。正準グラフストア + レジストリ（0069）が承認された経路</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/027-unified-knowledge-spine.md">027</a></td>
+<td>提案済み（P0 は 2026-08-22 に実装。最新ロールアウト 2026-10-09：RAG はデフォルトでスパインから回答し、research loop がそれを読み取る）</td>
+<td>統一ナレッジスパイン — 単一の書き込み動詞、単一の読み取り動詞 <em>（番号の重複。次の行を参照）</em></td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/027-workflow-upload-authorization.md">027</a></td>
+<td>採用済み（P0+P1 は 2026-08-17 に実装。ADR-079 D-1、2026-10-02 によりデフォルトのアップロードロールを verified ユーザーへ緩和）</td>
+<td>ワークフローアップロード認可 — <code>scope=system</code> は管理者のみ、HTTP が単一の強制ポイント（ZMQ アップロードは廃止）。<code>workflow_author</code> ロールゲートは、<a href="../../docs/adr/079-researcher-self-service-data-path.md">ADR-079</a> D-1（2026-10-02）が任意の verified ユーザーにユーザースコープのワークフローのアップロードを許可した際に、サイトのオプトインとなった。アップロードされたコードはサンドボックス内で実行（<a href="../../docs/adr/074-uploaded-step-code-runs-sandboxed.md">ADR-074</a>）<em>（番号の重複。前の行を参照。再番号付け用に 038 を予約）</em></td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/028-companion-turn-attempt-semantics.md">028</a></td>
+<td>提案済み（2026-08-17。turn-attempt レジストリは同日に実装 — umrs 0071/0074、ウェーブ T3b/T3c）</td>
+<td>コンパニオンの turn/attempt セマンティクス</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/029-mcp-twin-registration-convergence.md">029</a></td>
+<td>採用済み</td>
+<td>MCP ツイン登録の収束 — hatch-* が正準、default-* は非推奨のエイリアス</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/030-companion-scoped-tool-pinning.md">030</a></td>
+<td>採用済み</td>
+<td>コンパニオン専用ツールは Companion スコープに固定 — MCP への昇格なし</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/031-knowledge-layer-plane-ownership.md">031</a></td>
+<td>採用済み（2026-08-23 に同日修正：不変条件 1–3 が規範的 + 運用上の強制）</td>
+<td>ナレッジレイヤーのプレーン所有権 — カタログ、正準スパイン、ベクトル行</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/032-knowledge-package-portability-contract.md">032</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。v1 契約として。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>）— 以前：草案（前提条件のみ。2026-09-24 までの追加文書：#1 v1 アイデンティティマップ、#4、#5 は実装 — #2 は未解決、#3 のピン留めは部分的）</td>
+<td>Knowledge Package — 可搬性契約（前提条件）— <a href="../../docs/adr/032-amendment-2026-09-06-bundle-contract-v12.md">修正 2026-09-06（提案済み。2026-09-24 までの追加文書 1–8）：バンドル契約 + r4-kb v1.2</a> — <a href="../../docs/adr/032-amendment-2026-09-24-raw-materials-carriage.md">修正 2026-09-24（採用済み、委任に基づくエージェント決定）：オプトインの生ソース資料</a></td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/033-tui-first-agentic-umrs-setup-with-default-skills.md">033</a></td>
+<td>提案済み（2026-08-28。Ctrl+O 詳細モードは同日に実装、現在は OpenTUI v3 コンソールに存在）</td>
+<td>デフォルトスキルを用いた TUI ファーストのエージェント型 UMRS セットアップ</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/034-a2l-conservation-domain-merge.md">034</a></td>
+<td>採用済み（ロールアウト 2026-10-09：フェーズ 3 ゲートウェイレグはツリーに実装、未デプロイ — <code>/gw/a2l</code> は UMRS 台帳へリライト、すべての台帳ルートはアイデンティティでゲート。スタンドアロンサービスは 2026-09-11 に削除、dwell は免除。ジョブ権限 = 共有 <code>umrs_db</code>、2026-09-07 に決定。rccs ゲートウェイの <code>A2L_HOST</code> 配線はメンテナー所有）</td>
+<td>A2L は境界のある conservation ドメインとして UMRS に統合。job_id/attempt_id ではコピーではなく結合。スタンドアロンの監査プレーンは独立ストレージがある場合のみ維持</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/035-enforcement-point-matrix.md">035</a></td>
+<td>採用済み（2026-09-03。2026-09-11 までのロールアウト — WP-13 バリデーター昇格完了）</td>
+<td>強制ポイントマトリクス — ゲートウェイ authn、UMRS authz、クライアント UX ゲート（未解決：<code>enforcement_matrix_validator</code> の hard-fail 昇格、autopilot ゲートの配線）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/036-loop-hosting-companion-job-kind.md">036</a></td>
+<td>提案済み（ラウンド 1 は 2026-09-07 に実装。cluster-venue レグは 2026-09-10 にライブ検証）</td>
+<td>ループホスティング — DurableJob の一種としてのヘッドレス research loop — <a href="../../docs/adr/036-amendment-2026-09-06-session-snapshots.md">修正 1（2026-09-06）：セッションスナップショット</a> · <a href="../../docs/adr/036-amendment-2026-09-07-loop-hosting.md">修正 2（2026-09-07）：<code>research_loop_job</code> 種別、永続的な承認受信箱、findings の系譜（WP-05）</a></td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/037-tool-selection-phase.md">037</a></td>
+<td>草案（ラウンド 3。2026-09-05 修正）</td>
+<td>明示的で観測可能なコンパニオンフェーズとしてのツール選択 — パススルー優先のテレメトリー、選択 ≠ 強制、制御契約 v1 は追加のみ。ラウンド 3：アクティベーション経路 + ユーティリティ下限を提供（<code>R4_TOOL_SELECTION_STRATEGY=family</code>、utilities は常に提示）、スラッシュ配線は延期。agent-debug ラウンド 2：Rule 2d の可用性ゲート（<code>filtered_out.unavailable</code>、tool_route_liveness バリデーター — 2026-09-10 から hard-fail、ADR-035 昇格 #4）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/039-untrusted-content-provenance-taint.md">039</a></td>
+<td>提案済み（WP-02 とともに 2026-09-06 に実装。WP-19 配線追加文書 2026-09-06、hosted-loop フォロースルー 2026-09-07）</td>
+<td>信頼できないコンテンツの来歴 — 汚染（taint）されたツール引数を自動承認しない（WP-02、2026-09-06。ADR-027 の再番号付け用に 038 を予約）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/040-egress-enforcement-convergence.md">040</a></td>
+<td>提案済み（D5 ベニューモデル決定 + D4 拒否を 2026-09-06 に実装。rccs HPC レグを 2026-09-07 に宣言。ラウンド 3 のライブレグ — <code>/healthz</code> + 許可リスト化 CONNECT、403 拒否、インライン重複排除（単一ガード）— docs/verification/packages/wp01.md ラウンド 3 と gap-register G-P5-1 に基づき 2026-09-08、ジョブ 379503 として記録、この ADR には未記録。bdrt でのライブ D4 400 キャプチャは未完了）</td>
+<td>エグレス強制の収束 — フェイルクローズの許可リスト、EgressGuard のベニュー実態（step-0 の結果）。ベニューモデル決定：リポジトリ内 CONNECT プロキシ <code>r4_mcp.egress_guard</code> + サイトがプロキシイメージを宣言しない場合のプロビジョン時拒否（WP-01、2026-09-06）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/041-asset-grants-scope-grammar.md">041</a></td>
+<td>提案済み（ラウンド 1、2026-09-07。ラウンド 2 レグ b+c は 2026-09-12 に実装）</td>
+<td>アセット許可 — 単一のスコープ文法／ラダー上で、取消時に tombstone を付けるバージョン固定の共有（WP-06、2026-09-07）。<a href="../../docs/adr/080-one-access-guard-shareable-resources.md">ADR-080</a> D-6 に基づき、許可が提供するのはモデルのみ。<code>group</code> 被付与者は <code>circle</code> となった。これは <a href="../../docs/adr/086-circles-project-scoped-context-audience.md">ADR-086</a> による</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/042-acp-transport-honesty.md">042</a></td>
+<td>提案済み（WP-08 ラウンド 1 とともに 2026-09-07 に実装）</td>
+<td>ACP レールの正直な表記 — カスタム JSON-RPC 語彙をその旨明示。標準適合はアダプターへ延期（WP-08、2026-09-07）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/043-attempt-scoped-s3-credentials.md">043</a></td>
+<td>提案済み（STS ラウンド 2 は 2026-09-11 に実装。SeaweedFS STS ベニュー 2026-09-14。umrs コミット <code>672581c4</code> に基づき、serving-plane 更新サイドカープロファイルは 2026-09-12 にリポジトリ側へ実装 — この ADR のブロックは依然としてサイドカーを OPEN と表記 — ライブ切り替えは未解決）</td>
+<td>attempt スコープの短期 S3 認証情報 — スコープ付き presign + 発行追跡のラウンド 1、STS ラウンド 2（WP-11、2026-09-07）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/044-off-books-compute-job-class-taxonomy.md">044</a></td>
+<td>採用済み（vision ティアは 2026-09-07 に実装、WP-09）</td>
+<td>帳簿外コンピュート：ジョブクラス分類（executor-driven / request-driven / attribution-row）+ vision の永続ラップ</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/045-hpc-venue-portability-contract.md">045</a></td>
+<td>提案済み（ライブラリは 2026-09-07 に rccs でライブ実証。ロールアウトブロックの保留レグの大部分は後に実行されたがここには未記録：gap-register G-P5-1 に基づく harness probe 20260907231247、および 2026-09-08 のエグレス <code>/healthz</code> + CONNECT + 重複排除レグ（ジョブ 379503）。ただし docs/verification/packages/wp01.md によれば非宣言ベニュー（bdrt）での拒否証明は未完了。ADR-036 のロールアウトブロックに基づく 2026-09-10 の ADR-036 cluster loop レグ。docs/verification/packages/wp01.md（ジョブ 384713）に基づく 2026-09-17 および ADR-048（ジョブ 385046）に基づく 2026-09-18 の rccs でのライブ serving）</td>
+<td>HPC ベニュー可搬性契約：ジョブ専用 podman 設定 + 状態の再ピン留め、プライベートネットワークプール + デッドジョブ GC、共有ファイルシステムへのイメージステージング、ホスト probing による GPU オーバーライド、サイト <code>extends</code>、単一のコンピュートシム（WP-01 ラウンド 3b）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/046-remote-session-credential-egress.md">046</a></td>
+<td>提案済み（R0–R2 実装 + I シリーズを 2026-09-09/10 にライブ検証。修正 2 — TUI からのリモートセッション — は 2026-09-21 に umrs-front へ収束、wave ledger に基づき 2026-09-25 に最初のライブセッション受領記録が PASS）</td>
+<td>リモートセッション認証情報の配信 + エグレス — ワーカーはプロバイダーキーを保持しない。sealed store（0086）+ 推論プロキシ内での受信者鍵ペアによる unseal。2 つのエグレスクラス。CPU のみのワーカーサンドボックス（D-1…D-7、R0→R2 計画）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/047-batch-finetune-eval-executor-classes.md">047</a></td>
+<td>提案済み（EXEC-1/EXEC-2 は 2026-09-12 に実装。FINE ラッパーレグは 2026-09-13 にリポジトリ側で作成、ライブ ai4s スモークまで dispatch をゲート）</td>
+<td>エグゼキューター駆動の永続ジョブとしてのバッチ推論 / ファインチューニング / モデル評価（WP-09 ラウンド 2 設計）：inputs/model-venue/attempts/manifest 契約 + 統一法則 + 4 フェーズロールアウト。実行ウェーブはクラスごとに独自のピン留めとともに実装</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/048-wrapper-attempt-budget-sharing.md">048</a></td>
+<td>提案済み（2026-09-17 に実装、umrs <code>c9a027de</code>。2026-09-18 に rccs でラッパー側のライブ受領記録。サーバー側の半分はイメージ再ビルド待ち）</td>
+<td>ラッパーの attempt バジェット共有契約（G-P4-6、WP-20）：ジョブ系譜をキーとするノードローカルのクレームファイル（バジェットライフサイクル = attempt ではなく JOB）、ラッパー起動時の同系譜 stale-stack reaper、budget_exhausted 終端マーカー。ノード間リトライは明示的にスコープ外</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/049-ontology-typed-contract.md">049</a></td>
+<td>提案済み（レグ C、B、A、D は 2026-09-13 に実装、WP-21 ボードはクローズ。ADR-081（2026-10-03）では、書き込み経路のオントロジー検証に呼び出し元がないことが判明）</td>
+<td>型付き契約としてのオントロジー（G-P1-6…9、WP-21）：COA ベースラインに対する適切な規模の推論レグ — 最初に推移的閉包 + ワーカールーティング PG CTE（C）、次にクエリ射影（B）、オントロジーレジストリテーブル（A）、オントロジー駆動抽出（D）。<a href="../../docs/adr/081-typed-knowledge-spine.md">ADR-081</a>（提案済み）は推論レグを書き込み経路へ移す</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/050-visibility-and-session-history-build.md">050</a></td>
+<td>提案済み（ウェーブ 1–3 は 2026-09-13 に実装。修正 A — §3 groups 権限、マイグレーション 0097 — 2026-09-16）</td>
+<td>ナレッジプレーン上の可視性階層化（project/system/ambient）+ セッション履歴ナレッジ構築ツール（WP-22）：ambient コーパスは読み取りゲートで隠す（削除しない）、imported は証明可能な可視状態を維持、履歴構築は取得書き込みゲート下で逐語的な来歴を保持。§3 groups 権限（修正 A、0097）は <a href="../../docs/adr/086-circles-project-scoped-context-audience.md">ADR-086</a> circles により置換</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/051-self-service-projects-agent-resource-poles.md">051</a></td>
+<td>提案済み（ウェーブ 1 は 2026-09-14 に実装。指定フォローアップは 2026-09-16 に実装 — presigned-PUT janitor sweep は所有者に残る）</td>
+<td>セルフサービスの永続プロジェクト（気軽な作成、所有者帰属）+ CPU プロセス単位のリモートエージェントバジェット + ユーザーごとのディスクバイト上限（spawn/upload ゲートであり、会計上の付加条件ではない）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/052-one-gate-every-tree.md">052</a></td>
+<td>採用済み（構造ハードニング 2026-09-14。同日に実装 — ゲート稼働）</td>
+<td>umrs サブモジュールを含むすべての Python ツリーに対する単一の変更ファイル lint/複雑度ゲート。ラチェットとしてのフィンガープリントベースライン（永続的な豁免なし）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/053-umrs-import-discipline.md">053</a></td>
+<td>採用済み（構造ハードニング 2026-09-14。ルーター廃止は 2026-09-15 に実装、umrs <code>d9efd62a</code>）</td>
+<td>umrs jobs は api をインポートしない。api/<strong>init</strong> はルーターをインポートしない。マウントされていない 12 のルーターモジュールを削除（廃止表は内部に記載）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/054-workspace-membership-and-test-tiers.md">054</a></td>
+<td>採用済み（構造ハードニング 2026-09-14。フェーズ 2 は同日完了）</td>
+<td>umrs/src を uv ワークスペースに参加（軽量デフォルト、server extra）。PYTHONPATH を廃止。マーカー（<code>R4_RUN_E2E</code>）によるテスト階層 + belt charter</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/055-object-store-backend-seaweedfs.md">055</a></td>
+<td>提案済み（2026-09-14 に umrs-front で LIVE。修正 A 2026-09-16 — フリート全体の切り替え、クラスターカットオーバーはサイトごとの converge に乗せる）</td>
+<td>オブジェクトストアバックエンド抽象化（<code>S3_BACKEND</code>、admin-plane アダプター、適合スイート）。SeaweedFS <code>4.47</code> が umrs-front 上のアーカイブ済み MinIO を置き換え、その後修正 A によりフリート全体で置き換え（どのプロファイルも MinIO サーバーをデプロイしない。MinIO アダプターはサポートレーンとして残存）。STS ロールをピン留め、SeaweedFS ロールから ListBucket を削除（prefix 条件は強制されない）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/056-dormant-context-surface.md">056</a></td>
+<td>採用済み（構造ハードニング 2026-09-15）</td>
+<td>/umrs/context をマウントせず、単一の明示された休眠ケーパビリティとして維持。DORMANT_FAMILIES = {context}。マウントする場合は新規 ADR が必要</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/057-chat-turn-identity-and-durable-chat-authority.md">057</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。修正 D-6..D-9 付き。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>）— 以前：提案済み（設計ウェーブ 2026-09-17。レグ 1–2 は 2026-09-17 に実装。STATE T4-20260917-001 によればレグ 3–4 は 2026-09-17/18 に実装（コミット <code>0d317b68</code>、<code>053a275e</code>）、この ADR には未記載。レグ 5 TUI は未解決）</td>
+<td>チャットターンにはコミット時に保持可能な ID を割り当て。サーバーのターンアクセサーが読み取り権限。<code>fork(from_turn)</code> は名前付きエラーでスライス。chat-turn の保留承認を永続的な intent にする。レグ 1–5 はウェーブごとに実装</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/058-deprovision-identity-glue.md">058</a></td>
+<td>提案済み（レグ 1–4 は 2026-09-18 に実装。レグ 5 のライブ rccs リハーサルは未解決）</td>
+<td>起動前デプロビジョンのキャンセル契約：レジストリ行は追加的に <code>backend_job_id</code> を保持。キャンセルはまずバックエンドアイデンティティを対象とし、未割り当てならジョブ系譜を対象とする。正直な 409 <code>cancellation-unachieved</code> サーフェス。孤立行用の janitor reaper。ライブリハーサルレグを明示</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/059-transport-and-edge-dual-transport-umrs-edge.md">059</a></td>
+<td>採用済み（メンテナー決定、設計リセットウェーブ 2026-09-22）</td>
+<td>トランスポートとエッジ：ADR-001 のデュアルトランスポートへ設計を修正（ZeroMQ データ + HTTPS 制御、両方とも UMRS で終端）。NGINX + auth-sidecar エッジは UMRS のエッジプロセス。ギャップ行 D-01/D-02/D-50 はクローズ</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/060-topology-one-umrs-hub.md">060</a></td>
+<td>採用済み（メンテナー決定、設計リセットウェーブ 2026-09-22。複数ウェーブの収束 — U-1 共有エンドポイントレジストリは 2026-10-03 に実装、U-2–U-4 は未解決）</td>
+<td>トポロジー：機関ごとに単一の UMRS ハブ、クラスタースコープの実行ターゲット。クラスターごとのスタックは移行期的。リースレール上の <code>cpu:&lt;host&gt;</code> + trusted-host ベニュー（D-47/D-48/D-49）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/061-mini-rivault-sandbox-profiles.md">061</a></td>
+<td>採用済み（プロファイル表の拘束力、設計リセットウェーブ 2026-09-22。Singularity レーンは 2026-09-22 に名前を示して拒否。プロファイルマップ <a href="../../docs/SANDBOX-PROFILES-MAP.md">SANDBOX-PROFILES-MAP</a> はギャップ行 D-13 に基づき 2026-09-23 に公開）</td>
+<td>mini-RiVault サンドボックスプロファイル（gpu-job、cpu-agent、model-server、embedding-job、mcp-trusted）を契約とする。MCP 信頼クラスをプロファイルにマッピング。Singularity バックエンドは廃止 — <code>slurm</code> ファクトリー名と <code>SingularityWrapper</code> は名前を示して拒否（D-12/D-13/D-24）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/062-model-locality-data-class.md">062</a></td>
+<td>採用済み（ポリシー、設計リセットウェーブ 2026-09-22。データクラスゲートはギャップ行 D-51 に基づき実装 — ベニュー開始 2026-09-23、推論プロキシリース 2026-09-24。2026-10-15 修正は 2026-10-16 に実装、2026-10-16 にマージ（PR #465、<code>d5334944</code>）、同日に rccs、ai4s、bdrt へデプロイ — ロールアウトステータスブロックを参照）</td>
+<td>モデルローカリティ：プロジェクトごとの <code>data_class</code> フラグ（デフォルトは sensitive）。公開プロバイダーはフロントエンドプロキシ経由で非機密プロジェクトのみに許可。ファインチューニングはプロジェクトごとの明示的フラグの背後（D-51/D-54）— <a href="../../docs/adr/062-amendment-2026-10-15-institutional-and-local.md">修正 2026-10-15</a>：sensitive プロジェクトが使用できる <code>institutional</code> クラス（Rikyu）。ループバックモデルはローカル。スタンドアロンプロジェクトのデフォルトは <code>non_sensitive</code>。所有者が r4 からクラスを設定。Decision 3 を 2026-10-16 に明確化：そのリモートゲートウェイ条項はサーバーゲート（ベニュー開始、リース）を拘束し、ワークステーションゲートは任意のプロジェクトでループバックをローカルとして扱う。Decision 5 を 2026-10-16 に明確化：クラス変更はサーバー監査イベント <code>project.data_class_changed</code> で記録 — <a href="../../docs/adr/062-amendment-2026-11-24-public-via-proxy.md">修正 2026-11-24（採用済み）：デプロイのプロキシ経由の公開プロバイダー。パッケージ化された機関なし</a>：プラットフォームに紐付くプロジェクトは <code>umrs-infer</code> を通じて公開プロバイダーへ到達する。これは <code>kind=workstation</code> リース上で、connect-info が <code>public_via_proxy</code> を通知した後に利用できる（直接ダイヤルは local-only プロジェクト、または通知付きの古いサーバーのみ）。スタンドアロングラフに <code>umrs-infer</code> を追加。ローカル <code>sbatch</code> フォールバックを削除。r4 とスタンドアロン compose で、パッケージ化された institutional デフォルトを空にする（decisions-2026-11-24 DEC-037、DEC-062-SITE）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/063-de-facto-answers-recorded.md">063</a></td>
+<td>採用済み（記録、設計リセットウェーブ 2026-09-22）</td>
+<td>デファクトの回答を記録：メタデータと KG には Postgres（グラフ DB なし）。ターゲットごとのアイデンティティマッピング（Slurm account / STS / k8s SA）。セッション権限としての Postgres ジャーナル（D-18/D-42/D-55/D-56）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/064-one-loop-driver-engine-runner.md">064</a></td>
+<td>採用済み（ROADMAP 2.1、メンテナーの proceed 権限 2026-09-22。fold レグは 2026-09-22 に実装 — <code>AgenticEngine</code> アダプター）</td>
+<td>単一のサーバーループドライバー：エンジンランナー。AgentLoopRunner はその場で非推奨（agentic executor は <code>AgenticEngine</code> アダプター経由でエンジンドライバーへ fold。実行中ループのためクラスは保持）。science_loop を <code>r4/runtime/science_tracker.py</code> へ fold。ADR-009 はクローズ（D-32）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/065-entry-point-console-surface-ladder.md">065</a></td>
+<td>採用済み（ROADMAP 5.1、メンテナーの proceed 権限 2026-09-22。VS Code 拡張のため <a href="../../docs/adr/103-vscode-console-parity.md">ADR-103</a> により decision 3 を 2026-10-31 に修正。<a href="../../docs/adr/119-console-view-contract-and-web-host.md">ADR-119</a> により 2026-11-24 に再修正：Web アプリはコンソール契約の第 3 のホスト）</td>
+<td>エントリーポイント = コンソール。スクリプト用には CLI。REPL/VS Code/web/Jupyter は降格（新機能なし）。チャットセッションの一時停止／再開なし — ベニューの一時停止／再開は ROADMAP 3.2 のジョブレベルレグ（D-25/D-30）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/066-ask-scientist-policy-pause-profile.md">066</a></td>
+<td>採用済み（2026-09-22、メンテナーの proceed 権限）— <a href="../../docs/adr/066-amendment-2026-09-24-deferred-continuation.md">deferred-continuation 修正 2026-09-24</a>、<a href="../../docs/adr/066-amendment-2026-09-24b-parallel-hypothesis-tracks.md">parallel-tracks 修正 2026-09-24</a>、<a href="../../docs/adr/066-amendment-2026-09-24c-reserved-emitters-maturity-stages.md">reserved-emitters / maturity-stages 修正 2026-09-24</a>付き</td>
+<td>Ask-the-scientist ポリシー：トリガークラス（cost、competing_hypotheses。reserved physical_action、direction_change）+ ループごとの一時停止プロファイル（mode=profile + pause_triggers）。未知の種別を通知なく保留しない（D-33）。修正：プロファイルモードの保留トリガーは DEFER（イテレーション <code>awaiting_decision</code>、ゲートされていない作業でループ継続、3-strike の hard park。ask モードは park を維持）— D-34 第 1 レグ。修正 2：オプトインの <code>max_tracks</code> 並列仮説トラック（ラウンドロビン、トラックごとの承認スロット + 台帳、拒否されたトラックはループを失敗させずにクローズ）— D-34 第 2 レグ。修正 3：集合値のトリガークラス、ライブの <code>physical_action</code> + <code>direction_change</code> エミッター、永続ポリシーの成熟度段階プリセット（D-33）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/067-loop-budgets-per-project-caps.md">067</a></td>
+<td>採用済み（2026-09-22、メンテナーの proceed 権限。ギャップ行 D-36 に基づき GPU 時間レグ B は 2026-09-24 に実装）</td>
+<td>ループバジェット：<code>project_budgets</code>（0104）+ 所有者／管理者の <code>PUT ../budget</code>。イテレーション境界で wall-clock を強制（<code>budget_exhausted:wall_clock</code>）。測定した sacct GPU 秒に対して GPU 時間上限を強制（<code>budget_exhausted:gpu_hours</code>、レグ B は 2026-09-24 に実装）。バジェット停止は管理者へ通知（0109）（D-36）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/068-one-internal-inference-api.md">068</a></td>
+<td>採用済み（2026-09-22、メンテナーの proceed 権限）</td>
+<td>単一の内部推論 API：3 つの明示されたサーフェス（OpenAI 互換 text/VLM レーン、<code>/v1/embeddings</code>、タスク形状の vision API）+ 単一のアドレッシング規則（カタログ名、サーバー側リライト）。catalog create はレジストリ解決により埋め込みモデル ID をピン留め（D-11/D-43）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/069-identity-mapping-per-target.md">069</a></td>
+<td>採用済み（2026-09-23、提供済みの動作を記録）</td>
+<td>ターゲットごとのアイデンティティマッピング：Slurm = ユーザーごとの <code>--account=</code> 帰属（サービス接続デフォルト + オプションのユーザーごとの SSH 委任、両方とも requesting_user を記録）。S3 = ユーザーアイデンティティなし — attempt スコープ STS（ADR-043）。k8s = サービスアカウント、アイデンティティはジョブ行に乗せる（D-55）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/070-hatch-hatchling-names-bind-to-r4-runtime.md">070</a></td>
+<td>採用済み（2026-09-24、提供済みの動作を記録）</td>
+<td>Hatch/Hatchling は R4 側ランタイム（<code>r4 mcp hatch</code> 動詞ファミリー + discover/pull/run ブリッジ + リポジトリ内レジストリ）を指し、上流依存関係を指さない。綴りは維持（D-53）、上流 = オプションの外部パッケージソースのみ（D-20）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/071-account-bound-session-keys-no-derivation.md">071</a></td>
+<td>採用済み（2026-09-24、メンテナー委任に基づくエージェント決定）</td>
+<td>セッションキーはアカウントキーから派生させない（ワークステーションに長寿命シークレットを置かない）。アカウントレコードが両方のキー種別の権限 — 無効化すると次回同期時にセッションキーも終了し、アカウントキーのみを取り消した場合はセッションを維持（D-03）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/072-one-team-seam-research-roles.md">072</a></td>
+<td>採用済み（2026-09-24、メンテナー委任に基づくエージェント決定）</td>
+<td>単一のチームシーム = Team Engine SPI（ADR-020 採用済み）。設計の research ロール（planner/experimenter/analyst/reviewer）は、ロールごとのプロンプト + モデルを持つ TeamSpec へコンパイル（<code>r4 team launch --team research</code>、<code>--crew research</code>）。何も削除せず、レイヤーは単一のスタック（D-29）。<a href="../../docs/adr/092-team-plans-declarative-orchestration.md">ADR-092</a>（提案済み）は D-1 を修正する（plan specs → ツリー内 <code>plan</code> エンジン）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/073-loop-session-trace-join-owned-by-umrs.md">073</a></td>
+<td>採用済み（2026-09-24、メンテナー委任に基づくエージェント決定）</td>
+<td>loop-trace ↔ companion-session の結合は UMRS が所有：コンパニオンセッションは <code>x-r4-session-id</code> としてループ呼び出しに乗り、ループは開始時に <code>metadata.companion_session_id</code> を記録。ループ → セッションは status/replay 経由、セッション → ループは <code>GET /umrs/loops?companion_session_id=</code> 経由（owner-scoped）（D-52）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/074-uploaded-step-code-runs-sandboxed.md">074</a></td>
+<td>採用済み（2026-09-25、メンテナー委任に基づくエージェント決定。ロールアウト 2026-10-02：rccs HPC レーンをオープン、R3–R5 PASS、最初の allow-listed プロジェクトイメージ。他のフロントは名前を示してアップロードコードを拒否）</td>
+<td>アップロードされたワークフローステップコードを UMRS 信頼ドメインで実行しない：サーバー側インポートなし、サーバー内レーンなし、JSON 応答（unpickle しない）、S3 I/O 用の認証情報を持たないコンテキストブローカー、使い捨て rootless-Podman サンドボックス = ADR-061 <code>gpu-job</code>。これは <code>frontend</code> 上にホストされる。owner-scoped の実行解決（<a href="../../docs/adr/080-one-access-guard-shareable-resources.md">ADR-080</a> により access-listed 呼び出し元へ拡大、D-2、共有バケット、D-5）。<strong>修正 1（メンテナー）：</strong> 通常ユーザーは設計上アップロード可能 — アップロードコードはサイトの connected-HPC レーン（Slurm <code>gpu-job</code>）で実行し、プロセス内では決して実行しない。管理者のみのゲートなし（SEC-20260925-001）。<strong>修正 2（2026-09-26）：</strong> HPC レーンではステップはファイルのみを受け取る — サーバーは SSH 経由で入出力をステージングし、ステップが制御するパスを決してたどらない固定動詞のログインノードヘルパーを通す（ステップ内に認証情報もネットワークもなし）。トンネル + STS ステップリース設計を置き換える</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/075-one-work-engine-venue-is-user-choice.md">075</a></td>
+<td>採用済み（2026-09-30、メンテナーの 7 ステップフロー。ウェーブ 0 は 2026-09-30 に実装：G1–G3 サーフェス、U-03 まで <code>autonomous</code> は名前を示して拒否）</td>
+<td>単一の作業エンジン：チャットセッションこそが作業セッション。ベニュー（local|server）は開始時にユーザーが選択。<code>teamup</code>/<code>loops</code> は local-manual / server-autonomous プリセットとなる。2 つのベニューホストを持つ単一の記録上のドライバー（D-32 の文言を修正）。ワークフロー実行 = セッションのステップ行。observe フックはナレッジグラフを成長させ（提案のみ）、Scientific Catalog 候補を登録（U-01…U-10）。<a href="../../docs/adr/092-team-plans-declarative-orchestration.md">ADR-092</a>（提案済み）は D-3 を修正する</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/076-decision-model-role.md">076</a></td>
+<td>採用済み（2026-10-01、メンテナー委任に基づくエージェント決定。ロールアウト 2026-10-08：2026-10-03 からデフォルトでオン、Nimble は rccs-cloud <code>ng-dgx-s</code> のみ、Slurm が付与した期限までリレー）</td>
+<td>チャットモデルの隣に置く decision-model ロール：<code>config.decision_model</code> + <code>r4.decisions</code>（choice/score/noul）。vLLM <code>logprob_token_ids</code> を単一の推論 API 上で用いてクライアント側で採点する（Bespoke-Nimble-9B プロンプト契約は golden で固定）。結果は証拠であり、決して権限ではない。UMRS walltime リレーは 24 時間の Slurm 制限を越えて <code>keep_alive</code> ロスターエンドポイントを維持（期限前に後継、引き継ぎ、退役）（D-57）。2026-10-02 からハーネスは 4 つの固定ポイント（plan reply、tool gate、lesson check、loop decision。注意喚起のみ）でこれに問い合わせる。プラットフォームが提供する場所では 2026-10-03 から全ユーザーにデフォルトでオン（明示的な <code>off</code> が優先）。<code>access: [system]</code> で共有（<a href="../../docs/adr/078-endpoint-access-scopes.md">ADR-078</a>）。リレーは Slurm が付与した終了に従い、予約の前後では <code>--time-min</code> を使用（2026-10-08）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/077-per-project-external-storage-binding.md">077</a></td>
+<td>採用済み（2026-10-01、メンテナー委任に基づくエージェント決定。ロールアウト 2026-10-01：rccs にデプロイ、<code>example-project-b</code> バインディングがライブ — S3 は使用中、Postgres はプローブのみ）</td>
+<td>プロジェクトはオブジェクトストア（S3 URL）と Postgres（libpq URI）をフロントエンド外部にバインドできる — <code>project_storage_bindings</code>（0114）、ロケーターは保存時に密封し決して返さない。所有者または管理者、所有者はオペレーター許可リスト <code>UMRS_PROJECT_STORAGE_ALLOWED</code> 内のみ。ループバック／リンクローカルは拒否。保存前にプローブ。フェイルクローズする単一リゾルバー。レグ 1 は files API、workflow runs、workflow artifacts をルーティング（Postgres は検証 + プローブ済み。ナレッジプレーン = レグ 2）（D-17）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/078-endpoint-access-scopes.md">078</a></td>
+<td>採用済み（2026-10-01、メンテナー要求。委任に基づくエージェント設計。ロールアウト 2026-10-01：D-1…D-5 実装 — <code>endpoint_access.py</code>、<code>select_shared_endpoint</code>、provision/<code>PUT …/access</code> ルート、<code>r4 endpoint access</code>。27 + 3 テスト）</td>
+<td>エンドポイントを誰が<em>使用</em>できるかは行のスコープリスト（<code>user:</code> / <code>project:</code> / <code>group:</code> / <code>system</code>、所有プロジェクトは暗黙的。none = 所有者のみ）であり、誰が所有するかとは分離。ルーティングは呼び出し元のプロジェクトを最初に試し、次に共通行を試す。所有者は user/project/group を付与、<code>system</code> は管理者のみ。レシピは <code>access:</code> を持つ。ライフサイクルは所有者に残る（D-58）。<a href="../../docs/adr/080-one-access-guard-shareable-resources.md">ADR-080</a>（単一ガード）により一般化され、<code>group:</code> → <code>circle:&lt;project&gt;/&lt;id&gt;</code>。これは <a href="../../docs/adr/086-circles-project-scoped-context-audience.md">ADR-086</a> に基づく</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/079-researcher-self-service-data-path.md">079</a></td>
+<td>採用済み（2026-10-02、メンテナーはセルフサービスを選択。委任に基づくエージェント設計。ロールアウト 2026-10-02：rccs でライブ、同僚向けガイドの受領記録）</td>
+<td>verified ユーザーは自分のユーザースコープワークフローをアップロード（<code>UMRS_WORKFLOW_UPLOAD_ROLE=verified</code>）。UMRS を通じて個人バケット <code>&lt;user&gt;.&lt;project&gt;.&lt;alias&gt;</code> を作成（<code>user_buckets</code>、0115）。HPC レーンと files API の単一の所有権規則（<a href="../../docs/adr/080-one-access-guard-shareable-resources.md">ADR-080</a> D-5 以降は access-listed バケットも許可）。所有バケット内のファイルのアップロード／一覧／ダウンロードは UMRS を通じてストリーミング。<code>r4 bucket</code>、<code>r4 files --bucket/--recursive/list</code>、<code>r4 workflow results</code></td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/080-one-access-guard-shareable-resources.md">080</a></td>
+<td>採用済み（2026-10-03、メンテナー要求。委任に基づくエージェント設計。追加文書 2026-10-06。ADR-086 circles により修正）</td>
+<td>共有可能なすべてのファミリー（endpoint、knowledge graph、scientific catalog、RAG corpus、workflow、bucket）に単一のアクセスガード：行が保持するスコープリスト（<code>user:/project:/group:/system</code>、複数ユーザーかつ複数グループ。複数メンバーシップを許可。<code>system</code> は管理者が付与）を <code>umrs/shared/access_scopes.py</code> + 0097 groups 権限上に置く。マイグレーション 0116。ファミリーごとの <code>PUT/GET …/access</code>。scientific-catalog のプロジェクト間読み取り漏洩を修正。ADR-041 grants はモデルのみのまま。追加文書 2026-10-06：workflow list は管理者に対してもスコープ化。完全なカタログは明示的な管理者専用の <code>all_users</code> ビュー（<code>r4 workflow list --all</code>）。<a href="../../docs/adr/086-circles-project-scoped-context-audience.md">ADR-086</a> による修正：0119 circles 権限で <code>group:</code> → <code>circle:&lt;project&gt;/&lt;id&gt;</code>（<code>group:</code> は誰も許可せず、書き込み時に拒否）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/081-typed-knowledge-spine.md">081</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。D-1…D-6、D-9。D-7/D-8 は予定。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>）— 以前：提案済み（2026-10-03、KG マルチモーダル調査。ADR-049 を修正、ADR-063 は維持）</td>
+<td>型付きナレッジスパイン：<code>node_class</code>（FK 用語レジストリ）を 7 バケットの <code>node_type</code> ファセットの隣に置く。<code>knowledge_terms</code> + 反射的閉包 + インポートを伴うレコードごとの許可セット。すべての書き込み側に単一の <code>TypingContext</code> を <code>KnowledgeStore.upsert_*</code> 内で使用（CI フェンス）。グラフごとの warn/enforce + 語彙ギャップ台帳。グラフで salt を付けた短縮 ID、merge upsert。時効性を持つ <code>knowledge_claims</code>（subject/property ごとに 1 つの current claim）。OBO/OWL サブセットインポート。書き込みバッチ監査（D-60、D-41、D-38、D-35、D-39）。<a href="../../docs/adr/093-retrieval-for-small-local-models.md">ADR-093</a>（2026-10-12 採用済み）は D-1 を修正：書き込み側が維持する <code>search_text</code> と式 GIN インデックスが、STORED generated の <code>search_tsv</code> を置き換える</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/082-multimodal-anchors-catalogue-plane.md">082</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。D-5/D-6 は D-12 にゲート。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>）— 以前：提案済み（2026-10-03、KG マルチモーダル調査。ADR-031 を修正）</td>
+<td>カタログプレーン内のマルチモーダルアンカー：<code>catalog_objects</code> ファセット（sha256、size、mime、storage_ref、asset class、A/V/volume ファセット、推測しない time origin、clip offsets、下方向アンカー <code>node_id</code>）。<code>catalog_regions</code>（アドレッシングのみ：PTS <code>t_range</code> + 宣言された <code>time_basis</code>/<code>raw_t</code>、wall range、bbox/polygon/mask、slice/tile/voxel、RFC 7111 rows、RFC 5147 chars、正準フラグメント。clip regions は source にミラー）。サンドボックス化 <code>MEDIA_PROBE</code>。presigned URL の代わりに <code>media_excerpt</code>（D-14、D-15、D-18、D-38、D-60）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/083-embedding-spaces.md">083</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。D-3/D-4 を修正。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>）— 以前：提案済み（2026-10-03、KG マルチモーダル調査。EMBEDDING-POLICY の HNSW ゲートを修正、ADR-031 R6.1 境界は維持。2026-10-09：部分的、テキストのみ — ベクターレーンは RAG クエリエンコーダー経由で到達可能で、スペースはモデルのベース名で一致、両方とも暫定。D-1 レジストリ、D-2 HNSW、D-3 スペース、D-5 キャリブレーションは未実装。未マージの ADR-093 がテキスト向け D-5 を実装）</td>
+<td>埋め込みスペース：<code>knowledge_embedding_spaces</code> レジストリ（固定リビジョン、locality <code>site</code>）。型なし 0075 カラム上のスペースごとの単一の部分式 HNSW、必須の <code>model_name</code> フィルター付き。multilingual-E5、image↔text、HMAE スペース。ADR-068 の背後にあるローカルクエリエンコーダー（停止時は <code>unavailable</code>）。INSUFFICIENT は lexical hits またはスペースごとの null キャリブレーションから判断し、絶対 cosine は使用しない（D-14、D-15、D-51）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/084-growth-governance.md">084</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。D-1…D-3。D-4…D-9 は方向性。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>）— 以前：提案済み（2026-10-03、KG マルチモーダル調査。階層規則はメンテナー承認が必要。2026-10-09：D-3 の、proposal ルートでのエージェント決定に対するサーバー側拒否は採用に先立って実装、KG-05 ウェーブ）</td>
+<td>成長ガバナンス：階層と妥当性を 2 軸とする（何も削除しない）。judgement は常に提案、決定論的アダプターのレコードはトリガーしたアクターを継承。fact-level proposal は指定された ops を正確に実行し、<code>proposal_id</code> でロールバック。<code>run_key</code> メモ + 失敗シグネチャ（<code>platform_internal</code> は科学側から隠す）。<code>KNOWLEDGE_RESULTS</code> アダプター（<code>kg_emit</code> / <code>kg_fragment</code> v2）。既存ループ内の <code>KgReadPort</code> + pre-flight。findings と negatives を提案（D-32…D-36、D-43、D-44、D-45）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/085-agent-kg-verb-contract.md">085</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>）— 以前：提案済み（2026-10-03、KG マルチモーダル調査。ベンチマークは開発レポートに記載）</td>
+<td>エージェント KG 動詞契約：10 個の <code>kg_*</code> 動詞、それぞれ 1 回の UMRS 呼び出し — 副作用のない 9 つの読み取り動詞に加え、proposal をステージし人間が決定するまで何も変更しない <code>kg_propose_facts</code>（ADR-080 ガード、サーバーバイト上限、hidden-history counts）。KGL v1 行形式、短縮ハンドル、<code>graph_version</code> ETag。ターン suffix 内の ≤1,200 文字のコンテキストパックは <code>fit_payload</code> でカウント。<code>knowledge_*</code> と重複 MCP ツールを統合（<code>knowledge_query</code> エイリアスは 1 リリース）。組み込み <code>knowledge</code> スキル。W1 および W4 後のサイトモデルでの成功基準 — ≤ +10% トークンで、files-only を平均スコアとハルシネーションの両方で上回る。トークンは追跡するがゲートにはしない（レポート §7.5、決定保留）（D-28、D-25、D-42、D-57、D-59）。<a href="../../docs/adr/093-retrieval-for-small-local-models.md">ADR-093</a>（2026-10-12 採用済み）は D-1 の融合とクォータ部分を実装し、D-3 を修正：パックはユーザーターン内に置き、passages を先、question を最後にする。そのサイズは 1,200 文字上限の代わりに reader のプロファイルに従う（small：3 passages、1,200 トークン。large：10 passages、8,000 トークン）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/086-circles-project-scoped-context-audience.md">086</a></td>
+<td>採用済み（ウェーブ 2026-10-05 — ADR には依然として「実行中」と記載。wave ledger 2026-10-05 に基づき実装、そのエントリー「2026-10-05 (2) — Circles hour-1 live」に基づきライブ。追加文書 2026-10-07：アイデンティティチップは認証情報状態を示す）</td>
+<td>Circles — プロジェクトスコープのコンテキスト + オーディエンスセル：ADR-050 §3 のプラットフォームグローバル groups（0097 → 0119、<code>(project_id, circle_id)</code> をキー、projects への FK）を置き換える。文法 <code>circle:&lt;project&gt;/&lt;id&gt;</code> — <code>group:</code> は解析できるが誰も許可せず、書き込み時に拒否（フェイルクローズ）。個人 circle（<code>circle_id == owner</code>）は気軽なプロジェクト参加であり、メンバーを獲得しない。ロスターラダーは circle-owner / circle-admin / platform-admin、owner-or-platform-admin は廃止。プロジェクト所属は circle メンバーシップから導出（<code>/umrs/circles/mine</code>）。被付与者種別 <code>circle</code> が <code>group</code> を置き換え（ADR-041）、単一ガード + gateway/TUI/r4 を付け替え（ADR-080）。<strong>2026-10-19 修正：</strong> ロスターラダーは 4 段（project owner を追加）となり、コンソール <code>/circles</code> に書き込み動詞を追加</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/087-harness-model-call-contract.md">087</a></td>
+<td>採用済み（2026-10-05、ハーネス修復計画のウェーブ W1。D-1–D-5 は 2026-10-06 に <code>main</code> へ、修正 D-5b、D-6、D-7 は 2026-10-06/07 に実装。TB 4.0 受領記録は保留）</td>
+<td>ハーネスのモデル呼び出し契約：すべてのエージェントラウンドをストリーミングして組み立て（R4_STREAM_BLOCKING=0 で POST に復帰）、明示的な出力上限（reasoning ファミリーでは 131,072、ウィンドウに clamp）、出力枯渇時は wrap-up ではなく continue（4 回の回復）、空応答にはツールを無効化せず促しを与える。修正 2026-10-06/07：長い熟考はトークンと時間の thinking バジェットで終了（D-5、D-5b）。サイズバジェットを超えたツール呼び出し引数、またはコメントとして書かれた planning は実行前にカット（D-6）。カットされたテキスト応答は continuation ラダーへ送り、無人実行では応答テキストにバジェットを設ける（D-7）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/088-umrs-security-watch.md">088</a></td>
+<td>採用済み（2026-10-08、メンテナー要求：まず監視、次に admission reviewer。未決の選択は委任に基づきエージェントが決定 — 5 つの単一オブジェクトアクションの T1 許可リスト、<code>security</code> ラベル付き issue + 管理者専用 incident 行、strict site なし、Qwen3.8-27B investigator。まだ何も実装せず、次は W0）</td>
+<td>UMRS Security Watch：決定論的強制の隣に置く AI トリアージ — UMRS 所有サービス。どのリクエストもこれを待たず、その出力は制限の追加のみ（notify / contain / hold、緩和しない）。テレメトリー優先（新しい <code>emit_audit</code> ファミリー：auth、ZeroMQ session、egress deny、MCP refusal、step refusal、scanner、export、admin）。rules floor → Nimble トリアージ → 読み取り専用ツールを持つサイト内 investigator。ログ内容は信頼できないものとして扱う（ADR-039）。階層は T0 notify / T1 許可リスト化された可逆 containment（shadow モードで提供）/ T2 human-approved / T3 never。独自の読み取り専用プリンシパル + kill switch。サイト内モデルのみ（ADR-062）。フェーズ 2 の admission reviewer は 5 つの高リスク admission 種別でエスカレートのみ可能（D-61、D-52、D-57）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/089-ops-watch-issue-reporter.md">089</a></td>
+<td>採用済み（2026-10-08、メンテナー要求。委任に基づくエージェント設計。ロールアウト 2026-10-08：watcher と時間ごとのワークフローを実装。D-7 Promtail → journald はライブ、converge 37738404975）</td>
+<td>Ops Watch：converge runner 上で報告のみを行う時間ごとの GitHub ワークフロー — 発火中の Prometheus アラート（ループバックトンネル）+ <code>podman logs</code>（<code>umrs-*</code> コンテナのログ）+ 非ゼロのコンテナ終了 → フィンガープリントごとに 1 つの <code>ops-watch</code> issue（traceback = 1 イベント、signature = 最終例外）。更新し、72 時間静かならクローズ、編集済み。決定論的フロア、ログノイズのみを抑制できるオプションの Nimble トリアージ、オプションの未検証 small-model note。GITHUB_TOKEN のみ。セキュリティシグナルは ADR-088 に委ねる。Promtail → journald 修正（D-7、2026-10-08 ライブ）（D-52、D-57）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/090-standalone-single-host-deployment.md">090</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。デュアルモードプロファイル P1/P2/P3。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a>）— 以前：提案済み（2026-10-08、メンテナー要求 2026-10-07。D-2/D-3/D-6/D-7/D-8 はメンテナーが回答し逐語的に記録 — 受け入れはメンテナーが行う。2026-10-09 に <code>main</code> へマージ。2026-10-09：M0 — スタックが起動し、macOS で <code>r4 chat</code> がエンドツーエンドで動作、e5-base-v2 embedder がイメージに同梱。SL-CONF T0 はプロファイルを固定、D-2 バリデーターは未作成。wave ledger 2026-10-09 (10) とギャップ行 D-62、コミット <code>5f990aea</code> に基づき SL-CONF T2 は 2026-10-09 に dev で green — hardened と CI での T2 は未解決）</td>
+<td>スタンドアロンデプロイ：第 2 の製品ラインではなく SITE として、1 人の科学者のための単一ホスト上のプラットフォーム全体 — <code>scheduler.kind: compose</code> は既に正当な実行権限であり、<code>r4</code> の組み込みデフォルトも既にループバックであるため、第 4 の DeployMode も第 2 のスケジューラーも不要。設定のみが異なる 2 つのプロファイル（hardened がデフォルト、dev はオプトインで自己明示、製品コードに <code>if dev:</code> なし）。モデルバックエンドは 3 つの採用形態（小モデルを使うローカル ollama / 既存 ADR-062 ゲート下の hosted API / リモートエンドポイント）を持つ単一のシームで、EndpointRegistry 行として登録 — プロビジョニングには資金を割り当てず、<code>gpu_count &gt;= 1</code> の下限は緩和しない。チャットバックエンドと embedder は別々のつまみ（デフォルトはローカル CPU embedder）。MCP はリモートと同一の Hatch/Hatchling のままで、リポジトリ内レジストリへ向け直し、SSRF 許可リストと advertise-host の修正を同時に実装。エッジは維持（CONSTITUTION §1.5、OPERATION_GATEWAY_ONLY）。Linux + macOS（podman machine 内でステップレーンの動作を測定）+ WSL2、ネイティブ Windows は名前を示して拒否。<code>deploy/standalone/compose.yaml</code> が単一ホストグラフとなり、追加的に作成（mock レグは <code>ci</code> プロファイルとして保持）。<code>docker-compose.e2e.yaml</code>（<code>a2l/Dockerfile</code> が 2026-09-11 に削除されてから起動不能）は、新しいファイルが起動した後にのみ廃止。オフラインはローカルより後のマイルストーン — with-internet → proxy → air-gapped（D-62、D-63、D-64）。<a href="../../docs/adr/093-retrieval-for-small-local-models.md">ADR-093</a>（2026-10-12 採用済み）は D-4 の同じモデルの再インデックス経路を修復</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/091-local-podman-step-lane.md">091</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a> DEC-091、DEC-064-WD、DEC-064-VENUE。まだ何も実装せず、スライス S-D64-1…4）</td>
+<td>アップロードステップコード用のローカル podman ステップレーン：remote-slurm ステップ契約上の新しいステージ型 podman executor（<code>step_staging</code>：ファイルのみ、認証情報なし、<code>--network=none</code>、<code>--cap-drop=ALL</code>、読み取り専用 root、pids/memory 制限、イメージ許可リスト、JSON 応答 ≤ 4 MiB）。サイトのオプトイン <code>step_executor.uploaded_code_lane: podman</code>（スタンドアロン hardened はオプトイン、hosted fronts はしない）。既存の <code>PodmanExecutor</code> はアップロードコードには許可しない。workdir つまみ <code>step_executor.workdir_root</code> / <code>UMRS_STEP_WORKDIR</code>。単一ホストでは <code>local</code> と <code>frontend</code> が <code>frontend_podman</code> に統合（ADR-075 追加文書）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/092-team-plans-declarative-orchestration.md">092</a></td>
+<td>採用済み（2026-10-11、メンテナーは MD-1..MD-9 を受け入れ。スライス 1–9（8b を含む）は構築され 2026-10-12 に <code>feat/adr-093-retrieval</code> へマージ。最初の提案済みは 2026-10-09、メンテナー要求：Claude Code の「ultracode」に近いチーム。ADR-072 D-1 と ADR-075 D-3 を修正するため受け入れはメンテナーが行う。2026-10-10：スライス 1 を <code>feat/adr-092-team-plans</code> に実装 — MD-1）</td>
+<td>チームプラン：チームはリードが作成する、タスクスコープのエージェントステップからなる宣言的プラン（fan-out、バリアのない項目ごとのパイプライン、閉じた reducer、adversarial verify などのコンパイル時品質パターン）で、ステップごとの出力スキーマを持ち、単一のチームシームの背後にあるツリー内 CORE <code>plan</code> エンジンで実行される。すべてのエージェントステップは、管理されたブローカーを通る 1 回のロールターン：エージェントごとに fork した permission manager、固定 deny セット、エージェントごとの taint、モデルごとの ADR-062 ゲート。トークン、エージェント、wall clock、ツール呼び出しに厳格な上限。再開用のコンテンツアドレス型ジャーナル（ローカルキャッシュ、後に UMRS 内の永続ホーム）。エージェントが作成したコードは実行しない（D-29）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/093-retrieval-for-small-local-models.md">093</a></td>
+<td>採用済み（MD-1 に基づき S9 後の 2026-10-12：レイテンシ p95 0.264 秒、reader +8.7 ポイント、nDCG@10 +0.074（B0 比）、実行は再現。router はオプトインのまま — MD-2 ゲート失敗。S6 と S8 は合格。最初の提案済みは 2026-10-10。2026-10-11：メンテナーは MD-1..MD-17 を受け入れ。メンテナー要求：推論用の最新 RAG、「あなたの判断ですべて実装せよ」。ADR-083 D-5 をテキスト向けに実装、ADR-085 D-1 の融合部分を実装、ADR-085 D-3 と ADR-081 D-1 を修正、ADR-090 D-4 の同じモデルの再インデックスを修復。すべてのスライスを <code>feat/adr-093-retrieval</code> に実装、未マージ — 受け入れは MD-1。small プロファイルを SciFact で測定：S2 merge と S4 reranker はゲートに失敗しオフのまま、large-profile reader arms は依然保留）</td>
+<td>読み取りモデルの規模に合わせた推論用検索：UMRS 内の単一の GET retrieve 動詞。RRF で融合する dense + IDF 重み付き lexical レーン、オプションのオフライン cross-encoder、決定論的な relevance cut、キャリブレーション済み sufficiency（reader モデルではなく scorer が棄権）。passages を先、question を最後にする単一の stdlib コンテキストパックレンダラー。単一の実効サイズ規則（<code>r4_contracts.models</code>）が small / medium / large プロファイル（passages、pack cap、LLM multi-query は large のみオン）を選択し、R4 がモデル規模を検出。ゲート付きグラフブリッジレーンは、抽出モデルが大きいサイトに提供。R4 は薄いコンシューマーに決定論的な pre-retrieval router と引用チェックを加えたもの。スタンドアロンスタック上の SciFact で測定。small-profile デフォルトは paired gate の場合にのみ切り替え、ゲートに失敗したつまみはオフのまま</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/094-constitution-amendment-numbered-principles.md">094</a></td>
+<td>提案済み（2026-10-18、プラットフォームハードニング計画 H-11.3。2026-10-17 のメンテナー指示の下でエージェントが起草 — 受け入れはメンテナーが行う（M-H5、cleanup plan M-4/A-14）。それまで CONSTITUTION.md は変更しない。メンテナーの質問 MQ-1..MQ-7 は未解決）</td>
+<td>憲法修正：CONSTITUTION.md は番号付き Principles（P-n）、Invariants（INV-nn）、Forbidden patterns（F-n）、Change control（CC-n）のみを保持し、それぞれ強制するバリデーターまたはテストを明示するか「unenforced」と記載。従来の INV-01…INV-13 の意味は保持し、新しい不変条件は INV-15 から、CC- は C-（cleanup waves）ではない。手順（ゲートコマンド、wave contract、truth surfaces、doc list）は CONTRIBUTING.md、AGENTS.md、docs/README.md へ移動。規則ごとに 1 つの置き場所。STEADY_STATE_ENGINEERING_POLICY.md は docs/history へ退役（3 つの規則を引き継ぐ）。古い D-01/D-02 の文言は ADR-059 に、D-29 は ADR-072 に基づき修正。移動と削除は 2 つの PR。完全な提案文、旧 § → 新 ID マップ、ポリシー処分を付録 A–C に記載</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/095-harness-refinement-lane.md">095</a></td>
+<td>提案済み（2026-10-21、Harness² 評価 + 2026-10-20 の <code>/tmp/opencode/h2-spike/</code> での実現可能性スパイク、すべての証拠はリポジトリ外。effect-size study 実行中。受け入れはメンテナーが行う）</td>
+<td>ハーネス改良レーン：r4 の編集可能サーフェスに対するオフラインの propose–probe–compose（guardrails→<code>R4.md</code> ブリーフィング、system additions→<code>system_prompt_override</code>、skills→<code>.r4/skills/</code> 事前アクティベーション、scripts→workspace。このシームには subagent/plugin サーフェスなし）。同じモデルの 54 問スイートで、このレーンの blind glm-5.3 judge を用い、D-44 精密性規則の下で測定（セルごとに 2 回実行、paired stats）。本番へ到達する候補は、ADR-084 の merge-on-green レビュープレーン内のスキル提案としてのみ。Harness² 自体は決して vendored にしない（所有権：第 2 の store/scheduler/credential path なし）。D-27 の未解決レグは手法を明示した。スパイクで見つかった 2 つの欠陥は <code>wave/h2-followups</code> 内のピン付きで修正</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/096-python-311-floor-workspace-umrs-locks.md">096</a></td>
+<td>採用済み（2026-10-21、メンテナー決定。PR #509）</td>
+<td>ワークスペースと umrs lock の Python 3.11 下限：ルートの <code>requires-python &gt;=3.11</code> と <code>.python-version</code> 3.11 により、<code>uv.lock</code> は pillow 13.0.0 のみを保持（CRITICAL CVE-2026-112403、修正は 13.0.0 のみで 3.11 が必要）。<code>umrs/src</code> は r4 クライアントの pip インストール用に <code>&gt;=3.10</code> を維持し、その uv lock のみを <code>[tool.uv] environments</code> で制限。<code>requirements.txt</code> はマーカースコープの <code>pillow&gt;=13.0.0</code> を追加。従来の umrs Dockerfile は 3.11 へ。開発チェックアウトには 3.11 が必要、r4 クライアントは 3.10 を依然サポート</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/097-live-project-membership.md">097</a></td>
+<td>採用済み（2026-10-22、メンテナー。実装 #537、circle-share チェック #538。修正 D-7 ZMQ レール 2026-10-22。修正 D-8 無効アカウント 2026-10-23）</td>
+<td>ライブプロジェクトメンバーシップ：トークンは誰であるかを証明し、サーバーがどのプロジェクトかを決定。ベニューのライブユーザーレコード（<code>users.projects</code>、<code>umrs admin user add-to-project</code> が編集するもの）に所有プロジェクトを加えたものがメンバーシップ。<code>GET /umrs/projects</code> は <code>memberships</code> を追加。ゲートウェイサイドカーはリクエストごとにクライアントの <code>X-Project-ID</code> をそれに照らして解決し（30 秒キャッシュ）、結果に署名するため UMRS ルートは変更なし。モード <code>token</code> → <code>live</code> → <code>enforce</code>（<code>GATEWAY_PROJECT_MEMBERSHIP</code>）。r4 login は memberships を採用。ZMQ/CURVE レール：修正 D-7（2026-10-22、<code>wave/rs0-zmq-project</code>）は同じ規則を <code>CommandRegistry.dispatch</code> に適用し（<code>UMRS_ZMQ_PROJECT_MEMBERSHIP</code>、デフォルト <code>live</code>）、クライアント提供の <code>_identity_verified</code> を破棄。修正 D-8（2026-10-23、<code>wave/hard-disabled-token</code>）：<code>GET /umrs/projects</code> は <code>disabled</code> を追加し、サイドカーは無効アカウント（管理者を含む）を 403 <code>account_disabled</code> で拒否し、この拒否は <code>live</code>/<code>enforce</code> で行われる（<code>token</code> モードはルックアップしない）。UMRS の管理者チェックも無効アカウントの管理者認証情報を拒否</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/098-session-and-mcp-hosts.md">098</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a> SH-D3…SH-D6。まだ何も実装せず、スライス SH-M1、SH-H0…H3、SH-M2/M3）</td>
+<td>セッションと MCP ホスト：UMRS はコントロールプレーンのまま、サンドボックスはホスト上で実行。単一のコア <code>umrs.hosts.HostRuntime</code> を 2 つのモードで使用：<code>inline</code>（デフォルト、単一ノードとスタンドアロンでは永続）とアウトバウンド専用エージェント <code>umrs-hostd</code>（ロール <code>session</code>、<code>mcp</code>）。Postgres ホストレジストリ（inline front は自身を登録）、ワンタイムトークンと ed25519 キーによる管理者登録、短期署名ホストトークン（mTLS はオプション、プラットフォーム CA なし）。ホスト + セッションに紐付くリース。ホストごとに報告する分離階層（crun/runsc、nft/squid-only。sudo helper はオプション）。サイト設定によるイメージ。型付き拒否を伴う配置（<code>venue.host_unavailable</code>、<code>venue.no_host</code>）。実際の <code>MCP_SERVER</code> executor、trusted-host-only サーバーへは <code>/gw/mcp</code> 経由でのみ到達。ADR-046 修正 2 の「API drives podman」を置き換え（現在は inline モード）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/099-session-policy-and-quotas.md">099</a></td>
+<td>採用済み（2026-10-23、メンテナー決定 M-4/M-5/M-6。<code>wave/rs1-integration</code> に実装、wave ledger (58)）</td>
+<td>セッションポリシー、クォータ、ローカル／リモートの同等性：ローカルまたはリモートセッションを開くたびにユーザーが Web アクセス（off / allowlist + domains / public）を選択し、暗黙に選択するものはなく、上限は選択肢を狭めることがある。管理者によるサイト／プロジェクト／ユーザーごとの <code>session_policy_rules</code>（0125）の制限規則は project owner が狭め、サイトデフォルトは明示的な管理者規則で置き換え、最も厳格な明示的規則が優先。拡大は <code>sessionpolicy.widening_refused</code> として拒否。解決済みポリシーはセッション行とジョブ仕様に保存し、<code>admin session show</code> で表示。推論プロキシは既存の <code>llm_usage_log</code> に使用状況を記録し（0126 は venue/session/origin を追加）、オプションの tokens/day と rpm 制限を型付き 429 として強制（デフォルトは無制限）。ユーザーごとに同時リモートセッション 12 個（ローカルセッションはカウントしない。<code>frontend_session</code> は ADR-051 プロセスバジェットから外れる）。wall clock と idle は現状のまま、ポリシーで設定可能。リモート <code>ask_user</code> は任意のクライアントから回答できる永続的な質問となり（0127）、ローカルエージェント設定はワーカーへミラーされる（0128）ため、チャットの自動応答は <code>ask_user_mode=auto</code> の下でのみ行われ、ADR-104 修正 3 は autopilot を自動継続させる。4 レーン実装契約。修正 5（2026-10-25、ウェーブ (79)）：ナレッジ URL と git 取り込みはプロジェクト内のリクエスト元の Web ポリシーに従う（none は拒否、allowlist はフロントリストを <code>web.domains</code> に絞る）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/100-dependency-locks-cooldown-refresh.md">100</a></td>
+<td>採用済み（2026-10-26、メンテナー要求「pin 留めしたバージョンを妥当な頻度で更新する必要がある」。ウェーブ (84)、<code>wave/server-image-lock</code>。未デプロイ）</td>
+<td>イメージの依存関係ロック、リリースのクールダウン、月次更新：ワークスペース <code>uv.lock</code> がバージョンの単一ソース。umrs-front converge が pip リストからビルドするすべてのイメージは、コミット済みロックを <code>pip install --no-deps</code> と <code>pip check</code> でインストール（サーバーイメージロックは umrs 内、<code>TORCH_INDEX_URL</code> 用 CPU バリアント、spaCy モデルは URL と sha256 で固定、<code>preshed!=3.0.14</code>）。サーバーイメージはビルド時と CI でスモークテスト（<code>server-image-smoke.yaml</code>）。<code>deps-refresh.yaml</code> は pyproject.toml に保持された 7 日間の <code>exclude-newer</code> クールダウンを用いて月次で再ロックし（例外は最近のロックバージョンを維持）、PR を提案。セキュリティ fast path（<code>refresh.sh &lt;pkg&gt;</code>）は指定パッケージのみを豁免。umrs/src/uv.lock はワークスペースロックから導出。umrs push にはオプションの <code>UMRS_LOCK_PUSH_TOKEN</code> が必要（なければパッチアーティファクト）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/101-local-tool-sandbox.md">101</a></td>
+<td>採用済み（2026-10-30、メンテナー、PR #645。最初の提案済みは 2026-10-30、メンテナー要求「リモートセッションと同様に、r4 のローカルエージェントセッションにサンドボックスセッションを今すぐ実装できるか」。D-1 デフォルトオフで TUI 通知、D-3 最初のウェーブは macOS、D-4 MCP を含めるという決定はメンテナーによる。<code>wave/local-tool-sandbox</code>）</td>
+<td>ローカルツールサンドボックス：ローカルセッションのエージェントが起動するすべてのプロセス（shell、Python、code/test tools、language servers、remote-proxy launcher 経由のローカル stdio MCP servers、fs-only の hatch runtimes）を囲むオプトインの OS ラッパー（Linux は bubblewrap、macOS は Seatbelt）。デフォルトオフで、セッションを開くたびに <code>/sandbox on</code> と通知。認証情報ディレクトリ以外はすべて読み取り、workspace とセッションごとの一時ディレクトリのみ書き込み、<code>R4_GATEWAY_TOKEN</code> を除き環境変数の認証情報を除去。ネットワークは隔離し、R4 のループバックプロキシだけを出口として、セッションのライブ Web アクセスから <code>host_allowed</code> でリクエストごとに判断し、インフラストラクチャ範囲を拒否。フェイルクローズの自己テスト。共有 MCP デーモンは最も厳格な設定が優先。mini-RiVault や第 6 の ADR-061 プロファイルではない。ラダーは変更なし</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/102-local-searxng-for-web-search.md">102</a></td>
+<td>採用済み（2026-10-30、メンテナー要求「必要なら R4 にローカル SearXNG サーバーのデプロイも含められるか」。ウェーブ (112)、<code>wave/web-tools-public-mode</code>。未マージ）</td>
+<td><code>web_search</code> 用のローカル SearXNG：<code>r4 search-server up|down|status</code> は 127.0.0.1 上でピン留めした SearXNG コンテナを 1 つ実行（podman、なければ docker。capabilities 削除、設定は読み取り専用、settings はユーザーごとのシークレットで 0600、JSON オン、limiter オフ）。<code>web_search</code> は <code>R4_WEB_SEARCH_URL</code> を使用し、なければ応答する間は記録済みローカルインスタンスを使用。バックエンドなしで Public を選択すると、コンソールに表示する <code>notice</code> を返す。R4 が自動起動することはない。<code>mcp-searxng</code> は採用しない（いずれにせよインスタンスが必要で、ADR-099 Web アクセスガードを迂回するため）。修正 1（2026-11-01）：ガイド付き起動。バックエンドなしで <code>/web</code> Public とするとローカルサーバー起動を尋ねる（ローカルセッション、podman または docker インストール済み）。コンソールで <code>/search-server [status|up|down]</code>、<code>search_server.*</code> ブリッジ動詞。進行状況は <code>search_server_event</code> 行とする</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/103-vscode-console-parity.md">103</a></td>
+<td>採用済み（2026-10-31、メンテナー要求「r4 の vscode を tui とまったく同じ機能に進めてほしい」。サブ決定は委任に基づきエージェントが起草、M-V1…M-V4 としてレビュー可能。VP-0 と VP-1 は <code>wave/vscode-parity</code>、wave ledger (117)）</td>
+<td>VS Code 拡張はコンソール契約の第 2 のホスト：拡張のみを対象に ADR-065 decision 3 を修正。コンソールの companion JSONL ブリッジ（同じプロセス、argv、型付き結果）を使用し、<code>r4 acp</code> レールは凍結して VP-3/VP-8 で拡張から切り離す。純粋なコンソールモジュールは書き直さずインポート（最初は <code>bridge/wire.ts</code>、<code>lib/terminal-safe.ts</code>、<code>bridge/rpc.ts</code>）、テストでフレームワークなしを維持。parity は、すべてのコンソール機能と VS Code ステータス（<code>done</code>/<code>partial</code>/<code>native</code>/<code>n/a</code>/<code>missing</code>）のマトリクスで、<code>missing</code> の上限は下がるのみ。模倣よりも VS Code ネイティブのアフォーダンス（terminal、diff editor、SCM、editor tabs、clipboard、keybindings、theme）を優先。単一のエージェントループ（<code>@r4</code> participant はブリッジセッションへ転送）。editor tools は将来のブリッジ動詞の背後にある拡張固有の追加機能（D-25、D-30）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/104-one-mode-one-permission-decision.md">104</a></td>
+<td>採用済み（2026-10-31、メンテナー：「はい、ADR-104 を承認する。660 をマージ」。PR #660。修正 1 は 2026-11-03。最初の提案済みは 2026-10-31、メンテナー要求「ツール呼び出し許可とモード（chat/plan/auto）、approv などに関する r4 の実装は、現在冗長で分かりにくく、バグのある誤実装になっている」。<code>wave/permission-modes</code>。103 は PR #659 が保持）</td>
+<td>単一のエージェントモード、単一の権限決定、コンパニオンが回答する承認：セッションは単一のモード `chat</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/105-umrs-agent-capability-layer.md">105</a></td>
+<td>採用済み（2026-11-02、メンテナー：「受け入れる。進めてほしい」。PR #665。最初の提案済みは 2026-11-01、メンテナー要求「R4 エージェントと UMRS の接続をより密にしたい … 組み込みスキルが最良の方法か？ … ツール呼び出しのような？」、続いて「よさそうだ。進めてほしい」。サブ決定は委任に基づきエージェントが起草。<code>wave/umrs-agent-capability-layer</code>）</td>
+<td>エージェント用の単一 UMRS ケーパビリティレイヤー：スキルは薄いレシピのままで lint 対象（S0 実装：<code>r4/tests/test_skill_lint.py</code> + 31 件の drift 修正）。UMRS OpenAPI から生成した単一のエージェントツールマニフェストがネイティブツールと MCP サーバーの両方を駆動。型付き <code>workflow_run</code> パラメーターを <code>parameter_schema</code> に照らして検証（サーバーは完全な JSON Schema）。すべてのコンピュート投入で plan → commit、UMRS が所有（サーバー HMAC ダイジェストを持つステートレスプラン。何も保存せず、クライアントストアなし。<code>job_commit</code> について ADR-104 第 10 段を修正）。ジョブ終端イベントは <code>platform_notifications</code> + ラウンド境界の drain を通じてターンへ push（ポーリングなし、自動ターンなし）。code mode は ADR-101 サンドボックス内の安全な読み取りのみで、認証情報を注入するプロキシの背後（ADR-101 D-6 を修正）。UMRS が描画する状況ブリーフはデータとして扱う。受領記録は読み取り時結合。コンピュートプランは ADR-092 IR を再利用（D-66）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/106-service-model-tier.md">106</a></td>
+<td>採用済み（2026-11-01、メンテナー：「DeepSeek-V4.1-Flash-1017 を使おう。他はそのままでよい。推奨どおり進めてほしい」。サブ決定はサービスモデルフリート計画でエージェントが起草。<code>wave/service-model-fleet-plan</code>）</td>
+<td>サービスモデル階層：クライアントがモデル ID の代わりに呼び出す固定ロールエイリアス（<code>svc-chat</code>、<code>svc-fast</code>、<code>svc-decision</code>、<code>svc-vision</code>、<code>svc-ocr</code>、<code>svc-embed</code>、<code>svc-rerank</code>）。初期バインディング（svc-chat = TensorFold 経由 bdrt 上の DeepSeek-V4.1-Flash-1017、go-live チェックに合格するまでは GLM-5.3-Flash）。ADR-076 walltime リレーをレプリカコントローラーへ一般化（<code>service:</code> ブロック：replicas、min_available、max_surge、placements、stagger、readiness、drain）。walltime、planned、upgrade（canary + stop）、failure 向けの surge / no-surge ロール。<code>DRAINING</code> ステータス + <code>/umrs/llm</code> で最初のバイト前に 1 回リトライ。所有フロントへのクロスフロント転送（ピアレジストリ読み取りなし）。readiness = ロールプローブ合格。エンジンアダプター（最初は TensorFold）。<code>connect-info.default_models</code> がデッドの <code>rivault-gpt-oss-static</code> デフォルトを置き換え（D-67）— <a href="../../docs/adr/106-amendment-2026-11-07-public-service-badge.md">修正 2026-11-07（提案済み）：サイトごとの公開サービスモデルバッジ</a>：匿名 <code>GET /umrs/status/service-badge</code>（ファミリー <code>status</code>）は、ゲートウェイの <code>/status/models.json</code> の背後に置く（独自の rate-limit ゾーン、30 秒マイクロキャッシュ、クライアントの header/body/query は転送しない、エラー時は固定の red/grey 応答）。counts のみから正確な shields JSON を生成。フラッドが converge プローブを失敗させないよう <code>health_backend</code> を edge と direct バケットに分割。匿名の非 <code>/gw</code> アップストリームルートをテストで固定。2026-11-10 D-7：README は #796 のアドレスを含まない <code>status/&lt;site&gt;-models.json</code> 公開のみを消費し、ゲートウェイ URL は決して消費しない — <a href="../../docs/adr/106-amendment-2026-11-24-knowledge-pipeline-roles.md">修正 2026-11-24（採用済み）：サービスロール上のナレッジパイプラインステージ</a>：ステージはサイトファイルの <code>service_roles</code> マップと <code>resolve_registry_endpoint</code> を通じて解決されるロールを宣言。欠落ロールは名前付きの <code>skipped: role_unavailable</code> ステージ。svc-embed は ADR-083 スペースの候補で、再開可能なプロジェクトごとの再埋め込みジョブが埋め、評価に勝った後にのみデフォルトとする（decisions-2026-11-24 DEC-108W5-106AM）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/107-code-ops-repository-split.md">107</a></td>
+<td>採用済み（2026-11-01。O-1 完了：<code>mnagaso/ai4s-ops</code> <code>dc551a86</code>。2026-11-06 に <code>mnagaso/r4-ops</code> へ改名）。最初の提案済み（2026-11-01、メンテナー要求「コード実装の GitHub リポジトリと運用情報専用リポジトリを分離する … 実運用モードへ進むうえで重要」。決定 O-1…O-6 は未解決）</td>
+<td>コードと運用を別リポジトリに：単一のプライベート運用リポジトリがすべてのサイトインスタンス（サイトプロファイル、ロスター、compose レイアウト、Ansible inventory/group_vars）、デプロイワークフロー、ホスト固有 runbook、運用状態を保持。デプロイするコードコミットをピン留めし（<code>versions.yaml</code>）、コードのバリデーターで設定を検証。コードはパスで設定を読み取る。どちらのリポジトリにもシークレットを置かない。コードテストはフィクスチャを使用</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/108-level-hierarchy-worktrees-umrs-scopes.md">108</a></td>
+<td>採用済み（2026-11-03、PR #707 のメンテナー：「よい。進めてほしい」）。最初の提案済み（2026-11-03、メンテナー指示：セッション、teamup、loops 内の Claude Code 形式 worktree。階層は session → worktree → loop/teamup。選択肢は「推奨どおり進める」）</td>
+<td>作業レベル：すべてのレベルで単一の worktree メカニズム（親 HEAD + snapshot ref に基づく子、keep/remove、<code>r4 worktree clean</code>）。すべてのレベルが署名済み UMRS スコープトークンを保持。そのナレッジ書き込みは <code>scope_path</code> タグ付きで提案として記録され、読み取りには established ∪ 祖先の proposals が見える。単一のマージでファイルとナレッジを上へ移し、最上位で人間が establish。すべての書き込みに来歴（path、branch、commit）。無人レベルは開始時の許可の下でのみ書き込み。推論はセッションモデル、ナレッジ作業はサービスロールで実行</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/109-vision-service-and-routed-endpoints-for-steps.md">109</a></td>
+<td>採用済み（2026-11-04、メンテナー：「はい、推奨どおり進めてほしい」。SAM3.1 を <code>svc-vision2</code> とし、<code>svc-vision</code> と同じ Slurm ジョブ上に配置し、<code>ai-pro6000</code> を含める。詳細は委任に基づきエージェントが決定）</td>
+<td>ステップ用の vision サービスとルーティング済みエンドポイント：SAM3.1 はサービスモデル <code>svc-vision2</code> で、<code>svc-vision</code> ジョブ内で共同提供（1 ジョブ、2 エンドポイント行、1 ライフサイクル）。<code>ai-pro6000</code>（aarch64、ノードごとに 2× RTX PRO 6000 96 GB、exclusive、<code>--gres</code>）が rccs serving とステップレーンに第 2 候補として参加。トリガーはステップが必要とするエンドポイントを起動（<code>svc-*</code> はリレー、それ以外はユーザー階層。<code>r4 endpoint down</code> または walltime で終了）。アップロードステップは、認証情報を保持するステップごとの Unix ソケットフォワーダーを通じて、自分のルーティング済みエンドポイントにのみ到達（ADR-074 D-5 フェーズ 2。<code>--network=none</code> は維持）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/110-self-service-step-images.md">110</a></td>
+<td>採用済み（2026-11-04、メンテナー：「はい、推奨どおり進めてほしい」。HMAE などのユーザーモデルはセルフサービスイメージで実行。詳細は委任に基づきエージェントが決定）</td>
+<td>セルフサービスステップイメージ：verified ユーザーはプラットフォームステップイメージ上に構築した arm64 イメージを push（<code>r4 image push</code>）。サーバーはロードせずに検査し（diff id によるベースレイヤー、setuid/devices/escapes なし、シークレットスキャン）、ダイジェストをピン留めして所有者ごとにステージ。<code>user:&lt;name&gt;:&lt;tag&gt;</code> は ADR-080 共有による owner-scoped で解決。seccomp、entrypoint、env は信頼されたコードから得て、イメージからは得ない。ステップレーンが専用ステップアカウントまたはユーザーごとのアイデンティティで実行される場合にのみサイトで有効化（D-8、ADR-074 D-7 の残留リスクをクローズ）。ユーザーイメージについて D-7 の管理者選定許可リストを置き換える</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/111-local-saved-memory.md">111</a></td>
+<td>採用済み（2026-11-07、メンテナー：「その計画で実装を進めてほしい」。プロジェクトスコープキーは委任に基づきエージェントが決定）</td>
+<td>ローカル保存メモリ：ユーザースコープとプロジェクトごとのスコープで、事実ごとに 1 つのプライベートファイル（<code>~/.config/r4/memory</code>、ゲートウェイホスト + プロジェクト ID、なければリポジトリをキーとする）、ターンごとの上限付きインデックス、本文は <code>memory_read</code> 経由。指示（<code>R4.md</code>/<code>AGENTS.md</code>）、lessons、セッションの事実、UMRS ナレッジは別々の所有者のまま。エージェント書き込みはリードセッションからのみで、sha チェック、シークレット拒否、セッションに信頼できないコンテンツが入った後は chat/plan で 1 回確認（ADR-104 修正 3 は autopilot でそのローカルプロンプトに自動応答し監査注記を記録。バックエンド制限は変更なし）。<code>/memory</code> と <code>r4 memory</code> は一覧、追加、忘却、昇格（<code>R4.md</code> またはナレッジ提案へ、それぞれレビュー）、セッションごとのオフ切り替えを行う。セッション行はメモリを保持しない（削除した事実が再開時に復活したため）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">112</a></td>
+<td>採用済み（2026-11-08、推奨 G-1…G-8 についてメンテナー：「よさそうだ。これを実現する詳細な計画を立ててから進めてほしい」）</td>
+<td>ゲート付き委任を通じたユーザー登録 HPC アカウント：各サイトは <code>scheduler.hpc_access</code> を宣言し、どのレーンも別のアイデンティティへフォールバックしない（型付き <code>hpcaccess.*</code> 拒否）。プラットフォームレーンはプラットフォームログインのまま、ユーザー作業レーンは個人と検証済みプロジェクトごとに解決（personal-login サイトでは暫定 <code>allowed_projects</code>）。UMRS は個人ごとのトランスポートキーのみを保持し、<code>restrict,command=&lt;gate&gt;</code> により固定してユーザー自身の <code>authorized_keys</code> 内に置く。ゲートは、マニフェスト、イメージ、入力をユーザーが署名したコンテナ化作業のみを実行（SSHSIG intent または bounded grant、厳格な正準 JSON、ゲートが FIDO presence を検査）。ゲートはスクリプトと JSON ペイロードを構成（pickle なし）。登録と allocation はサイトで検証。使用台帳はユーザー自身の allocation に記録。ADR-069 の Slurm の半分を置き換える</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/113-workflow-versions.md">113</a></td>
+<td>採用済み（2026-11-08、メンテナー：「バージョン管理は各ワークフロー定義のパラメーターとする。UMRS は登録されたすべてのバージョンを保存し、ユーザーは指定時または実行時にバージョンを選択できるようにする」。詳細は委任に基づきエージェントが決定）</td>
+<td>ワークフローバージョン：<code>workflow.json</code> の <code>version</code> は必須の SemVer。すべての (owner, name, version) は独自ディレクトリに <code>source_sha256</code> 付きで不変に保持。すべてのサーフェスがオプションのバージョン（<code>name@X</code>、<code>--version</code>）を受け取り、デフォルト = 勝利した解決ラダー段での最高 SemVer。runs、run definitions、plans はバージョン + ダイジェストを固定。アクセスは名前ごと（新バージョンは継承）。1 バージョンまたはすべてを削除。ingest trigger は名前ごとに 1 回発火。マイグレーションは共有ディレクトリを移動し、名前とバージョンを持つワークフローを採用</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/114-local-session-messaging.md">114</a></td>
+<td>採用済み（2026-11-08、Claude Code 形式のセッション間通信を求められた後、メンテナー：「はい、これを実装してほしい」。詳細は委任に基づきエージェントが決定）</td>
+<td>1 人のユーザーの R4 セッション間メッセージ：設定ホーム下のプライベートローカルバス（ハートビート付き presence エントリー、メッセージごとに 1 ファイル）。リードセッションツール <code>session_list</code> / <code>session_send</code> / <code>session_inbox</code>。別セッションのテキストは <code>session_message</code> で汚染されたツール出力としてのみ入り、リマインダーは件数と名前のみを保持。セッションが信頼できないコンテンツを見た後は、<code>session_send</code> が chat/plan で 1 回確認（返信は exempt。ADR-104 修正 3 は autopilot でそのローカルプロンプトに監査注記付きで自動応答）。コンソールは通知を表示し、R4 自身の言葉でアイドル状態のアクティブタブを起こす。`r4 session live</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/115-project-media-browser.md">115</a></td>
+<td>採用済み（2026-11-13、O-1…O-11 についてメンテナー：「あなたの決定で進めてほしい」、すべてデフォルトどおり決定。プロジェクト S3 バケットからレビュー動画をストリーミングし、Nextcloud とローカルディレクトリの入力ツリーとレビュー用出力ツリーを持たせるというメンテナー要求により 2026-11-12 に提案。S1 ranged streaming + 単一 bucket→store リゾルバーは 2026-11-13 にリポジトリ側、未デプロイ）</td>
+<td>プロジェクトメディアブラウザー：ranged `GET</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/116-knowledge-ingest-v2.md">116</a></td>
+<td>採用済み（2026-11-12、メンテナー：「はい。提案した経路で進めてほしい」。詳細は委任に基づきエージェントが決定）</td>
+<td>ナレッジ取り込み v2：文書全体のウィンドウ化抽出（9 000 文字カットなし、イベントループ外、<code>extract_mode</code> full/lite/off）。事前ステージ済みモデルによるオプションの Docling 解析と GLiNER 事前タグ付け（<code>umrs.knowledge.ingest_models stage</code>）、サンドボックス化・オフライン。LinkML オントロジーは <code>/umrs/knowledge/ontologies</code> を通じて登録し、グラフごとにバインド（<code>r4 knowledge ontology</code>、<code>graph-bind</code>）。組み込み <code>r4-science@1</code>、warn モード（<code>unclassified</code> / <code>related_to</code> は生テキストを保持）。セマンティックノードにエイリアスと証拠引用。文書間の提案 <code>same_as</code> エッジ（ラベルとラベルベクトルの一致）、レビューを通じて established。新しい抽出器が再読み取りできるよう IR をバージョン管理</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/117-umrs-one-branch-protocol-extension-own-cicd.md">117</a></td>
+<td>採用済み（2026-11-13、計画リビジョン 2 についてメンテナー：「よい。進めてほしい」。詳細は委任に基づきエージェントが決定。UMRS 共同メンテナーも同日に受け入れ）</td>
+<td>単一の UMRS ブランチ：UMRS がワイヤ契約を所有（<code>umrs-protocol</code>、<code>r4-contracts</code> は再エクスポート）。コア <code>umrs</code> は r4 を決してインポートしない。r4 サポートは <code>umrs-r4</code> エントリーポイント拡張。umrs CI/CD は UMRS-org/umrs 内で、シークレットなしのホスト型ランナー上に置く。ADR-005、ADR-010、ADR-052 を修正</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/118-project-knowledge-space.md">118</a></td>
+<td>採用済み（2026-11-24、メンテナー委任。<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a> KN-8。knowledge-sharing plan K-2。まだ何も実装せず、最初は KN-S4）</td>
+<td>プロジェクトナレッジスペース：contributions テーブルは、誰がどのグラフに何を追加したかの記録。restricted project graphs（K-3）。catalog lists は member graphs へ読み取りをカスケード（K-4）。削除規則、contribution と artifact の違い（K-6）。デフォルト検索は、recall ベンチマークまで hidden graphs を除いたプロジェクトのまま（K-7）。retention、拒否提案の 90 日パージ、管理者専用の監査付き redaction（K-8）。hosted sessions でサーバー導出 actor（K-12）。プロジェクト外共有は <code>data_class</code> ゲートの背後で所有者／管理者のみ（K-14、セキュリティ修正）。脱退メンバーの個人グラフは凍結し、contributions は帰属を保持（K-15）。エクスポートでは貢献者を仮名化（K-16）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/119-console-view-contract-and-web-host.md">119</a></td>
+<td>採用済み（2026-11-24、メンテナー委任：「TUI には全体的なレベル変更が必要だと思う」、「ゼロから作り直す必要があるのでは」。サブ決定 UI-D1…UI-D10 はエージェントが<a href="../../docs/development/ui-overhaul-plan-2026-11-24.md">コンソール刷新計画</a>に記述。まだ何も実装せず、最初は UX-C1）</td>
+<td>単一のコンソールビュー契約、書き直されたターミナルシェル、Web ホスト：6 つの名詞（Session、Turn、Block、Task、Ask、Artifact）と 11 の ops を <code>packages/r4-console-core</code> 内のフレームワークなしの単一 reducer に fold、スキーマは <code>contracts/view/v1</code>。ターミナルシェルは <code>packages/r4-tui-v3/src/shell2</code> で pane モデルに代わって書き直し、<code>r4 console --shell next</code> の背後に置く（<code>slash.ts</code> は変更なし）。新しい Web アプリ（<code>packages/r4-console-ui</code> + <code>packages/r4-app</code>）は第 3 のホストで、そのエージェントループは既存のベニューセッションまたはローカルブリッジ（<code>r4 web</code>）で実行。ops には <code>Last-Event-ID</code> 付き SSE、コマンドには POST、第 2 のストアなし。cookie-only Web 認証（<code>GET /auth/session</code>、<code>POST /auth/logout</code>）。SPA はスタンドアロンイメージに同梱。4 段階カットオーバー（flag、parity、flip、removal）。ADR-065 decision 3 を修正。ADR-103 に日付付き注記</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/120-r4-worker-command.md">120</a></td>
+<td>採用済み（2026-11-26、メンテナー：「r4 worker コマンドの計画を受け入れる」。決定 D-1…D-6 は委任に基づきエージェントが決定。スライス W1+W2 は同日に <code>wave/r4-worker-cmd</code> に実装、W3 は未解決）</td>
+<td><code>r4 worker run|report|validate|list</code>：1 つの境界あるタスクは 1 回のヘッドレスセッションターン（<code>r4 -p</code> 経路、<code>run_headless_turn</code> として共有）であり、ADR-108 worktree 内でセッション自身の <code>WorktreeController</code> を通じて入る。第 2 のエンジン、ジョブストア、作業レベルなし。リポジトリの <code>.r4/workers/&lt;id&gt;/</code> 下のバージョン管理レコード（<code>task.json</code>、<code>report.json</code>、<code>patch.diff</code>、スキーマは <code>contracts/worker/v1</code>）のフィールドはコマンドが測定し、モデルの要約は <code>claimed</code> として分離。worker deny 規則付き autopilot、delete ask は拒否、sandbox はデフォルトオン（フォールバックせず拒否）、通常ストア内のセッションには <code>metadata.worker</code> タグ。<code>validate</code> はタスクのコマンドと <code>.r4/worker.json</code> が指定するゲートをベースコミットで実行し、両方ともサンドボックス化。終了コード 0/1/2/3/124。調整（チームプラン）、オーケストレーターとしての R4、リモート worker、復旧は延期。開発スクリプトはシムとなり、その後削除。ADR-092 と ADR-108 に日付付き注記</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/121-native-web-workspace-component-composition.md">121</a></td>
+<td>採用済み（2026-11-28、メンテナーは「採用して RW-1 を開始」を選択。Open WebUI 全体のラップは拒否）</td>
+<td><code>packages/r4-app</code> 内のネイティブ R4 Workspace。assistant-ui は <code>useExternalStoreRuntime</code> の背後のみで使用。R4 は reducer、ジャーナル、ベニュー、認証、コマンドを保持。ケーパビリティに適合する動的な Model Services に加え、完全な不変バージョンワークフローの plan/launch/monitor/intervene/artifacts が第一級機能。cookie-only の静的 P1/P2/P3、ARIA/Playwright の証拠、<code>/app/next/</code> の段階的カットオーバー。Open WebUI、assistant-cloud、第 2 のストア／スケジューラーなし。採用時に ADR-119 UI-D3 を修正。計画 <a href="../../docs/development/r4-web-workspace-replan-2026-11-28.md">r4-web-workspace-replan-2026-11-28</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-numbers-not-allocated">未割り当ての番号</h3>
+<ul>
+<li><strong>038</strong>: ADR-027 workflow-upload-authorization レコードの再番号付け用に予約
+（上記の 2 つの 027 行は番号を共有しており、この重複は
+<code>tools/adr_index_uniqueness_validator.py</code> に登録されています）。</li>
+</ul>
+<p>（2026-11-24：ADR-091 と ADR-098 が作成され、
+<a href="../../docs/development/decisions-2026-11-24.md">decisions-2026-11-24</a> の下で採用されるまで、091 と 098 はここに列挙されていました。）</p>
+<p>（2026-10-18：<code>tools/adr_linkage_validator.py</code> はこのリストを読み取ります。
+ここに列挙された番号への参照は、壊れた参照ではありません。番号をここに追加するのは、
+それを明示する計画と一緒の場合のみです。）</p>
+<h3 id="ja-other-files-in-this-directory">このディレクトリのその他のファイル</h3>
+<table>
+<thead>
+<tr>
+<th>ファイル</th>
+<th>ステータス</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../docs/adr/VALIDATION_PLAN.md">VALIDATION_PLAN.md</a></td>
+<td>履歴（2026-07-05、2026-09-22 の設計リセット前）</td>
+<td>GLM-5.2 エンドポイントに対する ADR-012 と ADR-013 の手動検証チェックリスト。ADR ではなく、保守されておらず、現在の情報として引用してはいけません。2026-10-18 に索引化（プラットフォームハードニング計画 H-11.7）</td>
+</tr>
+<tr>
+<td><a href="../../docs/adr/_template.md">_template.md</a></td>
+<td>現行</td>
+<td>すべての新規 ADR がコピーするテンプレート（<em>プロセス</em>を参照）</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-process">プロセス</h2>
+<ol>
+<li><a href="../../docs/adr/_template.md"><code>_template.md</code></a> を <code>NNN-short-title.md</code> にコピーします。次の空き番号は
+122 です。038 は空きではありません（<em>未割り当ての番号</em>を参照）。
+（2026-11-28：以前は 120 で、ADR-120 が保持していました。ADR-121 が現在、提案されたネイティブ Web workspace component-composition レコードを保持しています。）
+（2026-11-24、後の記録：以前は 119 で、ADR-119 が現在、コンソール刷新計画のレーン UX-ADR 上でこれを保持しています。）
+（2026-11-24：091、098、118 は、decisions-2026-11-24 の下で作成された ADR-091、ADR-098、ADR-118 が保持しています。）
+（2026-11-12：115 は <code>wave/adr115-media-browser</code> 上の ADR-115 が保持し、提案済み。2026-11-13：採用済み。）
+（2026-11-08：112 は <code>wave/hpc-account-custody</code> 上の ADR-112 が保持しています。）
+（2026-11-07：111 は <code>wave/local-memory</code> 上の ADR-111 が保持しています。）
+（2026-11-03：108 は <code>wave/adr-108-level-scopes</code> 上の ADR-108 が保持しています。2026-11-04：109 と 110 は <code>wave/adr109-110-vision-images</code> 上の ADR-109 と ADR-110 が保持しています。）
+（2026-10-18：以前は 094 で、ADR-094 が現在これを保持しています。2026-10-21：095 は
+<code>wave/h2-followups</code> 上の ADR-095 が、096 は ADR-096 が保持しています。2026-10-22：097 は <code>wave/live-membership</code> 上の ADR-097 が保持しています。098 と 099 はリモートセッションプラットフォーム計画で名前が付けられています。2026-10-23：099 は作成済み（<code>wave/rs1-design</code>）。098 は予約のままです。2026-10-26：100 は <code>wave/server-image-lock</code> 上の ADR-100 が保持しています。2026-10-30：101 は <code>wave/local-tool-sandbox</code> 上の ADR-101（PR #645）が、102 は <code>wave/web-tools-public-mode</code> 上の ADR-102 が保持しています。2026-10-31：103 は PR #659（<code>wave/vscode-parity</code>）が、104 は <code>wave/permission-modes</code> 上の ADR-104 が保持しています。2026-11-01：105 は <code>wave/umrs-agent-capability-layer</code> 上の ADR-105 が、106 は <code>wave/service-model-fleet-plan</code> 上の ADR-106 が、107 は同じブランチ上の ADR-107 が保持しています。）</li>
+<li>各セクションを記入します</li>
+<li>決定を導入する PR の一部として提出します</li>
+<li>この索引を更新します：ベース ADR ごとに 1 行、番号順。修正ファイルまたは附属文書は、
+その親の行からリンクし、独自の行からは決してリンクしません。
+コミット前に <code>tools/adr_index_uniqueness_validator.py</code> を実行します。</li>
+</ol>
+<h2 id="ja-status-values">ステータス値</h2>
+<ul>
+<li><strong>草案</strong> — 記述済みだが未決定。前提条件のみの草案
+（例：ADR-032）と進行中のレビューラウンド（例：ADR-037）を含みます。日付付きの
+チェックポイントを注記します（例：「草案（ラウンド 3。2026-09-05 修正）」）。</li>
+<li><strong>提案済み</strong> — 検討中。受け入れ前にコードが実装されてもよく、その場合は
+修飾子に何が実装され、何が未解決かを示します（例：ADR-036、ADR-058）。</li>
+<li><strong>採用済み</strong> — 有効な決定。実装が部分的な場合は、ステータスを採用済みのままにし、
+実装済みと未解決の項目を ADR 内の日付付きロールアウトステータスブロックに
+記録します（ADR-035 を参照）。</li>
+<li><strong>置換済み</strong> — より新しい ADR に置き換えられたもの（後継へのリンク）。例：ADR-009 は
+ADR-064 に基づき置換済み（ギャップ行 D-32）だが、そのヘッダー自体は依然として提案済みです。</li>
+<li><strong>非推奨</strong> — もはや関連しないもの（現在このステータスを持つ ADR はありません）。</li>
+</ul>
+<p><strong>ヘッダー行形式</strong>（2026-10-18 に正規化、プラットフォームハードニング計画 H-11.7）：
+ADR の最初のステータス行は <code>**Status:** &lt;State&gt; (&lt;date&gt;, &lt;qualifier&gt;)</code> で、
+通常の太字ラベルであり、リスト箇条書き、ブロック引用、<code>## Status</code> 見出しは使わず、
+状態は上記のとおりに綴ります。別の形式を使っていた 37 件のレコードは、
+その日に書き換えられました（ヘッダー行のみ。状態より後のテキストは、
+<code>—</code>、<code>·</code>、<code>→</code> の区切りが括弧へ変わった点を除き変更なし）。1 件のレコードは
+語彙にない状態を維持しています：ADR-012 API 附属文書
+（<a href="../../docs/adr/012-assistant-api-v1-contract.md">012-assistant-api-v1-contract.md</a>）は
+<code>Stable</code> と記載しており、これは決定状態ではなく契約の成熟度です。これをマッピングするかは
+メンテナーが判断します。ADR-009 のヘッダーは依然として提案済みです（その索引行を参照）。</p>
+<p>ベースステータスに付く括弧内の日付／ラウンド修飾子もこの規約の一部です。
+新しいステータス名を作らずに「鮮度」を見えるようにします。
+ADR の外部のレコード（ギャップ分析行、wave ledger）が ADR 自身のロールアウトブロックより
+新しい場合、その修飾子はそのレコードを明示します。</p>
+<p><em>（2026-11-06：partner-demo 固有の記述を中立的な文言に置き換えました。原本はプライベート r4-private-demo リポジトリに保持されています（repo-rename plan P5b-3）。）</em></p>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../developers/onboarding.html"><span>← Previous</span><strong>Developer onboarding — day 1 to first PR</strong></a>
+      <a class="next" href="../status/index.html"><span>Next →</span><strong>Current state &amp; design gaps</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../developers/onboarding.html"><span>← 前のページ</span><strong>開発者オンボーディング — 1日目から最初の PR まで</strong></a>
+      <a class="next" href="../status/index.html"><span>次のページ →</span><strong>現状と設計ギャップ</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#index">Index</a><a class="toc-h3" href="#numbers-not-allocated">Numbers not allocated</a><a class="toc-h3" href="#other-files-in-this-directory">Other files in this directory</a><a class="toc-h2" href="#process">Process</a><a class="toc-h2" href="#status-values">Status Values</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-index">索引</a><a class="toc-h3" href="#ja-numbers-not-allocated">未割り当ての番号</a><a class="toc-h3" href="#ja-other-files-in-this-directory">このディレクトリのその他のファイル</a><a class="toc-h2" href="#ja-process">プロセス</a><a class="toc-h2" href="#ja-status-values">ステータス値</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="developers">Architecture &amp; contributors</span></footer></body></html>

@@ -250,6 +250,10 @@ The `Gate Release Integrity` workflow and `scripts/check_gate_release_reproducib
 
 **D-68 stays Partial.** A maintainer must hold/sign with the dedicated FIDO release identity, publish the public verification pin through an authenticated channel and perform the real release legs. First non-maintainer registration, grant-backed run, direct-verified cancel and usage witness remain blocked on actual operator consent and live evidence. No first user or centre agreement is asserted.
 
+## Rollout-status reconciliation (2026-11-11)
+
+This block supersedes the contradictory statement in the 2026-11-09 final repo-side review that "There is no C/D production deployment", and the earlier rollout lines it qualifies; it does not change the Accepted design. Waves C and D merged in #829 at `e7cc6d45` and deployed at `34be4f31` on all fronts with strict canaries passing. The C/D badge, session slices S2.1–S2.3 and child sessions S1–S5 are deployed at `0e56634e` on all fronts. Wave E's release-integrity mechanisms are repo-side verified, not a signed production release: there is still no production release public pin or signed production manifest, and no operator consent or production user acceptance is asserted. First non-maintainer centre-consented registration, grant-backed run, direct-verified cancel and usage witness remain unproven. Gate-v3 checks/re-enrolment and remote-console receipts remain open, and older multi-image grants without `trusted_images` must be revoked and reissued. Fugaku remains outside ADR-112's current scope; third-party account use is prohibited, and no blanket Fugaku support or authorization follows from these deployments.
+
 ## Related
 
 - [ADR-069](069-identity-mapping-per-target.md): its Slurm decision is replaced by D-1 and D-2. Its S3 and k8s sections stand.

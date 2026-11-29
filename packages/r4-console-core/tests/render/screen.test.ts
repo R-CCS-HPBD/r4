@@ -135,8 +135,22 @@ describe("composer and page footer", () => {
   });
 
   test("a toast replaces the left half; limited detail is an exception", () => {
-    expect(footer(finished().view, 80, { toast: "all folds open" })).toMatch(/^ all folds open +\^T tasks · \? help$/);
+    expect(footer(finished().view, 80, { toast: "all folds open" })).toMatch(/^ all folds open · chat · ctx 18% +\^T tasks · \? help$/);
     expect(footer(limited().view, 80)).toContain("limited detail (remote) · ");
+  });
+
+  test("a long notice retains its warning prefix and an untruncated mode chip", () => {
+    const toast = "autopilot: tools run without asking · deleting your files still asks · shift+tab changes mode";
+    const { view } = background();
+    const wide = footer(view, 120, { toast });
+    expect(wide).toContain(toast);
+    expect(wide).toMatch(/ · autopilot(?: · ctx 22%)? /u);
+    const narrow = footer(view, 80, { toast });
+    expect(narrow).toStartWith(" autopilot: tools run");
+    expect(narrow).toMatch(/ · autopilot(?: · ctx 22%)? /u);
+    const failure = footer(finished().view, 32, { toast: "mode unchanged — switch failed: owner refused" });
+    expect(failure).toContain("chat");
+    expect(failure).toContain("mode unchanged");
   });
 });
 
@@ -186,8 +200,14 @@ describe("dock", () => {
       .view();
     const rows = text(askCard(ask(view), makeCtx(view, 80), 8));
     expect(rows).toHaveLength(8);
-    expect(rows[4]).toContain("… 27 more lines");
+    expect(rows[4]).toContain("… 27 more lines ↓");
     expect(rows.slice(5, 7).join("")).toContain("2 No");
+    const middle = text(askCard(ask(view), makeCtx(view, 80), 8, 9));
+    expect(middle[4]).toContain("… 9 lines above ↑ · 18 more lines ↓");
+    const bottom = text(askCard(ask(view), makeCtx(view, 80), 8, 27));
+    expect(bottom.join("\n")).toContain("+ line 29");
+    expect(bottom.join("\n")).toContain("27 lines above ↑");
+    expect(bottom.join("\n")).toContain("▸ 1 Yes");
   });
 
   test("typing: one row, no card, no focus taken", () => {

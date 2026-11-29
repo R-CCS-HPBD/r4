@@ -2,19 +2,20 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="31. Your Own HPC Accounts (Gated Delegation) · R4 + UMRS documentation manual"><title>31. Your Own HPC Accounts (Gated Delegation) · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="31. Your Own HPC Accounts (Gated Delegation)" data-title-ja="31. 自分の HPC アカウント（ゲート付き委任）"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html" aria-current="page">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" aria-current="page" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../research/index.html" data-i18n-section="research">Research &amp; knowledge</a><span>›</span><span lang="en">31. Your Own HPC Accounts (Gated Delegation)</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/31-own-hpc-accounts.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/31-own-hpc-accounts.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">This chapter deliberately mixes merged, staged, undeployed and acceptance-pending status lines. Do not present every gated-delegation function as live for every researcher.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>31. Your Own HPC Accounts (Gated Delegation)</h1><blockquote>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" aria-current="page" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../research/index.html">Research &amp; knowledge</a><span>›</span><span>31. Your Own HPC Accounts (Gated Delegation)</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../research/index.html">研究・ナレッジ</a><span>›</span><span>31. 自分の HPC アカウント（ゲート付き委任）</span></nav><div class="source-note source-note--dated" lang="en" data-manual-lang="en"><span><a href="../../docs/user-manual/31-own-hpc-accounts.md">Original source: docs/user-manual/31-own-hpc-accounts.md</a></span><span><strong>Read with care</strong>: This chapter deliberately mixes merged, staged, undeployed and acceptance-pending status lines. Do not present every gated-delegation function as live for every researcher.</span></div><div class="source-note source-note--dated" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/user-manual/31-own-hpc-accounts.md">英語原文: docs/user-manual/31-own-hpc-accounts.md</a> · <a href="../locales/ja/chapters/research/hpc-accounts/001.md">日本語訳ソース 1: website/locales/ja/chapters/research/hpc-accounts/001.md</a> · <a href="../locales/ja/chapters/research/hpc-accounts/002.md">日本語訳ソース 2: website/locales/ja/chapters/research/hpc-accounts/002.md</a> · <a href="../locales/ja/chapters/research/hpc-accounts/003.md">日本語訳ソース 3: website/locales/ja/chapters/research/hpc-accounts/003.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: この章には、マージ済み、ステージ済み、未デプロイ、受け入れ待ちの状態が意図的に混在しています。ゲート付き委任のすべての機能が、全研究者の環境で利用可能であるとは説明しないでください。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>31. Your Own HPC Accounts (Gated Delegation)</h1><blockquote>
 <p><strong>Audience:</strong> researchers who have their own login at one or more HPC sites connected to UMRS, and the operators of those sites.
-<strong>Status (2026-11-08):</strong> design accepted (<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a>); being built in stages (see the ADR's rollout status). Each section below says what works today. Commands marked <em>(planned)</em> do not exist yet.
-<strong>Status (2026-11-09, B1):</strong> connecting a site (§31.5), linking a project to an allocation (§31.6), and revoking or rotating UMRS's key (§31.9) are implemented and <strong>merged (#811)</strong>. Repo availability is not a claim that your site is already enrolled or that a live run has passed.
-<strong>Status (2026-11-09, B2):</strong> one signed workflow run at a time under your own account is <strong>merged through #815</strong>. It still needs the site's correct gate, profile and staged platform image, plus a maintainer's staged converge and first-run receipt where those have not already happened.
-<strong>Status (2026-11-09, waves C and D):</strong> unattended work under a <strong>grant</strong> (§31.7, <em>Unattended work</em>) and the <strong>usage ledger, reports and project GPU-hour budget</strong> (§31.8) are <strong>on <code>wave/gated-cd-grants-ledger</code> (UMRS <code>22dffbd1</code>), pending review, unmerged and undeployed</strong>. Grants need gate version 3 (§31.5). Before a site can be called live, its maintainer must complete staged converge and obtain the first non-maintainer grant-backed run with a verified cancel and witness receipt. The ledger and budget check cover user work under the platform login too.
+<strong>Current status (2026-11-11; supersedes earlier rollout lines below):</strong> waves C and D merged in #829 at <code>e7cc6d45</code> and deployed at <code>34be4f31</code> on all fronts with strict canaries passing. The C/D badge, session slices S2.1–S2.3 and child sessions S1–S5 are deployed at <code>0e56634e</code> on all fronts. Wave E's release-integrity mechanisms are repo-side verified, not a signed production release. No production release public pin or signed production manifest, operator consent, or production user acceptance is asserted. First non-maintainer centre-consented registration, grant-backed run, direct-verified cancel and usage witness remain unproven; gate-v3 checks/re-enrolment and remote-console receipts remain open. Older multi-image grants without <code>trusted_images</code> must be revoked and reissued. Fugaku remains outside ADR-112's current scope and third-party account use is prohibited: these deployments imply no blanket Fugaku support or authorization.
+<strong>Initial status (2026-11-08):</strong> design accepted (<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a>); being built in stages (see the ADR's rollout status). Each section below says what works at its named wave or status date. Commands marked <em>(planned)</em> do not exist yet at that wave or date.
+<strong>Status (2026-11-09, B1; historical rollout):</strong> connecting a site (§31.5), linking a project to an allocation (§31.6), and revoking or rotating UMRS's key (§31.9) are implemented and <strong>merged (#811)</strong>. Repo availability is not a claim that your site is already enrolled or that a live run has passed.
+<strong>Status (2026-11-09, B2; historical rollout):</strong> one signed workflow run at a time under your own account is <strong>merged through #815</strong>. At that stage, it still needed the site's correct gate, profile and staged platform image, plus a maintainer's staged converge and first-run receipt where those had not already happened.
+<strong>Status (2026-11-09, waves C and D; deployment status updated 2026-11-11):</strong> unattended work under a <strong>grant</strong> (§31.7, <em>Unattended work</em>) and the <strong>usage ledger, reports and project GPU-hour budget</strong> (§31.8) are <strong>merged in #829 at <code>e7cc6d45</code> and deployed at <code>34be4f31</code> on all fronts with strict canaries passing</strong>. Grants need gate version 3 (§31.5). Deployment is not site acceptance: the first non-maintainer centre-consented registration, grant-backed run, direct-verified cancel and usage witness remain unproven. The ledger and budget check cover user work under the platform login too.
 <strong>Background:</strong> the design follows established practice: OpenSSH signatures as used for signed git commits, forced-command keys, and capability-style limits. No surveyed science gateway checks a user-signed job at the HPC site, which is the part this design adds.</p>
 </blockquote>
 <hr />
@@ -302,7 +303,7 @@ r4 hpc status            # every site, its gate, your allocations and links
 <hr />
 <h2 id="31-7-run-work">31.7 Run work</h2>
 <blockquote>
-<p><strong>Status (2026-11-09, B2):</strong> one signed run (an intent) is <strong>merged through #815</strong>. A site's first live gated run is still a separate acceptance step; it must not be inferred from the merge. Grants (<em>Unattended work</em> below) are now built and reviewed repo-side with wave C/D, but have no C/D commit, merge or deploy yet. <em>(The earlier draft of this section showed <code>--site ai4s</code> and a version inside the workflow name; the text below follows the wave B2 contract.)</em></p>
+<p><strong>Status (2026-11-09, B2; C/D deployment status updated 2026-11-11):</strong> one signed run (an intent) is <strong>merged through #815</strong>. A site's first live gated run is still a separate acceptance step; it must not be inferred from the merge. Grants (<em>Unattended work</em> below) merged with wave C/D in #829 at <code>e7cc6d45</code> and deployed at <code>34be4f31</code> on all fronts, but the first non-maintainer centre-consented registration, grant-backed run, direct-verified cancel and usage witness remain unproven. <em>(The earlier draft of this section showed <code>--site ai4s</code> and a version inside the workflow name; the text below follows the wave B2 contract.)</em></p>
 </blockquote>
 <p><strong>Which account a run uses.</strong> On a site that offers <code>user_account</code>, a workflow run uses your own account when both hold:</p>
 <ul>
@@ -425,9 +426,9 @@ r4 workflow trigger my-workflow --project my-project --site bdrt --show-inputs  
 <p><strong>When a step fails.</strong> UMRS does not retry a step on your account automatically. If the connection drops, UMRS first asks the gate whether the step was already submitted, and follows that job instead of submitting again. To run again, trigger again; that signs a new intent.</p>
 <p><strong>Which workflows can run this way.</strong> Every step must run on the HPC step lane. A workflow with steps on another lane, or with a manual approval step, is refused with <code>hpcaccess.intent_invalid</code> (<code>mixed_lanes</code>). In wave B2, a step that reads a model endpoint (it declares <code>requires</code> or <code>model_type</code>) is refused with <code>endpoint_not_supported</code>, and a run whose steps need partitions of different CPU architectures is refused with <code>mixed_arch</code>, both before anything runs. A step may not be named <code>intent</code>. <em>(2026-11-08 review: what this section says about model endpoints and the forwarder applies once a later wave proposes endpoints.)</em> In a project that requires plan approval, your signed intent is the approval: the signed trigger runs without a separate plan. Parameters and step settings must be plain JSON values: text, whole numbers, decimal numbers, true or false, null, lists and objects. If UMRS cannot hash the inputs it chose within five minutes, it refuses with <code>inputs_too_slow</code>; list the files yourself (<code>--listed-input STEP s3://BUCKET/KEY FILE</code>: r4 hashes your local copy and the summary labels it <em>chosen by you</em>), or split the data.</p>
 <p><strong>Where the files go.</strong> The gate keeps each step's work directory under <code>~/.umrs/gate/work/</code> in your HPC home, and removes it after the job ends. Inputs can be large. You may make <code>~/.umrs/gate/work</code> a symbolic link to a directory you own on a scratch filesystem, with mode 0700; the gate follows that one link and no other. Every directory above that target must be one that only root or you can change. A shared group directory without the sticky bit is refused, because another member could rename your directory and put theirs in its place: make your own directory in the group space first (mode 0700) and point <code>work</code> at a directory inside it. <em>(2026-11-08 review)</em> The gate keeps a copy of each signed intent at <code>~/.umrs/gate/state/intents/&lt;intent id&gt;/intent.json</code>, for your own audit.</p>
-<h3 id="unattended-work-a-grant-built-and-reviewed-repo-side-in-waves-c-and-d-not-deployed">Unattended work (a grant) <em>(built and reviewed repo-side in waves C and D; not deployed)</em></h3>
+<h3 id="unattended-work-a-grant-merged-and-deployed-in-waves-c-and-d-site-acceptance-remains-unproven">Unattended work (a grant) <em>(merged and deployed in waves C and D; site acceptance remains unproven)</em></h3>
 <blockquote>
-<p><strong>Status (2026-11-09, waves C and D):</strong> implemented and reviewed for sites that offer <code>user_account</code> (bdrt first), but <strong>pending review on <code>wave/gated-cd-grants-ledger</code> (UMRS <code>22dffbd1</code>), unmerged and undeployed</strong>. It needs gate version 3 (§31.5). It counts as working on a site only after the first non-maintainer grant-backed run there has a verified cancel and witness receipt. <em>(The earlier draft of this section showed <code>--site ai4s</code>, a version joined to the workflow name with a dash (<code>my-workflow-1.0</code>) and an <code>--any-input</code> option. The text below follows the waves C and D contract: versions are written <code>NAME@VERSION</code>, and the input rule is chosen with <code>--inputs</code>.)</em></p>
+<p><strong>Status (2026-11-09, waves C and D; deployment status updated 2026-11-11):</strong> implemented for sites that offer <code>user_account</code> (bdrt first), <strong>merged in #829 at <code>e7cc6d45</code> and deployed at <code>34be4f31</code> on all fronts with strict canaries passing</strong>. It needs gate version 3 (§31.5). Deployment is not site acceptance: the first non-maintainer centre-consented registration, grant-backed run, direct-verified cancel and usage witness remain unproven. Older multi-image grants without <code>trusted_images</code> must be revoked and reissued. <em>(The earlier draft of this section showed <code>--site ai4s</code>, a version joined to the workflow name with a dash (<code>my-workflow-1.0</code>) and an <code>--any-input</code> option. The text below follows the waves C and D contract: versions are written <code>NAME@VERSION</code>, and the input rule is chosen with <code>--inputs</code>.)</em></p>
 </blockquote>
 <p>Agent loops, chained workflows and sweeps run while you are away. A <strong>grant</strong> is a bounded permission you sign once, for one site:</p>
 <pre><code class="language-bash">r4 hpc grant --site bdrt --project my-project --workflow my-workflow@1.0 \
@@ -636,17 +637,17 @@ r4 hpc grant-cancel &lt;grant-id&gt;    # end one early
 <li>With neither proof, the command exits nonzero and says whether UMRS's mirror is pending or unconfirmed (<code>r4 hpc grants</code> can show <code>gate_cancel: pending</code>). Retry, or use <code>--direct</code>, rather than assuming an acknowledgement alone made the gate cancel durable.</li>
 </ul>
 <p><strong>A grant also ends</strong> when it expires; when you revoke your account at the site (UMRS ends all your grants there, and a later reconnect makes them invalid at the gate too, §31.5); and when you replace your signing key in <code>allowed_signers</code>, because the gate checks the grant's signature at every step.</p>
-<p><strong>The agent cannot sign for you.</strong> <code>r4 hpc sign</code> and <code>r4 hpc grant</code> are not available as agent tools, and they always need your touch or confirmation. <em>(2026-11-08, wave B2: a single run is signed by <code>r4 workflow trigger … --site</code>, which refuses in the agent's companion shell and without a terminal; through the shell, chat/plan asks first while autopilot only auto-answers the local prompt; it never signs for you. <code>r4 hpc sign</code> and <code>r4 hpc grant</code> are planned.)</em> <em>(2026-11-09, waves C and D: <code>r4 hpc grant</code> and <code>r4 hpc grant-cancel</code> are built repo-side on <code>wave/gated-cd-grants-ledger</code> (UMRS <code>22dffbd1</code>), pending review and unmerged/undeployed, with the same guards as above. A grant is never widened or extended: a larger or longer permission is a new grant, which needs your signature, and so your touch, PIN or passphrase. There is no <code>r4 hpc sign</code>: a single run is signed by <code>r4 workflow trigger … --site</code>.)</em></p>
+<p><strong>The agent cannot sign for you.</strong> <code>r4 hpc sign</code> and <code>r4 hpc grant</code> are not available as agent tools, and they always need your touch or confirmation. <em>(2026-11-08, wave B2: a single run is signed by <code>r4 workflow trigger … --site</code>, which refuses in the agent's companion shell and without a terminal; through the shell, chat/plan asks first while autopilot only auto-answers the local prompt; it never signs for you. <code>r4 hpc sign</code> and <code>r4 hpc grant</code> are planned.)</em> <em>(2026-11-09, waves C and D; deployment status updated 2026-11-11: <code>r4 hpc grant</code> and <code>r4 hpc grant-cancel</code> merged in #829 at <code>e7cc6d45</code> and deployed at <code>34be4f31</code> on all fronts, with the same guards as above. A grant is never widened or extended: a larger or longer permission is a new grant, which needs your signature, and so your touch, PIN or passphrase. There is no <code>r4 hpc sign</code>: a single run is signed by <code>r4 workflow trigger … --site</code>.)</em></p>
 <h2 id="31-8-accounting">31.8 Accounting</h2>
 <ul>
 <li>The centre bills <strong>your</strong> allocation, and its own accounting (<code>sacct</code>) shows <strong>you</strong>.</li>
-<li>UMRS records which UMRS project each run belongs to, plus the run's allocation, Slurm job id, intent or grant, and the gate's log position. <code>r4 hpc usage --project my-project</code> sums usage per site, allocation and member in the repo-side wave-D implementation. The gate reconciles the figures from <code>sacct</code> for your own jobs.</li>
+<li>UMRS records which UMRS project each run belongs to, plus the run's allocation, Slurm job id, intent or grant, and the gate's log position. <code>r4 hpc usage --project my-project</code> sums usage per site, allocation and member in the wave-D implementation. The gate reconciles the figures from <code>sacct</code> for your own jobs.</li>
 <li>A project's UMRS GPU-hour budget, where one is set, is checked before submit. A grant can never exceed what remains.</li>
 <li><em>(2026-11-08, wave B2.)</em> From wave B2, each step that runs under your account records its intent id, its Slurm job id and the gate's log position. UMRS reads the step's elapsed time and GPUs through the gate's <code>usage</code> verb, which answers only for jobs the gate itself submitted. The usage ledger, <code>r4 hpc usage</code> and the budget check before submit come with wave D.</li>
 <li><em>(2026-11-09, wave D: the second and third points above are made precise below. The figures come from the gate's <code>usage</code> verb for jobs under your account and from <code>sacct</code> on the platform login for the others. A grant is checked against what remains of the budget when you give it, but it does not reserve budget; see <em>Budget</em>.)</em></li>
 </ul>
 <blockquote>
-<p><strong>Status (2026-11-09, wave D):</strong> the ledger, reports and budget check below are built and reviewed repo-side, but <strong>pending review on <code>wave/gated-cd-grants-ledger</code> (UMRS <code>22dffbd1</code>), unmerged and undeployed</strong>. The examples describe the implemented interface, not a live deployment claim.</p>
+<p><strong>Status (2026-11-09, wave D; deployment status updated 2026-11-11):</strong> the ledger, reports and budget check below are <strong>merged in #829 at <code>e7cc6d45</code> and deployed at <code>34be4f31</code> on all fronts with strict canaries passing</strong>. The examples describe the implemented interface, not first non-maintainer site acceptance, which remains unproven.</p>
 </blockquote>
 <h3 id="the-usage-ledger-wave-d">The usage ledger <em>(wave D)</em></h3>
 <p>UMRS keeps an <strong>append-only usage ledger</strong> of the user work it submits to HPC sites: workflow steps, one-off scripts (<code>hpc_submit</code>) and cluster loops, both under your own account and under a site's platform login. Platform services (serving endpoints, the service relay, the janitor, the reaper, health probes) are not user work and are not recorded.</p>
@@ -697,7 +698,7 @@ r4 hpc usage --project my-project --json
 </tr>
 <tr>
 <td>End one grant</td>
-<td><code>r4 hpc grant-cancel &lt;grant-id&gt;</code>. <em>(2026-11-09, waves C and D: UMRS stops using the grant at once and relays your signed cancel to the gate. If the gate cannot be reached, run the command again later until <code>r4 hpc grants</code> no longer shows <code>gate_cancel: pending</code>. Running jobs are not stopped (§31.7))</em></td>
+<td><code>r4 hpc grant-cancel &lt;grant-id&gt;</code>. <em>(2026-11-09, waves C and D; receipt rule updated 2026-11-11: UMRS stops using the grant at once and relays your signed cancel to the gate. The relay completes only after the exact cancel is found at the same head of the gate log read over your own SSH. If that proof is missing, retry or use <code>--direct [--ssh HOST]</code>; with neither proof, the command exits nonzero and names the pending or unconfirmed mirror rather than treating an acknowledgement as durable. Running jobs are not stopped (§31.7))</em></td>
 </tr>
 <tr>
 <td>End all grants at a site <em>(added 2026-11-09)</em></td>
@@ -1218,10 +1219,1225 @@ r4 hpc usage --project my-project --json
 <p><strong>Does UMRS store my password or my SSH key?</strong> No. It stores a restricted key that can only reach the gate, sealed at rest. Your login key and your signing key never leave your computer.</p>
 <p><strong>If someone steals UMRS's restricted key, what can they do?</strong> On their own, nothing beyond what an operator can do (§31.3). They also need the UMRS host's network address, because of <code>from=</code>, and your signatures for anything new.</p>
 <p><strong>I lost my security key.</strong> Your grants keep working until they expire. To make new ones, register a new key: in wave B1, run <code>r4 hpc add &lt;site&gt;</code> again, which logs in as you and rewrites <code>allowed_signers</code> (§31.9). <em>(2026-11-08: this answer named <code>r4 hpc rotate</code>; in B1 that command replaces UMRS's restricted key instead.)</em> <em>(2026-11-09, waves C and D: more precisely, your grants keep working only while the lost key stays in <code>allowed_signers</code>, because the gate checks each grant's signature at every step. Registering the new key in its place ends every grant signed with the old one. If the key may have been stolen, do that at once, or revoke the account (§31.9): whoever holds it could sign new grants.)</em></p>
-<p><strong>Can my agent run jobs while I sleep?</strong> Yes, within a grant you gave it. It cannot create or widen a grant itself. <em>(2026-11-08: grants come with wave C. In wave B2, every run under your account needs your own signature at a terminal, §31.7.)</em> <em>(2026-11-09: grants are built and reviewed repo-side in waves C and D, but are not committed, merged or deployed. Within a grant, UMRS still decides when runs start, the parameter values within their bounds, the data by your input rule, and each step's resources; see §31.7, <em>What UMRS still decides under a grant</em>.)</em></p>
+<p><strong>Can my agent run jobs while I sleep?</strong> Yes, within a grant you gave it. It cannot create or widen a grant itself. <em>(2026-11-08: grants come with wave C. In wave B2, every run under your account needs your own signature at a terminal, §31.7.)</em> <em>(2026-11-09; deployment status updated 2026-11-11: grants merged in #829 at <code>e7cc6d45</code> and deployed at <code>34be4f31</code> on all fronts, without establishing first non-maintainer site acceptance. Within a grant, UMRS still decides when runs start, the parameter values within their bounds, the data by your input rule, and each step's resources; see §31.7, <em>What UMRS still decides under a grant</em>.)</em></p>
 <p><strong>Why not just use one shared account for everyone?</strong> Most national centres forbid it, and it hides who did what. Where a centre does allow it, it is a separate mode with its own written consent.</p>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../research/remote-sessions.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</strong></a>
-      <a class="next" href="../reference/index.html"><span data-i18n="source.next">Next →</span><strong lang="en">CLI, SDK &amp; API reference</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#31-1-why-this-exists">31.1 Why this exists</a><a class="toc-h2" href="#31-2-the-idea-in-one-paragraph">31.2 The idea in one paragraph</a><a class="toc-h2" href="#31-3-what-the-people-who-run-umrs-can-and-cannot-do">31.3 What the people who run UMRS can and cannot do</a><a class="toc-h2" href="#31-4-before-you-start">31.4 Before you start</a><a class="toc-h2" href="#31-5-connect-a-site-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.5 Connect a site (available from wave B1 on sites that offer user_account (bdrt first); running jobs under your account comes with wave B2)</a><a class="toc-h2" href="#31-6-link-a-project-to-an-allocation-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.6 Link a project to an allocation (available from wave B1 on sites that offer user_account (bdrt first); running jobs under your account comes with wave B2)</a><a class="toc-h2" href="#31-7-run-work">31.7 Run work</a><a class="toc-h3" href="#per-run-an-intent-wave-b2">Per run (an intent) (wave B2)</a><a class="toc-h3" href="#unattended-work-a-grant-built-and-reviewed-repo-side-in-waves-c-and-d-not-deployed">Unattended work (a grant) (built and reviewed repo-side in waves C and D; not deployed)</a><a class="toc-h2" href="#31-8-accounting">31.8 Accounting</a><a class="toc-h3" href="#the-usage-ledger-wave-d">The usage ledger (wave D)</a><a class="toc-h3" href="#usage-reports-wave-d">Usage reports (wave D)</a><a class="toc-h3" href="#budget-wave-d">Budget (wave D)</a><a class="toc-h2" href="#31-9-revoke-rotate-leave">31.9 Revoke, rotate, leave</a><a class="toc-h2" href="#31-10-sites">31.10 Sites</a><a class="toc-h2" href="#31-11-when-a-run-is-refused">31.11 When a run is refused</a><a class="toc-h3" href="#refusals-while-connecting-revoking-or-rotating-wave-b1-added-2026-11-08">Refusals while connecting, revoking or rotating (wave B1, added 2026-11-08)</a><a class="toc-h3" href="#refusals-while-running-under-your-account-wave-b2-added-2026-11-08">Refusals while running under your account (wave B2, added 2026-11-08)</a><a class="toc-h3" href="#refusals-under-a-grant-and-the-budget-waves-c-and-d-added-2026-11-09">Refusals under a grant and the budget (waves C and D, added 2026-11-09)</a><a class="toc-h2" href="#31-12-for-site-operators-and-administrators">31.12 For site operators and administrators</a><a class="toc-h2" href="#31-13-questions">31.13 Questions</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · Research &amp; knowledge</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>31. 自分の HPC アカウント（ゲート付き委任）</h1><blockquote>
+<p><strong>対象読者:</strong> UMRS に接続された 1 つ以上の HPC サイトに自分のログインを持つ研究者、およびそれらのサイトのオペレーター。
+<strong>現在のステータス（2026-11-11。以下の以前のロールアウト記述を置き換える）:</strong> ウェーブ C と D は #829 で <code>e7cc6d45</code> にマージされ、厳格なカナリアチェックに合格したうえで <code>34be4f31</code> として全フロントにデプロイされました。C/D バッジ、セッションスライス S2.1–S2.3、子セッション S1–S5 は <code>0e56634e</code> として全フロントにデプロイされています。ウェーブ E のリリース完全性機構はリポジトリ側で検証済みですが、署名付き本番リリースではありません。本番リリースの公開ピンや署名付き本番マニフェスト、オペレーターの同意、本番ユーザーの受け入れを主張するものではありません。保守担当者以外による最初のセンター同意済み登録、グラントに基づく実行、直接検証されたキャンセル、使用量ウィットネスは依然未実証であり、ゲート v3 の確認／再登録とリモートコンソールの受領証も未完了です。<code>trusted_images</code> のない古いマルチイメージグラントは、失効させて再発行する必要があります。Fugaku は現在の ADR-112 の対象範囲外であり、第三者によるアカウント使用は禁止されています。これらのデプロイは、Fugaku を包括的にサポートまたは承認することを意味しません。
+<strong>当初のステータス（2026-11-08）:</strong> 設計が承認され（<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a>）、段階的に構築されています（ADR のロールアウトステータスを参照）。以下の各セクションには、記名されたウェーブまたはステータス日時点で動作する内容を記載します。そのウェーブまたは日付において <em>(planned)</em> と記されたコマンドは、まだ存在しません。
+<strong>ステータス（2026-11-09、B1。過去のロールアウト）:</strong> サイトの接続（§31.5）、プロジェクトとアロケーションのリンク（§31.6）、UMRS の鍵の失効またはローテーション（§31.9）は実装され、<strong>マージ済み（#811）</strong> です。リポジトリで利用可能であることは、利用中のサイトがすでに登録済みであることや、ライブ実行に合格したことを意味しません。
+<strong>ステータス（2026-11-09、B2。過去のロールアウト）:</strong> 自分のアカウントで一度に 1 回ずつ行う署名付きワークフロー実行は、 <strong>#815 まででマージ済み</strong> です。その段階では、サイトの正しいゲート、プロファイル、ステージ済みプラットフォームイメージに加え、まだ行われていない場合には保守担当者による段階的コンバージと初回実行の受領証が必要でした。
+<strong>ステータス（2026-11-09、ウェーブ C と D。デプロイステータスは 2026-11-11 に更新）:</strong> <strong>グラント</strong>による無人実行（§31.7、<em>無人実行</em>）と、<strong>使用量台帳、レポート、プロジェクトの GPU 時間予算</strong>（§31.8）は、<strong>#829 で <code>e7cc6d45</code> にマージされ、厳格なカナリアチェックに合格したうえで <code>34be4f31</code> として全フロントにデプロイされました</strong>。グラントにはゲートバージョン 3 が必要です（§31.5）。デプロイはサイトでの受け入れを意味しません。保守担当者以外による最初のセンター同意済み登録、グラントに基づく実行、直接検証されたキャンセル、使用量ウィットネスは依然未実証です。台帳と予算チェックは、プラットフォームログインで行われるユーザー作業も対象とします。
+<strong>背景:</strong> この設計は、署名付き git コミットで使われる OpenSSH 署名、forced-command 鍵、ケイパビリティ方式の制限という確立された手法に従います。調査したサイエンスゲートウェイのうち、HPC サイトでユーザー署名済みジョブを検査するものはなく、この点が本設計の新規部分です。</p>
+</blockquote>
+<hr />
+<h2 id="ja-31-1-why-this-exists">31.1 この仕組みが存在する理由</h2>
+<p>UMRS を通じて HPC サイトでワークフローステップを実行する場合、そのジョブにはサイトの Unix アカウントが必要です。</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>現在</th>
+<th>自分のアカウントを使う場合</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ジョブを実行するログイン</strong></td>
+<td>そのサイトにおけるプラットフォーム保守担当者のアカウント</td>
+<td>自分のログイン</td>
+</tr>
+<tr>
+<td><strong>課金されるアロケーション</strong></td>
+<td>保守担当者が選んだアロケーション</td>
+<td>サイトが自分に対して提示する、自分のアロケーション</td>
+</tr>
+<tr>
+<td><strong>センターから見える利用者</strong></td>
+<td>保守担当者</td>
+<td>自分</td>
+</tr>
+<tr>
+<td><strong>実行できる人</strong></td>
+<td>保守担当者が責任を持つプロジェクト</td>
+<td>そのサイトに自分のアカウントを持つ人なら誰でも</td>
+</tr>
+</tbody>
+</table>
+<p>この変更には 2 つの理由があります。</p>
+<ol>
+<li><strong>センターの規則。</strong> 国立センターでは、多くの場合輸出管理の理由から、各アカウントを審査を受けた 1 人に結び付け、第三者に使用させることを禁じています。Fugaku の規則にも明記されています。1 つのアカウントで多数の人の作業を実行できるのは、運営者が書面で同意した場合だけです。</li>
+<li><strong>1 人で多数の HPC を利用。</strong> 複数のサイトにアカウントを持っている場合、それぞれを一度ずつ登録します。その後、1 つのセッションまたは 1 つのワークフローからすべてのサイトを利用でき、それぞれ自分のアイデンティティで実行され、各センターが自分のアロケーションに課金します。</li>
+</ol>
+<hr />
+<h2 id="ja-31-2-the-idea-in-one-paragraph">31.2 考え方を 1 段落で</h2>
+<p>UMRS は、あなたのパスワードや実際の SSH 鍵を保持しません。サイトを接続するとき、オープンな小さなプログラムである<strong>ゲート</strong>を自分の HPC ホームにインストールします。また、ゲートと通信すること以外は何もできない UMRS 用の<strong>制限付き鍵</strong>を 1 つ認可します。ゲートは、<strong>署名鍵</strong>で承認された場合にだけジョブを投入します。その鍵は自分のコンピューターにとどまり、署名のたびにタッチ（FIDO2 セキュリティキー）または確認が必要です。1 回の実行（<strong>インテント</strong>）または制限付きの許可（<strong>グラント</strong>。対象のワークフローバージョン、ジョブ数、GPU 時間数、有効期限）のいずれかを承認します。ゲートはバッチスクリプトを自ら作成し、コード、イメージ、入力が署名内容と一致することを検査し、コンテナー内でステップを実行して、すべての操作を自分の HPC ホーム内のログに記録します。</p>
+<pre><code> your computer                 UMRS                         your HPC home
+ signing key  ── signed ──►   restricted key  ── SSH ──►   gate: verifies your signature,
+ (touch to approve)           (reaches only the gate)       builds and submits the job, logs
+</code></pre>
+<hr />
+<h2 id="ja-31-3-what-the-people-who-run-umrs-can-and-cannot-do">31.3 UMRS を運用する人にできることとできないこと</h2>
+<p>このセクションはセキュリティ上の約束です。管理者を含め、UMRS サーバーへのアクセス権を持つ全員に適用されます。</p>
+<table>
+<thead>
+<tr>
+<th>相手に<strong>できない</strong>こと</th>
+<th>相手に<strong>できる</strong>こと</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>あなたとしてログインする、またはあなたのアカウントでシェルを得る</td>
+<td>グラントの制限内で、承認されたワークフローバージョンを実行する</td>
+</tr>
+<tr>
+<td>ジョブ自身の作業ディレクトリ外にあるファイルを読み取るまたは変更する</td>
+<td>グラントが「UMRS がステージする任意のデータ」を許可している場合<strong>に限り</strong>、グラントの入力データを選ぶ</td>
+</tr>
+<tr>
+<td>署名していないコード、コンテナーイメージ、ステップを実行する</td>
+<td>UMRS（そのオブジェクトストア）を通過する結果を見る</td>
+</tr>
+<tr>
+<td>グラントを延長、拡大、偽造する、または署名鍵を追加する</td>
+<td>UMRS があなたのために投入したジョブをキャンセルまたは監視する</td>
+</tr>
+<tr>
+<td>制限付き鍵をゲート以外の目的に使う</td>
+<td>サービスを拒否する</td>
+</tr>
+<tr>
+<td>自分の HPC ホーム内にあるゲートのログから操作を隠す</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>この約束の対象外:</strong></p>
+<ul>
+<li><strong>UMRS に置いたデータ。</strong> UMRS オブジェクトストア上のバケットと出力は、引き続きそのオペレーターから読み取れます。この章で保護するのは <strong>HPC アカウント</strong>であり、UMRS に渡したデータではありません。</li>
+<li><strong>ソフトウェア自体。</strong> r4 とゲートは同じチームが公開しています。ゲートは読み通せるほど小さく、そのハッシュは各リリースとともに公開されます。自分がレビューしたハッシュを固定するか、センターに依頼してください（§31.5）。</li>
+<li><strong>自分のコンピューターとセンター自体。</strong> どちらかが侵害されれば、他のすべても侵害されます。</li>
+</ul>
+<p>要点: <strong>UMRS は、あなたの署名なしにあなたとして動作できるものを何も保存しません。あなたが与える継続的な許可の下で、UMRS は承認済みワークフローが実行時に使うデータを選択します。</strong></p>
+<p><em>（2026-11-09、ウェーブ C と D。）</em> グラントの下では、右側の列は §31.7 の<em>グラント下でも UMRS が決定すること</em>で正確に列挙されます。データに加えて、UMRS は実行の開始時刻、署名した範囲内のパラメーター値、サイトプロファイル内の各ステップのリソースを選択します。r4 はすべてのグラント概要にその一覧を表示します。</p>
+<hr />
+<h2 id="ja-31-4-before-you-start">31.4 始める前に</h2>
+<table>
+<thead>
+<tr>
+<th>必要なもの</th>
+<th>理由</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>サイトでの自分のログインと、そこでのアロケーション</td>
+<td>ジョブの実行と課金に使用するため</td>
+</tr>
+<tr>
+<td>このモードをサポートするサイト</td>
+<td>§31.10 を参照。サイトのオペレーターが同意している必要があるため</td>
+</tr>
+<tr>
+<td>サイトのログインノードと自分のコンピューターに OpenSSH 8.1 以降（FIDO2 鍵には 8.2）</td>
+<td>ゲートが <code>ssh-keygen -Y verify</code> で署名を検証するため。このコマンドは 8.1 で初めて登場。<em>（2026-11-08: この行は以前 8.0 と記載。<code>r4 hpc add</code> は 8.1 未満を拒否。）</em></td>
+</tr>
+<tr>
+<td>サイトのログインノードの <code>/usr/bin/python3</code> に Python 3.9 以降 <em>（2026-11-08 追加）</em></td>
+<td>ゲートは標準ライブラリだけを使う 1 つの Python ファイルであるため</td>
+</tr>
+<tr>
+<td>ログインノード上の <code>sacctmgr</code> <em>（2026-11-08 追加）</em></td>
+<td>ゲートが Slurm アロケーションの読み取りに使用するため。これがなければサイトはアロケーションを提示できず、§31.6 のリンクもできない</td>
+</tr>
+<tr>
+<td>サイトが <code>~/.ssh/authorized_keys</code> 内の鍵オプション（<code>restrict</code>、<code>command=</code>）を尊重すること</td>
+<td>UMRS の鍵への制限をここに設定するため。一部のセンターでは代わりに Web ポータルで鍵を登録（§31.10）</td>
+</tr>
+<tr>
+<td>サイトが <code>user_account</code> を提供すること <em>（2026-11-08 追加）</em></td>
+<td>それ以外では <code>r4 hpc add</code> が <code>hpcaccess.mode_undeclared</code> で拒否される。bdrt が、ウェーブ B1 のデプロイから最初にこれを提供するサイト（§31.10）</td>
+</tr>
+<tr>
+<td>コンピューター上の r4 が UMRS にログイン済みであること</td>
+<td><a href="../start/quickstart.html">第 2 章</a>、<a href="../start/authentication.html">第 3 章</a></td>
+</tr>
+<tr>
+<td>PIN 付き FIDO2 セキュリティキー（推奨）、またはパスフレーズで保護された専用 SSH 鍵</td>
+<td>署名鍵として使用。ログイン鍵は使わない。FIDO 鍵では、タッチしたこと、およびサイトが求める場合に PIN を入力したことをゲート自体が検査する</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="ja-31-5-connect-a-site-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.5 サイトを接続する <em>（<code>user_account</code> を提供するサイトではウェーブ B1 から利用可能（最初は bdrt）。自分のアカウントでのジョブ実行はウェーブ B2 から）</em></h2>
+<blockquote>
+<p><strong>ステータス（2026-11-08）:</strong> このセクションは以前 <em>(planned)</em> と記されていました。ウェーブ B1 から、<code>r4 hpc add</code>、<code>r4 hpc verify</code>、<code>r4 hpc status</code> が、<code>user_account</code> を提供するサイトで存在します。サイトの接続ではゲートをインストールして検査しますが、<strong>B1 ではまだ自分のアカウントでは何も実行されません。</strong> 以下のファイル名と鍵の行はウェーブ B1 の契約に従い、以前の草案（<code>umrs-gate</code>、コメント <code>umrs-transport-&lt;site&gt;-&lt;you&gt;</code>）を置き換えます。</p>
+</blockquote>
+<pre><code class="language-bash">r4 hpc add bdrt                               # name of the UMRS site, as in `r4 sites`
+r4 hpc add bdrt --ssh &lt;ssh-destination&gt;       # how r4 logs in to the site as you
+r4 hpc add bdrt --key-type ed25519            # passphrase-protected signing key instead of a security key
+r4 hpc add bdrt --manual --home &lt;your home directory at the site&gt;   # print the files; you install them yourself
+r4 hpc verify bdrt --login &lt;your login at the site&gt;                 # ask UMRS to check the gate again
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>オプション</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--ssh &lt;ssh-destination&gt;</code></td>
+<td>r4 が<strong>あなたとして</strong>ログインするために使う SSH 接続先。自分の SSH 設定にあるホストエイリアス、または <code>&lt;login&gt;@&lt;login host&gt;</code>。省略すると、r4 はサイト名を接続先に使う。r4 はこれを使って自分の <code>ssh</code> を実行するため、普段の鍵、パスワード、ワンタイムコード、ジャンプホストを利用できる</td>
+</tr>
+<tr>
+<td><code>--key-type sk</code>（デフォルト）</td>
+<td>推奨される署名鍵。FIDO2 セキュリティキー上に作成され、署名のたびに PIN を必要とする <code>ed25519-sk</code> 鍵</td>
+</tr>
+<tr>
+<td><code>--key-type ed25519</code></td>
+<td><code>~/.config/r4/hpc/signing/</code> 下のファイルに保存され、パスフレーズで保護される署名鍵。セキュリティキーがない場合にだけ使用。この場合、ゲートはあなただけに限り、セキュリティキーではない鍵による署名を受け付ける</td>
+</tr>
+<tr>
+<td><code>--manual --home &lt;dir&gt;</code></td>
+<td>r4 はログインせず、代わりにファイルと <code>authorized_keys</code> の行を表示（後述の<em>手動インストール</em>を参照）。<code>--home</code> はサイトでのホームディレクトリで、その行の forced command が指定する場所</td>
+</tr>
+</tbody>
+</table>
+<p><code>r4 hpc add</code>、<code>r4 hpc rotate</code>、<code>r4 hpc revoke</code> には、端末での操作が必要です。<code>status</code> を除くすべてのアカウントコマンドはエージェントのコンパニオンシェル内で拒否され、その下位の r4 クライアントも拒否します。UMRS も、エージェント自身によるものと記されたリクエストを拒否します。エージェントがシェル経由でこれらのコマンドを実行しようとすると、chat/plan は事前に確認します。autopilot はローカルの許可ステップを記録して続行しますが、コンパニオンシェル、クライアント、UMRS の各署名バリアーは依然として拒否します（2026-11-09、ADR-104 修正 3）。これらのガードは、誤操作と通常の悪用を防ぎます。サンドボックスではありません。実行内容を隠すように作られたプログラムはパターンチェックをすり抜けられるため、ゲートはあなたの署名だけを信用します。<em>（2026-11-08 レビュー: この段落は以前、エージェントツールがこれらをまったく実行できないと記載。）</em></p>
+<p>r4 は各サイトでインストールした署名鍵を（<code>~/.config/r4/hpc/sites/&lt;site&gt;.json</code> に）記憶し、<code>r4 hpc verify</code> と <code>r4 hpc rotate</code> はその鍵を使います。セキュリティキーとパスフレーズ鍵の両方があり、サイトのレコードが r4 にない場合は、<code>--key-type</code> を指定するよう求められます。</p>
+<p>このレコードは、<strong>物理的な SSH 接続先</strong>とサイトの <strong>venue</strong> も結び付けます。</p>
+<ul>
+<li>同じレコードと接続先に対して <code>add</code> を再実行すると、アップグレードになります。その署名者を別の物理ゲートへ移すことは拒否され、別ゲートのカウンターが暗黙に課金されることはありません。実際に別のゲートは別のサイトと venue として登録してください。古いレコード経由では <code>grant-cancel</code> と <code>revoke</code> を引き続き利用できます。</li>
+<li>2 つのサイトレコードを同じ venue に解決することはできません。同じ venue 用に署名した 1 つのグラントまたはインテントが、それぞれ独自のカウンターを持つ両方のゲートで使えてしまうため、2 件目の登録は拒否されます。実証された接続先のない古いレコードも移動できません。明示的に解決されるまでは、既存のキャンセル／失効経路だけが維持されます。</li>
+</ul>
+<p>実行内容:</p>
+<ol>
+<li>
+<p><strong>確認。</strong> r4 はローカルの OpenSSH が 8.1 以降（セキュリティキーには 8.2）であることを確認します。</p>
+</li>
+<li>
+<p><strong>署名鍵。</strong> r4 は専用の署名鍵を作成するか、セキュリティキーにタッチして作成するよう求めるか、以前作成したものを再利用します。鍵はコンピューターにだけ保存されます。ログイン鍵を使うことはなく、r4 が SSH エージェントに渡すこともありません。</p>
+</li>
+<li>
+<p><strong>制限付き鍵。</strong> r4 はこのサイトであなた用の新しい制限付き鍵を UMRS に要求します。UMRS は新しい Ed25519 鍵を作成し、秘密鍵をデータベース外の鍵ディレクトリにある UMRS サーバーに保持し（データベースには鍵の id とフィンガープリントだけを保持）、公開鍵、鍵 id（<code>tk-</code> に 12 桁の 16 進文字を付加）、サイトの署名ドメイン、ゲートのバージョンと SHA-256 ハッシュを r4 に送ります。r4 は、公開鍵が正確に 1 つの Ed25519 鍵（<code>ssh-ed25519</code> と、32 バイト鍵へ復号される 68 文字の base64）であることを検査するため、<code>authorized_keys</code> に余計なものを紛れ込ませられません。</p>
+</li>
+<li>
+<p><strong>ゲートのインストール。</strong> r4 は追加内容を表示し、通常の SSH 設定を使って<strong>あなたとして</strong>サイトにログインします。次をインストールします。</p>
+<ul>
+<li><code>~/.umrs/gate/umrs_gate.py</code>: ゲート。使用する r4 リリースに同梱されたコピーとバイト単位で同一です。r4 はハッシュが UMRS の報告と一致することを確認して表示します。</li>
+<li><code>~/.umrs/gate/gate.json</code>: サイト、署名ドメイン、UMRS ユーザー名、PIN の必要性、セキュリティキー以外の鍵を許可するかどうか、ゲートバージョン。</li>
+<li><code>~/.umrs/gate/allowed_signers</code>: 公開署名鍵。3 種類のメッセージ（<code>umrs-intent-v1</code>、<code>umrs-grant-v1</code>、<code>umrs-control-v1</code> に、それぞれ <code>@</code> とサイトの署名ドメインを続けたもの）にだけ有効です。したがって、git コミットなど他の用途に作った署名がここで有効になることはありません。</li>
+<li><code>~/.ssh/authorized_keys</code> 内の 1 行。追加前に表示されます。<pre><code>restrict,from=&quot;&lt;UMRS address&gt;&quot;,command=&quot;/usr/bin/python3 -I /home/&lt;you&gt;/.umrs/gate/umrs_gate.py --site &lt;site&gt;&quot; ssh-ed25519 AAAA… umrs-transport-&lt;site&gt;-tk-&lt;12 hex&gt;
+</code></pre>
+<code>&lt;site&gt;</code> はサイトの設定名で、<code>r4 hpc add</code> の後に入力する名前と異なることがあります（bdrt では <code>bdrt-front</code>）。r4 は正確な行を表示します。<code>from=</code> オプションは、サイトが UMRS の接続元アドレスを宣言している場合にだけ付きます。<em>（2026-11-08 レビュー: 例は以前ここに <code>bdrt</code> と記載。）</em></li>
+</ul>
+<p>ゲートは動作しながら独自の状態を作成します。<code>~/.umrs/gate/state/nonces/</code>（使用済みの署名済みリクエストごとに 1 ファイル）と <code>~/.umrs/gate/log/gate.jsonl</code>（ゲートのログ。各エントリーが前エントリーのハッシュを持つため、削除や変更を検出できます）です。</p>
+</li>
+<li>
+<p><strong>検証</strong>（<code>r4 hpc verify bdrt --login &lt;your login at the site&gt;</code> はこのステップを単独で再実行）。まず UMRS はゲートに <code>probe</code> を送り、ゲートは <code>gate_probe_refusal</code> で拒否しなければなりません。この正確な応答により、制限付き鍵に応答しているのがサイト全体の SSH ラッパーではなくゲートであることが証明されます。SSH 設定がゲートを迂回するサイトは使用できません。次に UMRS は <code>hello</code> を呼び出します。ゲートは、ログイン名、ゲートのバージョンとハッシュ、Python と OpenSSH のバージョン、署名鍵のフィンガープリント、ログのヘッド、サイトが提示するアロケーション（<code>sacctmgr</code> から）を報告します。UMRS は、ログインが指定したものであること、ゲートがこのサイト用に設定されていること、ハッシュが UMRS 自身のゲートのコピーと等しいこと、サイトの OpenSSH が 8.1 以降（署名鍵がセキュリティキーの場合は 8.2）であること、サイトが PIN を要求する場合はゲート自身の設定もそれを要求することを確認します。その後、このサイトのアカウントを <code>active</code> にします。アロケーションを自分で入力することはないため、保有していないアロケーションを保有していると UMRS に伝えることはできません。アクティブなアカウントで後の検証に失敗すると、再度検証に成功するまでアカウントは <code>suspended</code> になります。UMRS は 1 人につき同時に 1 件の検証を実行します。<em>（2026-11-08 レビュー: サイト、OpenSSH、PIN の確認とサスペンションを追加。）</em></p>
+</li>
+</ol>
+<p><strong>手動インストール。</strong> r4 にログインさせたくない場合は、<code>r4 hpc add bdrt --manual --home &lt;your home directory at the site&gt;</code> が <code>~/.umrs/gate/</code> 下のファイルと正確な <code>authorized_keys</code> の行を表示します。自分でコピーした後、<code>r4 hpc verify bdrt --login &lt;your login at the site&gt;</code> を実行してください。</p>
+<p><strong>ゲートを固定する。</strong> 検証のたびに、ゲートは <code>hello</code> 応答で自身のハッシュを計算し、UMRS がそのハッシュを保存します。<code>r4 hpc status bdrt</code> は、保存されたハッシュと使用する r4 リリースに同梱されたゲートを比較し、異なる場合は警告します。r4 リリースノートに公開されたハッシュ、またはセンターがレビューしたハッシュとも比較してください。</p>
+<p><strong>署名付きゲートリリース（ウェーブ E、リポジトリ側のみ）。</strong> オペレーターがリリースペイロード／署名と保守担当者の公開信頼アイデンティティを提供した場合、<code>r4 hpc add</code> はインストール前に、保守担当者の FIDO 署名、完全一致するゲートバージョン／バイト列、最低 r4 バージョン、有効期限を検証します。信頼の指定には <code>R4_HPC_RELEASE_TRUST</code> を使うか、これを設定せずに <code>~/.config/r4/hpc/release-trust.json</code> を使用します。後者では <code>R4_HPC_RELEASE_MANIFEST</code> と <code>R4_HPC_RELEASE_SIGNATURE</code> を明示的に選択したうえで使用します。明示的な trust 環境変数が優先されます。デフォルトの trust ファイルがあるだけではリリースモードは有効になりません。<code>r4 hpc status &lt;site&gt; --live</code> も、ライブの hello ハッシュが異なれば拒否し、記録された登録ドメインに検査を結び付けます。JSON のライブステータスも同じ検査を行い、<code>--witness --live</code> は曖昧なため拒否されます。ピン、記録されたリリースドメイン、その他の部分的な設定が欠けている場合は、いずれもフェイルクローズします。代替の本番鍵を生成したり、ドメインを作り上げたりしないでください。変数が<strong>いずれも</strong>設定されていない場合は、ウェーブ E 以前の動作が、認証されていない旧式互換エンベロープであると明示したまま維持されます。現時点では本番リリースの公開ピンや署名付き本番マニフェストはないため、この仕組みは認証済みライブリリースや保守担当者以外による初回受け入れを主張しません。保守担当者の手順は <a href="../../docs/admin/operations/GATED_DELEGATION.md">GATED_DELEGATION.md</a> にあります。</p>
+<p><strong><code>r4 hpc status</code> の表示内容。</strong> 1 つのサイト（指定しない場合はホームサイト）について、アカウントの状態（<code>pending</code>、<code>active</code>、<code>suspended</code>、<code>revoked</code>）、probe 結果（<code>refused</code> はゲートが応答したこと、<code>bypassed</code> は別の何かが応答してサイトを使用できないこと、<code>unknown</code>）、検証済みログインとアロケーションおよび検査日時、ゲートのバージョンとハッシュ、制限付き鍵の id とフィンガープリント、署名鍵のフィンガープリント、プロジェクトリンク（§31.6）を表示します。公開情報だけを表示し、秘密鍵は表示しません。</p>
+<p><strong>B1 でできないこと。</strong> サイトの接続はアカウントを記録してゲートを検査しますが、ジョブを自分のアカウントへ移しません。ウェーブ B2 までは §31.10 の記載どおりジョブが実行され、B1 のゲートが理解するのは <code>hello</code>、<code>probe</code>、<code>revoke</code>、<code>rotate</code> だけです。</p>
+<p><strong>ゲートバージョン 2 とサイトプロファイル（ウェーブ B2、2026-11-08 追加）。</strong> ジョブの実行（§31.7）にはゲートバージョン 2 と、自分がレビューしたサイトプロファイルが必要です。</p>
+<ul>
+<li>
+<p><strong>アップグレード。</strong> <code>r4 hpc add &lt;site&gt;</code> を再実行します。繰り返しても安全です。ゲートと <code>gate.json</code> を置き換え、サイトプロファイルを書き込み、<code>allowed_signers</code>、ゲートの <code>state/</code>、ログは保持します。</p>
+</li>
+<li>
+<p><strong>サイトプロファイル</strong>は <code>~/.umrs/gate/site.json</code> です。このサイトでゲートが使用できるものを列挙します。</p>
+<ul>
+<li>パーティションと、そのアーキテクチャー、CPU／GPU／時間の上限</li>
+<li>Slurm コマンドを取得するディレクトリ</li>
+<li>プラットフォームのイメージアーカイブを保持するディレクトリ</li>
+<li>コンテナー設定とノードローカルのコンテナーストレージパス</li>
+<li>コード、入力、出力、ログのサイズ上限</li>
+</ul>
+<p>r4 は UMRS からこれを取得し、インストール済みのものとの差分とともに表示します。その後、モード 0600 で書き込み、ハッシュを記録します。書き込めるのは r4 だけで、自分の SSH セッション経由で行われます。どのゲート動詞もこれを変更しません。</p>
+</li>
+<li>
+<p><strong><code>r4 hpc profile &lt;site&gt;</code></strong> は、表示後にサイトプロファイルだけを再インストールし、ゲートを検証します。UMRS が <code>site_profile_stale</code> を報告したときに実行してください。</p>
+</li>
+<li>
+<p><strong>ゲート自身の検査。</strong> プロファイルはサイトオペレーターから提供されるため、ゲートはそれを信用しません。</p>
+<ul>
+<li>Slurm コマンドを実行する各ディレクトリは、root（またはプロファイルに列挙され、インストール時に表示される所有者）が所有し、シンボリックリンクではなく、グループやその他のユーザーが書き込めない必要があります。そうでない場合、ゲートは <code>profile_unsafe</code> で拒否します。</li>
+<li>それらの上位にある <code>/</code> までの各ディレクトリ、および各 Slurm コマンド自体のディレクトリ（リンクをたどった後）も、root または列挙された所有者だけが変更できる必要があります。その他のユーザーが書き込めるディレクトリが許可されるのは、root が所有し、<code>/tmp</code> のように sticky bit が設定されている場合だけです。ゲートはリンクではなく検査したコマンドを実行します。<em>（2026-11-08 レビュー: これ以前は、列挙されたディレクトリだけを検査していたため、親ディレクトリに書き込めるオペレーターが偽の <code>sbatch</code> を置く可能性があった。）</em> インストール時に列挙された所有者は数値だけで表示されます。root またはサイトの Slurm 管理者であり、UMRS 自身が使うアカウントではないことを確認してください。</li>
+<li>ジョブは、ノードローカルのコンテナーディレクトリ（venue、ストレージ、ネットワーク設定、ランタイム、ジョブ自身の設定）が自分の所有で、モード 0700 であり、root または自分だけが変更できるディレクトリの下にあることを確認します。何かをマウントする前には作業ディレクトリについても同じ検査をします。コンピュートノードが自分のランタイムディレクトリを提供しない場合、ジョブは <code>/tmp</code> 内の固定名ではなく、自身の venue ディレクトリの下にランタイムディレクトリを保持します。これらの条件を満たさない場合、ジョブは終了コード 78 で停止します <em>（2026-11-08 レビュー）</em>。</li>
+<li>イメージアーカイブはオペレーター所有のディレクトリに置けます。内容だけが検査対象だからです（§31.7）。</li>
+</ul>
+</li>
+<li>
+<p><strong>検証。</strong> <code>hello</code> は、インストール済みプロファイルのハッシュも報告するようになりました。プロファイルがない場合、<code>r4 hpc verify</code> は <code>hpcaccess.gate_version</code>（<code>site_profile_missing</code>）で拒否します。プロファイルが UMRS の公開するものと異なる場合、アカウントは <code>active</code> のままですが、<code>r4 hpc profile &lt;site&gt;</code> を実行するまで実行は拒否されます。</p>
+</li>
+<li>
+<p><strong>ゲートログのウィットネス。</strong> <code>r4 hpc status &lt;site&gt; --witness</code> は、自分の SSH セッション経由で <code>~/.umrs/gate/log/gate.jsonl</code> を読み取ります。ハッシュチェーンを検査し、ログが前回 r4 が保存したヘッドを延長していることを確認して新しいヘッドを保存し、ログが書き換えられていた場合は警告します。それ以降にゲートが投入したジョブを、完全なインテント id とともに一覧表示し、r4 自身が署名していないインテントに印を付けます（r4 は署名した id を <code>~/.config/r4/hpc/signed/</code> に保持します）。このようなインテントは、確認して <code>--ack &lt;intent id&gt;</code> でクリアするまで、ウィットネスのたびに再度フラグが立てられ、終了コード 1 になります <em>（2026-11-08 レビュー: 以前は警告が 1 回だけ表示された）</em>。r4 が Slurm コマンドを実行することは依然としてありません。</p>
+</li>
+</ul>
+<p><strong>ゲートバージョン 3（ウェーブ C と D、2026-11-09 追加）。</strong> グラント（§31.7、<em>無人実行</em>）にはゲートバージョン 3 が必要です。</p>
+<ul>
+<li><strong>アップグレード。</strong> バージョン 2 と同様に、<code>r4 hpc add &lt;site&gt;</code> を再実行します。UMRS は、バージョン 3 より古いゲートに対するグラントの保存を <code>hpcaccess.gate_version</code>（<code>grants_need_gate_3</code>）で拒否します。アクティブなアカウントをアップグレードしても、既存のグラントは終了しません。</li>
+<li><strong>失効後の再接続。</strong> <code>r4 hpc add</code> が、UMRS が <code>revoked</code> と報告する（またはもはや保持していない）アカウントを再接続するとき、自分の SSH セッション経由で、再接続時刻をゲートの状態（<code>~/.umrs/gate/state/grants/epoch</code>）にも書き込みます。署名付き <code>revoke</code>（§31.9）もこれを書き込みます。それ以前に発行されたすべてのグラントは以後拒否されるため（<code>grant_cancelled</code>、詳細 <code>account re-enrolled</code>）、失効前に与えたグラントが新しい制限付き鍵で復活することはありません。</li>
+<li><strong>2 つの明示的なイメージロール。</strong> ステップイメージは <code>images</code> に列挙され、ヘルパー／ポスチャーイメージは独立して <code>trusted_images</code> に列挙されます。すべてのヘルパーは <code>images</code> にも含まれている必要があります。ステップイメージが自動的にヘルパーの代わりになることはありません。古い単一イメージグラントは読み取り／キャンセル可能なままですが、<code>trusted_images</code> のない古いマルチイメージグラントは失効させて再発行する必要があります。</li>
+<li><strong><code>hello</code></strong> はログの<strong>チェックポイント</strong>も応答します。公開されている透過性ログで使われるプレーンテキストのチェックポイント形式で、サイト、ログイン、ログエントリー数、最終エントリーのハッシュを返します。</li>
+<li><strong>ウィットネスはグラントも対象とします。</strong> <code>r4 hpc status &lt;site&gt; --witness</code> はさらに次を行います。
+<ul>
+<li>前回保存したヘッド以降の各グラント投入（グラント id、実行 id、ステップ）と各グラントキャンセルを一覧表示します。</li>
+<li>r4 自身が署名していないグラントに印を付けます（r4 は署名した各グラントのレコードを <code>~/.config/r4/hpc/grants/</code> に保持します）。インテントと同様に、<code>--ack &lt;grant id&gt;</code> でクリアするまで、ウィットネスのたびに終了コード 1 でフラグが立てられます。</li>
+<li>ログ全体で各グラントの投入回数を数え、グラントのジョブ上限を超えていれば <code>✗ OVER CAP</code> を表示します。各グラントが予約した GPU 秒とコア秒を表示しますが、ゲートは予約量より少なく課金する場合があるため、時間上限との比較は行いません（§31.7）。</li>
+<li>ログを UMRS が報告するゲートのヘッドと比較し、UMRS のヘッドが読み取ったログ内のエントリーでない場合、 <strong>分割された見え方（split view）</strong> を報告します。</li>
+</ul>
+</li>
+<li><strong>フォークを明確に通知。</strong> ログが r4 の保存したヘッドを延長していない場合、または UMRS が分割された見え方を示す場合、r4 は <code>✗ FORK</code> の行を表示し、終了コード 1 で、そのサイトのフォークを記録します。フォークが記録されている間、r4 はそのサイトのインテント、グラント、<code>rotate</code> の署名を拒否します。権限を取り上げる <code>r4 hpc grant-cancel</code> と <code>r4 hpc revoke</code> には依然署名し、それらの横にフォークを表示します。調査した後、<code>r4 hpc status &lt;site&gt; --witness --clear-fork</code> で新しいヘッドを保存して記録をクリアします。</li>
+<li><strong><code>r4 hpc status &lt;site&gt; --live</code></strong> は、ログを読まずにゲートの現在のヘッドを保存済みヘッドと比較します。ログが短くなっている場合、または長さが同じでもハッシュが異なる場合は、同じ明確なフォークとなります。</li>
+</ul>
+<hr />
+<h2 id="ja-31-6-link-a-project-to-an-allocation-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.6 プロジェクトをアロケーションにリンクする <em>（<code>user_account</code> を提供するサイトではウェーブ B1 から利用可能（最初は bdrt）。自分のアカウントでのジョブ実行はウェーブ B2 から）</em></h2>
+<blockquote>
+<p><strong>ステータス（2026-11-08）:</strong> このセクションは以前 <em>(planned)</em> と記されていました。ウェーブ B1 から、<code>r4 hpc link</code> と <code>r4 hpc unlink</code> が存在します。リンクは、プロジェクトの実行を自分のどのアロケーションに課金するかを記録します。<strong>B1 では課金されません。ウェーブ B2 までは自分のアカウントでは何も実行されないためです。</strong></p>
+</blockquote>
+<pre><code class="language-bash">r4 hpc link --project my-project --site bdrt --account &lt;allocation&gt;
+r4 hpc unlink --project my-project --site bdrt
+r4 hpc status            # every site, its gate, your allocations and links
+</code></pre>
+<ul>
+<li>UMRS は、サイトのアカウントが <code>active</code>（§31.5）で、自分がプロジェクトの現在のメンバーである場合にだけリンクを受け付けます。メンバーシップはライブで確認されます。</li>
+<li>サイトがそのアロケーションを自分に対して提示していない場合、UMRS は <code>hpcaccess.allocation_not_at_site</code> でリンクを拒否します。この一覧は、前回の <code>r4 hpc verify</code> でゲートが報告したものです。</li>
+<li>プロジェクトにはメンバーごと、サイトごとに 1 つのリンクがあります。同じプロジェクトの 2 人のメンバーは、異なるアロケーションにも、同じグループアロケーションにも課金できます。</li>
+<li>サイトでアロケーションが消滅した場合（例えば、その HPC プロジェクトを離れた場合）、リンクはサスペンドされ、それに対する新規実行は名前付きで拒否されます。<em>（2026-11-08: これを自動的に行う定期再確認は planned。B1 では、次回の <code>r4 hpc verify</code> で、UMRS アカウントが無効化されてから 1 分以内に、およびサイトがライブのプロジェクトメンバーシップを強制する場合には UMRS プロジェクトを離れてから 1 分以内に、リンクがサスペンドされる。）</em></li>
+</ul>
+<hr />
+<h2 id="ja-31-7-run-work">31.7 作業を実行する</h2>
+<blockquote>
+<p><strong>ステータス（2026-11-09、B2。C/D デプロイステータスは 2026-11-11 に更新）:</strong> 1 回の署名付き実行（インテント）は <strong>#815 まででマージ済み</strong>です。サイトでの最初のライブゲート実行は別の受け入れステップであり、マージから推定してはいけません。グラント（後述の<em>無人実行</em>）はウェーブ C/D とともに #829 で <code>e7cc6d45</code> にマージされ、全フロントに <code>34be4f31</code> としてデプロイされましたが、保守担当者以外による最初のセンター同意済み登録、グラントに基づく実行、直接検証されたキャンセル、使用量ウィットネスは依然未実証です。<em>（このセクションの以前の草案は <code>--site ai4s</code> とワークフロー名内のバージョンを示していた。以下はウェーブ B2 の契約に従う。）</em></p>
+</blockquote>
+<p><strong>実行に使われるアカウント。</strong> <code>user_account</code> を提供するサイトでは、次の両方が成立するとき、ワークフロー実行に自分のアカウントが使われます。</p>
+<ul>
+<li>サイトのアカウントが <code>active</code> である（§31.5）。</li>
+<li>実行のプロジェクトに対するアクティブなリンクがそのサイトにある（§31.6）。</li>
+</ul>
+<p>プロジェクトはゲートウェイが検証したものです。アカウントまたはリンクが存在してもアクティブでない場合、実行は <code>not_enrolled</code> または <code>allocation_not_linked</code> で拒否されます。アカウントまたはリンクがない場合は、従来どおりサイトのデフォルトモードで決定されます（§31.10）。UMRS は何かが実行される前に判断し、拒否後に別のアカウントへ切り替えることはありません。</p>
+<p>サイトのプロジェクトで自分のアカウントが使われている間、そのサイトではワークフローステップだけが実行されます。そのプロジェクトの単発スクリプト（<code>hpc_submit</code>）またはクラスターループは <code>hpcaccess.lane_not_gated</code> で拒否され、代わりに保守担当者のアカウントで実行されることはありません。</p>
+<h3 id="ja-per-run-an-intent-wave-b2">実行ごと（インテント） <em>（ウェーブ B2）</em></h3>
+<pre><code class="language-bash">r4 workflow trigger my-workflow --project my-project --site bdrt --params-file params.json
+r4 workflow trigger my-workflow --project my-project --site bdrt --show-inputs   # list every input in the summary
+</code></pre>
+<ul>
+<li><code>--site</code> は <code>r4 hpc status</code> と同じ方法でサイトを指定します。省略した場合、通常のトリガーに対して UMRS が <code>hpcaccess.signature_required</code> を返すと、r4 が同じステップを開始します。</li>
+<li>署名には端末での操作が必要です。このコマンドはエージェントのコンパニオンシェル内、および端末がない場合に拒否されます。エージェントがシェル経由で <code>r4 workflow trigger … --site</code> を試みると、chat/plan は事前に確認します。autopilot はローカルの許可ステップを記録して続行しますが、署名とコンパニオンシェルの拒否には依然として本人が必要です（2026-11-09、ADR-104 修正 3）。</li>
+</ul>
+<p><strong>署名前に r4 が行うこと。</strong></p>
+<ol>
+<li>
+<p><strong>UMRS に提案を求める。</strong> サイトはこの実行に提案するインテントを返します。</p>
+</li>
+<li>
+<p><strong>コードを自分で読む。</strong> r4 は提案が指定する正確なワークフローバージョンのエクスポートをダウンロードし、すべてのファイルを自らハッシュします。アーカイブはメモリー内で読み、ディレクトリ、重複名、リンク、安全でないパスを含むものを拒否します。UMRS やアーカイブ自身の <code>EXPORT.json</code> からダイジェストを受け取ることはありません。</p>
+</li>
+<li>
+<p><strong>残りを再計算する。</strong> r4 はアーカイブの <code>workflow.json</code> と指定したパラメーターから、ステップの名前と順序、各ステップが待つステップ、各ステップが読む先行出力、各ステップの設定を再計算します。サーバーと同じ共有コードを使います。</p>
+</li>
+<li>
+<p><strong>比較し、次のいずれかが異なる場合は差分を示して拒否し、何も署名しない。</strong></p>
+<ul>
+<li>コードファイル、エントリーポイント、ステップ、その順序または設定</li>
+<li>ステップで宣言された入力プレフィックス</li>
+<li>サイトまたは UMRS ユーザー名</li>
+<li>サイトのレコードおよび <code>r4 hpc add</code> で r4 が記録した内容と比較したログインとアロケーション</li>
+<li>パラメーター。指定した内容にプロジェクト id と r4 が送信した入力ファイルを加えたものと完全一致する必要がある</li>
+<li>自分で列挙した入力が変更または再ラベル付けされている</li>
+<li>インストールしたものと比較したサイトプロファイル（<code>r4 hpc profile &lt;site&gt;</code> を実行するようメッセージで指示される）</li>
+</ul>
+<p>r4 は、有効期間が 1 時間を超えるインテント、発行時刻がコンピューターの時計と 5 分以上ずれているもの、総実行時間がステップの時間制限にサイトのキュー許容時間を加えた値を超えるものも拒否します。</p>
+</li>
+<li>
+<p><strong>概要を表示し</strong>（下記）、<code>y/N</code> と確認します。<code>--yes</code> が省略するのはこの質問だけです。鍵のタッチ、PIN、パスフレーズは依然必要です。通常の <code>r4 workflow trigger</code>（<code>--site</code> なし）がサイトから実行に署名が必要だと知った場合は、<code>--yes</code> があってもこの質問を行います <em>（2026-11-08 レビュー）</em>。</p>
+</li>
+<li>
+<p><strong>インテントに署名し</strong>、署名鍵を使って、インテントと署名で実行をトリガーします。実行 id とインテント id を表示します。</p>
+</li>
+</ol>
+<p><strong>r4 の表示内容。</strong></p>
+<table>
+<thead>
+<tr>
+<th>部分</th>
+<th>表示内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>実行</strong></td>
+<td>サイト、ログイン、アロケーション、プロジェクト、<code>workflow@version</code>、実行 id、インテントの有効期限（ローカル時刻）、最初のステップ開始後に後続ステップを開始できる期間</td>
+</tr>
+<tr>
+<td><strong>信頼されたプラットフォームイメージ</strong></td>
+<td>参照とイメージ id の最初の 12 文字。コンテナーのシステムコールフィルターを準備し、モデルエンドポイントを使うステップではフォワーダーを実行</td>
+</tr>
+<tr>
+<td><strong>各ステップ</strong></td>
+<td>エントリーポイント、イメージ参照とイメージ id（12 文字）、パーティション、CPU、メモリー、GPU、時間制限、モデルエンドポイント（ホスト、ポート、種類。<em>UMRS が選択し、応答は固定されない</em>と表示）または「ネットワークなし」、<code>workflow.json</code> のデフォルトと異なる設定キー、各入力とその選択者</td>
+</tr>
+</tbody>
+</table>
+<p>各入力には次の 3 種類のラベルのいずれかが付きます。</p>
+<table>
+<thead>
+<tr>
+<th>ラベル</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>chosen by you</strong></td>
+<td>このコマンドで指定したファイル。r4 が自ら読み取ったバイト列からダイジェストを計算した</td>
+</tr>
+<tr>
+<td><strong>data chosen by UMRS</strong></td>
+<td>ワークフロー自身の入力プランが指定するが、自分では列挙していないオブジェクト。その時点で宣言されたプレフィックス下のすべてのオブジェクトを含む。UMRS がインテントを提案したときにハッシュし、ステージ前に変更されればゲートが拒否する</td>
+</tr>
+<tr>
+<td><strong>ステップ <code>&lt;p&gt;</code> の出力</strong></td>
+<td>この実行の先行ステップの出力。そのステップ終了時にゲートが記録したものと完全一致する</td>
+</tr>
+</tbody>
+</table>
+<p>入力が 20 個を超える場合、概要にはラベルごとの個数とバイト数が表示されます。<code>--show-inputs</code> ですべてを列挙します。概要の最後には次が表示されます。「UMRS は、あなたの署名なしにあなたとして動作できるものを何も保存しません。この署名は、表示されたこの 1 回の実行を承認します。コードと列挙されたすべての入力はダイジェストで固定され、先行ステップの出力はゲートが収集するときにゲートで固定されます。『data chosen by UMRS』と記された入力は、あなたではなく UMRS が選択しました。UMRS を通過する出力はそのオペレーターから見え、r4 とゲートは同じチームが公開しています。」ステップがモデルエンドポイントを読む場合は、次も追加されます。「『endpoint』と記されたステップは、UMRS が選択したモデルエンドポイントからの応答も読み取ります。それらの応答は固定されません。」<em>（2026-11-08 レビュー: この文は以前、実際に固定される範囲を超えて主張していた。）</em> 単一実行には継続的な許可はありません。UMRS が選択したデータは上記の一覧であり、各オブジェクトがダイジェストで示されます。</p>
+<p><strong>署名する内容。</strong> 1 つのインテントは 1 つのサイトでの 1 回のワークフロー実行を対象とし、次を保持します。</p>
+<ul>
+<li>サイト、UMRS ユーザー名、ログイン、アロケーション、プロジェクト</li>
+<li>ワークフロー名、そのバージョン、バージョンの登録済みダイジェスト、実行 id、実行の入力・出力バケット、パラメーター</li>
+<li>提案の基準となったサイトプロファイルのハッシュと、信頼されたプラットフォームイメージ</li>
+<li>各コードファイルの SHA-256 とサイズを含む正確なファイル一覧、および各ステップのエントリーポイント</li>
+<li>各ステップの名前、待つステップ、設定、イメージ、パーティション、CPU、メモリー、GPU、時間制限、ダイジェストによる入力、存在する場合はモデルエンドポイント</li>
+<li>ランダムな nonce、発行時刻と有効期限、実行に許される最長時間</li>
+</ul>
+<p><strong>時間制限。</strong> 最初のステップは提案から 1 時間以内に投入する必要があります（ゲートは 2 分の時計差を許容）。後続ステップは、最初の投入から数えた実行の時間制限が過ぎるまで投入できます。その制限は最長 7 日間です。実行中のジョブがインテントの有効期限切れを理由に停止されることはありません。</p>
+<p><strong>各ステップの前にゲートが検査すること。</strong> 次のすべてが成立しない限り、何も投入しません。</p>
+<ul>
+<li>このメッセージ種別とサイトに対する署名が自分のものであり、タッチ（必要な場合は PIN）を伴う</li>
+<li>サイト、ユーザー名、ログイン、実行が一致する</li>
+<li>インテントの有効期限が切れていない</li>
+<li>ステップのパーティションとリソースがサイトプロファイル内である</li>
+<li>Slurm がそのログインに対してアロケーションを提示する</li>
+<li>待つすべての先行ステップが終了し、その応答と出力が記録されている</li>
+<li>作業ディレクトリ内のコードファイルが署名済み一覧と正確に一致し、余分なものがない</li>
+<li>入力ファイルが署名済みダイジェストとサイズに正確に一致する</li>
+<li>各イメージアーカイブが署名済みダイジェスト、イメージ id、プラットフォームラベルを持つ</li>
+<li>ステップがモデルエンドポイントを指定している場合にだけ、そのエンドポイントが提供される</li>
+</ul>
+<p>その後、ゲートはステップの入力ファイルとバッチスクリプトを自ら書き込み、作業ディレクトリを封印して投入します。インテントの各ステップは一度だけ投入でき、2 回目は <code>replayed</code> で拒否されます。各投入は完全なインテント id とともにゲートログの 1 行となります。</p>
+<p><strong>ステップの実行方法。</strong> ジョブは自分のログインで実行され、自分のアロケーションに課金されます。ステップはプラットフォーム自身のレーンと同じロックダウンされたコンテナーで実行されます。ネットワークなし（指定されたモデルエンドポイントへのソケットを除く）、コードと入力は読み取り専用、ログインセッションの環境は引き継ぎません。ジョブはイメージアーカイブをプライベートファイルにコピーし、そのダイジェストを検査して同じコピーを読み込むため、検査と読み込みの間にイメージを差し替えられません。</p>
+<p><strong>ステップが失敗した場合。</strong> UMRS は自分のアカウントのステップを自動的には再試行しません。接続が切れた場合、UMRS はまずステップがすでに投入されたかをゲートに確認し、再投入する代わりにそのジョブを追跡します。再実行するには再度トリガーし、新しいインテントに署名します。</p>
+<p><strong>この方法で実行できるワークフロー。</strong> すべてのステップが HPC ステップレーンで実行される必要があります。別のレーンにステップがあるワークフローや、手動承認ステップのあるワークフローは <code>hpcaccess.intent_invalid</code>（<code>mixed_lanes</code>）で拒否されます。ウェーブ B2 では、モデルエンドポイントを読むステップ（<code>requires</code> または <code>model_type</code> を宣言）は <code>endpoint_not_supported</code> で拒否され、異なる CPU アーキテクチャーのパーティションを必要とするステップを含む実行は <code>mixed_arch</code> で拒否されます。いずれも何も実行される前に拒否されます。ステップ名に <code>intent</code> は使えません。<em>（2026-11-08 レビュー: モデルエンドポイントとフォワーダーに関する記述は、後のウェーブがエンドポイントを提案するようになった時点で適用される。）</em> 計画承認を必要とするプロジェクトでは、署名済みインテントが承認になり、署名付きトリガーは別の計画なしで実行されます。パラメーターとステップ設定は、テキスト、整数、小数、true または false、null、リスト、オブジェクトという通常の JSON 値でなければなりません。UMRS が選択した入力を 5 分以内にハッシュできない場合、<code>inputs_too_slow</code> で拒否します。ファイルを自分で列挙するか（<code>--listed-input STEP s3://BUCKET/KEY FILE</code>。r4 がローカルコピーをハッシュし、概要では <em>chosen by you</em> と表示）、データを分割してください。</p>
+<p><strong>ファイルの保存場所。</strong> ゲートは各ステップの作業ディレクトリを HPC ホームの <code>~/.umrs/gate/work/</code> 下に保持し、ジョブ終了後に削除します。入力は大きくなることがあります。<code>~/.umrs/gate/work</code> は、スクラッチファイルシステム上の自分が所有するモード 0700 のディレクトリへのシンボリックリンクにできます。ゲートがたどるのはこの 1 つのリンクだけです。リンク先の上位ディレクトリはすべて、root または自分だけが変更できる必要があります。sticky bit のない共有グループディレクトリは拒否されます。他のメンバーが自分のディレクトリ名を変更し、代わりに自分のものを置けるためです。まずグループ領域内に自分専用のディレクトリ（モード 0700）を作り、<code>work</code> をその内部のディレクトリに向けてください。<em>（2026-11-08 レビュー）</em> ゲートは、自分で監査できるよう、各署名済みインテントのコピーを <code>~/.umrs/gate/state/intents/&lt;intent id&gt;/intent.json</code> に保持します。</p>
+<h3 id="ja-unattended-work-a-grant-merged-and-deployed-in-waves-c-and-d-site-acceptance-remains-unproven">無人実行（グラント） <em>（ウェーブ C と D でマージ・デプロイ済み。サイトでの受け入れは未実証）</em></h3>
+<blockquote>
+<p><strong>ステータス（2026-11-09、ウェーブ C と D。デプロイステータスは 2026-11-11 に更新）:</strong> <code>user_account</code> を提供するサイト向けに実装され（最初は bdrt）、<strong>#829 で <code>e7cc6d45</code> にマージされ、厳格なカナリアチェックに合格したうえで <code>34be4f31</code> として全フロントにデプロイされました</strong>。ゲートバージョン 3 が必要です（§31.5）。デプロイはサイトでの受け入れを意味しません。保守担当者以外による最初のセンター同意済み登録、グラントに基づく実行、直接検証されたキャンセル、使用量ウィットネスは依然未実証です。<code>trusted_images</code> のない古いマルチイメージグラントは失効させて再発行する必要があります。<em>（このセクションの以前の草案は <code>--site ai4s</code>、ダッシュでワークフロー名と結合したバージョン（<code>my-workflow-1.0</code>）、<code>--any-input</code> オプションを示していた。以下はウェーブ C と D の契約に従い、バージョンは <code>NAME@VERSION</code> と書き、入力ルールは <code>--inputs</code> で選ぶ。）</em></p>
+</blockquote>
+<p>エージェントループ、連結ワークフロー、スイープは、離席中も実行されます。<strong>グラント</strong>は、1 つのサイトに対して一度署名する、範囲を限定した許可です。</p>
+<pre><code class="language-bash">r4 hpc grant --site bdrt --project my-project --workflow my-workflow@1.0 \
+   --max-jobs 20 --max-gpu-hours 40 --days 14
+r4 hpc grant --site bdrt --project my-project --workflow my-workflow@1.0 \
+   --max-jobs 50 --max-gpu-hours 100 --max-core-hours 2000 --max-concurrent 8 --days 7 \
+   --inputs listed --listed-input data/a.h5 --listed-input data/b.h5
+r4 hpc grants                     # list, with what each has used
+r4 hpc grant-cancel &lt;grant-id&gt;    # end one early
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>オプション</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--site S</code></td>
+<td>サイト。<strong>1 グラントにつき 1 サイト</strong></td>
+</tr>
+<tr>
+<td><code>--project P</code></td>
+<td>プロジェクト。そのサイトでアクティブなアカウントと、<code>P</code> に対するアクティブなリンクが必要（§31.5、§31.6）。グラントのアロケーションは、そのリンクのアロケーション</td>
+</tr>
+<tr>
+<td><code>--workflow NAME[@VERSION]</code></td>
+<td>正確なワークフローバージョン。最大 16 個まで繰り返し指定可能。<code>@VERSION</code> がなければ、r4 は UMRS が提案するバージョンを使って表示。新しいバージョンには新しいグラントが必要</td>
+</tr>
+<tr>
+<td><code>--max-jobs N</code></td>
+<td>1～10 000。ゲートが投入する各ステップは、成否にかかわらず 1 ジョブとして数える</td>
+</tr>
+<tr>
+<td><code>--max-gpu-hours H</code></td>
+<td>0～1 000 000 GPU 時間。0 の場合、GPU を要求するステップは実行できない</td>
+</tr>
+<tr>
+<td><code>--max-core-hours C</code></td>
+<td>CPU コア時間。デフォルトの 0 はコア時間制限が<strong>ない</strong>ことを意味し、概要にもその旨を表示</td>
+</tr>
+<tr>
+<td><code>--max-concurrent K</code></td>
+<td>同時に未完了でよいステップ数。デフォルト 4、最大 <code>N</code>、かつ最大 64</td>
+</tr>
+<tr>
+<td><code>--days D</code></td>
+<td>グラントの有効期間。1～30 日</td>
+</tr>
+<tr>
+<td><code>--inputs listed|chained|any</code></td>
+<td>実行が読み取れる保存データ（下記）。デフォルトは <code>chained</code></td>
+</tr>
+<tr>
+<td><code>--listed-input PATH</code></td>
+<td>コンピューター上のファイル。r4 が読み、SHA-256 とサイズを記録。<code>listed</code> では必須、<code>chained</code> では任意、<code>any</code> では拒否</td>
+</tr>
+<tr>
+<td><code>--yes</code></td>
+<td>最後の質問だけを省略。鍵のタッチ、PIN、パスフレーズは依然必要</td>
+</tr>
+</tbody>
+</table>
+<p><strong>入力。</strong></p>
+<table>
+<thead>
+<tr>
+<th><code>--inputs</code></th>
+<th>実行が読み取れるもの</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>listed</code></td>
+<td>ダイジェストとサイズで特定される、自分で列挙したファイルだけ。各実行でそのうちどれを読むかは UMRS が選択</td>
+</tr>
+<tr>
+<td><code>chained</code>（デフォルト）</td>
+<td>列挙したファイル（あれば）と、このグラント下の実行の出力。ゲートが収集時に記録したものと完全一致する。どれを使うかは UMRS が選択。何も列挙していない場合、グラントの最初の実行は保存データをまったく読めないため、既存データから始めるループには <code>--listed-input</code> が必要</td>
+</tr>
+<tr>
+<td><code>any</code></td>
+<td>UMRS がステージする任意のデータ。UMRS がデータを選ぶことを受け入れる場合にだけ選択。r4 は §31.3 の文を表示する</td>
+</tr>
+</tbody>
+</table>
+<p>どのモードでも、ステップは同じ実行の先行ステップの出力を読めます。<code>input_files</code> という名前のパラメーターはデータを指定するだけで、実際にステージされたバイト列が上記ルールを満たすかをゲートが検査します。</p>
+<p><strong>署名前に r4 が行うこと。</strong></p>
+<ol>
+<li>
+<p><strong>エージェントのコンパニオンシェル内、および端末がない場合に拒否する。</strong> エージェントがシェル経由で <code>r4 hpc grant</code> または <code>r4 hpc grant-cancel</code> を試みる場合、r4 は常に事前に本人へ確認し、自動的には承認しません。</p>
+</li>
+<li>
+<p><strong>サイトでプロジェクトのアカウントとリンクを確認する。</strong></p>
+</li>
+<li>
+<p><strong>コードを自分で読む。</strong> r4 は UMRS に提案を求め、正確な各ワークフローバージョンのエクスポートをダウンロードし、インテントと同様にコードマニフェストのダイジェストと、ステップグラフおよびステップ設定のダイジェストを再計算します。どちらかが提案と異なれば、差分を示して拒否し、何も署名しません。</p>
+</li>
+<li>
+<p><strong>イメージを検査する。</strong> UMRS が提案する各イメージは、エクスポートした <code>workflow.json</code> でステップが宣言するものか、信頼されたプラットフォームイメージでなければなりません。それ以外は r4 が拒否します。</p>
+</li>
+<li>
+<p><strong>パラメーター境界を構築する。</strong> 各ワークフローが宣言するパラメーターから境界を作り、パラメーター経由でコード、パス、コマンドを渡せるワークフローについては、そのパラメーター名を示して署名を拒否します。</p>
+<ul>
+<li>テキスト、整数、小数、true/false 以外の型（オブジェクト、リスト、null、型の欠落、複数の型は拒否）</li>
+<li><code>type</code>、<code>enum</code>、<code>minimum</code>、<code>maximum</code>、<code>maxLength</code>、<code>description</code>、<code>title</code>、<code>default</code> 以外のスキーマキーワード（例えば <code>format</code>、<code>pattern</code>、<code>items</code>、<code>$ref</code>、<code>x-…</code> という印）</li>
+<li>アンダースコアで区切られた単語として、<code>code</code>、<code>script</code>、<code>source</code>、<code>cmd</code>、<code>command</code>、<code>exec</code>、<code>shell</code>、<code>eval</code>、<code>path</code>、<code>file</code>、<code>filename</code>、<code>dir</code>、<code>directory</code>、<code>url</code>、<code>uri</code>、<code>endpoint</code>、<code>host</code>、<code>prompt</code>、<code>template</code>、<code>completion</code>、<code>response</code>、<code>model_output</code>、<code>entrypoint</code>、<code>module</code>、<code>import</code>、<code>plugin</code> のいずれかを含む名前。また、<code>api_base</code>、<code>base_url</code>、<code>image_param</code> という名前、および <code>_</code> で始まるすべての名前</li>
+<li>許容される小数値のリストを持つ小数。小数の境界は整数へ狭められ（最小値は切り上げ、最大値は切り下げ）、表示されます。間に値が残らない場合は r4 が拒否します。</li>
+<li>同じパラメーターを異なる定義で宣言する、グラント内の 2 つのワークフロー（別々のグラントにする）</li>
+</ul>
+<p>宣言された最大長のないテキストパラメーターには 1024 文字が設定され、概要に表示されます。グラント内の各ワークフローは、自分が宣言したパラメーターだけを受け取ります。</p>
+</li>
+<li>
+<p><strong>予算について警告する。</strong> プロジェクトに GPU 時間予算（§31.8）があり、<code>--max-gpu-hours</code> が残量を超える場合、r4 は UMRS がグラントを拒否すると警告します。</p>
+</li>
+<li>
+<p><strong>概要を表示する</strong> と、<code>y/N</code> と確認します。</p>
+<ul>
+<li>サイト、ログイン、アロケーション、プロジェクト</li>
+<li>各 <code>workflow@version</code> とその 2 つのダイジェスト、およびイメージ（参照とイメージ id の最初の 12 文字）</li>
+<li>各パラメーターとその境界。許容値リストのない各テキストパラメーターには <em>free text UMRS chooses</em> と表示</li>
+<li>時間、ジョブ数、同時実行数の制限、グラントの有効期限（ローカル時刻）</li>
+<li>モードごとの文言で示した入力ルール。「列挙した N 個のファイルのみ」（<code>listed</code>）、「列挙した N 個のファイル、およびこの許可下の実行出力で、UMRS が選択するもののみ」（<code>chained</code>。何も列挙していない場合は最初の部分なし）、「あなたが与える継続的な許可の下で、UMRS は承認済みワークフローが実行時に使うデータを選択します。」という文（<code>any</code>）</li>
+<li>すべてのモードで、「UMRS は、あなたの署名なしにあなたとして動作できるものを何も保存しません。」、その約束の 2 つの制限（UMRS を通過する出力はオペレーターから見えること、r4 とゲートが同じチームから公開されること）、下記の <em>UMRS が決定すること</em>と<em>UMRS にできないこと</em>の一覧、グラントの有効期限時点でまだ進行中の実行はそこで停止すること</li>
+</ul>
+</li>
+<li>
+<p><strong>グラントに署名する</strong>（回答直後に時刻を再設定するため、ゆっくり回答しても古くならない）。<code>~/.config/r4/hpc/grants/&lt;grant id&gt;.json</code> にレコード（サイト、ハッシュ、有効期限、制限。ウィットネスが使用。§31.5）を保持して UMRS に送信します。</p>
+</li>
+</ol>
+<p><strong>署名する内容。</strong> 1 つのグラントには次が含まれます。</p>
+<ul>
+<li>サイト、ログイン、UMRS ユーザー名、使用可能なアロケーション（1～16）とプロジェクト（1～16）</li>
+<li>各ワークフローの名前とバージョン、コードマニフェストのダイジェスト、ステップグラフとステップ設定のダイジェスト、宣言されたパラメーター名</li>
+<li><code>images</code>: ステップイメージ（参照、イメージ id、アーカイブダイジェスト）と共通許可リスト用のヘルパー。また、<code>trusted_images</code>: 独立して固定されるヘルパー／ポスチャーイメージ。各ヘルパーは両方に現れ、ロールの代替はできない</li>
+<li>パラメーター境界</li>
+<li>入力ルール。<code>listed</code> と <code>chained</code> では、列挙したファイルのダイジェストとサイズ</li>
+<li>ジョブ、GPU 時間、コア時間、同時実行ステップの制限</li>
+<li>発行時刻、開始時刻、有効期限（最大 30 日後）、譲渡できないこと（<code>delegable: false</code>）、ランダムな nonce、グラント id。キャンセルでもこの id を指定する</li>
+</ul>
+<p><strong>UMRS がグラントを保存するときに検査すること。</strong> 次の条件を満たさない限り、理由を示して <code>hpcaccess.grant_invalid</code> で拒否します。グラントが整形式で、UMRS の時計から 5 分以内に発行されていること。このサイト、本人、検証済みログインを指定していること。ゲートがバージョン 3 以降であること。すべてのプロジェクトに自分のアクティブなリンクがあり、自分が現在のメンバーであること。すべてのアロケーションがそれらのリンクのものであること。すべてのワークフローバージョンが登録され、自分から見え、r4 が署名したダイジェストを持つこと。すべてのイメージがサイトの公開するものであること。サイトでアクティブなグラントが最大 32 個であること。プロジェクト予算（§31.8）を確認し、保存する前にゲートにグラントの検査（<code>grant-check</code>）を依頼します。</p>
+<p><strong>実行がグラントを使う方法。</strong> 実行に自分のアカウントが必要で（前述の<em>実行に使われるアカウント</em>）、署名済みインテントを持たない場合、UMRS はサイトでそれをカバーする自分のアクティブなグラントを探します。実行のプロジェクト、一致するダイジェストを持つワークフローバージョン、リンクのアロケーションを対象とし、現在サイトが公開する内容もカバーしているものです。</p>
+<ul>
+<li>ちょうど 1 つある場合、UMRS はそれを使います。</li>
+<li>ない場合、ウェーブ B2 と同様に実行は <code>hpcaccess.signature_required</code> で拒否されます。実行に署名する（<code>r4 workflow trigger … --site</code>）か、グラントを与えてください。</li>
+<li>2 つ以上ある場合も、実行は <code>hpcaccess.signature_required</code> で拒否されます。メッセージにはそれらの id が列挙され、トリガーで 1 つ（その <code>grant_id</code>）を指定する必要があります。UMRS が自動的に選択したり、別のアカウントへフォールバックしたりすることはありません。</li>
+<li>UMRS は実行ごとに <strong>実行仕様（run spec）</strong> を構成します。内容はインテント（§31.7、<em>署名する内容</em>）と同じですが署名はありません。ゲートは各ステップでこれをグラントと照合します。実行の最初のステップが投入された後、その実行仕様が変わることはありません。</li>
+<li>エージェントループまたはスケジュール実行定義は、一度選んだグラントを保持します。そのグラントが終了すると、ループは <code>grant_ended:&lt;grant id&gt;</code> で停止し、別のグラントへ移りません。</li>
+<li>計画承認を必要とするプロジェクトでは、グラント下の実行にも計画とコミットが必要です。署名済みインテントと異なり、グラントは各実行の承認ではありません。</li>
+<li>グラントが対象とするのは SSH ステップレーンのワークフローステップだけです。自分のアカウントを使うプロジェクトの単発スクリプトやクラスターループは、引き続き <code>hpcaccess.lane_not_gated</code> で拒否されます。モデルエンドポイントを読むステップはグラントの対象外です。</li>
+</ul>
+<p><strong>グラント下の各ステップでゲートが検査すること。</strong> §31.7 がインテントについて列挙するすべて（リソース、アロケーション、先行ステップ、コードファイル、入力、イメージ）に加え、次を検査します。</p>
+<ul>
+<li>このサイトのグラントに対するグラント署名が自分のもので、タッチ（必要な場合は PIN）を伴うこと。サイト、ユーザー名、ログインが一致すること</li>
+<li>実行のアロケーションとプロジェクトがグラントに含まれること。そのワークフローバージョン、コード、ステップグラフが署名済みダイジェストを持つこと。各ステップ設定が、これらのパラメーターについてワークフローが定義するものであること。すべてのイメージがグラントに含まれること。モデルエンドポイントを読むステップがないこと。パラメーターが境界内であること。各ステップが読む保存データが入力ルールを満たすこと</li>
+<li>グラントがキャンセルされておらず、再接続前に発行されたものではなく（§31.5）、有効期間内であること</li>
+<li>ゲート自身が HPC ホーム内でロック下に数える制限。同時の 2 件の投入が最後のジョブや最後の GPU 時間を両方とも取得できないようにする
+<ul>
+<li><strong>ジョブ:</strong> 投入された各ステップを 1 回ずつ数える</li>
+<li><strong>同時実行:</strong> ゲートがまだ確定していないステップ</li>
+<li><strong>GPU 時間とコア時間:</strong> 投入時に、各ステップが使い得る最大量を予約する。Slurm の適用に合わせて時間制限を分単位へ切り上げ、GPU 数（または CPU 数）を掛ける。ジョブにノード全体を与えるパーティションでは、ノードの GPU と CPU を使う。ジョブ終了後、ゲートは <code>sacct</code> から経過時間とアロケーションを読み、Slurm がジョブにより多くの CPU または GPU を与えて予約を超えた場合も含め、実測の使用量を課金する。<code>sacct</code> が報告できないジョブには、時間制限から終了が保証された時点で予約量を課金する</li>
+</ul>
+</li>
+<li>ゲートが実行のファイルを整理した後でも、各実行ステップを投入できるのは一度だけ（<code>replayed</code>）</li>
+</ul>
+<p>同時実行制限がステップを拒否した場合、UMRS は同じ作業ディレクトリで、ステップのキュータイムアウトまで待機して再試行します（30 秒後に開始し、最大 5 分まで倍増）。他の制限では実行が終了します。</p>
+<p><strong>時間。</strong> グラントは最長 30 日間です。ゲートは、自身の時計より 2 分以上未来に発行されたグラントを拒否します。有効期限後はそれ以上のステップが開始されません。期限時に進行中の実行はそこで停止しますが、すでに実行中のジョブは完了します。実行自身の時間制限は、グラントの期間以下です。</p>
+<p><strong>グラント下でも UMRS が決定すること。</strong> この一覧はすべてのグラント概要に含まれます。</p>
+<table>
+<thead>
+<tr>
+<th>UMRS が決定すること</th>
+<th>UMRS にできないこと</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>制限内で、実行を開始するかどうかと開始時刻</td>
+<td>列挙されたワークフローバージョン以外のコード、または列挙されたもの以外のイメージを実行する</td>
+</tr>
+<tr>
+<td>表示された境界内のパラメーター値</td>
+<td>固定されたステップグラフまたはステップ設定を変更する</td>
+</tr>
+<tr>
+<td>選択した入力ルールに基づくデータ</td>
+<td>モデルエンドポイントを呼び出す（このバージョンではグラント下に存在しない）</td>
+</tr>
+<tr>
+<td>インストールしたサイトプロファイル内の、各ステップのパーティション、CPU、メモリー、GPU、時間制限。これらを制約するのは時間上限だけ</td>
+<td>ジョブ数、時間、同時実行ステップの制限を超える</td>
+</tr>
+<tr>
+<td>列挙されたアロケーションとプロジェクトのうち、実行に使うもの</td>
+<td>グラントの有効期限後、キャンセル後、失効したアカウントの再接続後に何かを実行する</td>
+</tr>
+</tbody>
+</table>
+<p>UMRS は、自身を通過するすべての出力も閲覧します。</p>
+<p><strong><code>r4 hpc grants [--site S] [--json]</code></strong> は各サイト（または <code>S</code>）に、ゲートと照合してアクティブなグラントを確認させ、それぞれの id、ステータス、ワークフロー、使用量に対する制限（ジョブ、使用・予約済み GPU 時間、コア時間）、有効期限、入力ルールを一覧表示します。もはや何もカバーしないグラント（ダイジェストが変わったワークフローバージョン、サイトが公開しなくなったイメージ、アクティブでなくなったリンク）には、その理由と新しいグラントへ署名する案内が表示されます。読み取り専用で、エージェントのシェルで実行できます。</p>
+<p><strong><code>r4 hpc grant-cancel ID [--site S] [--direct] [--ssh HOST]</code></strong> は、そのグラントを指定する 5 分間有効なキャンセルリクエストに署名します。<code>--site</code> がなければ、r4 はグラントのレコードからサイトを取得します。<code>--ssh</code> のデフォルトはそのサイト名です。</p>
+<ul>
+<li>UMRS は即座にグラントの使用を止め、ゲートもそれ以降は拒否します。ゲートはキャンセルを 400 日間保持し、これはどのグラントの期間よりも長いです。すでに実行中のジョブは停止されません。停止するには <code>r4 hpc cancel</code> を使います。</li>
+<li>自分の SSH 経由で読み取ったゲートログの同じヘッドに、主張どおりの正確なキャンセルが見つかって初めてリレーが完了します。その証拠がない場合、<code>--direct</code> は新しいコントロールをゲートへ直接届け、その受領証を要求します。<code>--ssh HOST</code> は必要に応じて物理接続先を選びます。</li>
+<li>どちらの証明もない場合、コマンドはゼロ以外で終了し、UMRS のミラーが pending か unconfirmed かを示します（<code>r4 hpc grants</code> には <code>gate_cancel: pending</code> と表示される場合があります）。確認応答だけでゲートのキャンセルが永続化されたと考えず、再試行するか <code>--direct</code> を使ってください。</li>
+</ul>
+<p><strong>グラントが終了するその他の条件。</strong> 有効期限が切れた場合、サイトでアカウントを失効させた場合（UMRS はそこですべてのグラントを終了し、後の再接続によってゲートでも無効になります。§31.5）、<code>allowed_signers</code> の署名鍵を置き換えた場合です。ゲートは各ステップでグラントの署名を確認します。</p>
+<p><strong>エージェントは代理署名できません。</strong> <code>r4 hpc sign</code> と <code>r4 hpc grant</code> はエージェントツールとして利用できず、常に本人のタッチまたは確認が必要です。<em>（2026-11-08、ウェーブ B2: 単一実行の署名は <code>r4 workflow trigger … --site</code> で行い、エージェントのコンパニオンシェル内および端末がない場合は拒否される。シェル経由では chat/plan が事前に確認し、autopilot はローカルプロンプトにだけ自動応答する。代理署名はしない。<code>r4 hpc sign</code> と <code>r4 hpc grant</code> は planned。）</em> <em>（2026-11-09、ウェーブ C と D。デプロイステータスは 2026-11-11 に更新: <code>r4 hpc grant</code> と <code>r4 hpc grant-cancel</code> は #829 で <code>e7cc6d45</code> にマージされ、<code>34be4f31</code> として全フロントにデプロイされた。上記と同じガードを持つ。グラントが拡大または延長されることはない。より大きい、または長い許可は新しいグラントであり、署名、したがってタッチ、PIN、パスフレーズが必要。<code>r4 hpc sign</code> は存在しない。単一実行は <code>r4 workflow trigger … --site</code> で署名する。）</em></p>
+<h2 id="ja-31-8-accounting">31.8 会計</h2>
+<ul>
+<li>センターは<strong>自分の</strong>アロケーションに課金し、センター自身の会計（<code>sacct</code>）には<strong>自分</strong>が表示されます。</li>
+<li>UMRS は各実行が属する UMRS プロジェクトに加え、実行のアロケーション、Slurm ジョブ id、インテントまたはグラント、ゲートのログ位置を記録します。<code>r4 hpc usage --project my-project</code> は、ウェーブ D の実装でサイト、アロケーション、メンバーごとに使用量を集計します。ゲートは <code>sacct</code> から自分のジョブの数値を突合します。</li>
+<li>プロジェクトの UMRS GPU 時間予算が設定されている場合、投入前に確認されます。グラントは残量を超えることはできません。</li>
+<li><em>（2026-11-08、ウェーブ B2。）</em> ウェーブ B2 から、自分のアカウントで実行される各ステップは、そのインテント id、Slurm ジョブ id、ゲートのログ位置を記録します。UMRS はゲートの <code>usage</code> 動詞を通じてステップの経過時間と GPU を読み取ります。この動詞はゲート自身が投入したジョブについてだけ応答します。使用量台帳、<code>r4 hpc usage</code>、投入前の予算確認はウェーブ D で導入されます。</li>
+<li><em>（2026-11-09、ウェーブ D: 上記の 2 番目と 3 番目を以下で精密化する。数値は、自分のアカウントのジョブについてはゲートの <code>usage</code> 動詞から、それ以外についてはプラットフォームログインの <code>sacct</code> から取得する。グラントは付与時に予算残量と照合されるが、予算を予約しない。<em>予算</em>を参照。）</em></li>
+</ul>
+<blockquote>
+<p><strong>ステータス（2026-11-09、ウェーブ D。デプロイステータスは 2026-11-11 に更新）:</strong> 以下の台帳、レポート、予算確認は、<strong>#829 で <code>e7cc6d45</code> にマージされ、厳格なカナリアチェックに合格したうえで <code>34be4f31</code> として全フロントにデプロイされました</strong>。例は実装済みインターフェースを説明するものであり、依然未実証の、保守担当者以外による初回のサイト受け入れを示すものではありません。</p>
+</blockquote>
+<h3 id="ja-the-usage-ledger-wave-d">使用量台帳 <em>（ウェーブ D）</em></h3>
+<p>UMRS は、HPC サイトへ投入するユーザー作業について、<strong>追記専用の使用量台帳</strong>を保持します。対象は、ワークフローステップ、単発スクリプト（<code>hpc_submit</code>）、クラスターループで、自分のアカウントとサイトのプラットフォームログインの両方を含みます。プラットフォームサービス（サービングエンドポイント、サービスリレー、ジャニター、リーパー、ヘルスプローブ）はユーザー作業ではなく、記録されません。</p>
+<ul>
+<li><strong>変更ごとに 1 行。</strong> 各行は、人物、プロジェクト、サイト、ログイン、Slurm アロケーション、アクセスモードと方式、レーン、インテントまたはグラント id、Slurm ジョブ id とジョブ名、ゲートのログ位置、時刻、CPU、GPU、経過秒数、コア時間と GPU 時間、数値の出所（<code>estimate</code>、<code>gate_usage</code>、<code>sacct</code>）を保持します。行が変更または削除されることはありません。訂正は新しい行で、レポートは各試行の最新行を読みます。アカウントを失効させたり UMRS アカウントを削除したりした後も、行は残ります。</li>
+<li><strong>2 フェーズ。</strong> ジョブ投入前に、UMRS は <code>pending</code> 行と<strong>推定値</strong>を書き込みます。推定はグラントの予約と同じ方法です（時間制限を分単位へ切り上げ、ジョブにノード全体を与えるパーティションではノード全体）。必要な価格情報が欠けているか不正な場合、または UMRS がその行を書けない場合、何も投入せず、より低い非専有ノード推定ではなく <code>hpcaccess.ledger_unavailable</code> で実行が失敗します。投入後、Slurm ジョブ id と、自分のアカウントではゲートのログ位置を追加します。ジョブ終了後、経過時間と割当 CPU・GPU を記録します。自分のアカウントのジョブはゲートの <code>usage</code> 動詞を通じ、それ以外はプラットフォームログインの <code>sacct</code> から取得します。量は整数の GPU 秒とコア秒で数え、表示時間は 3600 で割ったものです。</li>
+<li><strong>単発スクリプトの推定。</strong> <code>hpc_script</code> のリソースは <code>sbatch_args</code> から取得します。Slurm の walltime 構文、CPU／GPU 数と乗数、排他ノード K4 用に選択されたパーティションプロファイルです。UMRS はリソースを推定するためにシェルスクリプト本文を読みません。引数が GPU 時間を非有界のままにする場合、上限付きプロジェクトは <code>hpcaccess.budget_exceeded</code> で拒否します。有効な時間と GPU フラグを指定すれば解決します。</li>
+<li><strong>回復。</strong> UMRS は 5 分ごとにこのサイトの未完了行を検査します。15 分後も <code>pending</code> の行は、ゲート（または <code>sacct</code>。ジョブ名で検索）がジョブ投入の有無を答えることで解決されます。終了したジョブの行は確定されます。ゲートに到達できない場合やアカウントが失効した場合、推定値は残り、予約として数え続けられ、推定値と表示されます。時間制限から 7 日後も未確定の行には、推定値の最終 <code>unsettled</code> 行が追加され、使用量として数えられます。サイトからの後の読み取りで訂正されることもあります。</li>
+<li><strong>対象外。</strong> アロケーションへ課金するのはセンター自身の会計です。台帳はレポートと予算に使う UMRS 独自の記録であり、サイトから読み取れない値を推定値で代用する場合など、センターの数値と異なることがあります。</li>
+</ul>
+<h3 id="ja-usage-reports-wave-d">使用量レポート <em>（ウェーブ D）</em></h3>
+<pre><code class="language-bash">r4 hpc usage                                  # your own jobs at every site
+r4 hpc usage --site bdrt --since 2026-11-01 --witness [--ssh HOST]   # one site plus gate-log evidence
+r4 hpc usage --project my-project --site bdrt --witness [--ssh HOST]  # project rows plus evidence
+r4 hpc usage --project my-project --json
+</code></pre>
+<ul>
+<li><code>--project</code> がない場合、r4 は各サイト（または <code>--site</code>）から自分の行を集め、ジョブ数、GPU 時間、コア時間、まだ予約中の量と合算します。</li>
+<li><code>--project</code> がある場合、r4 は <code>--site</code> またはデフォルトゲートウェイからプロジェクトレポートを表示します。予算行には、予算、使用済み、予約済み、残りの GPU 時間が含まれます。予算数値は存続期間全体で全サイトを対象とし、<code>--since</code> は行と合計だけをフィルターします。</li>
+<li>個人の使用量エンドポイントでは、<code>limit</code> が制限するのは返される<strong>行</strong>だけです。合計は、同じサイト、人物、プロジェクト、時間フィルターに一致するすべての現在行を対象とし続けるため、1 ページを使用量全体と取り違えることはありません。</li>
+<li><code>--witness</code> はゲートログを直接（または <code>--ssh HOST</code> 経由で）読み、返された台帳行に投入の欠落や過少報告の課金があれば拒否します。<code>--project</code> では、証拠を同じサイトから得るため <code>--site</code> を明示してください。</li>
+<li><strong>誰が何を見られるか。</strong> メンバーは自分の行とプロジェクト合計を見られます（予算は共有なので、合計は非公開ではありません）。プロジェクトオーナーは各メンバーの合計と行も見られますが、他のメンバーのログイン、Slurm ジョブ id、ジョブ名、インテント id、グラント id、ゲートログ位置は除外されます。これらはそのメンバー自身の HPC アカウントと監査証跡を特定するためです。プラットフォーム管理者はすべての列を見られます。元メンバーにはプロジェクトの何も表示されません。</li>
+<li><code>r4 hpc usage</code> は読み取り専用で、エージェントのシェルで実行できます。</li>
+<li>管理者向け: <code>umrs-server admin site-accounts usage [--venue V] [--project P] [--person U] [--since ISO] [--json]</code>（§31.12）。</li>
+</ul>
+<h3 id="ja-budget-wave-d">予算 <em>（ウェーブ D）</em></h3>
+<p>プロジェクトには、オーナーまたは管理者が設定する GPU 時間予算（<code>max_gpu_hours</code>）を持たせられます。0 は予算なしです。ウェーブ D より前は予算は記録されるだけでしたが、ウェーブ D から UMRS は HPC サイトのユーザー作業に適用します。</p>
+<ul>
+<li><strong>存続期間全体、全サイト。</strong> 予算には期間がなく、台帳の開始以降にプロジェクトが使ったすべてを数えます。この UMRS の全サイトが 1 つのデータベースを共有するため、すべてのサイトの使用量が同じ予算に計上されます。</li>
+<li><strong>計上対象。</strong> <em>使用済み</em>は、確定ジョブの GPU 時間に、推定値での <code>unsettled</code> ジョブを加えたものです。<em>予約済み</em>は、pending または submitted でまだ確定していないジョブの推定値です。ステップを開始できるのは、使用済み + 予約済み + そのステップ自身の推定値 ≤ 予算の場合だけです。UMRS は整数の GPU 秒で比較するため、0.1 GPU 時間の予算は正確に 360 GPU 秒を許可します。</li>
+<li><strong>制約が適用される場所。</strong> UMRS は実行の受け入れ時に実行全体の推定値を確認しますが、この確認では何も予約しないため、同時に受け入れられた 2 実行が両方とも合格する可能性があります。拘束力を持つのは、各ステップ投入前に <code>pending</code> 行とともにロック下で行われる確認です。ここで拒否されたステップは <code>hpcaccess.budget_exceeded</code> で失敗し（詳細には使用済み、予約済み、このステップ、予算を表示）、再試行されず、その実行が停止します。</li>
+<li><strong>グラント。</strong> UMRS は、その時点の予算残量を超える GPU 時間制限を持つグラントを保存せず（<code>hpcaccess.budget_exceeded</code>）、r4 は署名前に警告します。グラントは予算を予約しません。個々には収まる 2 つのグラントでも、合計すれば残量を超えることがあり、その場合はステップごとの確認が作業を停止します。</li>
+<li>予算対象は GPU 時間だけです。プロジェクトに属さない作業は確認されません。</li>
+</ul>
+<hr />
+<h2 id="ja-31-9-revoke-rotate-leave">31.9 失効、ローテーション、離脱</h2>
+<table>
+<thead>
+<tr>
+<th>目的</th>
+<th>操作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>UMRS からサイトへの到達を止める</td>
+<td><code>r4 hpc revoke bdrt</code> <em>（<code>user_account</code> を提供するサイトではウェーブ B1 から利用可能（最初は bdrt）。自分のアカウントでのジョブ実行はウェーブ B2 から）</em>。UMRS はそのサイトであなた用の制限付き鍵を破棄し、そこのアカウントを <code>revoked</code> にします。その後 r4 は削除すべき <code>umrs-transport-&lt;site&gt;-&lt;key id&gt;</code> の行を示すか、<code>--remove-line --ssh &lt;ssh-destination&gt;</code> を指定して自分の SSH 経由で削除します。<code>umrs-transport-…</code> の行を <code>~/.ssh/authorized_keys</code> から自分で削除する方法は、UMRS の助けがなくても常に有効です。ウェーブ B2 では、鍵を破棄する前に、UMRS がそのサイトでキュー待ちまたは実行中のジョブのキャンセルをゲートに依頼し、キャンセルした数を報告します。ゲートに到達できなければ、それらは時間制限で終了します <em>（2026-11-08 レビュー）</em>。<em>（2026-11-08: この行は以前、B1 では署名付き <code>revoke</code> リクエストを承認すると記載。B1 では署名済みリクエストをゲートへ渡す UMRS ルートがまだない。下記を参照。）</em></td>
+</tr>
+<tr>
+<td>1 つのグラントを終了する</td>
+<td><code>r4 hpc grant-cancel &lt;grant-id&gt;</code>。<em>（2026-11-09、ウェーブ C と D。受領ルールは 2026-11-11 に更新: UMRS は即座にグラントの使用を止め、署名付きキャンセルをゲートへリレーする。自分の SSH 経由で読み取ったゲートログの同じヘッドに正確なキャンセルが見つかって初めてリレーが完了する。その証明がない場合は、再試行するか <code>--direct [--ssh HOST]</code> を使う。どちらの証明もない場合、コマンドはゼロ以外で終了し、pending または unconfirmed のミラーを示す。確認応答を永続化の証拠とみなさない。実行中のジョブは停止されない（§31.7）。）</em></td>
+</tr>
+<tr>
+<td>サイトのすべてのグラントを終了する <em>（2026-11-09 追加）</em></td>
+<td><code>r4 hpc revoke &lt;site&gt;</code>: UMRS はそのサイトの自分のグラントをすべて終了します。後で再接続すると、<code>r4 hpc add</code> は再接続前に発行されたすべてのグラントをゲートに拒否させます（§31.5）。<code>allowed_signers</code> の署名鍵を置き換えても、古い鍵で署名されたすべてのグラントが終了します。</td>
+</tr>
+<tr>
+<td>UMRS の制限付き鍵を置き換える</td>
+<td><code>r4 hpc rotate bdrt</code> <em>（<code>user_account</code> を提供するサイトではウェーブ B1 から利用可能（最初は bdrt）。自分のアカウントでのジョブ実行はウェーブ B2 から）</em>。r4 は事前に確認し、承諾するまで何も変更しません。続いて UMRS が新しい制限付き鍵を作成します（アカウントはそれを待機）。r4 は新しい行を表示し、自分の SSH 経由で古い行を置き換える（または <code>--manual --home &lt;dir&gt;</code> で両方を表示する）か、新しい鍵でゲートを検証するよう UMRS に依頼し、その後 UMRS が古い鍵を破棄します。UMRS が新しい鍵を作った後で SSH 編集に失敗した場合、r4 は手動で入れ替える正確な内容を表示します。UMRS がサイトで保持する制限付き鍵は 1 人につき最大 2 つで、現在のものと置き換え対象のものです。<em>（2026-11-08: ウェーブ B1 では、<code>rotate</code> が置き換えるのは署名鍵ではなく UMRS の制限付き鍵であり、署名済みリクエストではなく自分の SSH 経由で実行される。）</em></td>
+</tr>
+<tr>
+<td>紛失した署名鍵または新しい署名鍵に置き換える</td>
+<td>ウェーブ B1 では <code>r4 hpc add bdrt</code> を再実行して自分としてログインし、<code>allowed_signers</code> を書き換えるか、<code>~/.umrs/gate/allowed_signers</code> を自分で編集します。古い鍵で行う署名鍵の署名付き変更は planned です。</td>
+</tr>
+<tr>
+<td>発生したすべてを確認する</td>
+<td>サイトの <code>~/.umrs/gate/log/</code> を読みます。UMRS は変更できません。<em>（2026-11-08、ウェーブ B2: <code>r4 hpc status &lt;site&gt; --witness</code> がそのログを検査し、r4 が署名していないインテントに印を付ける（§31.5）。ゲートは各署名済みインテントを <code>~/.umrs/gate/state/intents/</code> に保持する。）</em></td>
+</tr>
+</tbody>
+</table>
+<p>UMRS アカウントが無効化されると、UMRS は自分のものが何も実行されていなくても約 1 分以内に各サイトの制限付き鍵を破棄し、そこのアカウントを <code>revoked</code> にします。その後、<code>authorized_keys</code> の行は何もしませんが、自分で削除もできます。<em>（2026-11-08、ウェーブ B2: サイトの鍵を破棄する前に、UMRS はそこでキュー待ちまたは実行中のジョブのキャンセルをゲートに依頼する。ゲートに到達できなければ、それらのジョブも時間制限で終了する。）</em> <em>（2026-11-08 レビュー: この修正前は、サーバーはまだ何かが実行されている無効化アカウントだけを検出した。）</em></p>
+<p><strong>ウェーブ B1 の署名済みリクエスト</strong> <em>（2026-11-08 追加）</em>。B1 でインストールされるゲートは、すでに 2 種類の署名済みリクエスト <code>revoke</code> と <code>rotate</code> を処理し、署名がなければ拒否します。まだそれらを送信する UMRS ルートはないため、B1 の <code>r4 hpc revoke</code> と <code>r4 hpc rotate</code> は代わりに自分の SSH 経由で <code>authorized_keys</code> を変更します。各リクエストはサイト、UMRS ユーザー名、鍵 id を指定し、有効期間は最大 10 分で（ゲートは両端で 2 分の時計差を許容し、リクエスト到着時に時刻を判断）、一度だけ使えます。ゲートは受け付けたリクエストごとにファイルを保持し、2 回目の使用を <code>replayed</code> で拒否します。鍵 id が <code>authorized_keys</code> のどの行とも一致しないリクエストは <code>no_matching_key</code> で、<code>rotate</code> で、別の行や <code>allowed_signers</code> がすでに保持する鍵を指定したものは <code>bad_schema</code> で拒否します。ゲートは HPC ホームも保護します。どのセッションも 60 秒後に終了し、ログの待機は最大 10 秒とし、有効な署名のないリクエストを短い固定形式の 1 エントリーとして記録します（ログが 8 MiB に達した後は記録しません）。書きかけのログエントリーを残すことはありません。</p>
+<hr />
+<h2 id="ja-31-10-sites">31.10 サイト</h2>
+<table>
+<thead>
+<tr>
+<th>サイト</th>
+<th>自分のアカウント</th>
+<th>注記</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>rccs</td>
+<td>オペレーターの同意待ち</td>
+<td>ジョブは保守担当者のアカウントで、列挙されたプロジェクトについてだけ実行</td>
+</tr>
+<tr>
+<td>ai4s (RIKYU)</td>
+<td>R-CCS の回答待ち</td>
+<td>鍵は RIKYU Portal に登録。<code>command=</code> オプションが保持されるかは確認中</td>
+</tr>
+<tr>
+<td>bdrt</td>
+<td>構築・テストされる最初のサイト</td>
+<td>最初は保守担当者自身のアカウント。<em>（2026-11-08: ウェーブ B1 でこのサイトの設定に <code>user_account</code> が有効になる。保守担当者がデプロイすればここに接続できる。ジョブはウェーブ B2 まで保守担当者のアカウントで実行される。）</em> <em>（2026-11-08、ウェーブ B2: B2 がデプロイされ、ここで初回実行に合格すれば、ここにリンクしたプロジェクトのワークフロー実行は自分のアカウントで実行される（§31.7）。その他の実行はサイトのデフォルトモードのまま。）</em> <em>（2026-11-12: これらの実行のためのサイト設定は準備済みだが、まだデプロイされていない。デプロイ後、bdrt はプラットフォームステップイメージをステージし、ゲートが検査するイメージダイジェストとイメージディレクトリを公開する。その後、アップロードされたワークフローステップはここで自分のアカウントでのみ実行される。サイトのデフォルトアカウントでの実行は引き続き管理者専用で、アップロードコードについてはサイトに HPC レーンがないと報告する。自分のログインは公開されたイメージディレクトリを読める必要がある。ここでの初回実行でそれを確認する。）</em></td>
+</tr>
+<tr>
+<td>octopus</td>
+<td>オペレーターの同意待ち</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Fugaku</td>
+<td>現在は不可能</td>
+<td>アカウントの第三者使用は禁止。センター API が後に提供される可能性がある</td>
+</tr>
+<tr>
+<td>SSH ログインのたびにワンタイムコードが必要なサイト</td>
+<td>r4 が接続されている間だけ（<code>client_relay</code>、planned）</td>
+<td>無人実行は不可能</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>ステータス（2026-11-08）:</strong> プロジェクト許可リストは <a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a> のウェーブ A からコードで適用されます（マージ済み、当時はまだ未デプロイ。保守担当者がデプロイしたときに各サイトで有効になる）。それまでは旧来の動作です。その後は、rccs と ai4s では保守担当者のアカウントによるユーザー作業が列挙されたプロジェクトについてだけ実行され、bdrt と octopus ではリストが空のため管理者だけがユーザー作業を実行できます。プラットフォームサービスには影響しません。</p>
+</blockquote>
+<hr />
+<h2 id="ja-31-11-when-a-run-is-refused">31.11 実行が拒否される場合</h2>
+<p>ゲートと UMRS は名前を付けて拒否します。UMRS が暗黙に別の誰かのアカウントでジョブを実行することはありません。</p>
+<table>
+<thead>
+<tr>
+<th>名前</th>
+<th>意味</th>
+<th>対処</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>not_enrolled</code></td>
+<td>このサイトを接続していない</td>
+<td><code>r4 hpc add &lt;site&gt;</code></td>
+</tr>
+<tr>
+<td><code>allocation_not_linked</code></td>
+<td>このサイトでプロジェクトに自分のアロケーションがリンクされていない</td>
+<td><code>r4 hpc link …</code></td>
+</tr>
+<tr>
+<td><code>allocation_not_at_site</code></td>
+<td>サイトがそのアロケーションを自分に提示しなくなった</td>
+<td>サイトに確認して再リンク</td>
+</tr>
+<tr>
+<td><code>project_not_allowed</code></td>
+<td>サイトの保守担当者アカウントレーンは列挙されたプロジェクトに限定される。確認にはゲートウェイが検証したプロジェクトを使う。ZeroMQ チャネルで投入された実行には検証済みプロジェクトがないため、そこで拒否される。<code>r4 workflow trigger</code>（HTTPS）を使用</td>
+<td>自分のアカウントを接続するか、保守担当者に依頼</td>
+</tr>
+<tr>
+<td><code>not_signed</code> / <code>bad_signature</code></td>
+<td>リクエストが自分の鍵で署名されていない</td>
+<td>r4 から再度トリガーし、<code>r4 hpc status</code> を確認。<em>（2026-11-08、ウェーブ B2: 署名のない実行は UMRS が <code>hpcaccess.signature_required</code> で拒否。下記のウェーブ B2 の表を参照。）</em></td>
+</tr>
+<tr>
+<td><code>digest_mismatch</code> / <code>manifest_mismatch</code></td>
+<td>UMRS がステージしたものが署名内容と異なる</td>
+<td>報告する。ゲートが正常に機能している。<em>（2026-11-08、ウェーブ B2: ゲートの名前は、コードが <code>digest_mismatch</code>、<code>src_mismatch</code>、入力が <code>input_mismatch</code>。<code>manifest_mismatch</code> は存在しない。）</em></td>
+</tr>
+<tr>
+<td><code>grant_exhausted</code> / <code>expired</code></td>
+<td>グラントの制限または時間が尽きた</td>
+<td>新しいグラントを作成。<em>（2026-11-09: 期限切れグラントに対するゲートの名前は <code>grant_expired</code>。下記のウェーブ C と D の表を参照。）</em></td>
+</tr>
+<tr>
+<td><code>replayed</code></td>
+<td>同じ署名済みリクエストが 2 回使われた</td>
+<td>再度トリガー</td>
+</tr>
+<tr>
+<td><code>sealed_workdir</code></td>
+<td>何かが投入済みジョブのファイルを変更しようとした</td>
+<td>報告する。<em>（2026-11-08、ウェーブ B2: ゲートの名前は <code>sealed</code>。）</em></td>
+</tr>
+<tr>
+<td><code>gate_version</code></td>
+<td>インストール済みゲートが UMRS の提供するリリースと異なるか、必要なバージョンより古い</td>
+<td><code>r4 hpc add &lt;site&gt;</code> を再実行（自分としてログインして現在のゲートをインストール）。<em>（2026-11-08: この行は以前、存在しない <code>--upgrade</code> オプションを挙げていた。）</em></td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-refusals-while-connecting-revoking-or-rotating-wave-b1-added-2026-11-08">接続、失効、ローテーション中の拒否（ウェーブ B1、2026-11-08 追加）</h3>
+<p>UMRS はゲートからの拒否を <code>hpcaccess.gate_refused</code> として、詳細にゲート自身の名前を付けて報告します。</p>
+<table>
+<thead>
+<tr>
+<th>名前</th>
+<th>意味</th>
+<th>対処</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hpcaccess.mode_undeclared</code></td>
+<td>このサイトは <code>user_account</code> を提供していない</td>
+<td>ユーザー側の対処は不要。§31.10 を参照</td>
+</tr>
+<tr>
+<td><code>hpcaccess.allocation_not_at_site</code></td>
+<td>前回の確認でサイトがそのアロケーションを提示しなかった</td>
+<td><code>r4 hpc verify &lt;site&gt; --login &lt;your login at the site&gt;</code> を実行してから再リンクするか、サイトに確認</td>
+</tr>
+<tr>
+<td><code>hpcaccess.person_required</code> <em>（2026-11-08 追加）</em></td>
+<td>リクエストがエージェントのものとして記されたか、ループまたは teamup の作業レベル内から送られた。アカウントの変更は本人の行為である必要がある</td>
+<td><code>r4 hpc</code> コマンドを自分の端末で自分で実行</td>
+</tr>
+<tr>
+<td><code>busy</code>（<code>hpcaccess.gate_refused</code> 内）<em>（2026-11-08 追加）</em></td>
+<td>アカウントの別の検証がまだ実行中</td>
+<td>終了を待ってから再検証</td>
+</tr>
+<tr>
+<td><code>wrong_site</code>（検証時の <code>hpcaccess.gate_refused</code> 内）<em>（2026-11-08 追加）</em></td>
+<td>ゲートの <code>gate.json</code> が別のサイトを指定している</td>
+<td><code>r4 hpc add &lt;site&gt;</code> を再実行</td>
+</tr>
+<tr>
+<td><code>gate_probe_refusal</code></td>
+<td>UMRS の <code>probe</code> に対する期待される応答。それ以外の応答は、UMRS の鍵に応答するプログラムがゲートではないことを意味し、アカウントは有効化されない</td>
+<td><code>authorized_keys</code> の行が r4 の表示したものか確認し、サイト全体の SSH コマンドが上書きしていないかサイトに問い合わせる</td>
+</tr>
+<tr>
+<td><code>unreachable</code>（<code>hpcaccess.gate_refused</code> 内。<code>r4 hpc add</code> または検証時）<em>（2026-11-14 追加）</em></td>
+<td>UMRS がゲートへの SSH 接続を開けず、probe が到達しなかった。ゲートと <code>authorized_keys</code> の行は通常問題ない。UMRS ホストのサーバーログに ssh 自身の理由が記録される</td>
+<td>後で <code>r4 hpc verify &lt;site&gt; --login &lt;your login at the site&gt;</code> を再試行。続く場合は、試行時刻をサイトの保守担当者に伝える。bdrt の初回インストール（2026-11-14）では、サーバーがトンネルポートではなくポート 22 を強制したためこれが発生し、次のデプロイで修正された</td>
+</tr>
+<tr>
+<td><code>presence_required</code> / <code>verification_required</code></td>
+<td>署名にセキュリティキーへタッチした証明がないか、サイトまたは自分が必要とする PIN の証明がない</td>
+<td>鍵にタッチして PIN を入力し、再署名</td>
+</tr>
+<tr>
+<td><code>key_type_not_allowed</code></td>
+<td>リクエストがセキュリティキーではない鍵で署名され、接続時に <code>--key-type ed25519</code> を選択していなかった</td>
+<td>セキュリティキーで署名</td>
+</tr>
+<tr>
+<td><code>wrong_site</code> / <code>wrong_principal</code></td>
+<td>リクエストが別のサイトまたは別のユーザーを指定している</td>
+<td>r4 からリクエストを再署名</td>
+</tr>
+<tr>
+<td><code>expired</code> / <code>replayed</code></td>
+<td>リクエストが 10 分より古い（2 分の時計差を許容）か、すでに使用済み</td>
+<td>r4 からリクエストを再署名</td>
+</tr>
+<tr>
+<td><code>no_matching_key</code></td>
+<td><code>authorized_keys</code> にその鍵 id の行がない</td>
+<td>失効させるものはない。<code>r4 hpc status</code> を確認</td>
+</tr>
+<tr>
+<td><code>too_large</code> / <code>bad_envelope</code> / <code>not_canonical</code> / <code>bad_schema</code></td>
+<td>リクエストが不正形式</td>
+<td>r4 バージョンを添えて報告</td>
+</tr>
+<tr>
+<td><code>unknown_verb</code> / <code>no_command</code></td>
+<td>何かがゲートに存在しないコマンドを要求した</td>
+<td>自分でテストしたものでなければ報告</td>
+</tr>
+<tr>
+<td><code>log_unwritable</code></td>
+<td>ゲートがログを書けず、何もしなかった。詳細が <code>busy</code> の場合、別のリクエストがログを 10 秒超保持していた</td>
+<td><code>~/.umrs/gate/log/</code> の空き領域を確保するか権限を修正。<code>busy</code> の場合は再試行</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-refusals-while-running-under-your-account-wave-b2-added-2026-11-08">自分のアカウントでの実行中の拒否（ウェーブ B2、2026-11-08 追加）</h3>
+<p>UMRS 自身の拒否:</p>
+<table>
+<thead>
+<tr>
+<th>名前</th>
+<th>意味</th>
+<th>対処</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hpcaccess.signature_required</code></td>
+<td>この実行は自分のアカウントを使うため、本人の署名が必要</td>
+<td>端末で <code>r4 workflow trigger … --site &lt;site&gt;</code> を自分で実行（§31.7）</td>
+</tr>
+<tr>
+<td><code>hpcaccess.intent_invalid</code></td>
+<td>インテントがリクエスト、実行、サイトと一致しないか、有効期限切れ。詳細には <code>mixed_lanes</code>、<code>endpoint_not_supported</code>、<code>mixed_arch</code>、<code>non_json_value</code>、<code>inputs_too_slow</code>、<code>input_not_in_plan</code>、<code>input_changed</code>、<code>input_unreadable</code>、<code>run_id_not_issued</code>、<code>no_image_digests</code>、<code>too_large</code> などの原因を示す</td>
+<td><code>inputs_too_slow</code> では入力を自分で列挙するかデータを分割。<code>mixed_lanes</code>、<code>endpoint_not_supported</code>、<code>mixed_arch</code> ではそのワークフローはまだこの方法で実行できない（§31.7）。<code>no_image_digests</code> ではサイトオペレーターに依頼。それ以外は再度トリガー</td>
+</tr>
+<tr>
+<td><code>hpcaccess.intent_used</code></td>
+<td>そのインテントまたは実行 id にはすでに実行がある</td>
+<td>再度トリガーして新しいインテントに署名</td>
+</tr>
+<tr>
+<td><code>hpcaccess.lane_not_gated</code></td>
+<td>このサイトで自分のアカウントを使うプロジェクトの単発スクリプトまたはクラスターループ、あるいは UMRS ホスト自身から投入するステップレーンのワークフロー。ウェーブ B2 では SSH ステップレーンのワークフローステップだけがゲートを通る</td>
+<td>現時点で対処はない。UMRS が代わりに保守担当者のアカウントで実行することはない</td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_version</code>（<code>gate_stale</code>）</td>
+<td>インストール済みゲートが UMRS の提供するものより古い</td>
+<td><code>r4 hpc add &lt;site&gt;</code> を再実行</td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_version</code>（<code>site_profile_stale</code>、<code>site_profile_missing</code>）</td>
+<td>インストール済みサイトプロファイルが UMRS の公開するものと異なるか、欠落している</td>
+<td><code>r4 hpc profile &lt;site&gt;</code></td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_refused</code>（<code>submit_unknown</code>）</td>
+<td>ゲートが Slurm のステップ受理を確認できず、UMRS は再投入しなかった</td>
+<td>サイトでその実行のジョブがまだ動いていないことを確認してから再トリガー</td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_refused</code>（<code>unreachable</code>）</td>
+<td>実行の提案中に UMRS がゲートへ到達できなかった（接続切断、または Slurm の無応答）</td>
+<td>後で再試行</td>
+</tr>
+</tbody>
+</table>
+<p>ゲートの拒否は <code>hpcaccess.gate_refused</code> として、詳細にゲート名を付けて報告されます。</p>
+<table>
+<thead>
+<tr>
+<th>名前</th>
+<th>意味</th>
+<th>対処</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile_mismatch</code></td>
+<td>インテントが、インストール済みとは別のサイトプロファイルに基づいて提案された</td>
+<td><code>r4 hpc profile &lt;site&gt;</code> を実行してから再トリガー</td>
+</tr>
+<tr>
+<td><code>profile_unsafe</code></td>
+<td>プロファイルが Slurm コマンド用に指定するディレクトリ、その上位ディレクトリ、Slurm コマンド自体が、root（または列挙された所有者）の所有でない、リンクである、またはその他のユーザーが書き込める</td>
+<td>サイトオペレーターに依頼。ゲートはそこからコマンドを実行しない</td>
+</tr>
+<tr>
+<td><code>resource_not_allowed</code></td>
+<td>ステップのパーティション、CPU、GPU、メモリー、時間がサイトプロファイル外</td>
+<td>ワークフロー作成者またはサイトオペレーターに依頼</td>
+</tr>
+<tr>
+<td><code>account_not_held</code></td>
+<td>Slurm がそのアロケーションをログインに提示しなくなった</td>
+<td><code>r4 hpc verify &lt;site&gt; --login &lt;your login at the site&gt;</code> を実行してから再リンク</td>
+</tr>
+<tr>
+<td><code>src_mismatch</code></td>
+<td>作業ディレクトリ内のコードファイルが署名済み一覧と正確に一致しない</td>
+<td>報告する。ゲートが正常に機能している</td>
+</tr>
+<tr>
+<td><code>input_mismatch</code> / <code>digest_mismatch</code></td>
+<td>入力または出力が署名済み・記録済みのファイルでない。UMRS が選んだデータが署名後に変更された場合にも発生</td>
+<td>再トリガー。繰り返す場合は報告</td>
+</tr>
+<tr>
+<td><code>parent_not_collected</code></td>
+<td>先行ステップの応答または出力がゲートに記録されていない</td>
+<td>報告</td>
+</tr>
+<tr>
+<td><code>image_absent</code> / <code>image_mismatch</code> / <code>image_label</code></td>
+<td>サイトのイメージアーカイブがない、署名済みイメージ id と異なる、JSON ペイロードを受け付けるプラットフォームステップイメージでない</td>
+<td>サイトオペレーターに依頼（イメージがまだステージされていない可能性がある）</td>
+</tr>
+<tr>
+<td><code>wrong_login</code> / <code>wrong_intent</code> / <code>wrong_step</code></td>
+<td>リクエストがログインまたは指定された作業ディレクトリと一致しない</td>
+<td>報告</td>
+</tr>
+<tr>
+<td><code>expired</code></td>
+<td>最初のステップが 1 時間以内に投入されなかったか、後続ステップが実行の時間制限後に来た</td>
+<td>再トリガー</td>
+</tr>
+<tr>
+<td><code>replayed</code></td>
+<td>そのインテントのそのステップはすでに投入済み</td>
+<td>再トリガー</td>
+</tr>
+<tr>
+<td><code>sealed</code> / <code>broken</code></td>
+<td>作業ディレクトリがすでに投入済みか、ステージに失敗した。ステージ失敗後 UMRS は新しいものを開始する</td>
+<td>実行がこれで失敗した場合は報告</td>
+</tr>
+<tr>
+<td><code>busy</code></td>
+<td>別のリクエストが作業ディレクトリを保持していた</td>
+<td>UMRS が再試行。実行がこれで失敗した場合は報告</td>
+</tr>
+<tr>
+<td><code>too_many_workdirs</code> / <code>low_space</code> / <code>log_full</code></td>
+<td>作業ディレクトリが多すぎる、<code>~/.umrs/gate/work</code> のある領域の空きが不足、ゲートログが 64 MiB に達した</td>
+<td>空き領域を確保するか <code>work</code> をスクラッチへ移動（§31.7）。<code>log_full</code> は報告</td>
+</tr>
+<tr>
+<td><code>not_finished</code> / <code>job_live</code></td>
+<td>ジョブが終了していないか、まだ実行中</td>
+<td>待機</td>
+</tr>
+<tr>
+<td><code>bad_reply</code></td>
+<td>ステップの応答がサイズ制限内の有効な JSON オブジェクトでない</td>
+<td>ステップのコードを修正</td>
+</tr>
+<tr>
+<td><code>not_mine</code></td>
+<td>そのジョブ id はゲートが投入したものでない</td>
+<td>報告</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-refusals-under-a-grant-and-the-budget-waves-c-and-d-added-2026-11-09">グラントと予算での拒否（ウェーブ C と D、2026-11-09 追加）</h3>
+<p>UMRS 自身の拒否:</p>
+<table>
+<thead>
+<tr>
+<th>名前</th>
+<th>意味</th>
+<th>対処</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hpcaccess.grant_invalid</code></td>
+<td>UMRS がグラントを保存または使用しない。詳細には <code>bad_envelope</code>、<code>too_large</code>、<code>bad_schema</code>（不正形式、または UMRS の時計と 5 分以上ずれて発行）、<code>wrong_site</code>、<code>wrong_principal</code>、<code>wrong_login</code>、<code>not_linked</code>（自分のアクティブなリンクがないプロジェクト、またはリンク外のアロケーション）、<code>workflow_unknown</code>、<code>workflow_mismatch</code>（バージョンのダイジェストが署名内容と異なる）、<code>image_unknown</code>、<code>expired</code>、<code>cancelled</code>、<code>too_many</code>（サイトに 32 個のアクティブなグラント）、<code>conflict</code>（同じグラント id に別の内容）、<code>not_covered: &lt;field&gt;</code>（指定したグラントがこの実行をカバーしない。<em>2026-11-09:</em> <code>not_covered: inputs: …</code> は UMRS が実行入力の 1 つを読めなかったことを意味する）という理由を示す</td>
+<td><code>not_covered: inputs</code> では入力名とオブジェクトの存在を確認。<code>workflow_mismatch</code>、<code>image_unknown</code>、その他の <code>not_covered</code> 詳細では新しいグラントに署名（<code>r4 hpc grants</code> に古いものがカバーしなくなった理由を表示）。時刻に関する <code>bad_schema</code> ではコンピューターの時計を確認。<code>too_many</code> では不要なグラントをキャンセル</td>
+</tr>
+<tr>
+<td><code>hpcaccess.grant_not_found</code></td>
+<td>実行が、このサイトで自分のものではないグラントを指定している</td>
+<td><code>r4 hpc grants</code> で id を確認</td>
+</tr>
+<tr>
+<td><code>hpcaccess.signature_required</code></td>
+<td>この実行をカバーするアクティブなグラントがないか、複数ある（メッセージに id を列挙）</td>
+<td>実行に署名（<code>r4 workflow trigger … --site</code>）、グラントを付与、または列挙されたグラントの 1 つを指定</td>
+</tr>
+<tr>
+<td><code>hpcaccess.gate_version</code>（<code>grants_need_gate_3</code>）</td>
+<td>ゲートがバージョン 3 より古い</td>
+<td><code>r4 hpc add &lt;site&gt;</code> を再実行（§31.5）</td>
+</tr>
+<tr>
+<td><code>hpcaccess.budget_exceeded</code></td>
+<td>プロジェクトの GPU 時間予算にこのステップ、実行、グラントの余地がない</td>
+<td>プロジェクトオーナーに予算増額を依頼するか、予約済み作業の確定を待つ（<code>r4 hpc usage --project …</code>）</td>
+</tr>
+<tr>
+<td><code>hpcaccess.ledger_unavailable</code></td>
+<td>UMRS が必要なプロファイル入力からジョブを安全に価格計算できないか、pending 台帳行を書けず、過少課金する代わりに投入しなかった</td>
+<td>サイトプロファイルの問題なら再インストールまたは報告。それ以外は後で再試行し、繰り返す場合は報告</td>
+</tr>
+<tr>
+<td><code>grant_ended:&lt;grant id&gt;</code>（ループの停止理由）</td>
+<td>ループの開始時に使われたグラントが終了した</td>
+<td>新しいグラントに署名してループを再開</td>
+</tr>
+</tbody>
+</table>
+<p>ゲートの拒否は <code>hpcaccess.gate_refused</code> として、詳細にゲート名を付けて報告されます。</p>
+<table>
+<thead>
+<tr>
+<th>名前</th>
+<th>意味</th>
+<th>対処</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>grant_mismatch</code></td>
+<td>実行がグラントにカバーされていない。詳細にはアロケーション、プロジェクト、ワークフローダイジェスト、ステップ設定、イメージ、モデルエンドポイント、パラメーター（<code>params: &lt;name&gt;: &lt;why&gt;</code>）、入力（<code>inputs: &lt;bucket&gt;/&lt;key&gt; was not produced under this grant</code>）のフィールドを示す</td>
+<td>ワークフローを変更していなければ報告。ゲートが正常に機能している</td>
+</tr>
+<tr>
+<td><code>grant_exhausted</code></td>
+<td>制限を超過する。詳細は <code>jobs</code>、<code>concurrent</code>、<code>gpu_hours</code>、<code>core_hours</code></td>
+<td><code>concurrent</code> では対処不要。UMRS が待機して再試行。それ以外は新しいグラントを付与</td>
+</tr>
+<tr>
+<td><code>grant_expired</code> / <code>grant_not_yet_valid</code></td>
+<td>グラントの有効期間が終了したか、まだ始まっていない（またはゲートの時計より 2 分以上未来に発行された）。<code>grant_expired</code> は、walltime がグラント終了時刻を過ぎるステップも拒否する</td>
+<td>新しいグラントを付与し、コンピューターの時計を確認</td>
+</tr>
+<tr>
+<td><code>grant_cancelled</code></td>
+<td>グラントをキャンセルしたか、（詳細 <code>account re-enrolled</code>）アカウント再接続前に発行された</td>
+<td>新しいグラントを付与</td>
+</tr>
+<tr>
+<td><code>grant_conflict</code></td>
+<td>ゲートがそのグラント id に別の内容をすでに保持している</td>
+<td>報告</td>
+</tr>
+<tr>
+<td><code>run_spec_changed</code></td>
+<td>実行の後続ステップが最初のステップと異なる実行内容で届いた</td>
+<td>報告。ゲートが正常に機能している</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="ja-31-12-for-site-operators-and-administrators">31.12 サイトオペレーターと管理者向け</h2>
+<ul>
+<li>
+<p><strong>宣言モード。</strong> 各サイトは <code>scheduler.hpc_access</code> を <code>site.yaml</code> で宣言します。</p>
+<ul>
+<li><code>user_account</code>: <code>gated_key</code> を通じた、ユーザー自身のアカウント</li>
+<li><code>service_account</code>: 全員に 1 つのアカウント。<code>consent_ref</code>、専用ログイン、プロジェクトごとの制限が必要</li>
+</ul>
+<p>両者の間に暗黙のフォールバックはありません（<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a>）。</p>
+</li>
+<li>
+<p><strong><code>user_account</code> の提供（ウェーブ B1、2026-11-08 追加）。</strong> <code>user_account</code> を <code>modes_allowed</code> に追加し、そのブロックを設定します。</p>
+<pre><code class="language-yaml">scheduler:
+  hpc_access:
+    modes_allowed: [service_account, user_account]
+    default_mode: service_account        # stays so in B1: registration opens, nothing changes who runs what
+    user_account:
+      methods: [gated_key]
+      signing_domain: &lt;platform DNS name&gt; # required; every signature namespace ends in @&lt;signing_domain&gt;
+      from_address: &quot;&lt;address the site sees&gt;&quot;  # optional; comma-separated sshd from= patterns, no spaces or empty items; empty means no from= option
+      uv_required: false                  # true requires the security-key PIN on every signature
+      gate_min_version: 1
+</code></pre>
+<p>登録ルート（<code>/umrs/sites/me/hpc…</code>）は、<code>user_account</code> が <code>modes_allowed</code> にある場合にだけ応答し、それ以外では <code>hpcaccess.mode_undeclared</code> で拒否します。サイトの <code>name</code> が小文字、数字、ダッシュによる 1～32 文字でない場合も拒否します。この名前はゲートの <code>--site</code> と鍵行の一部になり、アカウントテーブルの上限は 32 文字だからです。<em>（2026-11-08 レビュー: 以前は 1～40 と記載。）</em> UMRS は各ユーザーの制限付き秘密鍵を、データベース外の <code>UMRS_TRANSPORT_KEY_DIR</code>（デフォルト <code>/var/lib/umrs/transport-keys</code>、ディレクトリ 0700、ファイル 0600）に保持します。<code>ssh -F none</code> でゲートへ到達します。ホスト名、ポート、known-hosts ファイル、ジャンプホストは <code>extra.ssh_target</code> の SSH 設定から取得しますが、アイデンティティは取得しないため、制限付き鍵だけが提示されます（<code>IdentitiesOnly=yes</code>、<code>IdentityAgent=none</code>）。この呼び出しは <code>BatchMode=yes</code>、接続共有なし、エージェント・転送なし、環境は <code>PATH</code>、<code>HOME</code>、<code>LANG</code> のみです。ジャンプホストにはプラットフォーム自身の SSH を通じて到達し、接続だけを転送し、それ以外は何も転送しません。</p>
+</li>
+<li>
+<p><strong>暫定許可リスト。</strong> まだ保守担当者のアカウントを使うサイトでは、<code>hpc_access.service_account.allowed_projects</code> がすべてのユーザー作業レーン（ステージ済みステップ、<code>hpc_script</code>、クラスターループ）を管理者と列挙されたプロジェクトに制限します。空リストは管理者のみを意味します。<em>（ステータス 2026-11-08: ウェーブ A からコードで適用。マージ済み、保守担当者がデプロイするまで当時は未デプロイ。）</em></p>
+</li>
+<li>
+<p><strong>ユーザーのアカウントでジョブを実行（ウェーブ B2、2026-11-08 追加）。</strong> <code>user_account</code> を提供するサイトには次も必要です。</p>
+<ul>
+<li><strong>サイトプロファイル。</strong> UMRS はサイトファイルから公開します。ステップパーティションとそのプロファイル（アーキテクチャー、CPU／GPU／時間上限）、GPU とコンテナーの設定、ランタイムストレージパス、キュータイムアウト、ステージサイズ制限、エンドポイント制限です。任意の <code>hpc_access.user_account.profile:</code> ブロックで一致するキーを上書きできます。すべてのユーザーログインが読めるディレクトリである <code>image_archive_dir</code> を指定する必要があります。ユーザーは <code>r4 hpc add</code> または <code>r4 hpc profile</code> でプロファイルをレビューしてインストールします。</li>
+<li><strong>イメージダイジェスト。</strong> 新しい任意キー <code>step_executor.image_digests</code> は、各ステップイメージの参照とアーキテクチャーをイメージ id とアーカイブ SHA-256 に対応付けるサーバーローカル JSON ファイルを指定します。コンバージのイメージステージがこれを書き、各アーカイブを <code>&lt;image_archive_dir&gt;/&lt;archive_sha256&gt;.tar</code> として置きます。これがない場合、インテントは <code>hpcaccess.intent_invalid</code>（<code>no_image_digests</code>）で拒否されます。</li>
+<li><strong>再構築されたプラットフォームステップイメージ。</strong> ラベル <code>org.umrs.step-payload=&quot;pickle,json&quot;</code> を持ち、<code>json</code> のないイメージはゲートが拒否します（<code>image_label</code>）。</li>
+<li><strong>root 所有の Slurm コマンドディレクトリ。</strong> プロファイルの Slurm パス内の各ディレクトリは root（またはプロファイルに列挙される所有者）の所有で、リンクではなく、グループやその他のユーザーが書き込めない必要があります。そうでなければユーザーのゲートが <code>profile_unsafe</code> で拒否します。</li>
+</ul>
+<p>実行のプロジェクトに対してアクティブなアカウントとアクティブなリンクを持つ人は、自分のログインでワークフローステップを実行します。それ以外の人は従来どおり <code>default_mode</code> に従います。そのような人にとって、他のユーザー作業レーン（<code>hpc_script</code>、クラスターループ）は <code>hpcaccess.lane_not_gated</code> で拒否され、プラットフォームログインへフォールバックしません。プラットフォームレーン（エンドポイント、リレー、ジャニター、リーパー、ヘルス）は引き続きプラットフォームログインだけで実行されます。リーパーとジャニターは、その人のゲートだけを通じて、署名のない <code>status</code>、<code>cancel</code>、<code>rmwd</code>、<code>sweep</code> 動詞でゲート付きジョブへ到達します。これらの動詞はその人のゲートレコードだけに作用します。</p>
+</li>
+<li>
+<p><strong>グラント、台帳、予算（ウェーブ C と D、2026-11-09 追加）。</strong></p>
+<ul>
+<li>その人のアカウントのゲートには、グラント用にバージョン 3 が必要です。サイトファイルに変更はありません。UMRS は受け入れと表示のため、各グラントのミラー（署名済みバイト列、ステータス、最後に報告された使用量）を保持します。権威となるのはゲート自身のカウンターです。</li>
+<li>使用量台帳は、ユーザーのアカウントとプラットフォームログインの両方で、そのサイトのすべてのユーザー作業ジョブを投入前後の 2 フェーズで記録します（§31.8）。テーブルは追記専用で、データベース自体が更新と削除を拒否します。プラットフォームレーンは記録されません。</li>
+<li><code>umrs-server admin site-accounts usage [--venue V] [--project P] [--person U] [--since ISO] [--json]</code> は台帳行と合計を全列で一覧表示します。データベースが必要で、ない場合はその旨を明確に報告します。</li>
+<li>プロジェクトの <code>max_gpu_hours</code> は HPC サイトのユーザー作業に、存続期間全体・全サイト合計で適用されます（§31.8）。0 のプロジェクトは制限されません。</li>
+</ul>
+</li>
+<li>
+<p><strong>HPC センターのオペレーターに受け入れを求める内容。</strong> UMRS が保持する、1 人のユーザー専用の鍵を、<code>restrict,command=…,from=…</code> によりそのユーザーアカウント内のゲートに固定します。ゲートは、アカウント保有者が署名したリクエストとコード、イメージ、ファイルが一致するコンテナー化ジョブだけを実行します。継続的な許可の下では、UMRS が承認済みコードの入力データを選択できます。すべてのジョブは保有者のアカウントとアロケーションで実行され、センター自身の会計がそれを帰属させます。</p>
+</li>
+<li>
+<p><strong>管理者ビュー。</strong> <code>umrs-server admin site-accounts list|show [--venue &lt;site&gt;] [--json]</code> <em>（ウェーブ B1 から。2026-11-08: この行は以前 <code>umrs admin site-accounts</code>、planned と記載）</em> は、各ユーザーのサイトアカウント、probe 結果、ゲートバージョンとハッシュ、リンクを一覧表示します。公開情報だけを表示し、使用可能な認証情報を表示またはエクスポートできる管理者コマンドはありません。</p>
+</li>
+</ul>
+<p><a href="../../docs/user-manual/appendix-d-security.md">付録 D: セキュリティモデル</a>と<a href="../operations/users-access.html">第 20 章: ユーザーとアクセス管理</a>も参照してください。</p>
+<hr />
+<h2 id="ja-31-13-questions">31.13 質問</h2>
+<p><strong>UMRS はパスワードや SSH 鍵を保存しますか？</strong> いいえ。ゲートにだけ到達できる制限付き鍵を、保存時に封印して保持します。ログイン鍵と署名鍵がコンピューターから出ることはありません。</p>
+<p><strong>UMRS の制限付き鍵が盗まれたら、何ができますか？</strong> それだけでは、オペレーターにできること（§31.3）を超えて何もできません。<code>from=</code> があるため UMRS ホストのネットワークアドレスも必要で、新しい操作には本人の署名も必要です。</p>
+<p><strong>セキュリティキーを紛失しました。</strong> グラントは有効期限まで動作し続けます。新しく作るには新しい鍵を登録します。ウェーブ B1 では <code>r4 hpc add &lt;site&gt;</code> を再実行して自分としてログインし、<code>allowed_signers</code> を書き換えます（§31.9）。<em>（2026-11-08: この回答は以前 <code>r4 hpc rotate</code> を挙げていたが、B1 ではそのコマンドは UMRS の制限付き鍵を置き換える。）</em> <em>（2026-11-09、ウェーブ C と D: より正確には、ゲートは各ステップでグラントの署名を検査するため、紛失した鍵が <code>allowed_signers</code> に残っている間だけグラントは動作する。新しい鍵をその場所へ登録すると、古い鍵で署名したすべてのグラントが終了する。鍵が盗まれた可能性がある場合は直ちに置き換えるか、アカウントを失効させる（§31.9）。持っている人が新しいグラントに署名できる可能性がある。）</em></p>
+<p><strong>就寝中にエージェントへジョブを実行させられますか？</strong> はい。付与したグラントの範囲内で実行できます。エージェント自身がグラントを作成または拡大することはできません。<em>（2026-11-08: グラントはウェーブ C で導入。ウェーブ B2 では、自分のアカウントでのすべての実行に端末での本人署名が必要。§31.7。）</em> <em>（2026-11-09。デプロイステータスは 2026-11-11 に更新: グラントは #829 で <code>e7cc6d45</code> にマージされ、<code>34be4f31</code> として全フロントにデプロイされたが、保守担当者以外による初回のサイト受け入れは確立していない。グラント内でも、UMRS は実行開始時刻、境界内のパラメーター値、入力ルールに基づくデータ、各ステップのリソースを決定する。§31.7 の <em>グラント下でも UMRS が決定すること</em> を参照。）</em></p>
+<p><strong>全員で 1 つの共有アカウントを使わないのはなぜですか？</strong> ほとんどの国立センターで禁止されており、誰が何をしたかも分からなくなるためです。センターが許可する場合には、独自の書面による同意を伴う別モードとして扱います。</p>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../research/remote-sessions.html"><span>← Previous</span><strong>Frontend-Venue Sessions (Remote Companion Sessions)</strong></a>
+      <a class="next" href="../reference/index.html"><span>Next →</span><strong>CLI, SDK &amp; API reference</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../research/remote-sessions.html"><span>← 前のページ</span><strong>Frontend-Venue セッション（リモートコンパニオンセッション）</strong></a>
+      <a class="next" href="../reference/index.html"><span>次のページ →</span><strong>CLI・SDK・API リファレンス</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#31-1-why-this-exists">31.1 Why this exists</a><a class="toc-h2" href="#31-2-the-idea-in-one-paragraph">31.2 The idea in one paragraph</a><a class="toc-h2" href="#31-3-what-the-people-who-run-umrs-can-and-cannot-do">31.3 What the people who run UMRS can and cannot do</a><a class="toc-h2" href="#31-4-before-you-start">31.4 Before you start</a><a class="toc-h2" href="#31-5-connect-a-site-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.5 Connect a site (available from wave B1 on sites that offer user_account (bdrt first); running jobs under your account comes with wave B2)</a><a class="toc-h2" href="#31-6-link-a-project-to-an-allocation-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.6 Link a project to an allocation (available from wave B1 on sites that offer user_account (bdrt first); running jobs under your account comes with wave B2)</a><a class="toc-h2" href="#31-7-run-work">31.7 Run work</a><a class="toc-h3" href="#per-run-an-intent-wave-b2">Per run (an intent) (wave B2)</a><a class="toc-h3" href="#unattended-work-a-grant-merged-and-deployed-in-waves-c-and-d-site-acceptance-remains-unproven">Unattended work (a grant) (merged and deployed in waves C and D; site acceptance remains unproven)</a><a class="toc-h2" href="#31-8-accounting">31.8 Accounting</a><a class="toc-h3" href="#the-usage-ledger-wave-d">The usage ledger (wave D)</a><a class="toc-h3" href="#usage-reports-wave-d">Usage reports (wave D)</a><a class="toc-h3" href="#budget-wave-d">Budget (wave D)</a><a class="toc-h2" href="#31-9-revoke-rotate-leave">31.9 Revoke, rotate, leave</a><a class="toc-h2" href="#31-10-sites">31.10 Sites</a><a class="toc-h2" href="#31-11-when-a-run-is-refused">31.11 When a run is refused</a><a class="toc-h3" href="#refusals-while-connecting-revoking-or-rotating-wave-b1-added-2026-11-08">Refusals while connecting, revoking or rotating (wave B1, added 2026-11-08)</a><a class="toc-h3" href="#refusals-while-running-under-your-account-wave-b2-added-2026-11-08">Refusals while running under your account (wave B2, added 2026-11-08)</a><a class="toc-h3" href="#refusals-under-a-grant-and-the-budget-waves-c-and-d-added-2026-11-09">Refusals under a grant and the budget (waves C and D, added 2026-11-09)</a><a class="toc-h2" href="#31-12-for-site-operators-and-administrators">31.12 For site operators and administrators</a><a class="toc-h2" href="#31-13-questions">31.13 Questions</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-31-1-why-this-exists">31.1 この仕組みが存在する理由</a><a class="toc-h2" href="#ja-31-2-the-idea-in-one-paragraph">31.2 考え方を 1 段落で</a><a class="toc-h2" href="#ja-31-3-what-the-people-who-run-umrs-can-and-cannot-do">31.3 UMRS を運用する人にできることとできないこと</a><a class="toc-h2" href="#ja-31-4-before-you-start">31.4 始める前に</a><a class="toc-h2" href="#ja-31-5-connect-a-site-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.5 サイトを接続する （ user_account を提供するサイトではウェーブ B1 から利用可能（最初は bdrt）。自分のアカウントでのジョブ実行はウェーブ B2 から）</a><a class="toc-h2" href="#ja-31-6-link-a-project-to-an-allocation-available-from-wave-b1-on-sites-that-offer-user-account-bdrt-first-running-jobs-under-your-account-comes-with-wave-b2">31.6 プロジェクトをアロケーションにリンクする （ user_account を提供するサイトではウェーブ B1 から利用可能（最初は bdrt）。自分のアカウントでのジョブ実行はウェーブ B2 から）</a><a class="toc-h2" href="#ja-31-7-run-work">31.7 作業を実行する</a><a class="toc-h3" href="#ja-per-run-an-intent-wave-b2">実行ごと（インテント） （ウェーブ B2）</a><a class="toc-h3" href="#ja-unattended-work-a-grant-merged-and-deployed-in-waves-c-and-d-site-acceptance-remains-unproven">無人実行（グラント） （ウェーブ C と D でマージ・デプロイ済み。サイトでの受け入れは未実証）</a><a class="toc-h2" href="#ja-31-8-accounting">31.8 会計</a><a class="toc-h3" href="#ja-the-usage-ledger-wave-d">使用量台帳 （ウェーブ D）</a><a class="toc-h3" href="#ja-usage-reports-wave-d">使用量レポート （ウェーブ D）</a><a class="toc-h3" href="#ja-budget-wave-d">予算 （ウェーブ D）</a><a class="toc-h2" href="#ja-31-9-revoke-rotate-leave">31.9 失効、ローテーション、離脱</a><a class="toc-h2" href="#ja-31-10-sites">31.10 サイト</a><a class="toc-h2" href="#ja-31-11-when-a-run-is-refused">31.11 実行が拒否される場合</a><a class="toc-h3" href="#ja-refusals-while-connecting-revoking-or-rotating-wave-b1-added-2026-11-08">接続、失効、ローテーション中の拒否（ウェーブ B1、2026-11-08 追加）</a><a class="toc-h3" href="#ja-refusals-while-running-under-your-account-wave-b2-added-2026-11-08">自分のアカウントでの実行中の拒否（ウェーブ B2、2026-11-08 追加）</a><a class="toc-h3" href="#ja-refusals-under-a-grant-and-the-budget-waves-c-and-d-added-2026-11-09">グラントと予算での拒否（ウェーブ C と D、2026-11-09 追加）</a><a class="toc-h2" href="#ja-31-12-for-site-operators-and-administrators">31.12 サイトオペレーターと管理者向け</a><a class="toc-h2" href="#ja-31-13-questions">31.13 質問</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="research">Research &amp; knowledge</span></footer></body></html>

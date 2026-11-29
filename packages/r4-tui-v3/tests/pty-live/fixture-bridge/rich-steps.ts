@@ -131,9 +131,11 @@ function failureText(kind: string, name: string, detail: string): string {
 /** bridge_server._on_tool_approval: canonical ask, legacy ask, the answer. */
 async function approved(tool: ToolFixture, host: StepHost): Promise<boolean> {
   const { id, decision } = host.askApproval();
-  const ask = { tool: tool.name, description: tool.approval ?? "", risk_tier: "risky", agent: "", fenced: false, fence_reason: "" };
+  const fenceReason = tool.fenceReason ?? "";
+  const ask = { tool: tool.name, description: tool.approval ?? "", risk_tier: "risky", agent: "", fenced: fenceReason !== "", fence_reason: fenceReason };
+  const options = fenceReason ? ["once", "reject"] : ["once", "always", "reject"];
   emitControl("approval_request", { request_id: id, arguments: tool.args, session_id: SESSION_ID, ...ask });
-  emit({ approval_request: { id, ...ask, session_approval_allowed: true, options: ["once", "always", "reject"] } });
+  emit({ approval_request: { id, ...ask, session_approval_allowed: fenceReason === "", options, ...(tool.approvalDiff ?? {}) } });
   const word = await decision;
   return word !== "reject" && word !== "no";
 }

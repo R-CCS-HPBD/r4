@@ -498,6 +498,10 @@ ANONYMOUS_UPSTREAM_LOCATIONS: dict[str, tuple[str, ...]] = {
     "/saml/": ("http://auth_sidecar",),
     "= /auth/cli-callback": ("http://auth_sidecar/auth/cli-callback",),
     "= /auth/web-login": ("http://auth_sidecar/auth/web-login",),
+    # R4 Workspace same-origin browser routes: the sidecar owns cookie session
+    # lookup and logout's Origin/Sec-Fetch-Site refusal; no broad UMRS proxy.
+    "= /auth/session": ("http://auth_sidecar/auth/session",),
+    "= /auth/logout": ("http://auth_sidecar/auth/logout",),
     # ADR-106 amendment 2026-11-07: the public service-model badge.
     "= /status/models.json": ("http://umrs",),
 }

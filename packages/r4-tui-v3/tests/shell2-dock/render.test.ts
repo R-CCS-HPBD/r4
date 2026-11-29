@@ -91,6 +91,11 @@ describe("dockFaceRows: the card (choose)", () => {
     expect(rows).toHaveLength(8);
     expect(rows).toEqual(askCard({ ...tall, allowNote: true }, { ...ctx, ui: { ...ctx.ui, askSelected: 0 } }, 8));
     expect(texts(rows).join("\n")).toContain("▸ 1 Yes, once");
+    const bottom = texts(dockFaceRows(face({ ask: tall, scroll: 1_000 }), ctx, 8)).join("\n");
+    expect(bottom).toContain("line 30");
+    expect(bottom).toContain("asked because: shell commands ask in chat");
+    expect(bottom).toContain("lines above ↑");
+    expect(bottom).toContain("▸ 1 Yes, once");
   });
 
   it("queued messages follow the card; the card gets what they leave", () => {
@@ -213,6 +218,13 @@ describe("dockFaceRows: the confirm stage", () => {
     expect(rows[1]).toContain(`│ ${CONFIRM_DISMISS} `);
     expect(rows[2]).toContain(`│ ${CONFIRM_KEYS} `);
   });
+
+  it("a plan truthfully asks revise? rather than reject?", () => {
+    const gate = ask({ id: "plan:s1", kind: "plan", prompt: "Plan awaiting confirmation", options: [] });
+    const rows = texts(dockFaceRows(face({ ask: gate, stage: "confirm" }), ctxOf(viewWith({ asks: [gate] })), 8));
+    expect(rows[1]).toContain("│ revise? enter confirms ");
+    expect(rows.join("\n")).not.toContain("reject?");
+  });
 });
 
 describe("dockFaceRows: the row that takes no focus", () => {
@@ -287,17 +299,25 @@ describe("dockFooterKeys", () => {
   });
 
   it("the card names the keys of its stage", () => {
-    expect(dockFooterKeys(face({ ask: asked }))).toEqual(["1-3 or ↑↓ enter", "esc reject"]);
-    expect(dockFooterKeys(face({ ask: question() }))).toEqual(["1-2 or ↑↓ enter", "esc reject"]);
+    expect(dockFooterKeys(face({ ask: asked }))).toEqual(["1-3 or ↑↓ enter", "Pg↑↓ card", "esc reject"]);
+    expect(dockFooterKeys(face({ ask: question() }))).toEqual(["1-2 or ↑↓ enter", "Pg↑↓ card", "esc reject"]);
     expect(dockFooterKeys(face({ ask: asked, stage: "note" }))).toEqual(["enter send", "esc back"]);
     expect(dockFooterKeys(face({ ask: asked, stage: "confirm" }))).toEqual(["enter confirm", "esc back"]);
+  });
+
+  it("names revision for a plan without changing approval or question wording", () => {
+    const gate = ask({ id: "plan:s1", kind: "plan", options: [{ id: "keep_planning", label: "keep planning" }] });
+    expect(dockFooterKeys(face({ ask: gate }))).toEqual(["1 or enter", "Pg↑↓ card", "esc revise"]);
+    expect(dockFooterKeys(face({ ask: gate, stage: "confirm" }))).toEqual(["enter confirm", "esc back"]);
+    expect(dockFooterKeys(face({ ask: asked }))).toContain("esc reject");
+    expect(dockFooterKeys(face({ ask: question() }))).toContain("esc reject");
   });
 
   it("names only the digits that answer: 1 to 9 (review of UX-S3)", () => {
     const many = Array.from({ length: 12 }, (_unused, index) => ({ id: `m${index}`, label: `model ${index}` }));
     // "1-12" would invite typing 1 then 2: the 1 alone answers option 1.
-    expect(dockFooterKeys(face({ ask: question({ options: many }) }))).toEqual(["1-9 or ↑↓ enter", "esc reject"]);
-    expect(dockFooterKeys(face({ ask: question({ options: [{ id: "ok", label: "ok" }] }) }))).toEqual(["1 or enter", "esc reject"]);
+    expect(dockFooterKeys(face({ ask: question({ options: many }) }))).toEqual(["1-9 or ↑↓ enter", "Pg↑↓ card", "esc reject"]);
+    expect(dockFooterKeys(face({ ask: question({ options: [{ id: "ok", label: "ok" }] }) }))).toEqual(["1 or enter", "Pg↑↓ card", "esc reject"]);
   });
 
   it("returns a new array each time", () => {

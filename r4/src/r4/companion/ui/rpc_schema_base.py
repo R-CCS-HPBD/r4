@@ -1,10 +1,9 @@
 """Shared pieces of the bridge RPC result contract (plan H-4.2).
 
 The field helpers (``absent``, ``wire``) and the ``get_state`` snapshot
-dataclasses, which many verbs embed (``state``). ``rpc_schema`` and the
-family modules (``rpc_schema_console``, ``rpc_schema_research``,
-``rpc_schema_teams``) import them from here, so a family module never
-imports ``rpc_schema`` (which imports every family for its registry).
+dataclasses, which many verbs embed (``state``). ``rpc_schema`` and its
+per-family modules import them from here, so a family module never imports
+``rpc_schema`` (which imports every family for its registry).
 
 Pure schema: nothing here is imported by the bridge at runtime.
 """

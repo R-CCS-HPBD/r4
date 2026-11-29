@@ -21,13 +21,18 @@ const LOOP_DONE = { loop_id: "lp-1", status: "completed", current_iteration: 5, 
 const RUN = { execution_id: "ex-3", workflow_name: "fit", status: "running", started_at: 1_795_000_000, steps: [{ name: "fetch", status: "completed" }, { name: "train", status: "running" }] };
 const RUN_DONE = { execution_id: "ex-1", workflow_name: "fit", status: "completed", started_at: 1_794_000_000, finished_at: 1_794_000_600 };
 
-function req(method: string, params: Record<string, string> = {}) {
+function req(method: string, params: Record<string, string | number> = {}) {
   return { method, params, timeoutMs: POLL_TIMEOUT_MS };
 }
 
 describe("listRequests", () => {
-  test("the first fetch on launch: the team-ups and the loops", () => {
-    expect(listRequests()).toEqual([req("teamup.list"), req("loops.list")]);
+  test("the first fetch reads both live stores and both raw owner inventories", () => {
+    expect(listRequests()).toEqual([
+      req("teamup.list"),
+      req("loops.list"),
+      req("workflow.executions.list", { limit: 50 }),
+      req("jobs.durable.list", { limit: 50 }),
+    ]);
   });
 });
 
@@ -63,9 +68,9 @@ describe("detailRequests", () => {
     expect(requests[POLL_DETAIL_MAX]).toEqual(req("loops.status", { loop_id: "lp-0" }));
   });
 
-  test("agents and jobs are not polled here", () => {
+  test("agents are not polled here; durable jobs use their bridge detail", () => {
     const sources: TaskSources = { agents: [{ id: "a1", state: "running" }], jobs: [{ id: "j1", status: "running" }] };
-    expect(detailRequests(sources)).toEqual([]);
+    expect(detailRequests(sources)).toEqual([req("get_job", { job_id: "j1" })]);
   });
 });
 
@@ -238,8 +243,8 @@ describe("pollOps", () => {
     expect(applyOps(emptyViewState(), ops)).toBeDefined();
   });
 
-  test("agents and jobs of the sources are left to the wire projection", () => {
-    const sources: TaskSources = { agents: [{ id: "a1", state: "running" }], jobs: [{ id: "j1", status: "running" }] };
+  test("agents of the sources are left to the wire projection", () => {
+    const sources: TaskSources = { agents: [{ id: "a1", state: "running" }] };
     expect(pollOps(undefined, "s1", sources, NOW)).toEqual([]);
   });
 

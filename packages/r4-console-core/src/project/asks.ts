@@ -49,7 +49,9 @@ function approvalAsk(p: Projection, request: Rec, askId: string, tool: string): 
     options: approvalOptions(request.options, tool),
     allowNote: false,
   };
-  const preview = previewOf(args);
+  // `_approval_preview` puts the server-computed unified diff on the legacy
+  // request; the canonical envelope carries the edit arguments, not that diff.
+  const preview = text(request.diff) || previewOf(args);
   if (preview) ask.preview = preview;
   if (text(request.fence_reason)) ask.reason = text(request.fence_reason);
   return ask;

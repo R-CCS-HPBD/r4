@@ -577,9 +577,41 @@ class ContextManager:
         old_messages = non_system[:-keep_recent]
         recent_messages = non_system[-keep_recent:]
 
-        summary_msg = _summary_message(self._summarise(old_messages))
+        summary = None if self._compaction_breaker_tripped() else self._llm_summary(old_messages)
+        if summary is None:
+            return self.compact_deterministic(messages, keep_recent, preserve_system=True)
+        summary_msg = _summary_message(summary)
 
         return system_msgs + [summary_msg] + recent_messages
+
+    def compact_deterministic(
+        self,
+        messages: list[dict[str, Any]],
+        keep_recent: int = 6,
+        *,
+        preserve_system: bool = False,
+        history_token_allowance: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """The established truncated digest, with legacy system rows when requested.
+
+        No model call, sticky-prefix mutation or new summarization semantics: this is
+        the same deterministic fallback used after a paid summary is unavailable.
+        ``history_token_allowance`` bounds the complete summary row when supplied.
+        """
+        if len(messages) <= keep_recent + 1:
+            return messages
+        system_msgs = [m for m in messages if m["role"] == "system"] if preserve_system else []
+        retained = [m for m in messages if m["role"] != "system"] if preserve_system else messages
+        older = retained[:-keep_recent]
+        summary = self._summarise_truncated_fallback(older)
+        if history_token_allowance is not None:
+            # Joining the prefix and digest can round one token above their separate estimates.
+            wrapper = self.estimate_messages_tokens([_summary_message("")]) + 1
+            summary = self._truncate_text_to_tokens(
+                summary, max(0, history_token_allowance - wrapper)
+            )
+        summary_msg = _summary_message(summary)
+        return [*system_msgs, summary_msg, *retained[-keep_recent:]]
 
     def reuse_compaction(self, history: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """``history`` with the last turn compaction applied while it holds.
@@ -618,10 +650,9 @@ class ContextManager:
         else:
             summary = self._llm_summary(older, request=request)
         if summary is None:  # a fallback digest is never reused (review (80))
-            summary_msg = _summary_message(self._summarise_truncated_fallback(older))
-        else:
-            summary_msg = _summary_message(summary)
-            self._sticky_compaction = (list(history[:-keep_recent]), summary_msg)
+            return self.compact_deterministic(reused, keep_recent)
+        summary_msg = _summary_message(summary)
+        self._sticky_compaction = (list(history[:-keep_recent]), summary_msg)
         return [summary_msg, *reused[-keep_recent:]]
 
     @staticmethod

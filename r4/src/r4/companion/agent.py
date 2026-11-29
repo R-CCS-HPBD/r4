@@ -38,6 +38,7 @@ from .cancellation import TurnCancelledError
 from .env_switch import autonomous as _env_autonomous
 from .env_switch import env_switch
 from .quota_notice import QuotaRefusedError, raise_quota_notice, rpm_wait_seconds
+from .subagent_budget import SubagentAdmissionError, SubagentBudget
 from .turn_context import (
     COMPACTION_INSTRUCTION,
     PLAN_GATE_REFUSAL,
@@ -2633,6 +2634,8 @@ class ResearchCompanion:
         usage_callback: Callable[[str, dict[str, Any]], None] | None = None,
         pre_llm_call: Callable[[str], None] | None = None,
         call_type: str = "turn",
+        _subagent_budget: SubagentBudget | None = None,
+        _subagent_depth: int = 0,
     ):
         self.client = client
         self.model = model
@@ -2653,6 +2656,8 @@ class ResearchCompanion:
             os.environ.get("R4_COMPANION_TOTAL_TOOL_ROUNDS"),
             default=DEFAULT_TOTAL_TOOL_ROUNDS,
         )
+        self._subagent_budget = _subagent_budget or SubagentBudget.from_env()
+        self._subagent_depth = _subagent_depth if _subagent_budget is not None else 0
         self._usage_callback = usage_callback
         self._pre_llm_call = pre_llm_call
         self._call_type = call_type
@@ -4649,18 +4654,14 @@ class ResearchCompanion:
         execution = getattr(record, "execution", None)
         started = record.started_at
         try:
-            child = record.child or self._new_subagent(getattr(record, "model", None))
-            if execution is not None:
-                execution.attach(child)
-            if self._turn_cancel is not None:
-                child.set_turn_cancel(self._turn_cancel)
+            child = self._child_for_subagent_follow_up(record)
             result = child.send(
                 message,
                 history=list(record.history),
                 extra_system=record.system_prompt or "",
                 tools=getattr(record, "tools", None),
             )
-        except Exception as exc:
+        except BaseException as exc:
             self._emit_agent_ended_early(record, started, exc)
             raise
         finally:
@@ -4681,6 +4682,22 @@ class ResearchCompanion:
             ]
         )
         return result
+
+    def _child_for_subagent_follow_up(self, record: Any) -> "ResearchCompanion":
+        """Retain or reconstruct a child, rolling back only this resume's reacquisition."""
+        try:
+            child = record.child or self._new_subagent(getattr(record, "model", None))
+            execution = getattr(record, "execution", None)
+            if execution is not None:
+                execution.attach(child)
+            if self._turn_cancel is not None:
+                child.set_turn_cancel(self._turn_cancel)
+        except BaseException:
+            if getattr(record, "reservation_recovery", False):
+                self._release_async_subagent_reservation(record)
+            raise
+        record.reservation_recovery = False
+        return child
 
     def _register_subagent_follow_up(self, record: Any, message: str) -> None:
         """Append and announce a follow-up before resume can start its thread."""
@@ -4717,14 +4734,55 @@ class ResearchCompanion:
         from functools import partial
 
         follow = partial(self._follow_subagent, message=message)
-        register = partial(self._register_subagent_follow_up, message=message)
-        resumed = self._async_pool.resume(agent_id, follow, before_start=register)
+        try:
+            resumed = self._resume_subagent_record(record, message, follow)
+        except SubagentAdmissionError as exc:
+            return _json.dumps({"error": str(exc)})
         if isinstance(resumed, dict):
             return _json.dumps(resumed)
         return (
             f"Follow-up sent to background agent {agent_id}; its reply arrives as a "
             "<subagent-notification> in a later round."
         )
+
+    def _resume_subagent_record(self, record: Any, message: str, follow: Any) -> Any:
+        """Register one resume atomically, reacquiring only a released child's slot."""
+        reacquired = False
+
+        def register(current: Any) -> None:
+            nonlocal reacquired
+            reacquired = self._admit_async_reconstruction(current)
+            self._register_subagent_follow_up(current, message)
+
+        def rollback() -> None:
+            if reacquired:
+                self._release_async_subagent_reservation(record)
+
+        try:
+            return self._async_pool.resume(
+                record.agent_id, follow, before_start=register, on_error=rollback
+            )
+        except BaseException:
+            rollback()
+            raise
+
+    def _admit_async_reconstruction(self, record: Any) -> bool:
+        """A retained or already-accounted logical child consumes nothing new."""
+        record.reservation_recovery = False
+        if record.child is not None or getattr(record, "reservation_owned", False):
+            return False
+        self._admit_subagent()
+        record.reservation_owned = True
+        record.reservation_recovery = True
+        return True
+
+    def _release_async_subagent_reservation(self, record: Any) -> None:
+        """Idempotently release this record's slot before its replacement can start."""
+        record.reservation_recovery = False
+        if not getattr(record, "reservation_owned", False):
+            return
+        record.reservation_owned = False
+        self._release_subagent()
 
     def spawn_subagent_async(
         self,
@@ -4735,6 +4793,12 @@ class ResearchCompanion:
         model: str | None = None,
     ) -> str:
         """Accept and register a background child before its thread can emit results."""
+        try:
+            self._admit_subagent()
+        except SubagentAdmissionError as exc:
+            import json as _json
+
+            return _json.dumps({"error": str(exc)})
         system_prompt = system or "You are a sub-agent. Be concise. Return only results."
         selected_model = self._subagent_model(model) or ""
         label = self._subagent_label(model)
@@ -4744,13 +4808,9 @@ class ResearchCompanion:
             execution = getattr(record, "execution", None)
             started = record.started_at
             try:
-                sub = self._new_subagent(model)
-                if execution is not None:
-                    execution.attach(sub)
-                if self._turn_cancel is not None:
-                    sub.set_turn_cancel(self._turn_cancel)
+                sub = self._new_async_subagent(record, model)
                 result = sub.send(task, extra_system=system_prompt, tools=tools)
-            except Exception as exc:
+            except BaseException as exc:
                 self._emit_agent_ended_early(record, started, exc)
                 raise
             finally:
@@ -4774,6 +4834,7 @@ class ResearchCompanion:
             return result
 
         def _register(record: Any) -> None:
+            record.reservation_owned = True
             execution = self._begin_subagent_execution(
                 agent_id=record.agent_id,
                 task=task,
@@ -4804,16 +4865,39 @@ class ResearchCompanion:
                 data=spawn_data,
             )
 
-        spawned = self._async_pool.spawn(task, _runner, before_start=_register)
+        return self._async_subagent_spawn_result(task, _runner, _register)
+
+    def _async_subagent_spawn_result(self, task: str, runner: Any, register: Any) -> str:
+        """Start through the existing pool, releasing only unstarted reservations."""
+        try:
+            spawned = self._async_pool.spawn(task, runner, before_start=register)
+        except BaseException:
+            self._release_subagent()
+            raise
         if isinstance(spawned, dict):
             import json as _json
 
+            self._release_subagent()
             return _json.dumps(spawned)
         return (
             f"Background agent {spawned.agent_id} started on the task. Its result will "
             "arrive as a <subagent-notification> in a later round — keep working; do not "
             "wait idle for it."
         )
+
+    def _new_async_subagent(self, record: Any, model: str | None) -> "ResearchCompanion":
+        """Construct the initial child, releasing on every pre-start exception."""
+        try:
+            sub = self._new_subagent(model)
+            execution = getattr(record, "execution", None)
+            if execution is not None:
+                execution.attach(sub)
+            if self._turn_cancel is not None:
+                sub.set_turn_cancel(self._turn_cancel)
+        except BaseException:
+            self._release_async_subagent_reservation(record)
+            raise
+        return sub
 
     # -- sub-agent ----------------------------------------------------------
 
@@ -4841,39 +4925,44 @@ class ResearchCompanion:
         import time
         import uuid
 
-        agent_id = uuid.uuid4().hex[:12]
-        system_prompt = system or "You are a sub-agent. Be concise. Return only results."
-        label = self._subagent_label()
-        execution = self._begin_subagent_execution(
-            agent_id=agent_id,
-            task=task,
-            system_prompt=system_prompt,
-            model=self._subagent_model() or "",
-            execution_kind="sync",
-            tools=tools,
-        )
-        spawn_data = self._subagent_event_data(
-            execution,
-            model=label,
-            agent_id=agent_id,
-            parent_agent_id=getattr(self, "agent_id", None),
-            task=task,
-            system_prompt=system_prompt,
-            execution_kind="sync",
-            declared_tools=getattr(execution, "declared_tools", None),
-        )
-        self._emit(
-            CompanionEventType.AGENT_SPAWN, f"Delegating to {label}: {task[:80]}…", data=spawn_data
-        )
-
-        sub = None
+        self._admit_subagent()
         started = time.monotonic()
         try:
-            sub = self._new_subagent()
-            if execution is not None:
-                execution.attach(sub)
+            agent_id = uuid.uuid4().hex[:12]
+            system_prompt = system or "You are a sub-agent. Be concise. Return only results."
+            label = self._subagent_label()
+            execution = self._begin_subagent_execution(
+                agent_id=agent_id,
+                task=task,
+                system_prompt=system_prompt,
+                model=self._subagent_model() or "",
+                execution_kind="sync",
+                tools=tools,
+            )
+            spawn_data = self._subagent_event_data(
+                execution,
+                model=label,
+                agent_id=agent_id,
+                parent_agent_id=getattr(self, "agent_id", None),
+                task=task,
+                system_prompt=system_prompt,
+                execution_kind="sync",
+                declared_tools=getattr(execution, "declared_tools", None),
+            )
+            self._emit(
+                CompanionEventType.AGENT_SPAWN,
+                f"Delegating to {label}: {task[:80]}…",
+                data=spawn_data,
+            )
+        except BaseException:
+            self._release_subagent()
+            raise
+
+        sub = None
+        try:
+            sub = self._new_sync_subagent(execution)
             result = sub.send(task, history=history, extra_system=system_prompt, tools=tools)
-        except Exception as exc:
+        except BaseException as exc:
             if execution is not None:
                 execution.fail(exc)
             result_data = self._subagent_event_data(
@@ -4899,6 +4988,17 @@ class ResearchCompanion:
             started=started,
         )
         return result
+
+    def _new_sync_subagent(self, execution: Any) -> "ResearchCompanion":
+        """Construct and attach a child, rolling back only when it cannot start."""
+        try:
+            sub = self._new_subagent()
+            if execution is not None:
+                execution.attach(sub)
+        except BaseException:
+            self._release_subagent()
+            raise
+        return sub
 
     # -- internals ----------------------------------------------------------
 
@@ -5845,6 +5945,21 @@ class ResearchCompanion:
         2026-10-21, w3-py#2: it got the marker alone)."""
         return "\n\n".join(text.strip() for text in self._turn_rounds if text.strip())
 
+    def _shared_subagent_budget(self) -> SubagentBudget:
+        """The root-owned budget, lazily supplied to light-weight test/embedder agents."""
+        budget = self.__dict__.get("_subagent_budget")
+        if budget is None:
+            budget = self.__dict__["_subagent_budget"] = SubagentBudget.from_env()
+        return cast("SubagentBudget", budget)
+
+    def _admit_subagent(self) -> None:
+        """Reserve before any model, recorder, event, pool, or constructor side effect."""
+        self._shared_subagent_budget().admit(int(getattr(self, "_subagent_depth", 0)))
+
+    def _release_subagent(self) -> None:
+        """Release only a reservation whose real child did not start."""
+        self._shared_subagent_budget().release()
+
     def _begin_subagent_execution(
         self,
         *,
@@ -5914,11 +6029,13 @@ class ResearchCompanion:
             self.client,
             model=self._subagent_model(model),
             temperature=self.temperature,
-            max_tool_rounds=self.max_tool_rounds // 2,
+            max_tool_rounds=max(1, self.max_tool_rounds // 2),
             usage_callback=self._usage_callback,
             pre_llm_call=self._pre_llm_call,
             call_type="subagent",
             permission_manager=child_permissions,
+            _subagent_budget=self._shared_subagent_budget(),
+            _subagent_depth=int(getattr(self, "_subagent_depth", 0)) + 1,
         )
         if not model or model == self.model:
             sub.model_context_window = self.model_context_window

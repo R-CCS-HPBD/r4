@@ -91,10 +91,10 @@ export function settle(): Promise<void> {
 }
 
 /** `initialize` of the fixture session, as the fixture bridge answers it. */
-export function initResult(session: Rec = {}): Rec {
+export function initResult(session: Rec = {}, config: Rec = {}): Rec {
   return {
     session: { id: "fx-1", name: "fixture session", model: "fixture-model", interaction_mode: "chat", venue: "local", ...session },
-    config: { project_id: "example" },
+    config: { project_id: "example", ...config },
     messages: [],
     bridge_protocol: 1,
   };

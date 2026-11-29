@@ -71,7 +71,12 @@ export function Composer(props: ComposerProps) {
     // gets its rows when it lands.
     void ports.slash.prime?.().then(model.refresh, () => undefined);
   });
-  createEffect(on(() => props.host.mode(), (mode, previous) => model.modeChanged(mode, previous)));
+  createEffect(
+    on(
+      () => [props.host.sessionId?.() ?? "", props.host.mode()] as const,
+      ([session, mode], previous) => model.modeChanged(mode, previous?.[0] === session ? previous[1] : undefined),
+    ),
+  );
 
   const focused = () => props.focused !== false;
   const width = () => props.width ?? dims().width;

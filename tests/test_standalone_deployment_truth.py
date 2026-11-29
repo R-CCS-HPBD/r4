@@ -227,6 +227,13 @@ def test_seaweedfs_loads_its_iam_config():
     assert "-s3.config=" not in command
 
 
+def test_seaweedfs_iam_mount_works_under_docker_user_namespaces():
+    """The 0700 parent is not traversable by every Docker uid mapping."""
+    volumes = _compose()["services"]["seaweedfs"]["volumes"]
+    assert "./seaweedfs/iam.json:/etc/seaweedfs/iam.json:ro,z" in volumes
+    assert "./seaweedfs:/etc/seaweedfs:ro,z" not in volumes
+
+
 # ── the database survives a healthcheck timeout (live 2026-10-10) ───────────
 
 
@@ -535,12 +542,28 @@ def test_blas_threads_match_each_model_containers_cpu_quota():
     2-CPU rag container 6 threads made a short query take up to 31 s and the
     encoder timeout refuse 125 of 188 eval questions (live 2026-10-10)."""
     services = _compose()["services"]
-    for name in ("umrs", "rag"):
+    for name in ("umrs", "rag", "umrs-docmodels"):
         service = services[name]
-        quota = str(int(float(service["cpus"])))
+        raw_quota = service["cpus"]
+        quota = raw_quota if isinstance(raw_quota, str) else str(int(float(raw_quota)))
         env = service["environment"]
         assert env.get("OMP_NUM_THREADS") == quota, name
         assert env.get("MKL_NUM_THREADS") == quota, name
+
+
+def test_docker_limits_umrs_cpus_and_threads_to_the_daemon(tmp_path):
+    services = _compose()["services"]
+    for name in ("umrs", "umrs-docmodels"):
+        assert services[name]["cpus"] == "${STANDALONE_UMRS_CPUS:-4}"
+    _stub(tmp_path, "docker", 'if [ "$1" = info ]; then echo 2; else exit 0; fi\n')
+    assert (
+        _out(
+            tmp_path,
+            'ENGINE=docker; ENGINE_BIN=docker; engine_overlays; printf %s "$STANDALONE_UMRS_CPUS"',
+            STANDALONE_GPU="off",
+        )
+        == "2"
+    )
 
 
 # ── ADR-093 MD-17 / MD-11 (decided 2026-10-11) ──────────────────────────────
@@ -907,6 +930,35 @@ def test_bootstrap_never_exports_the_secrets(tmp_path):
     script = SCRIPT.read_text()
     assert "( render_secret_files )" in _function(script, "cmd_bootstrap")
     assert script.count('. "$SECRETS"') == 1
+
+
+def test_the_curve_key_helper_keeps_key_material_private():
+    helper = _function(SCRIPT.read_text(), "ensure_curve_server_keys")
+    assert "UMRS_ZMQ_AUTH_TYPE" in helper and "curve_keypair()" in helper
+    assert "curve-keys" in helper and "chmod(0o600)" in helper
+    assert "print(public_key" not in helper and "print(secret_key" not in helper
+
+
+def test_curve_provisioning_reads_the_selected_profile_auth_mode(tmp_path):
+    code = 'compose() { printf "%s" "$*"; }; ensure_curve_server_keys'
+    assert "--entrypoint python umrs" in _out(tmp_path, code, ACTIVE_PROFILE="hardened")
+    assert _out(tmp_path, code, ACTIVE_PROFILE="dev") == ""
+
+
+def test_hardened_bootstrap_provisions_curve_server_keys():
+    bootstrap = _function(SCRIPT.read_text(), "cmd_bootstrap")
+    assert (
+        bootstrap.index("compose up -d --wait postgres seaweedfs")
+        < bootstrap.index("ensure_curve_server_keys")
+        < bootstrap.index("run_migrations")
+    )
+    environment = _compose()["services"]["umrs"]["environment"]
+    assert environment["UMRS_ZMQ_CURVE_SERVER_PUBLIC_KEY_FILE"] == (
+        "${UMRS_ZMQ_CURVE_SERVER_PUBLIC_KEY_FILE:-/var/lib/umrs/curve-keys/server.key}"
+    )
+    assert environment["UMRS_ZMQ_CURVE_SERVER_SECRET_KEY_FILE"] == (
+        "${UMRS_ZMQ_CURVE_SERVER_SECRET_KEY_FILE:-/var/lib/umrs/curve-keys/server.key_secret}"
+    )
 
 
 # ── the model: the D-7 RAM table, written to env/local.env only ─────────────
@@ -2521,10 +2573,46 @@ def test_logs_without_a_service_follows_every_service(tmp_path):
 
 def test_r4_local_refuses_an_unknown_verb():
     proc = subprocess.run(
-        [str(R4_LOCAL), "reset"], capture_output=True, text=True, timeout=30, check=False
+        [str(R4_LOCAL), "not-a-command"], capture_output=True, text=True, timeout=30, check=False
     )
     assert proc.returncode == 2
-    assert "unknown command reset" in proc.stderr
+    assert "unknown command not-a-command" in proc.stderr
+
+
+def test_r4_local_uninstall_requires_yes_before_touching_the_engine(tmp_path):
+    env = _isolated_env(tmp_path, {})
+    proc = subprocess.run(
+        [str(R4_LOCAL), "uninstall"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert "reset DESTROYS all local platform data" in proc.stderr
+    assert "Re-run with --yes" in proc.stderr
+
+
+def test_r4_local_uninstall_removes_the_stack_and_its_volumes(tmp_path):
+    log = tmp_path / "engine.log"
+    _stub(tmp_path, "docker", 'echo "$*" >> "$STUB_LOG"\n')
+    env = _isolated_env(
+        tmp_path,
+        {"STANDALONE_ENGINE": "docker", "STUB_LOG": str(log)},
+    )
+    proc = subprocess.run(
+        [str(R4_LOCAL), "uninstall", "--yes"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    calls = log.read_text().splitlines()
+    assert any(call.startswith("compose ") and call.endswith(" down -v") for call in calls)
+    assert "all volumes removed" in proc.stdout
 
 
 # ── the docs say what the code does ─────────────────────────────────────────
@@ -2798,6 +2886,50 @@ def test_the_stack_pulls_one_digest_pinned_image_by_default():
         assert "build" not in services[name], name
 
 
+def _script_minimal_image_default() -> str:
+    found = re.search(r'^UMRS_MINIMAL_IMAGE_DEFAULT="([^"]+)"$', SCRIPT.read_text(), re.M)
+    assert found, "UMRS_MINIMAL_IMAGE_DEFAULT missing from standalone.sh"
+    assert found.group(1) != _script_image_default()
+    assert re.fullmatch(
+        r"ghcr\.io/r-ccs-hpbd/r4-standalone-umrs-minimal@sha256:[0-9a-f]{64}",
+        found.group(1),
+    )
+    return found.group(1)
+
+
+def test_minimal_mode_selects_its_package_for_pull_compose_and_steps(tmp_path):
+    minimal = _script_minimal_image_default()
+    _stub(tmp_path, "podman", _RECORDING_ENGINE)
+    _out(tmp_path, "ENGINE_BIN=podman; ensure_umrs_image", STANDALONE_MINIMAL="1")
+    assert (tmp_path / "bin" / "calls").read_text().splitlines() == [
+        f"image inspect {minimal}",
+        f"pull {minimal}",
+    ]
+    code = (
+        "ENGINE=podman; ENGINE_BIN=podman; engine_overlays() { :; }; load_env; "
+        'printf "%s\\n%s\\n%s\\n%s" "$UMRS_IMAGE" "$STANDALONE_STEP_IMAGE" '
+        '"$UMRS_KNOWLEDGE_DOC_PARSER" "$UMRS_KNOWLEDGE_GLINER_MODEL"'
+    )
+    assert _out(tmp_path, code, STANDALONE_MINIMAL="1").splitlines() == [
+        minimal,
+        minimal,
+        "pypdf",
+        "off",
+    ]
+
+
+def test_minimal_mode_still_honours_an_explicit_image_override(tmp_path):
+    assert (
+        _out(
+            tmp_path,
+            "umrs_image_ref",
+            STANDALONE_MINIMAL="1",
+            UMRS_IMAGE="example.org/umrs:dev",
+        )
+        == "example.org/umrs:dev"
+    )
+
+
 def test_building_is_an_opt_in_overlay_with_the_old_local_name():
     overlay = _compose("compose.build.yaml")["services"]
     assert overlay["umrs"]["image"] == overlay["rag"]["image"] == "ai4s-standalone-umrs:latest"
@@ -2809,6 +2941,62 @@ def test_building_is_an_opt_in_overlay_with_the_old_local_name():
     assert overlay["umrs"]["build"]["dockerfile"] == "umrs/docker/Dockerfile.server"
     assert "download.pytorch.org/whl/cpu" in overlay["umrs"]["build"]["args"]["TORCH_INDEX_URL"]
     assert overlay["rag"]["pull_policy"] == "never"
+
+
+def test_lean_mode_skips_docmodels_and_its_model_bundles(tmp_path):
+    code = 'PROFILE_ARGS=(); docmodels_profile; printf "%s" "${PROFILE_ARGS[*]}"'
+    assert _out(tmp_path, code, STANDALONE_MINIMAL="1") == ""
+
+
+def test_the_local_build_overlay_supports_the_lean_image_variant():
+    overlay = _compose("compose.build.yaml")["services"]
+    assert overlay["umrs"]["build"]["args"]["UMRS_LEAN"] == "${STANDALONE_MINIMAL:-0}"
+
+
+def test_an_existing_postgres_volume_without_its_secrets_is_refused(tmp_path):
+    _stub(tmp_path, "podman", 'case "$1 $2" in "volume inspect") echo "{}" ;; esac\n')
+    proc = _bash(
+        tmp_path,
+        "ENGINE_BIN=podman; stack_project() { echo ai4s-standalone; }; preflight_store_secrets",
+    )
+    output = proc.stdout + proc.stderr
+    assert proc.returncode != 0
+    assert "ai4s-standalone_pg_data" in output
+    assert "POSTGRES_PASSWORD is used only when a volume is initialised" in output
+    assert "STANDALONE_SECRETS_FILE=/absolute/path/to/original" in output
+    assert "./deploy/standalone/standalone.sh reset --yes" in output
+    preflight = _lib_function("preflight", "cmd_preflight")
+    assert preflight.index("preflight_store_secrets") < preflight.index("preflight_macos")
+
+
+def test_an_existing_postgres_volume_is_allowed_with_the_original_secrets(tmp_path):
+    (tmp_path / "secrets").write_text("POSTGRES_PASSWORD=already-preserved\n")
+    _stub(tmp_path, "podman", _RECORDING_ENGINE)
+    _out(
+        tmp_path,
+        "ENGINE_BIN=podman; stack_project() { echo ai4s-standalone; }; preflight_store_secrets",
+    )
+
+
+def test_the_disk_floor_is_enforced_before_any_os_specific_vm_work(tmp_path):
+    code = (
+        "COMPOSE=(podman compose); ENGINE_BIN=podman; detect_engine() { :; }; "
+        'preflight_tools() { :; }; preflight_linux() { touch "$CALLS"; }; '
+        'preflight_macos() { touch "$CALLS"; }; preflight_ports() { :; }; '
+        "preflight_hpc_site() { :; }; preflight_profile() { :; }; warn_other_checkout() { :; }; "
+        "free_disk_gb() { echo 5; }; MIN_DISK_GB=15; cmd_preflight"
+    )
+    proc = _bash(tmp_path, code, CALLS=str(tmp_path / "vm-called"))
+    assert proc.returncode != 0
+    assert "needed to RUN" in proc.stderr
+    assert not (tmp_path / "vm-called").exists()
+
+
+def test_r4_local_states_the_run_and_build_disk_floors_at_its_head():
+    head = R4_LOCAL.read_text().split("# Everything else:", 1)[0]
+    assert "15 GB free to run" in head
+    assert "10 GB with STANDALONE_MINIMAL=1" in head
+    assert "30 GB free only for STANDALONE_BUILD=1" in head
 
 
 @pytest.mark.parametrize("build, applied", [("", False), ("0", False), ("1", True)])
@@ -2847,6 +3035,18 @@ def test_a_build_or_an_override_never_pulls_the_default(tmp_path):
         "image inspect example.org/umrs:dev",
         "pull example.org/umrs:dev",
     ]
+
+
+@pytest.mark.parametrize(
+    "minimal, override, expected",
+    [("", "", "15 30"), ("1", "", "10 30"), ("1", "12", "12 30")],
+)
+def test_minimal_profile_changes_only_the_run_disk_floor(tmp_path, minimal, override, expected):
+    code = 'printf "%s %s" "$MIN_DISK_GB" "$MIN_BUILD_DISK_GB"'
+    env = {"STANDALONE_MINIMAL": minimal}
+    if override:
+        env["STANDALONE_MIN_DISK_GB"] = override
+    assert _out(tmp_path, code, **env) == expected
 
 
 @pytest.mark.parametrize("build, warned", [("", False), ("1", True)])
@@ -2927,7 +3127,23 @@ def test_migrations_run_on_the_rebuilt_image_and_up_reuses_it(tmp_path):
     code = _RECORDING_COMPOSE + "run_migrations; build_umrs_image"
     _out(tmp_path, code, STANDALONE_BUILD="1", CALLS=str(calls))
     verbs = [line.split()[1] for line in calls.read_text().splitlines()]
-    assert verbs == ["build", "run"], verbs
+    assert verbs == ["exec", "build", "run"], verbs
+
+
+def test_migrations_explain_a_postgres_secret_mismatch_without_printing_it(tmp_path):
+    (tmp_path / "secrets").write_text("POSTGRES_PASSWORD=must-not-be-printed\n")
+    code = (
+        'ensure_umrs_image() { echo image >> "$CALLS"; }; build_umrs_image() { :; }; '
+        'compose() { [[ "$1" != exec ]] || return 1; echo "$*" >> "$CALLS"; }; run_migrations'
+    )
+    proc = _bash(tmp_path, code, CALLS=str(tmp_path / "compose-calls"))
+    output = proc.stdout + proc.stderr
+    assert proc.returncode != 0
+    assert "POSTGRES_PASSWORD is used only when a volume is initialised" in output
+    assert "STANDALONE_SECRETS_FILE=/absolute/path/to/original" in output
+    assert "./deploy/standalone/standalone.sh reset --yes" in output
+    assert "must-not-be-printed" not in output
+    assert not (tmp_path / "compose-calls").exists()
 
 
 @pytest.mark.parametrize(

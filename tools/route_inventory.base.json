@@ -209,6 +209,22 @@
       "auth": "admin(jwt|verified-admin)"
     },
     {
+      "path": "/umrs/admin/sessions/{session_id}/pause",
+      "methods": [
+        "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "admin(jwt|verified-admin)"
+    },
+    {
+      "path": "/umrs/admin/sessions/{session_id}/resume",
+      "methods": [
+        "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "admin(jwt|verified-admin)"
+    },
+    {
       "path": "/umrs/admin/sessions/{session_id}/stop",
       "methods": [
         "POST"
@@ -457,9 +473,9 @@
       "auth": "verified"
     },
     {
-      "path": "/umrs/companion/chat",
+      "path": "/umrs/companion/sessions",
       "methods": [
-        "POST"
+        "GET"
       ],
       "router": "fastapi.routing",
       "auth": "verified"
@@ -467,7 +483,7 @@
     {
       "path": "/umrs/companion/sessions",
       "methods": [
-        "GET"
+        "POST"
       ],
       "router": "fastapi.routing",
       "auth": "verified"
@@ -524,6 +540,14 @@
       "path": "/umrs/companion/sessions/{session_id}/archive",
       "methods": [
         "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "verified"
+    },
+    {
+      "path": "/umrs/companion/sessions/{session_id}/events",
+      "methods": [
+        "GET"
       ],
       "router": "fastapi.routing",
       "auth": "verified"
@@ -731,6 +755,14 @@
       "auth": "lease-token"
     },
     {
+      "path": "/umrs/companion/sessions/{session_id}/rail/view-ops",
+      "methods": [
+        "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "lease-token"
+    },
+    {
       "path": "/umrs/companion/sessions/{session_id}/session-bus",
       "methods": [
         "DELETE"
@@ -878,38 +910,6 @@
       "path": "/umrs/companion/trust/{tool_name}",
       "methods": [
         "DELETE"
-      ],
-      "router": "fastapi.routing",
-      "auth": "edge-auth(nginx)"
-    },
-    {
-      "path": "/umrs/companion/turns/{attempt_id}",
-      "methods": [
-        "GET"
-      ],
-      "router": "fastapi.routing",
-      "auth": "verified"
-    },
-    {
-      "path": "/umrs/companion/turns/{attempt_id}/events",
-      "methods": [
-        "GET"
-      ],
-      "router": "fastapi.routing",
-      "auth": "verified"
-    },
-    {
-      "path": "/umrs/companion/workers",
-      "methods": [
-        "POST"
-      ],
-      "router": "fastapi.routing",
-      "auth": "verified"
-    },
-    {
-      "path": "/umrs/companion/workers/{registry_key}",
-      "methods": [
-        "GET"
       ],
       "router": "fastapi.routing",
       "auth": "edge-auth(nginx)"
@@ -1225,6 +1225,14 @@
       ],
       "router": "fastapi.routing",
       "auth": "suspect-param"
+    },
+    {
+      "path": "/umrs/files/metadata/{key:path}",
+      "methods": [
+        "GET"
+      ],
+      "router": "fastapi.routing",
+      "auth": "verified"
     },
     {
       "path": "/umrs/files/presign",
@@ -3531,6 +3539,14 @@
       "auth": "edge-auth(nginx)"
     },
     {
+      "path": "/umrs/workflows/executions/{execution_id}/outputs",
+      "methods": [
+        "GET"
+      ],
+      "router": "fastapi.routing",
+      "auth": "edge-auth(nginx)"
+    },
+    {
       "path": "/umrs/workflows/executions/{execution_id}/results",
       "methods": [
         "GET"
@@ -3733,11 +3749,11 @@
   ],
   "summary": {
     "open(white)": 6,
-    "verified": 276,
+    "verified": 275,
     "edge-auth(nginx)": 141,
     "open(probe)": 1,
-    "admin(jwt|verified-admin)": 8,
-    "lease-token": 22,
+    "admin(jwt|verified-admin)": 10,
+    "lease-token": 23,
     "suspect-param": 1,
     "admin-token(x-admin-token)": 6,
     "open(discovery)|verified(s3cfg)": 1,

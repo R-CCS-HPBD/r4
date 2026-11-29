@@ -11,21 +11,29 @@
     "build": "vite build && node scripts/check-dist.mjs dist",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "check": "bun run typecheck && bun run test && bun run build"
   },
   "dependencies": {
+    "@assistant-ui/react": "0.15.38",
+    "@assistant-ui/react-markdown": "0.14.26",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@vitest/mocker": "^5.1.2",
+    "@playwright/test": "^1.65.1",
     "@types/node": "22.15.30",
     "@types/react": "19.1.4",
     "@types/react-dom": "19.1.5",
     "@vitejs/plugin-react": "4.7.0",
     "jsdom": "25.0.1",
+    "tinypool": "^2.2.0",
     "typescript": "5.8.2",
-    "vite": "6.3.5",
-    "vitest": "3.2.4"
+    "vite": "6.4.6",
+    "vitest": "5.1.2"
   },
   "engines": {
     "bun": ">=1.3.14",

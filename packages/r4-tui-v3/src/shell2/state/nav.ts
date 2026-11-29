@@ -24,12 +24,14 @@ export interface NavState {
   toast: string;
   /** The toast shows until this time (epoch ms). */
   toastUntil: number;
+  /** A mode warning retained until the composer reports the next key. */
+  notice: string;
 }
 
 export const TOAST_MS = 2_000;
 
 export function initialNav(): NavState {
-  return { detail: false, scroll: 0, toast: "", toastUntil: 0 };
+  return { detail: false, scroll: 0, toast: "", toastUntil: 0, notice: "" };
 }
 
 export type Effect = "restart";
@@ -71,6 +73,10 @@ export function withToast(nav: NavState, text: string, now: number): NavState {
 /** The toast to show at `now`; "" when none or when it is over. */
 export function toastAt(nav: NavState, now: number): string {
   return nav.toast !== "" && now < nav.toastUntil ? nav.toast : "";
+}
+
+export function withNotice(nav: NavState, text: string | null): NavState {
+  return { ...nav, notice: text ?? "" };
 }
 
 type Handler = (nav: NavState, ctx: KeyContext) => KeyResult;

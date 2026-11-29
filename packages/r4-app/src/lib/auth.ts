@@ -23,8 +23,18 @@ export const MEMBERSHIP_MODES: readonly MembershipMode[] = ["token", "live", "en
 export const REASON_TOKEN = "The project is fixed by your sign-in token.";
 /** Chip title under `r4 web`. */
 export const REASON_LOCAL = "A local session has no projects.";
-/** Chip title in live or enforce mode with fewer than two memberships. */
+/** Selector title when there is no alternate authorized project. */
 export const REASON_ONE = "You belong to one project.";
+export const REASON_NONE = "No authorized project memberships are available.";
+
+const LIVE_NOTICE = {
+  label: "live membership · token fallback",
+  title: "Live mode permits listed memberships, but a revoked token's own project can remain. It is not a cross-user isolation guarantee.",
+} as const;
+const ENFORCE_NOTICE = {
+  label: "membership enforced",
+  title: "Enforce mode checks server-owned membership and access rules on each request. Selecting a project changes neither your user nor your admin rights.",
+} as const;
 
 type SessionAnswer = Record<string, unknown>;
 
@@ -135,8 +145,29 @@ export function projectSwitch(session: AuthSession): ProjectSwitch {
   if (session.membershipMode === "token" || session.membershipMode === "local") {
     return { enabled: false, reason: REASON_TOKEN };
   }
-  if (2 > session.memberships.length) return { enabled: false, reason: REASON_ONE };
+  if (session.memberships.length === 0) return { enabled: false, reason: REASON_NONE };
+  if (session.memberships.length === 1) return { enabled: false, reason: REASON_ONE };
   return { enabled: true };
+}
+
+/** Browser-only project context. Anything outside the server-provided live or
+ * enforce memberships is ignored; identity and access rights stay untouched. */
+export function sessionWithProject(session: AuthSession, project: string): AuthSession {
+  if (!projectSwitch(session).enabled || !session.memberships.includes(project)) return session;
+  if (project === session.project) return session;
+  return { ...session, project };
+}
+
+/** One React key owns every ephemeral resource of this user/project pair. */
+export function sessionIdentity(session: Pick<AuthSession, "user" | "project">): string {
+  return `${session.user}\u0000${session.project}`;
+}
+
+/** Mode wording without implying that legacy live fallback isolates users. */
+export function membershipNotice(session: Pick<AuthSession, "membershipMode">): typeof LIVE_NOTICE | typeof ENFORCE_NOTICE | null {
+  if (session.membershipMode === "live") return LIVE_NOTICE;
+  if (session.membershipMode === "enforce") return ENFORCE_NOTICE;
+  return null;
 }
 
 /** The headers every console request carries (plan UI-D6): `X-Project-ID`

@@ -7,6 +7,7 @@
  * wire shapes around them are bridge_server's (server.ts).
  */
 
+import { commandApprovalEvidence, diffApprovalEvidence } from "./approval-evidence";
 import { failingTurn, quotaTurn, richTurn, streamingTurn } from "./rich";
 
 /** One tool call of a canned turn: the call's wire id, the registry tool
@@ -21,6 +22,10 @@ export interface ToolFixture {
   /** Scripted run time: the pause between the call and its result. */
   ms?: number;
   approval?: string;
+  /** The legacy line's server-computed change preview (canonical args stay on the envelope). */
+  approvalDiff?: { path: string; diff: string };
+  /** A content/policy fence on this call; the legacy line offers once/reject only. */
+  fenceReason?: string;
   /** The sub-agent this call starts (agent_spawn goes out before its result). */
   spawn?: AgentFixture;
 }
@@ -83,6 +88,12 @@ export interface TurnScript {
   citations?: Array<{ sid: string; artifact_id: string; title: string; kind: string; preview: string }>;
   /** In plan mode, leave the session awaiting plan confirmation (the plan card). */
   plan?: boolean;
+  /** Optional confirm_plan execution behaviour, selected by this canned prompt only. */
+  planExecution?: {
+    holdMs?: number;
+    conflict?: { stage: "before_turn" | "after_turn"; message: string; hint: string };
+    replacementPending?: string;
+  };
   /** The turn fails after its steps: send_message answers `ok: false` with
    * this error (bridge_server._bridge_error_response), no reply text. */
   fail?: { type: string; message: string; hint?: string };
@@ -95,6 +106,8 @@ const slowSteps = (): TurnStep[] => {
 };
 
 const SCRIPTS: Array<[string, () => TurnScript]> = [
+  ["fx approval command", commandApprovalEvidence],
+  ["fx approval diff", diffApprovalEvidence],
   ["fx rich", richTurn],
   ["fx fail", failingTurn],
   ["fx quota", quotaTurn],
@@ -132,6 +145,43 @@ const SCRIPTS: Array<[string, () => TurnScript]> = [
     () => ({
       steps: [{ ask: { id: "call_fx_ask", question: "Which velocity model?", options: ["1-D ak135", "3-D local"] } }],
       reply: "ASK-TURN-END",
+    }),
+  ],
+  [
+    "fx plan hold",
+    () => ({
+      steps: [{ chunk: "Proposed plan: 1) read the data 2) fit the model. " }],
+      reply: "PLAN-PROPOSED",
+      plan: true,
+      planExecution: { holdMs: 5_000 },
+    }),
+  ],
+  [
+    "fx plan fail before",
+    () => ({
+      steps: [{ chunk: "Proposed plan: 1) read the data 2) fit the model. " }],
+      reply: "PLAN-PROPOSED",
+      plan: true,
+      planExecution: {
+        conflict: { stage: "before_turn", message: "a newer session revision exists", hint: "The new turn was not run." },
+        replacementPending: "fx plan owner B",
+      },
+    }),
+  ],
+  [
+    "fx plan fail after",
+    () => ({
+      steps: [{ chunk: "Proposed plan: 1) read the data 2) fit the model. " }],
+      reply: "PLAN-PROPOSED",
+      plan: true,
+      planExecution: {
+        conflict: {
+          stage: "after_turn",
+          message: "another owner saved a newer session; do not send it again",
+          hint: "Reload this session before continuing.",
+        },
+        replacementPending: "fx plan owner B",
+      },
     }),
   ],
   [

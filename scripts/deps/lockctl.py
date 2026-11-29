@@ -95,6 +95,7 @@ class WorkspaceLock:
     extra_lines: tuple[str, ...] = ()
     cpu_out: str = ""
     torch_cpu_out: str = ""
+    lean_out: str = ""
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,7 @@ WORKSPACE_LOCKS: dict[str, WorkspaceLock] = {
         extra_lines=(SPACY_MODEL,),
         cpu_out="umrs/docker/server-image/requirements-cpu.lock.txt",
         torch_cpu_out="umrs/docker/server-image/torch-cpu.lock.txt",
+        lean_out="umrs/docker/server-image/requirements-cpu-lean.lock.txt",
     ),
     "r4-worker": WorkspaceLock(
         out="r4/docker/requirements.lock.txt",
@@ -265,10 +267,18 @@ def export_workspace(lock: WorkspaceLock, root: Path = ROOT) -> dict[str, str]:
     files = {lock.out: head + body + tail}
     if lock.cpu_out:
         cpu_head = head + "# CPU variant: torch/torchvision come from torch-cpu.lock.txt.\n"
-        prune = (f"--prune={name}" for name in TORCH_PINS)
+        # Reused for the full and lean CPU exports; a generator would be empty
+        # on the second export and silently keep torch plus every CUDA wheel.
+        prune = tuple(f"--prune={name}" for name in TORCH_PINS)
         pruned = _export(*lock.export_args, *prune, cwd=root)
         files[lock.cpu_out] = cpu_head + cpu_variant(body, cuda_only(body, pruned)) + tail
         files[lock.torch_cpu_out] = head + torch_pins(body)
+    if lock.lean_out:
+        lean_args = ("--package", "umrs", "--extra", "server-lean")
+        lean = _export(*lean_args, cwd=root)
+        pruned = _export(*lean_args, *prune, cwd=root)
+        files[lock.lean_out] = cpu_head + "# Lean variant: no Docling or GLiNER dependencies.\n"
+        files[lock.lean_out] += cpu_variant(lean, cuda_only(lean, pruned)) + tail
     return files
 
 

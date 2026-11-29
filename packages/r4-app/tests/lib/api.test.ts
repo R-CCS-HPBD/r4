@@ -3,7 +3,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { errorMessage, listSessions, loadAuth, logout, parseSessionList } from "../../src/lib/api";
-import type { ApiFetch, AuthSession } from "../../src/types";
+import { API_BASE, type ApiFetch, type AuthSession } from "../../src/types";
 
 type Init = Parameters<ApiFetch>[1];
 
@@ -105,6 +105,13 @@ describe("api", () => {
     expect(calls[0]?.init.headers).toEqual({ accept: "application/json" });
   });
 
+  test("loadAuth forwards an optional AbortSignal", async () => {
+    const { fetch, calls } = fetchOf(200, '{"user_id":"u"}');
+    const controller = new AbortController();
+    await loadAuth(fetch, () => SESSION, {}, controller.signal);
+    expect(calls[0]?.init.signal).toBe(controller.signal);
+  });
+
   test("loadAuth: 401 is signed out", async () => {
     const { fetch } = fetchOf(401, '{"detail":"No session"}');
     expect(await loadAuth(fetch, () => SESSION)).toEqual({ kind: "signed-out" });
@@ -142,6 +149,13 @@ describe("api", () => {
     ]);
   });
 
+  test("logout forwards an optional AbortSignal", async () => {
+    const { fetch, calls } = fetchOf(204, "");
+    const controller = new AbortController();
+    expect(await logout(fetch, controller.signal)).toBe(true);
+    expect(calls[0]?.init.signal).toBe(controller.signal);
+  });
+
   test("logout: refused or failed is false", async () => {
     expect(await logout(fetchOf(403, "").fetch)).toBe(false);
     expect(await logout(failing)).toBe(false);
@@ -157,6 +171,13 @@ describe("api", () => {
         init: { method: "GET", headers: { accept: "application/json", "X-Project-ID": "p" }, credentials: "same-origin" },
       },
     ]);
+  });
+
+  test("listSessions forwards an optional AbortSignal", async () => {
+    const { fetch, calls } = fetchOf(200, '{"snapshots":[]}');
+    const controller = new AbortController();
+    await listSessions(fetch, {}, API_BASE, controller.signal);
+    expect(calls[0]?.init.signal).toBe(controller.signal);
   });
 
   test("listSessions: another base, trailing slash dropped", async () => {

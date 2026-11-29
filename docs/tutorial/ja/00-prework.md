@@ -29,9 +29,9 @@ macOS は、コマンド 1 つの手順をまっさらな Mac で実際に通す
 | RAM 16〜48 GB で、GPU メモリ 12 GB 以上の GPU がない（Ollama アプリのない Apple シリコンも） | `qwen2.5:7b` | 4.7 GB |
 | GPU メモリ 12 GB 以上の NVIDIA GPU、または 24 GB 以上の Apple シリコン（ユニファイドメモリ：CPU と GPU が共有するメモリ）で **[Ollama アプリ](https://ollama.com/download) をインストール済み** | `qwen2.5:14b` | 9.0 GB |
 | RAM 48 GB 以上 | `qwen3:30b` | 18.6 GB |
-| 指定したときだけ：`./r4-local up --model llama3.2:3b` | `llama3.2:3b` | 2.0 GB |
+| 指定したときだけ：`STANDALONE_MINIMAL=1 ./r4-local up --model llama3.2:3b` | `llama3.2:3b` | 2.0 GB |
 
-ネットワークが遅い場合は、`./r4-local up --model qwen2.5:7b` とするとダウンロードを
+ネットワークが遅い場合は、`STANDALONE_MINIMAL=1 ./r4-local up --model qwen2.5:7b` とするとダウンロードを
 小さく抑えられます。ノート PC の CPU ではモデルの動作は遅いものの、使うことは
 できます。回答に数十秒かかることを見込んでおいてください。
 
@@ -53,8 +53,14 @@ git submodule update --init umrs     # --recurse-submodules なしで clone し�
 `r4 tui install` でリリース版のバイナリを取得します。
 
 ```bash
-./r4-local up
+STANDALONE_MINIMAL=1 ./r4-local up
 ```
+
+この指定で、チュートリアル用の小さい UMRS パッケージを使います。Markdown の
+RAG、e5 埋め込み、通常の PDF/PPTX テキスト抽出、チャットはそのまま使え、
+Docling のレイアウト抽出と GLiNER の事前タグ付けだけを省きます。
+`up` を再実行するときも同じ指定を付けてください。指定がない場合は、
+引き続きフル版イメージが既定です。
 
 このコマンドは次のことを順に行います。
 
@@ -68,7 +74,7 @@ git submodule update --init umrs     # --recurse-submodules なしで clone し�
 5. スタックを `r4` の接続先 `standalone` として登録
 6. 動作確認（チャット 1 回、文書のアップロード 1 回、検索 1 回）
 
-`./r4-local up --yes` とすると、途中の質問にはすべて既定値で答えます。
+`STANDALONE_MINIMAL=1 ./r4-local up --yes` とすると、途中の質問にはすべて既定値で答えます。
 
 bun をこの手順の*あと*に入れた場合や、あとで `git pull` した場合は、クライアントと
 コンソールを最新にしてください（`./r4-local up` を再実行しても、既存の
@@ -145,7 +151,7 @@ r4
 
 `/health` がすべて緑で、1 文の回答と `labs ok` が返り、FAIL の行がなければ、
 準備は完了です。当日までは `./r4-local down` でスタックを止めておいてください
-（データは残ります）。`./r4-local up` で再び起動します。
+（データは残ります）。`STANDALONE_MINIMAL=1 ./r4-local up` で再び起動します。
 
 *コンソールの外で*（代わりの方法）：`r4 source use standalone`、`r4 doctor`、
 `r4 chat "…"` を使えば、普通のターミナルから同じ確認ができます。

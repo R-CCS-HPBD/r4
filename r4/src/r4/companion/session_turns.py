@@ -156,21 +156,18 @@ def compact_turn_history(
     reset = _maybe_context_reset(reused, agent)
     if reset is not None:
         return reset
+    if _recent_window_blocks_summary(context_manager, reused, payload):
+        return _deterministic_no_progress(context_manager, agent, history, reused, payload)
 
-    try:
-        compacted = _summarize(context_manager, agent, history, summary_system, active_tools)
-    except BudgetLimitExceededError as exc:
-        return history, f"Budget limit reached before compaction completed: {exc}"
-    except TurnCancelledError:
-        # A Stop during the summary call ends the turn as stopped, like a
-        # Stop during pre-retrieval (review (80); r4-harness-10).
-        return history, response_for_cancelled_turn()
-    # Announce only a compaction that happened: the TUI shows "context
-    # compacted" for this event, so a failed one must stay silent (TUI audit
-    # r2 #20).
-    if compacted != reused:
-        _emit_history_notice(context_manager, agent, compacted, history, payload, "summary")
-    return compacted, None
+    return _summarize_history(
+        context_manager,
+        agent,
+        history,
+        reused=reused,
+        summary_system=summary_system,
+        active_tools=active_tools,
+        payload=payload,
+    )
 
 
 def _reused_history(context_manager: Any, history: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -203,6 +200,33 @@ def _summarize(
         return list(context_manager.compact(history))
     request = _prefix_summary_request(agent, summary_system, active_tools)
     return list(context_manager.compact_turn(history, request=request))
+
+
+def _summarize_history(
+    context_manager: Any,
+    agent: Any,
+    history: list[dict[str, Any]],
+    *,
+    reused: list[dict[str, Any]],
+    summary_system: str,
+    active_tools: list[dict[str, Any]],
+    payload: dict[str, Any],
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Run a useful paid summary and report its result or terminal turn error."""
+    try:
+        compacted = _summarize(context_manager, agent, history, summary_system, active_tools)
+    except BudgetLimitExceededError as exc:
+        return history, f"Budget limit reached before compaction completed: {exc}"
+    except TurnCancelledError:
+        # A Stop during the summary call ends the turn as stopped, like a
+        # Stop during pre-retrieval (review (80); r4-harness-10).
+        return history, response_for_cancelled_turn()
+    # Announce only a compaction that happened: the TUI shows "context
+    # compacted" for this event, so a failed one must stay silent (TUI audit
+    # r2 #20).
+    if compacted != reused:
+        _emit_history_notice(context_manager, agent, compacted, history, payload, "summary")
+    return compacted, None
 
 
 def history_notice(kept: int, total: int, breakdown: Any) -> str:
@@ -286,6 +310,51 @@ def _maybe_context_reset(
         {"kept_messages": min(6, len(reused)), "dropped": dropped},
     )
     return [marker, *reused[-6:]], None
+
+
+def _recent_window_blocks_summary(
+    context_manager: Any, reused: list[dict[str, Any]], payload: dict[str, Any]
+) -> bool:
+    """True when even deleting all older history cannot leave the compaction threshold.
+
+    The existing hard fit still bounds this payload; paying to summarize dropped older
+    messages cannot make the fixed request plus its retained last six fit.
+    """
+    estimate = getattr(context_manager, "estimate_payload_budget", None)
+    if not callable(estimate):
+        return False
+    return bool(estimate(history=reused[-6:], **payload).exceeded)
+
+
+def _deterministic_no_progress(
+    context_manager: Any,
+    agent: Any,
+    history: list[dict[str, Any]],
+    reused: list[dict[str, Any]],
+    payload: dict[str, Any],
+) -> tuple[list[dict[str, Any]], None]:
+    """Keep older facts as a free digest when a paid summary cannot solve pressure."""
+    stable = stable_prefix_enabled()
+    if stable:
+        retained = reused[-6:]
+        source = reused
+    else:
+        system = [message for message in history if message.get("role") == "system"]
+        non_system = [message for message in history if message.get("role") != "system"]
+        retained = [*system, *non_system[-6:]]
+        source = history
+    budget = context_manager.estimate_payload_budget(history=retained, **payload)
+    allowance = max(0, budget.available_history_tokens - budget.history_tokens)
+    compacted = list(
+        context_manager.compact_deterministic(
+            source,
+            preserve_system=not stable,
+            history_token_allowance=allowance,
+        )
+    )
+    if compacted != reused:
+        _emit_history_notice(context_manager, agent, compacted, history, payload, "digest")
+    return compacted, None
 
 
 def _prefix_summary_request(

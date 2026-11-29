@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="R4 ↔ UMRS Wire Protocol — v1.0 · R4 + UMRS documentation manual"><title>R4 ↔ UMRS Wire Protocol — v1.0 · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="R4 ↔ UMRS Wire Protocol — v1.0" data-title-ja="R4 ↔ UMRS 通信プロトコル — v1.0"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html" aria-current="page">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" aria-current="page" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../reference/index.html" data-i18n-section="reference">CLI, SDK &amp; API reference</a><span>›</span><span lang="en">R4 ↔ UMRS Wire Protocol — v1.0</span></nav><div class="source-note"><a href="../../docs/R4-UMRS-PROTOCOL.md"><span data-i18n="source.original">Original source</span>: docs/R4-UMRS-PROTOCOL.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>R4 ↔ UMRS Wire Protocol — v1.0</h1><blockquote>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" aria-current="page" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../reference/index.html">CLI, SDK &amp; API reference</a><span>›</span><span>R4 ↔ UMRS Wire Protocol — v1.0</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../reference/index.html">CLI・SDK・API リファレンス</a><span>›</span><span>R4 ↔ UMRS 通信プロトコル — v1.0</span></nav><div class="source-note" lang="en" data-manual-lang="en"><span><a href="../../docs/R4-UMRS-PROTOCOL.md">Original source: docs/R4-UMRS-PROTOCOL.md</a></span><span><strong>Read with care</strong>: Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></div><div class="source-note" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/R4-UMRS-PROTOCOL.md">英語原文: docs/R4-UMRS-PROTOCOL.md</a> · <a href="../locales/ja/chapters/reference/protocol.md">日本語訳ソース: website/locales/ja/chapters/reference/protocol.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: 利用できる機能とフラグはデプロイ環境によって異なります。実行例は、インストール済みのリリースで確認してください。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>R4 ↔ UMRS Wire Protocol — v1.0</h1><blockquote>
 <p><strong>Status:</strong> PROTOCOL OF RECORD (2026-09-22, gap row D-04). This document is
 the public, versioned R4–UMRS protocol. Version constant:
 <code>r4_contracts.protocol.PROTOCOL_VERSION</code> (&quot;1.0&quot;). Change rule: command or
@@ -134,8 +134,136 @@ the bridge). Lanes never fabricate success for an unknown verb.</li>
 characterization suite (route table), <code>test_zmq_sessions_api.py</code> and
 the transport boundary audit (lane separation).</li>
 </ul>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../reference/api.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Design: APIs</strong></a>
-      <a class="next" href="../reference/environment.html"><span data-i18n="source.next">Next →</span><strong lang="en">Appendix B — Environment Variables</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#1-lanes-adr-059">1. Lanes (ADR-059)</a><a class="toc-h2" href="#2-handshake-and-version-negotiation">2. Handshake and version negotiation</a><a class="toc-h2" href="#3-zeromq-data-plane-command-catalog-v1">3. ZeroMQ data plane (command catalog v1)</a><a class="toc-h2" href="#4-https-control-plane">4. HTTPS control plane</a><a class="toc-h2" href="#5-companion-bridge-tui-runtime">5. Companion bridge (TUI ↔ runtime)</a><a class="toc-h2" href="#6-error-and-version-honesty">6. Error and version honesty</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · CLI, SDK &amp; API reference</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>R4 ↔ UMRS 通信プロトコル — v1.0</h1><blockquote>
+<p><strong>ステータス：</strong> 正式プロトコル（2026-09-22、ギャップ行 D-04）。本書は、
+公開されバージョン管理された R4–UMRS プロトコルである。バージョン定数：
+<code>r4_contracts.protocol.PROTOCOL_VERSION</code>（&quot;1.0&quot;）。変更規則：コマンドまたは
+フレーミングの変更では MAJOR を上げる（双方が合意するか、拒否しなければならない）。
+コマンドの追加では MINOR を上げる（古いピアは新しい動詞を持たないまま、
+動作を継続する）。</p>
+</blockquote>
+<h2 id="ja-1-lanes-adr-059">1. レーン（ADR-059）</h2>
+<table>
+<thead>
+<tr>
+<th>レーン</th>
+<th>トランスポート</th>
+<th>運ぶもの</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>データ</td>
+<td>ZeroMQ、CurveZMQ 暗号化 + ZAP（セッションモード）</td>
+<td>ファイル、ジョブ、モデル、ワークフロー、埋め込みエクスポート</td>
+</tr>
+<tr>
+<td>制御</td>
+<td>UMRS のエッジプロセスへの HTTPS</td>
+<td>チャット、MCP、ナレッジ、セッション、カタログ、プロジェクト、ベニュー、残りのファミリー</td>
+</tr>
+</tbody>
+</table>
+<p>R4↔UMRS プロトコルトラフィックについて、ワークステーションからのアウトバウンド接続は、
+ZeroMQ チャネル（直接 TCP 50110–50118）とエッジへの HTTPS（443）である。
+平文のプロトコルチャネルは存在しない。これは、オプションのユーザー操作すべてについての
+主張ではない。ADR-112 では、ゲート／プロファイルの設定、ログの立ち会い確認、署名付き制御のために、
+研究者自身の HPC アカウントへの直接的な対話型 SSH を意図的に追加している。
+これらのフローはワークステーションが作成する UMRS トンネルではなく、R4 を
+スケジューラクライアントにするものでもない。</p>
+<h2 id="ja-2-handshake-and-version-negotiation">2. ハンドシェイクとバージョンネゴシエーション</h2>
+<ul>
+<li>ZMQ 制御ソケットでの疎通確認：<code>HAND_CHECK</code> → <code>READY!:v&lt;MAJOR.MINOR&gt;</code>
+（サーバーは従来の <code>READY?</code> 再試行にも同じ応答を返す）。</li>
+<li><strong>1.0 より前のサーバー</strong>は裸の <code>READY!</code> を返す。クライアントはこれを、バージョンが &quot;&quot; の
+準備完了として解析する（互換処理：<code>r4_contracts.protocol.parse_handshake_reply</code>）。</li>
+<li>互換性規則（<code>is_protocol_compatible</code>）：MAJOR は一致しなければならない。
+&quot;&quot;（v0）は1.x 系の間は受け入れられ、その廃止は MAJOR を上げる際の
+注記で告知される。</li>
+</ul>
+<h2 id="ja-3-zeromq-data-plane-command-catalog-v1">3. ZeroMQ データプレーン（コマンドカタログ v1）</h2>
+<p>DEALER↔ROUTER 制御ソケット上で、文字列コマンド <code>CMD[:arg:…]</code> を使用する。
+ワイヤ形式の詳細は <code>umrs/doc/zmq_api_contract.md</code> に記載されている（フレーミングについてはこちらが規範）。
+v1 の公開面は次のとおり。</p>
+<table>
+<thead>
+<tr>
+<th>コマンド</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HAND_CHECK</code></td>
+<td>疎通確認 + バージョン（<code>READY!:v1.0</code>）</td>
+</tr>
+<tr>
+<td><code>CREATE_DATA_QUEUE:&lt;client&gt;</code></td>
+<td>クライアントごとの PULL データソケットエンドポイント</td>
+</tr>
+<tr>
+<td><code>OBJECT:&lt;client&gt;:&lt;count&gt;</code></td>
+<td>データソケットから S3 オブジェクト参照を読み取る</td>
+</tr>
+<tr>
+<td><code>FILE:&lt;client&gt;:&lt;count&gt;</code></td>
+<td>チャンク分割ファイルアップロード（<code>__END_OF_FILE__</code>）</td>
+</tr>
+<tr>
+<td><code>STATUS…</code></td>
+<td>ステータスペイロード</td>
+</tr>
+<tr>
+<td>ジョブライフサイクル（投入 / ステータス / キャンセル）</td>
+<td>永続ジョブレジストリ操作</td>
+</tr>
+<tr>
+<td>モデル / ワークフロー操作</td>
+<td>レジストリおよびプロビジョニングの動詞</td>
+</tr>
+</tbody>
+</table>
+<p>制御ソケット上のエラー：<code>CMD_ERROR:…</code>（形式不正）、または名前付きの
+否定応答（<code>NO_DATA_QUEUE</code>、<code>NO_DATA_PORT_AVAILABLE:&lt;range&gt;</code>）。
+未知のコマンドが新しい応答形式を生み出すことは決してない。
+同じエラーフレームに従う。</p>
+<h2 id="ja-4-https-control-plane">4. HTTPS 制御プレーン</h2>
+<ul>
+<li>ファミリーは <code>umrs/src/umrs/shared/lanes.py</code>
+でレーン分類されている（<code>v1-stable</code>、<code>v1beta</code>、<code>internal</code>。サイドカーのルートテーブルは
+<code>test_surface_characterization.py</code> によって固定されている）。</li>
+<li>すべてのプラットフォームルートは、成功
+JSON、または共有の型付きエラー分類を
+<code>x-platform-error-code</code> ヘッダーに持つ FastAPI problem detail を返す（<code>r4_contracts.errors</code> ファミリー。
+契約となるのは本文テキストではなく分類である）。</li>
+<li>アイデンティティは、HMAC 署名付きのゲートウェイ検証済みヘッダーとして渡される
+（<code>x-user-id</code>、<code>x-verified-project-id</code>、<code>x-verified-hmac</code>、… —
+<code>_verified_headers</code>）。ルートは未検証の <code>x-user-id</code> を決して信用しない。</li>
+<li>ベニューレール（<code>/umrs/companion/sessions/{id}/rail/gw/…</code>）は、
+リーストークン認証と読み取り専用ファミリーのサブセットを持つ、このレーンの一部である（D-42）。</li>
+</ul>
+<h2 id="ja-5-companion-bridge-tui-runtime">5. コンパニオンブリッジ（TUI ↔ ランタイム）</h2>
+<p>コンパニオンランタイムブリッジは、JSONL（改行区切りの JSON オブジェクト）上で<strong>プロトコル v1</strong> を使用する。
+リクエストの動詞（<code>get_science_loop</code>、
+<code>send_chat</code>、承認、セッション操作。
+<code>r4/companion/ui/bridge_server.py</code> を参照）と、ストリーミングイベント
+（<code>chat.delta</code>、<code>chat.done</code>、ジョブ進行状況）からなる。v1 の規則：未知のキーは
+読み取り側で無視される（追加しても安全）。v2 で形式を変更するには、hello フレームの
+<code>protocol</code> フィールドのバージョンを明示的に上げる必要がある。</p>
+<h2 id="ja-6-error-and-version-honesty">6. エラーとバージョンの正直な報告</h2>
+<ul>
+<li>各レーンは、把握している内容を報告し、把握していないものは名前を示して拒否する
+（HTTP では型付きコード、ZMQ では名前付き否定応答、ブリッジでは <code>error</code> オブジェクト）。
+レーンが未知の動詞に対して成功を捏造することは決してない。</li>
+<li>契約を固定するテスト：<code>tests/test_protocol_v1.py</code>（両側）、公開面特性化スイート
+（ルートテーブル）、<code>test_zmq_sessions_api.py</code>、およびトランスポート境界監査
+（レーン分離）。</li>
+</ul>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../reference/api.html"><span>← Previous</span><strong>Design: APIs</strong></a>
+      <a class="next" href="../reference/environment.html"><span>Next →</span><strong>Appendix B — Environment Variables</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../reference/api.html"><span>← 前のページ</span><strong>設計：API</strong></a>
+      <a class="next" href="../reference/environment.html"><span>次のページ →</span><strong>付録 B — 環境変数</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#1-lanes-adr-059">1. Lanes (ADR-059)</a><a class="toc-h2" href="#2-handshake-and-version-negotiation">2. Handshake and version negotiation</a><a class="toc-h2" href="#3-zeromq-data-plane-command-catalog-v1">3. ZeroMQ data plane (command catalog v1)</a><a class="toc-h2" href="#4-https-control-plane">4. HTTPS control plane</a><a class="toc-h2" href="#5-companion-bridge-tui-runtime">5. Companion bridge (TUI ↔ runtime)</a><a class="toc-h2" href="#6-error-and-version-honesty">6. Error and version honesty</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-1-lanes-adr-059">1. レーン（ADR-059）</a><a class="toc-h2" href="#ja-2-handshake-and-version-negotiation">2. ハンドシェイクとバージョンネゴシエーション</a><a class="toc-h2" href="#ja-3-zeromq-data-plane-command-catalog-v1">3. ZeroMQ データプレーン（コマンドカタログ v1）</a><a class="toc-h2" href="#ja-4-https-control-plane">4. HTTPS 制御プレーン</a><a class="toc-h2" href="#ja-5-companion-bridge-tui-runtime">5. コンパニオンブリッジ（TUI ↔ ランタイム）</a><a class="toc-h2" href="#ja-6-error-and-version-honesty">6. エラーとバージョンの正直な報告</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="reference">CLI, SDK &amp; API reference</span></footer></body></html>

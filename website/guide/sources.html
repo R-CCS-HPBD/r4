@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="11. Multi-Source Routing · R4 + UMRS documentation manual"><title>11. Multi-Source Routing · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="11. Multi-Source Routing" data-title-ja="11. マルチソースルーティング"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html" aria-current="page">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" aria-current="page" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../guide/index.html" data-i18n-section="guide">Researcher guide</a><span>›</span><span lang="en">11. Multi-Source Routing</span></nav><div class="source-note"><a href="../../docs/user-manual/11-sources.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/11-sources.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>11. Multi-Source Routing</h1><p>R4 can connect to multiple LLM backends simultaneously — your own platform, public cloud APIs, and other OpenAI-compatible services. The <code>source</code> system manages these connections.</p>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" aria-current="page" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../guide/index.html">Researcher guide</a><span>›</span><span>11. Multi-Source Routing</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../guide/index.html">研究者ガイド</a><span>›</span><span>11. マルチソースルーティング</span></nav><div class="source-note" lang="en" data-manual-lang="en"><span><a href="../../docs/user-manual/11-sources.md">Original source: docs/user-manual/11-sources.md</a></span><span><strong>Read with care</strong>: Availability and flags can vary by deployment. Verify executable examples against your installed release.</span></div><div class="source-note" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/user-manual/11-sources.md">英語原文: docs/user-manual/11-sources.md</a> · <a href="../locales/ja/chapters/guide/sources.md">日本語訳ソース: website/locales/ja/chapters/guide/sources.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: 利用できる機能とフラグはデプロイ環境によって異なります。実行例は、インストール済みのリリースで確認してください。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>11. Multi-Source Routing</h1><p>R4 can connect to multiple LLM backends simultaneously — your own platform, public cloud APIs, and other OpenAI-compatible services. The <code>source</code> system manages these connections.</p>
 <h2 id="concepts">Concepts</h2>
 <p>A <strong>source</strong> is a named connection to an LLM backend. Each source has:</p>
 <ul>
@@ -446,7 +446,7 @@ VS Code names the image-description model.</p>
 <p>To override these roles, set <code>R4_FAST_MODEL</code> or <code>R4_DECISION_MODEL</code> (for
 example <code>R4_FAST_MODEL=my-small@my-openai</code>), or use VS Code's
 <code>r4.visionProxyModel</code> setting.</p>
-<p>Not every server-side model consumer is an ADR-106 <code>svc-*</code> role. Compaction
+<p>Not every server-side model consumer is a service-model (<code>svc-*</code>) role. Compaction
 keeps the chat model; research loops do not automatically move to <code>svc-chat</code>;
 and ingestion's Docling/GLiNER models run in the separate local
 <code>umrs-docmodels</code> service. Retrieval embeddings, reranking and OCR use the
@@ -552,8 +552,560 @@ carries it.</p>
 <li><a href="endpoints.html">Chapter 6 — Endpoints</a></li>
 <li><a href="agent-search-teams.html">Chapter 12 — Ask: Agent, Search &amp; Teamup</a></li>
 </ul>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../guide/vision.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">10. Vision</strong></a>
-      <a class="next" href="../guide/agent-search-teams.html"><span data-i18n="source.next">Next →</span><strong lang="en">12. Agent, Search &amp; Team</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#concepts">Concepts</a><a class="toc-h3" href="#each-source-gets-only-its-own-credential-and-identity-2026-10-15">Each source gets only its own credential and identity (2026-10-15)</a><a class="toc-h2" href="#managing-sources">Managing Sources</a><a class="toc-h3" href="#list-sources">List Sources</a><a class="toc-h3" href="#add-a-source">Add a Source</a><a class="toc-h3" href="#openai-compatible-providers-openai-api-format">OpenAI-Compatible Providers (OpenAI API format)</a><a class="toc-h3" href="#switch-active-source">Switch Active Source</a><a class="toc-h3" href="#remove-a-source">Remove a Source</a><a class="toc-h3" href="#push-a-source-remote-sessions">Push a Source (remote sessions)</a><a class="toc-h2" href="#using-sources">Using Sources</a><a class="toc-h3" href="#per-command-override">Per-Command Override</a><a class="toc-h3" href="#cross-source-model-routing">Cross-Source Model Routing</a><a class="toc-h3" href="#per-endpoint-source-auth">Per-Endpoint Source Auth</a><a class="toc-h2" href="#role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">Role-specific service models (2026-11-03; boundary clarified 2026-11-20)</a><a class="toc-h2" href="#several-hpc-sites-in-one-session-2026-10-24">Several HPC sites in one session (2026-10-24)</a><a class="toc-h2" href="#provider-types">Provider Types</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · Researcher guide</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>11. マルチソースルーティング</h1><p>R4 は、自分のプラットフォーム、パブリッククラウド API、その他の OpenAI 互換サービスなど、複数の LLM バックエンドへ同時に接続できます。これらの接続は <code>source</code> システムで管理します。</p>
+<h2 id="ja-concepts">概念</h2>
+<p><strong>ソース</strong>とは、LLM バックエンドへの名前付き接続です。各ソースには次のものがあります。</p>
+<ul>
+<li>名前（簡単に参照するため）</li>
+<li>URL（API エンドポイント）</li>
+<li>種類（<code>platform</code> または <code>public</code>）</li>
+<li>オプションの認証（API キー、AWS 認証情報）</li>
+</ul>
+<p>プラットフォームバックエンドでは、R4 のソースと UMRS の接続プロファイルは
+同じデプロイメントを識別しますが、使用するクライアントが異なります。</p>
+<ul>
+<li>R4 は <code>~/.config/r4/sources.json</code> を読み取り、そのソースの
+Gateway URL へ HTTP リクエストを送信します。</li>
+<li><code>umrs</code> は <code>~/.config/umrs/connections/&lt;name&gt;.json</code> を読み取り、
+ZMQ と HTTP の診断に使用します。</li>
+<li><code>r4 source use &lt;name&gt;</code> は、両クライアントのデフォルトポインターを変更します。
+デプロイメントをロックしたり、別のコマンドが別のソースを対象にするのを
+妨げたりするものではありません。</li>
+</ul>
+<p>ソース名はルーティング用のラベルであり、ホスト名ではありません。複数のソースで
+同じホスト上の異なる URL プレフィックスを使用しつつ、それぞれ独立した Gateway と
+UMRS のデプロイメント、レジストリ、スケジューラー、認証情報を対象にできます。</p>
+<p><code>site</code> と <code>local</code> という名前は r4 自身のために予約されています（2026-10-15）。
+大文字小文字に関係なく、新しいソース行にこれらの名前を付けることはできません。
+<code>r4 source add</code>、<code>r4 source add-ollama</code>、ログインが書き込むソース行、
+コンパニオンの <code>source_add</code> ツールは、いずれもこれらを拒否します。以前に
+同じ名前で書き込まれた行は、引き続き更新または削除できます。</p>
+<h3 id="ja-each-source-gets-only-its-own-credential-and-identity-2026-10-15">各ソースが使用するのは自身の認証情報とアイデンティティだけ（2026-10-15）</h3>
+<p>あるソースへのリクエストには、そのソースに属するものだけが含まれます。これは、
+<code>--source</code>、<code>model@source</code>、ソースをまたぐ <code>r4 endpoint</code>／<code>pool</code>／<code>health</code>、
+コンパニオンの <code>source=</code> ツール、モデル一覧、スケールプローブを含む、
+すべての経路に適用されます。</p>
+<ul>
+<li>
+<p><strong>認証情報。</strong> 最初に、<code>sources.json</code> 内にあるそのソース自身のキーが使われます。
+なければ、r4 は <code>R4_API_KEY_&lt;NAME&gt;</code>、またはそのソース自身の名前で保持された
+ログイン（<code>r4 login --profile &lt;name&gt;</code>）を使用します。ただし、そのログインに
+そのソースのデプロイメント向けとして作成された記録がある場合に限ります。
+別のデプロイメントを記録しているログイン、またはデプロイメントをまったく
+記録していないログインは使用されません。認証情報が見つからなければ、
+<code>Authorization</code> ヘッダーは送信されません。別のデプロイメントのログインが
+再利用されることはありません。これは、アクティブプロファイルのログインと
+<code>R4_API_KEY</code> にも適用されます（従来の <code>R4_GATEWAY_URL</code> に関する 1 つの例外は後述）。</p>
+</li>
+<li>
+<p><strong>プロジェクトとユーザー。</strong> 別のデプロイメント上のソースには、そのソース自身の
+<code>project</code> があれば、それが送信されます。なければ <code>X-Project-ID</code> ヘッダーは
+送信されません。<code>X-User-ID</code> ヘッダーは、そのソース自身のトークンに記載された
+ユーザーになります。アクティブなデプロイメントのプロジェクトとユーザーが
+送信されることはありません。プロジェクトを操作するコマンド
+（<code>r4 project storage</code>、ナレッジ、RAG、アーティファクト）は、<code>--source</code> の
+指定下ではそのソースのプロジェクトだけを使用し、アクティブなデプロイメントで
+切り替えたプロジェクトは使用しません。</p>
+</li>
+<li>
+<p><strong>データプレーン。</strong> <code>--source</code> は、ZMQ エンドポイントもそのソースの
+<code>--zmq-host</code>／<code>--zmq-port</code> へ移します。ZMQ セッションはそのソースに
+ソース自身のトークンで登録され、CURVE キーは専用のセッションファイルに保持されます。
+サブコマンドのない <code>r4 --source NAME</code> は、そのソースで Console v3 を開きます。</p>
+</li>
+<li>
+<p><strong>ログインの所属先。</strong> プロファイルのログイン（または <code>R4_API_KEY</code>）が
+どのデプロイメント向けかを、r4 は次の順序で判断します。</p>
+<ol>
+<li><code>r4 login</code>／<code>r4 auth login</code> が記録したゲートウェイ。2026-10-15 以降、
+すべてのログインには、指定した <code>--gateway-url</code>、トークンの <code>gateway_url</code>
+クレーム、またはプロンプトで入力した URL からその情報が記録されます。
+どれも指定しないログイン（パイプ経由の <code>--api-key-stdin</code> ログイン、
+プロンプトでの Enter）には、置き換え対象のログインが記録していた
+デプロイメントが引き継がれます。そのため、別のソースがアクティブな間の
+トークン更新でも所属先は変わらず、CLI には所属を変更する <code>--gateway-url</code>
+の行が表示されます。以前に何も記録されていない場合は、その時に r4 が
+使用したゲートウェイ（<code>R4_GATEWAY_URL</code> またはアクティブソース）が記録されます。
+組み込みの <code>http://localhost:8080</code> は、その 2 つのどちらかが明示した場合以外
+記録されません。プロファイルやリポジトリ TOML では、これが古いプロンプトの
+デフォルトとして残っていることが多いためです。記録できるものがなければ、
+所属先は不明のままです。</li>
+<li>保存されたトークンの <code>gateway_url</code> クレーム。</li>
+<li><code>R4_GATEWAY_URL</code> が設定されている場合、プロファイルの <code>gateway_url</code> が
+登録済みプラットフォームデプロイメントであり、かつ <code>R4_GATEWAY_URL</code> が
+別の登録済みデプロイメントであるときは、プロファイルの値を使用します
+（プロファイルが <code>http://localhost:8080</code> だけを指定している場合を除く）。</li>
+<li><code>R4_GATEWAY_URL</code>。</li>
+<li>プロファイルの <code>gateway_url</code>。登録済みプラットフォームソースがその
+デプロイメントである場合に使用します。</li>
+<li>保存されたアクティブソースがない場合は、プロファイル自身が使用するゲートウェイ。</li>
+</ol>
+<p>ソースがアクティブな間は、リポジトリの <code>.r4/*.toml</code> にある <code>gateway_url</code> が
+所属先を決定することはありません。</p>
+</li>
+<li>
+<p><strong>アクティブソース。</strong> アクティブソースが自分のログインの所属先デプロイメントで
+ない場合、そのソースはプロファイルのログイン、プロジェクト、ユーザーを継承しません。
+そのソース自身のキー、ZMQ エンドポイント、そのトークンに記載されたユーザー
+（または <code>UMRS_USERNAME</code>）が使われ、プロジェクトは次の順序で決まります。
+<code>R4_PROJECT_ID</code>、次に <code>r4 project switch</code> で選択されたプロジェクトのうち
+このデプロイメントを記録しているもの（<code>r4 project create --gateway URL</code>）、
+最後にそのソース自身の <code>project</code> です。ソース自身の認証情報がなければ、
+r4 は認証情報を送信しません。ログインの所属先を判断できず、かつ複数の
+プラットフォームデプロイメントが登録されている場合も、そのログインの情報は
+何も移されません。プラットフォームデプロイメントが 1 つだけなら、ログインは
+従来どおり使用されます。そのようなソースに送信されないプロジェクトを
+<code>r4 project switch</code> が選択した場合には、その旨と、プロジェクトを送信する
+<code>r4 source set</code> の行が表示されます。</p>
+</li>
+<li>
+<p><strong>ログイン自身のデプロイメント。</strong> プロセスが別のソースを対象としている間でも、
+自分のログインの所属先デプロイメントへのリクエスト（<code>--source a</code>、
+<code>model@a</code>、<code>r4 health --all</code>）には、そのログインと、そのプロジェクト、
+ユーザーが引き続き含まれます。</p>
+</li>
+<li>
+<p><strong><code>R4_GATEWAY_URL</code>。</strong> ログインが別のデプロイメントに属する場合（上記 1～3）、
+その認証情報、プロジェクト、ユーザーは <code>R4_GATEWAY_URL</code> へ送信されません。
+その URL の登録済みプラットフォームソースには、そのソース自身のキーが使われます。
+これとともにエクスポートされた <code>R4_API_KEY</code> は保持されます。両者は明示的な
+ペアだからです。明示的な <code>R4_SOURCE</code> は <code>R4_GATEWAY_URL</code> より優先されるため、
+<code>export R4_SOURCE=standalone</code> はサイトの <code>rccs.env</code> と併用できます。
+従来の例外として、何も記録していないログイン（2026-10-15 より前に、不透明な
+トークンまたは OIDC トークンで作成）では、上記 3 で別の所属先が決まらない限り、
+従来どおり <code>R4_GATEWAY_URL</code> へ送られます。r4 は、未登録の <code>R4_GATEWAY_URL</code>
+（例えばログインの所属先デプロイメントへの SSH フォワード）、未登録の
+プロファイル <code>gateway_url</code>、古いデフォルトの <code>http://localhost:8080</code> を、
+そのログインのデプロイメントと区別できません。<code>--gateway-url</code> を指定して
+再度ログインし、所属先を記録してください。</p>
+</li>
+<li>
+<p><strong>1 つのホスト、1 つのアドレス。</strong> 同じアドレスの表記は 1 つのホストです。
+<code>localhost:8080</code> は <code>127.0.0.1:8080</code> と同じで、<code>127.1:8080</code> も同じです。
+その他のループバックアドレス（<code>127.0.0.2</code>、<code>[::1]</code>、<code>foo.localhost</code>）は、
+例えばリモートデプロイメントへの SSH フォワードのような別のリスナーであるため、
+別のデプロイメントとして扱われます。</p>
+</li>
+<li>
+<p><strong>認証情報がない場合。</strong> ソース自身の認証情報がないとき、CLI は設定方法を案内します。
+ソースが認証情報を拒否した場合（401／403）にも同じ案内が表示されます。
+<code>r4 source set</code> はキーを保存し、その行のその他すべてのフィールド
+（ZMQ、トンネル、説明、デフォルトモデル、プロジェクト）を保持します。
+アクティブなログインは変更されません。</p>
+<pre><code class="language-bash">printf '%s' &quot;$TOKEN&quot; | r4 source set far --api-key-stdin
+# an http:// address on another host also needs --allow-insecure-http
+</code></pre>
+</li>
+</ul>
+<p>2026-10-15 より前は、キーのないソースにはアクティブなデプロイメントのトークンが渡され、
+<code>model@&lt;platform source&gt;</code> チャットにはアクティブなプロジェクトとユーザーの
+ヘッダーが送られていました。これに依存していた設定では、現在そのソースから 401 が
+返されます。この 401 に付随するメッセージには、修正するコマンドが示されます。
+<code>r4 source use</code> で複数のデプロイメントを切り替える場合は、それぞれに
+<code>r4 source set NAME --project ID</code> でプロジェクトを設定してください。
+プロファイルのプロジェクトが他のデプロイメントへ送信されることはなくなりました。</p>
+<h2 id="ja-managing-sources">ソースの管理</h2>
+<h3 id="ja-list-sources">ソースの一覧表示</h3>
+<pre><code class="language-bash">r4 source list
+</code></pre>
+<h3 id="ja-add-a-source">ソースの追加</h3>
+<pre><code class="language-bash"># Platform source (your UMRS-backed Gateway). The token comes from a pipe:
+# never an argument, never echoed (--api-key-env VAR also works; --api-key
+# still works but warns that the key stays in shell history).
+printf '%s' &quot;$TOKEN&quot; | r4 source add my-hpc \
+  --url https://gateway.hpc.example.com \
+  --kind platform \
+  --api-key-stdin
+
+# Public cloud source
+r4 source add openai-prod \
+  --url https://api.openai.com \
+  --kind public \
+  --api-key sk-xxxx
+
+# AWS Bedrock source
+r4 source add bedrock-us \
+  --url https://bedrock-runtime.us-east-1.amazonaws.com \
+  --kind public \
+  --provider bedrock \
+  --aws-region us-east-1 \
+  --aws-profile my-profile
+
+# UMRS source with ZMQ transport
+r4 source add umrs-direct \
+  --url https://umrs.internal:8000 \
+  --kind platform \
+  --zmq-host umrs.internal \
+  --zmq-port 5555
+
+# Local stand-alone UMRS stack (see Chapter 29 for bring-up and login)
+r4 source add standalone --kind platform --url http://localhost:8080 --zmq-host 127.0.0.1 --zmq-port 5555
+
+# A source with its own default model and project (2026-10-15)
+printf '%s' &quot;$TOKEN&quot; | r4 source add standalone --replace --kind platform \
+  --url http://localhost:8080 --zmq-host 127.0.0.1 --zmq-port 5555 \
+  --default-model llama3.2:3b --project default --api-key-stdin
+
+# Local Ollama (OpenAI-compatible; --use also activates it)
+r4 source add-ollama --use
+</code></pre>
+<h4 id="ja-default-model-project-and-replacing-a-source-2026-10-15">デフォルトモデル、プロジェクト、ソースの置き換え（2026-10-15）</h4>
+<ul>
+<li><code>--default-model NAME</code> は、コマンドでモデルを指定しない場合に r4 がこのソースで
+使用するモデルを設定します。<code>--model</code>、<code>model@source</code>、<code>R4_MODEL</code> が常に優先されます。</li>
+<li><code>--project ID</code> は、このソースへ <code>X-Project-ID</code> として送信するプロジェクトを
+設定します。ソースがアクティブなデプロイメント上にある場合は <code>R4_PROJECT_ID</code> が
+優先されます。別のデプロイメント上のソースでプロジェクトがない場合、
+プロジェクトはまったく送信されません。</li>
+<li>すでに存在する名前を追加すると、従来どおり、その行がその場で更新されます。
+指定しなかったすべてのフィールドは消去されます。1 つのフィールドだけを変更し、
+その他を保持するには、<code>r4 source set</code>（後述）を使用してください。</li>
+<li><code>--replace</code> は、古い行のために保存された認証情報、すなわち UMRS 接続
+プロファイルとトークン、その名前で保持された r4 ログイン、CURVE セッション
+ファイルも削除します。これにより、それらのどれからも新しい URL へ到達できなくなります。
+その名前を別のデプロイメントへ向ける更新でも、<code>--replace</code> の有無に関係なく、
+これらは削除されます。自分のプロファイルのログインが変更されることはありません。</li>
+<li><code>sources.json</code> は単一のアトミックなステップで、モード 0600 により書き込まれます。</li>
+<li><code>r4 source list --json</code> には、各行の <code>default_model</code> と <code>project</code> が表示されます。
+<code>has_api_key</code> は表示されますが、キー自体は表示されません。</li>
+<li><code>r4 auth login</code>、<code>r4 login</code>、<code>r4 onboard</code> は、ログイン先 URL に対応する行を更新します。
+2026-10-15 以降、それらはその行のその他すべてのフィールド（デフォルトモデルと
+プロジェクト、OIDC、CURVE、トンネルの設定）を保持します。</li>
+</ul>
+<h4 id="ja-change-one-field-of-a-source-r4-source-set-2026-10-15">ソースの 1 フィールドを変更する（<code>r4 source set</code>、2026-10-15）</h4>
+<pre><code class="language-bash">printf '%s' &quot;$TOKEN&quot; | r4 source set far --api-key-stdin   # its own credential
+r4 source set far --project proj-b                          # the project it is sent
+r4 source set far --default-model qwen3:8b
+</code></pre>
+<p>指定しなかったすべてのフィールドは保持されます。新しいキーを設定すると、
+古いキーで保持された CURVE セッションも削除されます。キーのフラグは <code>source add</code> と
+同じで、平文 HTTP のチェックも同じです。別のホスト上の <code>http://</code> URL には
+<code>--allow-insecure-http</code> が必要です。キーが表示されることはありません。</p>
+<h3 id="ja-openai-compatible-providers-openai-api-format">OpenAI 互換プロバイダー（OpenAI API 形式）</h3>
+<p><code>GET /v1/models</code> と <code>POST /v1/chat/completions</code> を提供する任意のバックエンド
+— OpenAI 自身、セルフホストの vLLM／LiteLLM サーバー、Groq、Together、
+DeepSeek など — は、<code>public</code> ソースとして登録します。<strong><code>--provider</code>
+フラグは指定しません</strong>（省略するか、<code>--provider openai-compatible</code> を指定）。R4 は
+API キーを Bearer トークンとして送信します。</p>
+<h4 id="ja-register-persistently">永続的に登録する</h4>
+<pre><code class="language-bash">r4 source add openai \
+  --url https://api.openai.com \
+  --kind public \
+  --api-key sk-xxxx
+
+# Self-hosted OpenAI-compatible server (vLLM, LiteLLM, TGI-with-openai-shim, ...)
+r4 source add my-vllm \
+  --url http://my-host:8000 \
+  --kind public
+
+# A remote Ollama (or any local one) — shortcut, no key needed
+r4 source add-ollama --use                        # localhost:11434
+r4 source add-ollama rikyu --url http://rikyu:11434 --use
+</code></pre>
+<p>URL のルールは次のとおりです。</p>
+<ul>
+<li><strong>ベース URL</strong> を渡してください。<code>/v1</code> はプロバイダー層が追加します。</li>
+<li>末尾が <code>/v1</code> の登録 URL は正規化されます（末尾の <code>/v1</code> が削除される）。
+したがって、<code>http://host:8000</code> と <code>http://host:8000/v1</code> は同等です。</li>
+<li>ソースは <code>~/.config/r4/sources.json</code> に保存されます。</li>
+</ul>
+<h4 id="ja-quick-one-shot-r4-up-public">簡単な一回限りの設定：<code>r4 up --public</code></h4>
+<p>名前付きソースを登録せずに単一モデルを使用するには、<code>r4 up --public</code> で
+アクティブプロファイルにパブリックエンドポイントを設定します。</p>
+<pre><code class="language-bash">r4 up --public openai --api-key sk-xxxx --model gpt-4o
+r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash
+r4 up --public http://my-host:8000 --model my-served-model   # arbitrary URL
+</code></pre>
+<p>組み込みプロバイダーのショートカット（それぞれのベース URL に展開）は次のとおりです。</p>
+<table>
+<thead>
+<tr>
+<th>ショートカット</th>
+<th>ベース URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>openai</code></td>
+<td><code>https://api.openai.com</code></td>
+</tr>
+<tr>
+<td><code>gemini</code></td>
+<td><code>https://generativelanguage.googleapis.com/v1beta/openai</code></td>
+</tr>
+<tr>
+<td><code>groq</code></td>
+<td><code>https://api.groq.com/openai</code></td>
+</tr>
+<tr>
+<td><code>together</code></td>
+<td><code>https://api.together.xyz</code></td>
+</tr>
+<tr>
+<td><code>openrouter</code></td>
+<td><code>https://openrouter.ai/api</code></td>
+</tr>
+<tr>
+<td><code>deepseek</code></td>
+<td><code>https://api.deepseek.com</code></td>
+</tr>
+<tr>
+<td><code>fireworks</code></td>
+<td><code>https://api.fireworks.ai/inference</code></td>
+</tr>
+<tr>
+<td><code>mistral</code></td>
+<td><code>https://api.mistral.ai</code></td>
+</tr>
+</tbody>
+</table>
+<p>サイトが運用するエンドポイントにショートカットはありません。完全な URL を渡してください。
+簡易エンドポイントを削除するには <code>r4 down --public</code> を使用します。</p>
+<h4 id="ja-verify">確認</h4>
+<pre><code class="language-bash">r4 source list                          # shows registered sources + auth mark
+r4 model list --source openai           # live /v1/models probe
+r4 chat --source openai --model gpt-4o-mini &quot;hello&quot;
+</code></pre>
+<p>パブリックソースは「定義した時点でプロビジョニング済み」であり、<code>r4 endpoint up</code> は
+不要です。モデルを明示的にルーティングするには、呼び出しごとに <code>--source</code>、
+TUI／エージェント画面内では参照ごとに <code>model@source</code> を使用するか、
+<code>r4 source use openai</code> でそのソースをデフォルトにします。</p>
+<h4 id="ja-public-sources-and-sensitive-projects-2026-10-16">パブリックソースと機微プロジェクト（2026-10-16）</h4>
+<p>データクラスが <code>sensitive</code> のプロジェクトでは、何かが送信される前にパブリックソースが
+拒否されます。r4 は、ソースの名前や種類ではなく、そのアドレスに基づいて判断します。</p>
+<ul>
+<li>自分のマシン上のアドレス（<code>localhost</code>、<code>127.0.0.1</code>）は許可されます。</li>
+<li>所属機関のプロバイダーのアドレスは許可されます。デプロイメントが
+これらのプロバイダーのリストを保持し、r4 はログイン時にそれを読み取ります。</li>
+<li>その他すべてのアドレスはパブリックとして扱われ、拒否されます。</li>
+</ul>
+<p><code>non_sensitive</code> プロジェクトでは任意のソースを使用できます。各クラスの意味と
+拒否時の表示は <a href="projects-models.html#data-class-what-may-leave-your-machine">第 5 章</a>を参照し、
+<code>r4 project data-class</code> も確認してください。</p>
+<h3 id="ja-switch-active-source">アクティブソースの切り替え</h3>
+<pre><code class="language-bash"># Set active source
+r4 source use my-hpc
+
+# Clear active source (revert to profile default)
+r4 source use
+</code></pre>
+<h3 id="ja-remove-a-source">ソースの削除</h3>
+<pre><code class="language-bash">r4 source remove openai-prod
+</code></pre>
+<p>ソースを削除すると、保存された認証情報、すなわち UMRS 接続プロファイルとトークン、
+その名前で保持された r4 ログイン、CURVE セッションファイルも削除されます。
+これらはローカルファイルだけです。r4 の実行に使うプロファイルのログイン
+（<code>R4_PROFILE</code>、なければ <code>default</code>）は、ソースに同じ名前が付いていても
+削除されることはありません。プッシュ済みのパブリックソースは、サーバーからも
+アンプッシュされます。プラットフォームソース、または URL がこのマシン上の
+ソースはプッシュできないため、削除時にゲートウェイへ接続することもありません
+（2026-10-15）。2026-10-15 より前は、削除時にソースの名前でログアウトも行われ、
+ネットワーク経由でアクティブなデプロイメントの ZMQ セッションが失効していました。</p>
+<h3 id="ja-push-a-source-remote-sessions">ソースのプッシュ（リモートセッション）</h3>
+<p><code>r4 source push &lt;name&gt;</code> は、リモートセッションで使用できるように、アクティブな
+プラットフォーム上で<strong>パブリック</strong>プロバイダーのキーをシールします。
+プラットフォームソースは拒否されます。あるデプロイメントのログインが別の
+デプロイメントへ送信されることはないためです。このマシン上（ループバック）の
+ソースも拒否されます。リモートセッションからは到達できないためです。
+ループバック URL はどの表記でも認識されます。例えば <code>localhost.</code>、<code>127.1</code>、
+<code>127.0.0.2</code>、<code>[::1]</code>、<code>[::ffff:127.0.0.1]</code>、<code>0.0.0.0</code>、<code>2130706433</code>、
+または HTTP クライアントがドットとして読み取る全角の句点 <code>。．｡</code> を使った
+表記（<code>127。0。0。1</code>）です。このマシンに解決される DNS 名
+（<code>localtest.me</code> など）は認識されません。r4 は判断のために DNS ルックアップを
+行わないからです。また、実際にはデプロイメントログインであるパブリックソースも
+拒否されます。具体的には、URL が登録済みプラットフォームソースの
+デプロイメントのルートであるもの（例：<code>https://b.example/gw/llm</code> と
+プラットフォームソース <code>b</code> が併存する場合）、またはキーがゲートウェイを指定するトークンである
+ものです。これらの拒否はすべて、ネットワーク呼び出しの前に行われます（2026-10-15）。</p>
+<p>プッシュされたパブリックソースを持ち込むことになる場合、所属機関のプロバイダーを
+除き、<code>sensitive</code> プロジェクトのリモートセッションは開始されません。エラーの
+<code>source_class_refused</code> には拒否されたソースの名前が示されます（2026-10-16。
+<a href="projects-models.html#data-class-what-may-leave-your-machine">第 5 章</a>を参照）。</p>
+<h2 id="ja-using-sources">ソースの使用</h2>
+<h3 id="ja-per-command-override">コマンドごとの上書き</h3>
+<pre><code class="language-bash"># Chat using a specific source
+r4 chat &quot;Hello&quot; --source openai-prod
+
+# Model list from a specific source
+r4 model list --source my-hpc
+
+# Provision without changing the active/default source
+r4 endpoint up --source my-hpc --model Qwen/Qwen2.5-7B-Instruct
+
+# Query one source; omit --source to aggregate all registered sources
+r4 endpoint list --source my-hpc
+r4 endpoint list
+</code></pre>
+<p>明示的な <code>--source</code> ルーティングでは、どちらのアクティブポインターも変更されません。
+したがって、独立したコマンドでエンドポイントを同時にプロビジョニングできます。</p>
+<pre><code class="language-bash">r4 endpoint up --source ai4s --model model-a &amp;
+r4 endpoint up --source rccs-cloud --model model-b &amp;
+r4 endpoint up --source bdrt --model model-c &amp;
+wait
+</code></pre>
+<p>マルチソース起動を繰り返し行うには、各プールエントリーに <code>source</code> を設定します。
+R4 はエントリーごとに独立したクライアントを構築し、デフォルトではエントリーを
+並列にプロビジョニングします。</p>
+<pre><code class="language-yaml">endpoints:
+  - name: model-on-ai4s
+    source: ai4s
+    model: model-a
+    tier: system
+  - name: model-on-rccs
+    source: rccs-cloud
+    model: model-b
+    tier: system
+</code></pre>
+<pre><code class="language-bash">r4 pool up pool.yaml
+</code></pre>
+<p>各ターゲットには、それぞれ独立して、有効な認証情報、モデル登録、スケジューラー容量、
+正常な Gateway が必要です。1 つのフロントエンドホスト名を共有しても、
+ソース間でエンドポイントレジストリやモデルレジストリが統合されることはありません。</p>
+<h3 id="ja-cross-source-model-routing">ソース間モデルルーティング</h3>
+<p>複数のソースを設定している場合、R4 はモデルの利用可能性に基づいて、モデルリクエストを適切なソースへ自動的にルーティングします。</p>
+<pre><code class="language-bash"># Source &quot;my-hpc&quot; has Qwen models; source &quot;openai-prod&quot; has GPT models
+r4 chat &quot;Hello&quot; --model gpt-4o          # Routes to openai-prod
+r4 chat &quot;Hello&quot; --model qwen3:8b        # Routes to my-hpc
+</code></pre>
+<h3 id="ja-per-endpoint-source-auth">エンドポイントごとのソース認証</h3>
+<p>各エンドポイントは、独自の認証を持つ特定のソースをスコープにできます。</p>
+<pre><code class="language-bash">r4 up --public openai --api-key sk-xxxx --model gpt-4o
+r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash
+
+# Both endpoints are usable simultaneously
+r4 chat &quot;Hello&quot; --model gpt-4o
+r4 chat &quot;Hello&quot; --model gemini-2.0-flash
+</code></pre>
+<h2 id="ja-role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">ロール固有のサービスモデル（2026-11-03、境界を 2026-11-20 に明確化）</h2>
+<p>チャットモデルは自分で選択します。これに加えて、次の 3 つのクライアント側ロールでは、
+チャットが独自のパブリックエンドポイントを使用する場合でも、プラットフォーム上の
+稼働中の <code>svc-*</code> エイリアスを解決先にできます。</p>
+<ul>
+<li><strong>decision</strong>：計画／選択ゲートと <code>decision_evaluate</code> は <code>svc-decision</code> を使用します。</li>
+<li><strong>fast</strong>：モデルを明示しないサブエージェントは <code>svc-fast</code> を使用します。</li>
+<li><strong>vision</strong>：チャットモデルが画像を読み取れない場合、VS Code は添付画像の
+説明に <code>svc-vision</code> を使用します。</li>
+</ul>
+<p>解決では、明示的な選択が最優先され、次にプラットフォームが READY または DEGRADED と
+報告する <code>svc-*</code> ロール、その次に従来のチャットモデルの動作または機能オフへの
+フォールバックが選ばれます。稼働状態は <code>connect-info.default_models</code> から得られ、
+集約された <code>/v1/models</code> リストからではありません。これらの経路でモデル情報が出力される場合、
+サブエージェントの行には委任が示され、決定出力には「Read by …」と表示され、
+VS Code は画像説明モデルの名前を示します。</p>
+<p>これらのロールを上書きするには、<code>R4_FAST_MODEL</code> または <code>R4_DECISION_MODEL</code>
+（例：<code>R4_FAST_MODEL=my-small@my-openai</code>）を設定するか、VS Code の
+<code>r4.visionProxyModel</code> 設定を使用します。</p>
+<p>サーバー側のモデルコンシューマーのすべてが、サービスモデル（<code>svc-*</code>）のロールとは
+限りません。コンパクションはチャットモデルを使い続けます。研究ループが自動的に
+<code>svc-chat</code> へ移ることはありません。取り込みの Docling／GLiNER モデルは、別の
+ローカル <code>umrs-docmodels</code> サービスで実行されます。検索埋め込み、再ランキング、
+OCR はフロント自身のモデル設定を使用し、その設定でサービスエイリアスを指定できるのは、
+それらのロールが実際に提供されている場合だけです。</p>
+<h2 id="ja-several-hpc-sites-in-one-session-2026-10-24">1 つのセッションで複数の HPC サイトを使用（2026-10-24）</h2>
+<p>登録済みの各<strong>プラットフォーム</strong>ソースは 1 つの HPC サイトです（独自のゲートウェイ、
+ログイン、プロジェクトを持ちます）。1 つのセッションでそれらすべてを使用できます。
+サイト間で何かがコピーされることはなく、各サイトに送られるのはそのサイト自身の
+認証情報だけです。</p>
+<pre><code class="language-bash">r4 hpc sites            # every site: health, access mode, your account, scheduler, staged lane, GPU
+r4 hpc sites --json     # the same as JSON (every run probes afresh)
+r4 hpc jobs             # your jobs at every site, each once, as &lt;id&gt;@&lt;site&gt;
+r4 hpc cancel 1234@bdrt # cancel (or retry) through the site that runs the job
+</code></pre>
+<p>ジョブテーブルは RIKEN のサイト間で共有されているため、各ゲートウェイにはすべての
+ジョブが一覧表示されます。<code>r4 hpc jobs</code> は各ジョブを 1 回だけ表示し、
+それを実行するサイト（<code>venue</code>）のラベルを付けます。サイトを特定できないジョブ
+（共有行、venue をまだ報告しないサーバー、自分のサイトではないサイト）には、
+サイトのない id が表示され、理由が角括弧で示されます。<code>r4 hpc cancel|retry &lt;id&gt;</code> で
+<code>@site</code> を指定しない場合は、ホームサイトにジョブを問い合わせ（ジョブの古さを問わず
+検索は 1 回）、そのジョブを実行しているサイトのゲートウェイへ操作を送信します。
+そのサイトを特定できない場合は、<code>&lt;id&gt;@&lt;site&gt;</code> の形式で指定するよう求められます。
+どのサイトも一覧できなかった場合、<code>r4 hpc jobs</code> は終了コード 1 で終了します。</p>
+<p><strong>エージェント内。</strong> サイトが 2 つ以上ある場合、エージェントは最初のメッセージで
+その一覧を受け取り（<code>&lt;hpc_sites&gt;</code>。15 分ごとに更新され、サイトで障害がある間は
+30 秒ごとに更新）、プラットフォームツールは <code>site=&lt;name&gt;</code> を受け取ります
+（ワークフロー、ジョブ、ファイル、エンドポイント、ヘルスの各ツール）。
+サイトが 1 つの場合、一覧も <code>site=</code> パラメーターも送信されません。各結果には
+サイトが示されます（例：<code>exec_7f@bdrt</code>）。ジョブの行にはそれを実行するサイトの
+ラベルが付き、エージェントの <code>job_cancel</code>／<code>job_retry</code> はそのサイトのゲートウェイへ
+送られます。読み取り（状態、一覧、結果、ダウンロード、ヘルス）は自分のどのサイトでも
+行えます。作業の開始または変更（実行、再実行、キャンセル、再試行、プロビジョニング、
+停止、アップロード）をセッション自身以外のサイトで行うには、そのサイトを
+選択可能である必要があります。エージェントは推測せず、拒否します。</p>
+<table>
+<thead>
+<tr>
+<th>拒否</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>unknown_site</code></td>
+<td>その名前のサイトが存在しないか、ジョブを実行しているサイトが自分のサイトではありません。エラーには有効なサイトが一覧表示されます</td>
+</tr>
+<tr>
+<td><code>site_access_undeclared</code></td>
+<td>そのサイトは、ユーザーがそこで実行できる方法（アクセスモード）をまだ宣言していません。宣言されるまで、別のサイトからそこで作業が開始・変更されることはありません</td>
+</tr>
+<tr>
+<td><code>no_site_account</code></td>
+<td>そのサイトでの自分のアカウントが存在しないか、無効であるか、読み取れませんでした</td>
+</tr>
+<tr>
+<td><code>site_unavailable</code></td>
+<td>サイトが応答しませんでした（30 秒後に再プローブされるか、<code>hpc_sites(refresh=true)</code> ですぐに再プローブされます）</td>
+</tr>
+<tr>
+<td><code>site_conflict</code></td>
+<td><code>site=</code> と <code>id@site</code> ハンドルが一致しないか、ジョブに実際の実行サイトとは別のサイトが指定されているか、2 つのソースが同じサーバーサイト名を報告しています（代わりにソースを指定してください）</td>
+</tr>
+</tbody>
+</table>
+<p>アクセスモードが未宣言のサイトは一覧には表示されますが、<strong>選択不可</strong>とマークされます。
+それでもセッション全体をそのサイトへ切り替えることはできます
+（<code>/source</code>、または開始前の <code>r4 source use</code>）。エージェントの <code>source_use</code>
+ツールは、保存されたソースを<em>次の</em>セッションのためだけに変更します。
+実行中のセッションでは <code>site=</code> を使用します。</p>
+<p>あるサイトの結果を次のサイトへ渡すことが現在可能なのは、利用側のサイトに
+ステージ済みステップレーン（rccs）があり、データが個人バケット内にあり、
+利用側のワークフローがそれを渡すパラメーターを宣言している場合だけです。</p>
+<h2 id="ja-provider-types">プロバイダーの種類</h2>
+<table>
+<thead>
+<tr>
+<th>プロバイダー</th>
+<th>認証タイプ</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>openai-compatible</code></td>
+<td>Bearer トークン</td>
+<td>任意の OpenAI 互換 API</td>
+</tr>
+<tr>
+<td><code>bedrock</code></td>
+<td>AWS SigV4 または Bearer</td>
+<td>AWS Bedrock Converse API</td>
+</tr>
+<tr>
+<td><code>anthropic</code></td>
+<td>Bearer トークン</td>
+<td>Anthropic API</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-next-steps">次のステップ</h2>
+<ul>
+<li><a href="endpoints.html">第 6 章 — エンドポイント</a></li>
+<li><a href="agent-search-teams.html">第 12 章 — Ask：エージェント、検索、Teamup</a></li>
+</ul>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../guide/vision.html"><span>← Previous</span><strong>10. Vision</strong></a>
+      <a class="next" href="../guide/agent-search-teams.html"><span>Next →</span><strong>12. Agent, Search &amp; Team</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../guide/vision.html"><span>← 前のページ</span><strong>10. ビジョン</strong></a>
+      <a class="next" href="../guide/agent-search-teams.html"><span>次のページ →</span><strong>12. エージェント、検索、チーム</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#concepts">Concepts</a><a class="toc-h3" href="#each-source-gets-only-its-own-credential-and-identity-2026-10-15">Each source gets only its own credential and identity (2026-10-15)</a><a class="toc-h2" href="#managing-sources">Managing Sources</a><a class="toc-h3" href="#list-sources">List Sources</a><a class="toc-h3" href="#add-a-source">Add a Source</a><a class="toc-h3" href="#openai-compatible-providers-openai-api-format">OpenAI-Compatible Providers (OpenAI API format)</a><a class="toc-h3" href="#switch-active-source">Switch Active Source</a><a class="toc-h3" href="#remove-a-source">Remove a Source</a><a class="toc-h3" href="#push-a-source-remote-sessions">Push a Source (remote sessions)</a><a class="toc-h2" href="#using-sources">Using Sources</a><a class="toc-h3" href="#per-command-override">Per-Command Override</a><a class="toc-h3" href="#cross-source-model-routing">Cross-Source Model Routing</a><a class="toc-h3" href="#per-endpoint-source-auth">Per-Endpoint Source Auth</a><a class="toc-h2" href="#role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">Role-specific service models (2026-11-03; boundary clarified 2026-11-20)</a><a class="toc-h2" href="#several-hpc-sites-in-one-session-2026-10-24">Several HPC sites in one session (2026-10-24)</a><a class="toc-h2" href="#provider-types">Provider Types</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-concepts">概念</a><a class="toc-h3" href="#ja-each-source-gets-only-its-own-credential-and-identity-2026-10-15">各ソースが使用するのは自身の認証情報とアイデンティティだけ（2026-10-15）</a><a class="toc-h2" href="#ja-managing-sources">ソースの管理</a><a class="toc-h3" href="#ja-list-sources">ソースの一覧表示</a><a class="toc-h3" href="#ja-add-a-source">ソースの追加</a><a class="toc-h3" href="#ja-openai-compatible-providers-openai-api-format">OpenAI 互換プロバイダー（OpenAI API 形式）</a><a class="toc-h3" href="#ja-switch-active-source">アクティブソースの切り替え</a><a class="toc-h3" href="#ja-remove-a-source">ソースの削除</a><a class="toc-h3" href="#ja-push-a-source-remote-sessions">ソースのプッシュ（リモートセッション）</a><a class="toc-h2" href="#ja-using-sources">ソースの使用</a><a class="toc-h3" href="#ja-per-command-override">コマンドごとの上書き</a><a class="toc-h3" href="#ja-cross-source-model-routing">ソース間モデルルーティング</a><a class="toc-h3" href="#ja-per-endpoint-source-auth">エンドポイントごとのソース認証</a><a class="toc-h2" href="#ja-role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">ロール固有のサービスモデル（2026-11-03、境界を 2026-11-20 に明確化）</a><a class="toc-h2" href="#ja-several-hpc-sites-in-one-session-2026-10-24">1 つのセッションで複数の HPC サイトを使用（2026-10-24）</a><a class="toc-h2" href="#ja-provider-types">プロバイダーの種類</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="guide">Researcher guide</span></footer></body></html>

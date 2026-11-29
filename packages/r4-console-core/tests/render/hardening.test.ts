@@ -78,7 +78,7 @@ describe("dock cap", () => {
   });
 
   test("a long reason is cut and says so; the options and the preview stay", () => {
-    const reason = "because ".repeat(125);
+    const reason = `${"because ".repeat(125)}REASON-TAIL-64b1`;
     const view = asking({ kind: "plan", prompt: "Run this plan?", preview: "1. fit\n2. report", reason, options: options(2) });
     const rows = renderLines(view, 80, { now: T0 + 1000, height: 24 });
     expect(rows).toHaveLength(24);
@@ -88,6 +88,40 @@ describe("dock cap", () => {
     expect(dock.some((row) => /… \d+ more lines/.test(row))).toBe(true);
     expect(dock.some((row) => row.includes("▸ 1 option 1"))).toBe(true);
     expect(dock.some((row) => row.includes("2 option 2"))).toBe(true);
+    const ask = openAsks(view)[0] as Ask;
+    const bottom = text(askCard(ask, makeCtx(view, 80, { askSelected: 1 }), 8, 10_000)).join("\n");
+    expect(bottom).toContain("REASON-TAIL-64b1");
+    expect(bottom).toContain("lines above ↑");
+    expect(bottom).toContain("▸ 2 option 2");
+  });
+
+  test("the one-row evidence viewport discloses content and both paging directions", () => {
+    const preview = "PREVIEW-FIRST-a91c\nPREVIEW-SECOND-b82d";
+    const view = asking({ kind: "approval", prompt: "Run?", preview, reason: "REASON-TAIL-c73e", options: options(2) });
+    const ask = openAsks(view)[0] as Ask;
+    const ctx = makeCtx(view, 80, { askSelected: 1 });
+    const top = text(askCard(ask, ctx, 4));
+    expect(top).toHaveLength(4);
+    expect(top[1]).toContain("PREVIEW-FIRST-a91c");
+    expect(top[1]).toContain("↓");
+    expect(top[2]).toContain("▸ 2 option 2");
+    const bottom = text(askCard(ask, ctx, 4, 10_000));
+    expect(bottom[1]).toContain("REASON-TAIL-c73e");
+    expect(bottom[1]).toContain("↑");
+    expect(bottom[1]).not.toContain("↓");
+    expect(bottom[2]).toContain("▸ 2 option 2");
+    expectFits(askCard(ask, ctx, 4, 10_000), 80);
+  });
+
+  test("the compact disclosure markers never cut off the end of an evidence line", () => {
+    const reason = `${"r".repeat(494)}REASON-EDGE-f73g`;
+    const view = asking({ kind: "approval", prompt: "Run?", preview: "one\ntwo", reason, options: options(2) });
+    const ask = openAsks(view)[0] as Ask;
+    const rows = askCard(ask, makeCtx(view, 40, { askSelected: 1 }), 4, 10_000);
+    expect(text(rows)[1]).toContain("REASON-EDGE-f73g");
+    expect(text(rows)[1]).toContain("↑");
+    expect(text(rows)[1]).not.toContain("↓");
+    expectFits(rows, 40);
   });
 
   test("the card never has more rows than it is given, whatever it holds", () => {

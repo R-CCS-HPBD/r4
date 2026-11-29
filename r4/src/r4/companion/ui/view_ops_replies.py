@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 
+from r4.companion.ui import view_ops_session as plan_session
 from r4.companion.ui.view_ops_errors import classify_error
 from r4.companion.ui.view_ops_state import (
     Projection,
@@ -37,13 +38,16 @@ from r4.companion.ui.view_ops_turn import (
 
 
 def turn_request(p: Projection, params: Rec) -> None:
-    """A turn request (``send_message``, ``confirm_plan``,
-    ``dispatch_slash_command``): ``p.pending_user`` becomes
-    ``params["text"]``, or ``params["command"]`` when the text is empty or
-    not a string (``""`` when neither is); ``p.stopped`` becomes False.
-    Emits no op."""
+    """A turn request: keep its user line and clear the stopped flag."""
     p.pending_user = text(params.get("text")) or text(params.get("command"))
     p.stopped = False
+    plan_session.plan_turn_requested(p, params)
+
+
+def confirm_plan_request(p: Projection, at: int, params: Rec) -> None:
+    """Close an accepted plan until a fresh explicit owner snapshot arrives."""
+    turn_request(p, params)
+    plan_session.suspend_plan_decision(p, at)
 
 
 def turn_opened(p: Projection, at: int, data: Rec) -> None:
@@ -172,6 +176,7 @@ def _stop_confirmed(p: Projection, at: int, result: Rec) -> None:
     p.pending_user = None
     close_turn(p, p.main, at, "stopped")
     patch_from_reply(p, at, result)
+    plan_session.settle_plan(p, at, result)
 
 
 def _finish_done(p: Projection, at: int, result: Rec, response: str) -> None:
@@ -183,6 +188,7 @@ def _finish_done(p: Projection, at: int, result: Rec, response: str) -> None:
     _add_citations(p, at, turn_id, citations)
     close_turn(p, p.main, at, "done", usage_of_turn(p, result, len(citations)))
     patch_from_reply(p, at, result)
+    plan_session.settle_plan(p, at, result)
 
 
 def turn_done(p: Projection, at: int, result: Rec) -> None:
@@ -213,8 +219,21 @@ def turn_done(p: Projection, at: int, result: Rec) -> None:
     if p.main.turn_id is None and response == "":
         p.pending_user = None
         patch_from_reply(p, at, result)
+        plan_session.settle_plan(p, at, result)
         return
     _finish_done(p, at, result, response)
+
+
+def _plan_failure_hint(error: Rec) -> str:
+    """Keep the server hint/detail and require owner resync after plan failure."""
+    data = rec(error.get("data"))
+    detail = " / ".join(part for part in (text(data.get("code")), text(data.get("stage"))) if part)
+    uncertain = (
+        "Plan state is uncertain after this failure. Reload the session before another "
+        "plan decision; do not retry from the old plan card."
+    )
+    recovery = f"Server detail: {detail}. {uncertain}" if detail else uncertain
+    return "\n".join(part for part in (text(error.get("hint")), recovery) if part)
 
 
 def turn_failed(p: Projection, at: int, error: Rec) -> None:
@@ -226,12 +245,16 @@ def turn_failed(p: Projection, at: int, error: Rec) -> None:
     ``classify_error(error)``, the first line of ``error["message"]``
     (``the request failed`` when the message is empty) and the hint
     ``error["hint"]``; close the turn as ``failed`` with
-    ``usage_of_turn(p, {}, 0)``.
+    ``usage_of_turn(p, {}, 0)``. An accepted plan stays resolved on failure.
     """
     if p.stopped:
         p.stopped = False
+        plan_session.settle_plan(p, at, {})
         return
+    plan_failed = plan_session.plan_execution_pending(p)
     ensure_turn(p, p.main, at)
     message = text(error.get("message")) or "the request failed"
-    add_error(p, p.main, at, classify_error(error), first_line(message), text(error.get("hint")))
+    hint = _plan_failure_hint(error) if plan_failed else text(error.get("hint"))
+    add_error(p, p.main, at, classify_error(error), first_line(message), hint)
     close_turn(p, p.main, at, "failed", usage_of_turn(p, {}, 0))
+    plan_session.settle_plan(p, at, {})

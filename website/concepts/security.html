@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Design: Security · R4 + UMRS documentation manual"><title>Design: Security · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="Design: Security" data-title-ja="設計：セキュリティ"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" aria-current="page" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../concepts/index.html" data-i18n-section="concepts">Concepts &amp; architecture</a><span>›</span><span lang="en">Design: Security</span></nav><div class="source-note source-note--dated"><a href="../../docs/architecture/design/security.md"><span data-i18n="source.original">Original source</span>: docs/architecture/design/security.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>Design: Security</h1><blockquote>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" aria-current="page" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../concepts/index.html">Concepts &amp; architecture</a><span>›</span><span>Design: Security</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../concepts/index.html">概念・アーキテクチャ</a><span>›</span><span>設計：セキュリティ</span></nav><div class="source-note source-note--dated" lang="en" data-manual-lang="en"><span><a href="../../docs/architecture/design/security.md">Original source: docs/architecture/design/security.md</a></span><span><strong>Read with care</strong>: Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></div><div class="source-note source-note--dated" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/architecture/design/security.md">英語原文: docs/architecture/design/security.md</a> · <a href="../locales/ja/chapters/concepts/security.md">日本語訳ソース: website/locales/ja/chapters/concepts/security.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: 日付のある運用参考資料です。設計リセット前の構成要素や廃止されたトポロジーが含まれる場合があります。矛盾する記述は、現在の設計、最新の ADR ロールアウト、デプロイ済みサイトの設定を優先して解決してください。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>Design: Security</h1><blockquote>
 <p><strong>Updated 2026-09-22 (design reset)</strong>
 <strong>Audience:</strong> Developers, architects, security reviewers
 <strong>Status:</strong> CANONICAL security model — §1 is the design's model
@@ -227,7 +227,7 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 </tr>
 <tr>
 <td>Frontend venue: rootless Podman worker on <code>egress-net</code>, dual-homed egress pod, isolation self-test at start (direct egress and external DNS must fail); host nftables guard is privileged and opt-in</td>
-<td><code>umrs/src/umrs/venues/frontend_podman.py</code>, <code>venues/egress_nft.py</code>, <code>r4/src/r4/venue_worker.py</code>, <code>deploy/ansible/roles/front_end/tasks/frontend-venue-privileged.yaml</code> (ADR-046)</td>
+<td><code>umrs/src/umrs/hosts/inline.py</code> (ADR-098 inline host runtime; r4 worker spec <code>umrs_r4/venues/frontend_podman.py</code>; 2026-11-24, SH-H0), <code>umrs_r4/venues/egress_nft.py</code>, <code>r4/src/r4/venue_worker.py</code>, <code>deploy/ansible/roles/front_end/tasks/frontend-venue-privileged.yaml</code> (ADR-046)</td>
 <td>D-12 (rootless has no host filter)</td>
 </tr>
 <tr>
@@ -506,8 +506,494 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 </tr>
 </tbody>
 </table>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../concepts/architecture.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">R4 + UMRS — Architecture</strong></a>
-      <a class="next" href="../concepts/glossary.html"><span data-i18n="source.next">Next →</span><strong lang="en">Glossary — Canonical Terminology</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#1-the-design-s-security-model">1. The design&#x27;s security model</a><a class="toc-h2" href="#2-boundaries-today">2. Boundaries today</a><a class="toc-h2" href="#3-layer-by-layer-what-enforces-it-today">3. Layer by layer: what enforces it today</a><a class="toc-h3" href="#3-1-transport">3.1 Transport</a><a class="toc-h3" href="#3-2-authentication-and-identity">3.2 Authentication and identity</a><a class="toc-h3" href="#3-3-execution-isolation">3.3 Execution isolation</a><a class="toc-h3" href="#3-4-storage-access">3.4 Storage access</a><a class="toc-h3" href="#3-5-model-locality">3.5 Model locality</a><a class="toc-h3" href="#3-6-tool-access">3.6 Tool access</a><a class="toc-h3" href="#3-7-sharing">3.7 Sharing</a><a class="toc-h2" href="#4-audit-and-secrets">4. Audit and secrets</a><a class="toc-h2" href="#5-invariants-enforced-by-tests-and-validators">5. Invariants enforced by tests and validators</a><a class="toc-h2" href="#related-documents">Related documents</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · Concepts &amp; architecture</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>設計：セキュリティ</h1><blockquote>
+<p><strong>2026-09-22 更新（設計リセット）</strong>
+<strong>対象読者:</strong> 開発者、アーキテクト、セキュリティレビュアー
+<strong>ステータス:</strong> 正規セキュリティモデル — §1 が設計上のモデルです
+（<a href="platform.html">R4-UMRS-DESIGN.md</a>の「データフローとセキュリティモデル」）。§3 では、レイヤーごとに、現在それを何が強制しているか（ファイルパスは上記の日付に検証済み）、およびどのギャップ行で設計に及んでいないかを述べます
+（<a href="../status/gap-analysis.html">R4-UMRS-GAP-ANALYSIS-2026-09-22.md</a>）。
+オペレーター向けの不変条件：<a href="../operations/platform-contract.html">PLATFORM_CONTRACT.md</a>。
+拘束力のある規則：<a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/CONSTITUTION.md">CONSTITUTION.md §2</a>。</p>
+</blockquote>
+<hr />
+<h2 id="ja-1-the-design-s-security-model">1. 設計上のセキュリティモデル</h2>
+<p>デフォルトでは、データは科学者側から UMRS が制御するストレージへ、次にサンドボックス化されたコンピュート環境へと、一方向に移動します。結果はストレージに書き戻され、カタログに要約されます。認証なしに境界を越えるものはなく、サンドボックス外で実行されるものもありません。</p>
+<table>
+<thead>
+<tr>
+<th>レイヤー</th>
+<th>仕組み</th>
+<th>保証</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>転送</td>
+<td>CurveZMQ（Curve25519）暗号化を使用する ZeroMQ</td>
+<td>すべてのクライアント・サーバー間メッセージの機密性と完全性</td>
+</tr>
+<tr>
+<td>認証</td>
+<td>UMRS アカウントが管理するユーザーごとの鍵を使用する ZAP</td>
+<td>登録済みのユーザーとホストだけが接続でき、すべてのメッセージを発信者に帰属させられる</td>
+</tr>
+<tr>
+<td>実行分離</td>
+<td>mini-RiVault：ジョブ、セッション、モデルサーバーごとの、ファイアウォールで保護された Podman サンドボックス</td>
+<td>ジョブからはマウントされたデータと許可されたエンドポイントだけが見え、横方向への移動はできない</td>
+</tr>
+<tr>
+<td>ストレージアクセス</td>
+<td>S3 と Postgres には UMRS と UMRS が起動したサンドボックスからのみ、プロジェクトをスコープとして到達可能</td>
+<td>データがクライアントやクラスター全体に直接公開されることはない</td>
+</tr>
+<tr>
+<td>モデルの地域性</td>
+<td>機関内に自己デプロイされた LLM / Vision / VLM</td>
+<td>推論のために研究データがサイト外へ出ることはない</td>
+</tr>
+<tr>
+<td>ツールアクセス</td>
+<td>ハードウェア用 MCP サーバーは信頼されたホスト上で実行され、UMRS を通じて到達する</td>
+<td>エージェントはゲートウェイを迂回して測定器にアクセスできない</td>
+</tr>
+<tr>
+<td>共有</td>
+<td>カタログのエクスポートは、メタデータを伴う明示的なバンドル</td>
+<td>来歴とライセンスを付与した上で、意図的に知識を共有する</td>
+</tr>
+</tbody>
+</table>
+<p>意図するところは、1 つのゲートウェイ（UMRS）、1 つのサンドボックスタイプ（mini-RiVault）、1 つの転送（ZeroMQ / Curve / ZAP）、2 つのストア（S3、Postgres + pgvector）です。</p>
+<hr />
+<h2 id="ja-2-boundaries-today">2. 現在の境界</h2>
+<pre><code class="language-mermaid">flowchart TB
+    subgraph WS[Scientist's workstation]
+        R4[r4 console + companion]
+    end
+    subgraph FE[Front-end host]
+        AP[Apache :443 TLS&lt;br/&gt;umrs-front only]
+        EDGE[NGINX + auth-sidecar edge&lt;br/&gt;auth_request · rate limits · audit]
+        UMRS[UMRS server&lt;br/&gt;HTTP sidecar + ZeroMQ]
+        PG[(Postgres + pgvector)]
+        S3[(S3)]
+        FV[frontend venue&lt;br/&gt;rootless Podman · egress-net]
+        IP[inference proxy&lt;br/&gt;sealed provider keys]
+    end
+    subgraph HPC[Compute nodes]
+        MRV[mini-RiVault&lt;br/&gt;podman-compose · offline at boot · EgressGuard]
+    end
+    R4 -- HTTPS + JWT --&gt; AP --&gt; EDGE -- HTTP --&gt; UMRS
+    R4 -- ZeroMQ CURVE · ZAP --&gt; UMRS
+    UMRS --&gt; PG
+    UMRS --&gt; S3
+    UMRS -- sbatch --&gt; MRV
+    MRV -- presigned / STS --&gt; S3
+    UMRS --&gt; FV -- only via --&gt; IP
+</code></pre>
+<p>現在の信頼ゾーンは、ワークステーション（信頼されないクライアント）、エッジ（JWT 境界）、UMRS プロセス（認可と永続状態）、サンドボックス（コンピュートノード上の mini-RiVault、フロントエンド上の frontend venue）、ストアです。設計では、最初の 2 つのゾーンを UMRS に統合します（D-02）。</p>
+<hr />
+<h2 id="ja-3-layer-by-layer-what-enforces-it-today">3. レイヤーごとの現状：現在それを強制しているもの</h2>
+<h3 id="ja-3-1-transport">3.1 転送</h3>
+<table>
+<thead>
+<tr>
+<th>現在</th>
+<th>所在</th>
+<th>ギャップ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>外部 HTTPS は umrs-front のポート 443 上の Apache で終端し、NGINX にプロキシーされる</td>
+<td><code>deploy/ansible/roles/front_end/tasks/apache-gateway-proxy.yaml</code></td>
+<td>D-05（その他のプロファイルでは NGINX が直接終端）</td>
+</tr>
+<tr>
+<td>エッジ → UMRS、および UMRS → mini-RiVault は、内部ネットワーク上の平文 HTTP</td>
+<td><code>gateway/nginx/conf.d/server.conf</code>（<code>proxy_pass http://umrs</code>）、<code>umrs/src/umrs/api/llm.py</code></td>
+<td>D-05</td>
+</tr>
+<tr>
+<td>ZeroMQ は直接 TCP。<code>UMRS_ZMQ_AUTH_TYPE</code> が <code>curve</code> または <code>session</code> の場合は CURVE で暗号化。鍵マテリアルがなければサーバーソケットはバインドを拒否</td>
+<td><code>umrs/src/umrs/core/MessageQueue.py</code>、<code>core/zmq_security.py</code></td>
+<td>D-01（2 つの転送）、D-50</td>
+</tr>
+<tr>
+<td>ブリッジ（コンソール ↔ companion）はローカルの JSONL であり、ネットワークは使用しない</td>
+<td><code>packages/r4-tui-v3/src/bridge/jsonl-client.ts</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-3-2-authentication-and-identity">3.2 認証とアイデンティティー</h3>
+<table>
+<thead>
+<tr>
+<th>現在</th>
+<th>所在</th>
+<th>ギャップ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>JWT（管理者発行の HS256、または JWKS 経由の OIDC RS256。SAML SP フロー）は、すべての <code>/gw/*</code> ルートで sidecar が NGINX の <code>auth_request</code> を通じて検証する。開発用シークレットは、ループバック上で <code>GATEWAY_ALLOW_INSECURE_DEV_AUTH</code> が有効な場合を除き拒否される</td>
+<td><code>gateway/sidecar/main.py</code>（<code>validate_jwt</code>、<code>validate_auth_config</code>）、<code>gateway/sidecar/saml_sp.py</code>、<code>gateway/nginx/conf.d/server.conf</code></td>
+<td>D-02</td>
+</tr>
+<tr>
+<td>Sidecar は <code>X-User-ID</code>、<code>X-Project-ID</code>、<code>X-Verified-Project-ID</code>、<code>X-Verified-Is-Admin</code>、<code>X-Verified-Workflow-Author</code>、<code>X-Verified-Project-Memberships</code> を転送し、<code>X-Verified-HMAC</code> として署名する。UMRS の strict モードは、<code>X-Verified-*</code> を有効な署名（<code>UMRS_HANDSHAKE_HMAC_SECRET</code>）がある場合にのみ尊重する</td>
+<td><code>gateway/sidecar/main.py</code>、<code>umrs/src/umrs/api/_verified_headers.py</code>、<code>r4-contracts/src/r4_contracts/handshake_hmac.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Session-CURVE：<code>r4 auth login</code> が ephemeral 鍵ペアを生成し、JWT からコピーした許可とともに <code>POST /umrs/zmq/session</code> で登録する。ZAP オーセンティケーターは共有の <code>SessionCredentialsProvider</code> を参照する。umrs-front は <code>session</code> モードで動作する</td>
+<td><code>r4/src/r4/curve_session.py</code>、<code>umrs/src/umrs/api/zmq_sessions.py</code>、<code>umrs/src/umrs/core/session_curve_provider.py</code>、<code>deploy/ansible/inventory/umrs-front/group_vars/umrs_front.yaml</code></td>
+<td>D-03（UMRS の鍵権威ではなく、JWT からのアイデンティティー）</td>
+</tr>
+<tr>
+<td>ZeroMQ コマンドにも JWT が含まれる。サーバーはクライアントごとの認証コンテキストを構築する</td>
+<td><code>umrs/src/umrs/shared/auth.py</code>、<code>core/MessageQueue.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>クラスターでホストされるループは、<code>/gw/loopjob/*</code> 経由で、JWT の代わりに事前署名済みの <code>X-Verified-HMAC</code> を用いて UMRS に到達する</td>
+<td><code>gateway/nginx/conf.d/server.conf</code>（<code>/gw/loopjob/</code>）</td>
+<td>—</td>
+</tr>
+<tr>
+<td>リモートセッションワーカーは rail への認証にリーストークンを使用し、JWT は決して使用しない</td>
+<td><code>umrs/src/umrs/api/_rail_identity.py</code>、<code>api/companion_venue.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>アカウント：JSON レコード（ロール、Slurm アカウント、プロジェクト、クォータ）。永続的なプロジェクトと circle は Postgres に保持</td>
+<td><code>umrs/src/umrs/admin/user_store.py</code>、<code>api/projects.py</code>、<code>api/circles.py</code></td>
+<td>D-06</td>
+</tr>
+<tr>
+<td>エージェントの権限（2026-11-09、ADR-104 修正 3）：オートパイロットは、汚染および任意のサーバーポリシーのプロンプトを含め、削除以外のすべてのローカル権限プロンプトに監査注記付きで自動応答する。ただし、認識されたユーザーファイルの削除／ワークツリー削除は確認を求める。明示的な拒否とバックエンド／サンドボックスの認可は、引き続き権威として優先される</td>
+<td><code>umrs/src/umrs/companion_trust/</code>、<code>shared/scope_grammar.py</code>、<code>r4/src/r4/companion/permissions.py</code>、<code>companion/taint.py</code>、<code>r4-contracts/src/r4_contracts/taint.py</code>（ADR-035、ADR-039、ADR-104）</td>
+<td>—</td>
+</tr>
+<tr>
+<td>エージェント起点のナレッジ変更には、対象グラフに対して承認済みの提案が必要（<code>x-r4-actor: agent</code>）。<code>knowledge_graph_decide</code> が自動承認することは決してない</td>
+<td><code>umrs/src/umrs/api/_knowledge_mutation_guard.py</code>、マイグレーション 0069、<code>r4/src/r4/companion/knowledge_graph_tools.py</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-3-3-execution-isolation">3.3 実行分離</h3>
+<table>
+<thead>
+<tr>
+<th>現在</th>
+<th>所在</th>
+<th>ギャップ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>コンピュート用 mini-RiVault：Slurm 配下の podman-compose スタック。<code>TRANSFORMERS_OFFLINE=1</code>、<code>HF_HUB_OFFLINE=1</code>、プロキシー変数なし、任意のライブプローブを起動前に検査</td>
+<td><code>umrs/src/umrs/mini-rivault-llm/assert-offline.sh</code>、<code>serve-model.slurm</code>、<code>serve-model.yaml</code>（ADR-006）</td>
+<td>D-12（Singularity パスが依然として <code>orchestrator/slurm_backend.py</code> に存在）</td>
+</tr>
+<tr>
+<td>ジョブ専用の podman 設定、専用ネットワークプール、終了ジョブの GC</td>
+<td><code>umrs/src/umrs/mini-rivault-llm/venue.sh</code>（ADR-045）</td>
+<td>—</td>
+</tr>
+<tr>
+<td>EgressGuard：完全一致ホストの許可リストを備えた、デフォルト拒否のフォワードプロキシー。プライベートレンジは常に拒否し、決定ごとに監査行を 1 つ記録する。外部通信が許可されるのは、<code>model_download</code> および <code>knowledge_ingest</code> ジョブと、project/user 階層のエンドポイントのみ</td>
+<td><code>mcp-servers/src/r4_mcp/egress_guard.py</code>、<code>umrs/src/umrs/knowledge/egress_fetch.py</code>、<code>orchestrator/site_config.py</code>（<code>egress_proxy_*</code>）、<code>orchestrator/deployment_spec.py</code>（階層）、<code>api/endpoints.py</code>（system 階層は管理者のみ）（ADR-015、ADR-040）</td>
+<td>D-13（名前付きプロファイルのコントラクトなし）</td>
+</tr>
+<tr>
+<td>Slurm コンピュートノードからの直接 TCP egress はサイト依存</td>
+<td><a href="../operations/platform-contract.html">PLATFORM_CONTRACT.md</a> 3.4、<a href="../../docs/admin/security/EGRESS_INFRASTRUCTURE.md">EGRESS_INFRASTRUCTURE.md</a></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Frontend venue：<code>egress-net</code> 上のルートレス Podman ワーカー、デュアルホームの egress pod、起動時の分離セルフテスト（直接 egress と外部 DNS は失敗しなければならない）。ホストの nftables ガードは特権が必要で、オプトイン</td>
+<td><code>umrs/src/umrs/hosts/inline.py</code>（ADR-098 inline host runtime。r4 worker spec は <code>umrs_r4/venues/frontend_podman.py</code>。2026-11-24、SH-H0）、<code>umrs_r4/venues/egress_nft.py</code>、<code>r4/src/r4/venue_worker.py</code>、<code>deploy/ansible/roles/front_end/tasks/frontend-venue-privileged.yaml</code>（ADR-046）</td>
+<td>D-12（ルートレスにはホストフィルターがない）</td>
+</tr>
+<tr>
+<td>カスタム MCP サーバー：マニフェストで <code>sandbox.network = egress_guard</code>、<code>filesystem = read_only</code>、正のメモリー制限および実行時間制限を宣言しなければならない。読み込み時にハードフェイル</td>
+<td><code>mcp-servers/src/r4_mcp/runners/custom_mcp.py</code>（ADR-023）</td>
+<td>D-24</td>
+</tr>
+<tr>
+<td>サンドボックス化されていないもの：埋め込みおよび ingest のコンピュート処理（UMRS サーバープロセス）、デフォルト MCP ランタイム（ホスト venv）、UMRS サーバー自体</td>
+<td><code>umrs/src/umrs/inference/embeddings.py</code>、<code>jobs/knowledge_adapters.py</code>、<code>deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml</code></td>
+<td>D-12</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-3-4-storage-access">3.4 ストレージアクセス</h3>
+<table>
+<thead>
+<tr>
+<th>現在</th>
+<th>所在</th>
+<th>ギャップ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>事前署名済み S3 URL は、UMRS がコンピュート専用に発行する。クライアントは UMRS がストリーミングするバイト列を受け取る（<code>/gw/files/download/</code>。ADR-115 D-1 以降は Range 対応）。監査はクエリー文字列を決して記録しない。（2026-11-13：<code>/internal/s3/</code> X-Accel ロケーションと sidecar の <code>/validate-download</code> 事前署名チェーンは削除された）</td>
+<td><code>umrs/src/umrs/api/files.py</code>、<code>umrs/src/umrs/api/_ranged_download.py</code>、<code>gateway/nginx/conf.d/server.conf</code>（<code>/gw/files/download/</code>）、<code>gateway/tests/test_nginx_audit_runtime.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Attempt スコープの認証情報レコード（<code>jobs/&lt;job_id&gt;/attempt_&lt;n&gt;/</code> プレフィックス、短い TTL）と、attempt ごとの STS <code>AssumeRole</code>。プレフィックス一致のインラインポリシーを使用し、フェイルクローズ</td>
+<td><code>umrs/src/umrs/jobs/attempt_credentials.py</code>、<code>jobs/sts_federation.py</code>、<code>api/jobs.py</code>（<code>…/attempts/{attempt_id}/credentials[/sts]</code>）（ADR-043、ADR-055）</td>
+<td>—</td>
+</tr>
+<tr>
+<td>ユーザーごとの <code>s3cfg</code> は、ログイン時に今もクライアントへ配布される</td>
+<td><code>r4/src/r4/_cli/login.py</code>（<code>_write_s3cfg_from_connect_info</code>）、<code>umrs/src/umrs/shared/storage/user_s3cfg.py</code></td>
+<td>D-16（削除中。拡張はしない）</td>
+</tr>
+<tr>
+<td>Postgres に到達するのは UMRS のみ。<code>EXPORT_EMBEDDINGS</code> はサーバー経由で行を返し、クライアントが直接接続することはない</td>
+<td><code>umrs/doc/zmq_api_contract.md</code>、<code>umrs/src/umrs/shared/pg.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>ナレッジの読み取りは、可視性階層（`project</td>
+<td>system</td>
+<td>ambient`）と asset/source の許可によって制限される</td>
+</tr>
+<tr>
+<td>オブジェクトストアバックエンド：umrs-front では SeaweedFS、その他では MinIO</td>
+<td><code>umrs/src/umrs/shared/storage/s3.py</code>（<code>S3_BACKEND</code>）</td>
+<td>D-17</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-3-5-model-locality">3.5 モデルの地域性</h3>
+<table>
+<thead>
+<tr>
+<th>現在</th>
+<th>所在</th>
+<th>ギャップ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>推論コンテナは起動時にオフライン。モデルの重みは事前配置されるか、<code>model_download</code> ジョブによってのみ取得される</td>
+<td><code>assert-offline.sh</code>、<code>umrs/src/umrs/jobs/model_download.py</code>（ADR-006）</td>
+<td>—</td>
+</tr>
+<tr>
+<td>リモートセッションは、認証情報を注入する推論プロキシーを通じてパブリックプロバイダーへルーティングできる。リクエストごとのリース検査、プロバイダー種別ごとのパスポリシー、封印された鍵の開封、認証情報の除去、リダイレクトの非追従を行い、ワーカーが鍵を見ることは決してない</td>
+<td><code>umrs/src/umrs/infer_proxy/app.py</code>、<code>security/seal.py</code>、<code>security/sealed_sources.py</code>（マイグレーション 0086）、<code>api/user_sources.py</code>（ADR-046）</td>
+<td>D-51（プロジェクトごとのデータ区分規則なし）</td>
+</tr>
+<tr>
+<td>ローカルの companion は、ユーザー自身の鍵を使ってパブリックプロバイダーを直接呼び出せる</td>
+<td><code>r4/src/r4/providers/</code></td>
+<td>D-37、D-51</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-3-6-tool-access">3.6 ツールアクセス</h3>
+<table>
+<thead>
+<tr>
+<th>現在</th>
+<th>所在</th>
+<th>ギャップ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MCP サーバー URL は登録時と呼び出し時に SSRF 検査される（ループバック、RFC 1918、リンクローカル、クラウドメタデータをブロック。<code>MCP_URL_ALLOWLIST</code> による上書き可）</td>
+<td><code>umrs/src/umrs/api/mcp.py</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>ツールごとの capability フラグ。危険なツールは登録時に除外。ハードニングコントラクト C1–C10</td>
+<td><code>mcp-servers/hatch-registry/packages/*/hatch.json</code>（<code>capabilities.tool_capabilities</code>）、<code>mcp-servers/src/r4_mcp/security.py</code>（ADR-022、ADR-023）</td>
+<td>D-24（信頼区分の語彙なし）</td>
+</tr>
+<tr>
+<td>Hatch パッケージは R4 ブリッジを通じてローカルで実行される。フロントエンド上のデフォルトランタイムはホスト venv</td>
+<td><code>r4/src/r4/integrations/hatch_runtime.py</code>、<code>deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml</code></td>
+<td>D-21（信頼されたホスト venue がなく、D-49）</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-3-7-sharing">3.7 共有</h3>
+<table>
+<thead>
+<tr>
+<th>現在</th>
+<th>所在</th>
+<th>ギャップ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>r4-kb</code> v1.2 バンドル：SHA-256 マニフェストハッシュ、HMAC 署名、埋め込みモデルの固定。インポート時に完全性を検証し、プロジェクトを再設定する</td>
+<td><code>umrs/src/umrs/knowledge/bundle_export.py</code>、<code>bundle_import.py</code>（ADR-013、ADR-032）</td>
+<td>D-40（貢献者／ライセンスなし）、D-46（リダクション、レジストリーなし）</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="ja-4-audit-and-secrets">4. 監査とシークレット</h2>
+<table>
+<thead>
+<tr>
+<th>イベント</th>
+<th>書き込み主体</th>
+<th>保存先</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>すべてのエッジリクエスト、JWT 検証結果、ダウンロード検証</td>
+<td>auth sidecar</td>
+<td>Postgres の <code>gateway_audit_log</code>（<code>gateway/sidecar/main.py</code>）</td>
+</tr>
+<tr>
+<td>Egress の決定</td>
+<td>EgressGuard、<code>/umrs/egress/audit</code> シンク</td>
+<td>サンドボックス内の <code>egress-audit.jsonl</code>、<code>egress_requests</code>（マイグレーション 0005）</td>
+</tr>
+<tr>
+<td>推論プロキシーのリクエスト（本文、ヘッダー、トークンを含まない）</td>
+<td><code>umrs/src/umrs/infer_proxy/app.py</code></td>
+<td>broker の監査テーブル</td>
+</tr>
+<tr>
+<td>ジョブおよび attempt の遷移、マニフェスト、認証情報の発行</td>
+<td>UMRS jobs</td>
+<td>Postgres（<code>umrs/src/umrs/jobs/</code>）</td>
+</tr>
+<tr>
+<td>ナレッジの提案と決定、A2L の系譜</td>
+<td>UMRS knowledge / A2L</td>
+<td>マイグレーション 0069 のテーブル、<code>umrs/src/umrs/a2l/</code></td>
+</tr>
+<tr>
+<td>Companion のツール呼び出しと hatch の呼び出し</td>
+<td><code>r4/src/r4/companion/event_log.py</code>、hatch runtime ブリッジ</td>
+<td>ワークステーションのセッションストア</td>
+</tr>
+</tbody>
+</table>
+<p>シークレットはすべて環境から供給されます（<code>site.yaml</code> + <code>.env</code>。git には決して保存しない。ADR-008）：
+エッジの JWT シークレットまたは JWKS URL と <code>UMRS_HANDSHAKE_HMAC_SECRET</code>（sidecar ↔ UMRS）、ZeroMQ サーバーの CURVE 鍵（<code>GET /umrs/zmq/server-key</code> が公開鍵側を公開）、UMRS が保持する S3 認証情報（attempt には代わりに STS 認証情報を発行）、Postgres のパスワード、<code>umrs/src/umrs/api/llm.py</code> によって注入される LiteLLM サービス鍵、および秘密鍵側が推論プロキシー内にのみ存在する、封印されたプロバイダー鍵です。ライフサイクルとローテーション：
+<a href="../../docs/admin/operations/SECRET_LIFECYCLE.md">SECRET_LIFECYCLE.md</a>を参照してください。</p>
+<hr />
+<h2 id="ja-5-invariants-enforced-by-tests-and-validators">5. テストとバリデーターによって強制される不変条件</h2>
+<table>
+<thead>
+<tr>
+<th>不変条件</th>
+<th>強制方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>推論コンテナは起動時にオフライン。外部への egress を持つのは <code>model_download</code> と <code>knowledge_ingest</code> のみ（許可リストあり）</td>
+<td><code>assert-offline.sh</code>、EgressGuard のテスト、<code>tools/contracts_fence.py</code></td>
+</tr>
+<tr>
+<td>事前署名済み URL が外部クライアントや監査ログに到達することは決してない</td>
+<td><code>gateway/tests/test_nginx_audit_runtime.py</code>、<code>gateway/tests/test_nginx_config.py</code></td>
+</tr>
+<tr>
+<td>文書化されたプローブを除き、すべての <code>/gw/*</code> ルートが認証を行う</td>
+<td><code>tests/test_gateway_route_characterization.py</code></td>
+</tr>
+<tr>
+<td>エッジはステートレス。sidecar は dev/test 以外で開発用シークレットを拒否する</td>
+<td><code>gateway/sidecar/main.py</code>（<code>validate_auth_config</code>）、CONSTITUTION §2</td>
+</tr>
+<tr>
+<td><code>X-Verified-*</code> は strict モードで有効な HMAC がある場合にのみ信頼される</td>
+<td><code>umrs/src/umrs/api/_verified_headers.py</code></td>
+</tr>
+<tr>
+<td>ZeroMQ の <code>session</code> / <code>curve</code> ソケットは、鍵マテリアルがなければフェイルクローズする</td>
+<td><code>umrs/src/umrs/core/zmq_security.py</code></td>
+</tr>
+<tr>
+<td>エージェントによるナレッジ変更には、記録されたユーザーの決定が必要</td>
+<td><code>umrs/src/umrs/api/_knowledge_mutation_guard.py</code></td>
+</tr>
+<tr>
+<td>リモートセッションワーカーが JWT やプロバイダー鍵を保持することは決してない</td>
+<td><code>r4/src/r4/venue_worker.py</code>、<code>umrs/src/umrs/infer_proxy/</code></td>
+</tr>
+<tr>
+<td>ストレージ認証情報をクライアントへ渡す新たな経路は存在しない</td>
+<td>CONSTITUTION §2（D-16 は縮小する一方で、拡大しない）</td>
+</tr>
+<tr>
+<td>パッケージ境界（<code>r4</code> ∤ <code>umrs</code>、edge はどちらも import しない、contracts は標準ライブラリーのみ）</td>
+<td><code>tools/import_boundary_validator.py</code>、<code>tools/contracts_fence.py</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="ja-related-documents">関連ドキュメント</h2>
+<table>
+<thead>
+<tr>
+<th>ドキュメント</th>
+<th>目的</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../docs/admin/security/SYSTEM_AUTHORITY_TRUST_MODEL.md">SYSTEM_AUTHORITY_TRUST_MODEL.md</a></td>
+<td>権威モデル</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/security/UNTRUSTED_INPUT_SECURITY.md">UNTRUSTED_INPUT_SECURITY.md</a></td>
+<td>入力検証とサニタイズ</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/security/EGRESS_INFRASTRUCTURE.md">EGRESS_INFRASTRUCTURE.md</a></td>
+<td>サイトレベルの egress 封じ込め</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/SECRET_LIFECYCLE.md">SECRET_LIFECYCLE.md</a></td>
+<td>認証情報の管理</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/AUDIT_AND_INCIDENT_RECONSTRUCTION.md">AUDIT_AND_INCIDENT_RECONSTRUCTION.md</a></td>
+<td>監査とフォレンジック</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/boundaries/GATEWAY_SIDECAR_BOUNDARY.md">GATEWAY_SIDECAR_BOUNDARY.md</a></td>
+<td>エッジ ↔ UMRS sidecar のコントラクト（リセット前）</td>
+</tr>
+<tr>
+<td><a href="../operations/platform-contract.html">PLATFORM_CONTRACT.md</a></td>
+<td>オペレーター向けの不変条件</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/design/architecture.md">architecture.md</a></td>
+<td>目標アーキテクチャと実装マップ</td>
+</tr>
+<tr>
+<td><a href="../../docs/architecture/design/dataflow.md">dataflow.md</a></td>
+<td>これらの境界をデータが越える場所</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../concepts/architecture.html"><span>← Previous</span><strong>R4 + UMRS — Architecture</strong></a>
+      <a class="next" href="../concepts/glossary.html"><span>Next →</span><strong>Glossary — Canonical Terminology</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../concepts/architecture.html"><span>← 前のページ</span><strong>R4 + UMRS — アーキテクチャ</strong></a>
+      <a class="next" href="../concepts/glossary.html"><span>次のページ →</span><strong>用語集 — 正規用語</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#1-the-design-s-security-model">1. The design&#x27;s security model</a><a class="toc-h2" href="#2-boundaries-today">2. Boundaries today</a><a class="toc-h2" href="#3-layer-by-layer-what-enforces-it-today">3. Layer by layer: what enforces it today</a><a class="toc-h3" href="#3-1-transport">3.1 Transport</a><a class="toc-h3" href="#3-2-authentication-and-identity">3.2 Authentication and identity</a><a class="toc-h3" href="#3-3-execution-isolation">3.3 Execution isolation</a><a class="toc-h3" href="#3-4-storage-access">3.4 Storage access</a><a class="toc-h3" href="#3-5-model-locality">3.5 Model locality</a><a class="toc-h3" href="#3-6-tool-access">3.6 Tool access</a><a class="toc-h3" href="#3-7-sharing">3.7 Sharing</a><a class="toc-h2" href="#4-audit-and-secrets">4. Audit and secrets</a><a class="toc-h2" href="#5-invariants-enforced-by-tests-and-validators">5. Invariants enforced by tests and validators</a><a class="toc-h2" href="#related-documents">Related documents</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-1-the-design-s-security-model">1. 設計上のセキュリティモデル</a><a class="toc-h2" href="#ja-2-boundaries-today">2. 現在の境界</a><a class="toc-h2" href="#ja-3-layer-by-layer-what-enforces-it-today">3. レイヤーごとの現状：現在それを強制しているもの</a><a class="toc-h3" href="#ja-3-1-transport">3.1 転送</a><a class="toc-h3" href="#ja-3-2-authentication-and-identity">3.2 認証とアイデンティティー</a><a class="toc-h3" href="#ja-3-3-execution-isolation">3.3 実行分離</a><a class="toc-h3" href="#ja-3-4-storage-access">3.4 ストレージアクセス</a><a class="toc-h3" href="#ja-3-5-model-locality">3.5 モデルの地域性</a><a class="toc-h3" href="#ja-3-6-tool-access">3.6 ツールアクセス</a><a class="toc-h3" href="#ja-3-7-sharing">3.7 共有</a><a class="toc-h2" href="#ja-4-audit-and-secrets">4. 監査とシークレット</a><a class="toc-h2" href="#ja-5-invariants-enforced-by-tests-and-validators">5. テストとバリデーターによって強制される不変条件</a><a class="toc-h2" href="#ja-related-documents">関連ドキュメント</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="concepts">Concepts &amp; architecture</span></footer></body></html>

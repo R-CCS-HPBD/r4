@@ -11,14 +11,14 @@
   <script src="./manual.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
-<body data-root=".">
+<body data-root="." data-title-en="Function catalogue" data-title-ja="機能カタログ">
   <a class="skip-link" href="#catalogue">Skip to functions</a>
   <header class="doc-header">
     <div class="doc-header__inner">
       <a class="doc-brand" href="./index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary">
-        <a href="./start/index.html">Get started</a><a href="./guide/index.html">Researcher guide</a><a href="./research/index.html">Research & knowledge</a><a href="./reference/index.html">CLI · SDK · API</a><a href="./operations/index.html">Operations</a><a href="./functions.html" aria-current="page">Functions</a>
+        <a href="./start/index.html">Get started</a><a href="./guide/index.html">Researcher guide</a><a href="./research/index.html">Research &amp; knowledge</a><a href="./reference/index.html">CLI · SDK · API</a><a href="./operations/index.html">Operations</a><a href="./functions.html" aria-current="page">Functions</a>
       </nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
@@ -30,36 +30,50 @@
         <p class="eyebrow" data-i18n="functions.heroKicker">REFERENCE · IMPLEMENTED + PARTIAL + PLANNED</p>
         <h1 data-i18n="functions.catalogue">Function catalogue</h1>
         <p class="hero__lede" data-i18n="functions.heroLede">One capability per entry, with current repository evidence separated from the remaining execution, modality, rollout or design target.</p>
-        <div class="hero__actions"><a class="button button--primary" href="./slides/r4-umrs-function-catalogue.pptx" data-i18n="functions.downloadPptx">Download PowerPoint</a><a class="button button--secondary" href="./slides/r4-umrs-function-catalogue.pdf" data-i18n="functions.openPdf">Open PDF deck</a><a class="button button--secondary" href="./reference/index.html" data-i18n="functions.referenceChapters">All reference chapters</a></div>
+        <div class="hero__actions"><a class="button button--primary" href="./slides/r4-umrs-function-catalogue.pptx" data-i18n="functions.downloadPptx">Download PowerPoint (English)</a><a class="button button--secondary" href="./slides/r4-umrs-function-catalogue.pdf" data-i18n="functions.openPdf">Open PDF deck (English)</a><a class="button button--secondary" href="./reference/index.html" data-i18n="functions.referenceChapters">All reference chapters</a></div>
       </div>
     </div>
-    <div class="hero__stats" aria-label="Catalogue totals"><div><strong data-stat="functions">112</strong><span data-i18n="functions.entries">function entries</span></div><div><strong data-stat="core">80</strong><span data-i18n="functions.coreRows">design-tracked D rows</span></div><div><strong data-stat="additional">32</strong><span data-i18n="functions.additional">additional functions + candidates</span></div><div><strong data-stat="slides">130</strong><span data-i18n="functions.slides">slides in the full deck</span></div></div>
+    <div class="hero__stats" aria-label="Catalogue totals" data-i18n-aria-label="functions.totalsAria"><div><strong data-stat="functions">112</strong><span data-i18n="functions.entries">function entries</span></div><div><strong data-stat="core">80</strong><span data-i18n="functions.coreRows">design-tracked D rows</span></div><div><strong data-stat="additional">32</strong><span data-i18n="functions.additional">additional functions + candidates</span></div><div><strong data-stat="slides">130</strong><span data-i18n="functions.slides">slides in the full deck</span></div></div>
   </header>
   <div class="page-shell">
-    <aside class="sidebar" aria-label="Function controls">
+    <aside class="sidebar" aria-label="Function controls" data-i18n-aria-label="functions.controlsAria">
       <div class="sidebar__sticky">
         <label class="search-label" for="search">Search functions only</label>
         <input id="search" class="search" type="search" placeholder="Try RAG, sandbox, D-32…" autocomplete="off">
         <div class="filter-grid"><label><span data-i18n="functions.status">Status</span><select id="status-filter"><option value="" data-i18n="functions.allStatuses">All statuses</option><option value="Implemented" data-i18n="status.Implemented">Implemented</option><option value="Partial" data-i18n="status.Partial">Partial</option><option value="Absent" data-i18n="status.Absent">Planned · absent</option><option value="Contradicts" data-i18n="status.Contradicts">Target conflict</option><option value="Consistent" data-i18n="status.Consistent">Policy aligned</option></select></label><label><span data-i18n="functions.owner">Owner</span><select id="owner-filter"><option value="" data-i18n="functions.allOwners">All owners</option></select></label></div>
         <div class="filter-actions"><button id="planned-only" type="button" class="text-button" data-i18n="functions.plannedOnly">Show planned only</button><button id="reset-filters" type="button" class="text-button" data-i18n="functions.reset">Reset</button></div>
-        <p id="result-count" class="result-count" aria-live="polite">Loading catalogue…</p>
-        <nav id="section-nav" class="section-nav" aria-label="Function sections"></nav>
+        <p id="result-count" class="result-count" aria-live="polite" data-i18n="functions.loading">Loading catalogue…</p>
+        <nav id="section-nav" class="section-nav" aria-label="Function sections" data-i18n-aria-label="functions.sectionsAria"></nav>
         <div class="sidebar__tools"><button id="expand-all" type="button" data-i18n="functions.expand">Expand visible</button><button id="collapse-all" type="button" data-i18n="functions.collapse">Collapse all</button></div>
-        <p class="sidebar__note"><strong>Code status ≠ deployment status.</strong> Branch, release and live-front qualifiers are named where they matter.</p>
+        <p class="sidebar__note"><strong data-i18n="functions.statusImportant">Code status ≠ deployment status.</strong> <span data-i18n="functions.statusQualifier">Branch, release and live-front qualifiers are named where they matter.</span></p>
       </div>
     </aside>
     <main id="catalogue" class="content">
       <section class="intro" id="overview">
-        <div class="language-source-note" data-ja-only hidden data-i18n="functions.englishNotice">Function records are in English.</div>
-        <p class="eyebrow eyebrow--light" data-i18n="functions.introKicker">HOW TO READ EACH ENTRY</p><h2 data-i18n="functions.introTitle">Current code and target behavior stay separate</h2>
-        <div class="intro__grid" lang="en"><article><span class="intro__number">01</span><h3>Search the manual’s capability register</h3><p>Use function names, commands, concepts or D/F identifiers. This search covers functions only; the top bar searches every manual page.</p></article><article><span class="intro__number">02</span><h3>Read Current</h3><p><strong>Current</strong> describes source-tree evidence. It does not turn branch-only, unreleased or undeployed work into a live-production claim.</p></article><article><span class="intro__number">03</span><h3>Read Remaining / Target</h3><p><strong>Target</strong> identifies missing execution rails, modalities, lifecycle parity, review, rollout or an explicitly open design decision.</p></article></div>
-        <div class="status-legend" aria-label="Status meanings"><span class="status status--implemented" data-i18n="status.Implemented">Implemented</span><span>requirement met in code</span><span class="status status--partial" data-i18n="status.Partial">Partial</span><span>useful slice; named remainder</span><span class="status status--absent" data-i18n="status.Absent">Planned · absent</span><span>no satisfying implementation</span><span class="status status--contradicts" data-i18n="status.Contradicts">Target conflict</span><span>current structure diverges</span><span class="status status--consistent" data-i18n="status.Consistent">Policy aligned</span><span>policy, not universal availability</span></div>
+        <div class="language-source-note" data-i18n="functions.translationNotice">Japanese records are merged from locale JSON and checked for complete IDs and field shapes at build time. The canonical English records win on conflicts; this gate is not an independent human translation review.</div>
+        <p class="eyebrow eyebrow--light" data-i18n="functions.introKicker">HOW TO READ EACH ENTRY</p>
+        <h2 data-i18n="functions.introTitle">Current code and target behavior stay separate</h2>
+        <div class="intro__grid">
+          <article><span class="intro__number">01</span><h3 data-i18n="functions.introSearchTitle">Search the manual’s capability register</h3><p data-i18n="functions.introSearchText">Use function names, commands, concepts or D/F identifiers. This search covers functions only; the top bar searches every manual page.</p></article>
+          <article><span class="intro__number">02</span><h3 data-i18n="functions.introCurrentTitle">Read Current</h3><p data-i18n="functions.introCurrentText">Current describes source-tree evidence. It does not turn branch-only, unreleased or undeployed work into a live-production claim.</p></article>
+          <article><span class="intro__number">03</span><h3 data-i18n="functions.introTargetTitle">Read Remaining / Target</h3><p data-i18n="functions.introTargetText">Target identifies missing execution rails, modalities, lifecycle parity, review, rollout or an explicitly open design decision.</p></article>
+        </div>
+        <div class="status-legend" aria-label="Status meanings" data-i18n-aria-label="functions.statusMeanings"><span class="status status--implemented" data-i18n="status.Implemented">Implemented</span><span data-i18n="status.ImplementedMeaning">requirement met in code</span><span class="status status--partial" data-i18n="status.Partial">Partial</span><span data-i18n="status.PartialMeaning">useful slice; named remainder</span><span class="status status--absent" data-i18n="status.Absent">Planned · absent</span><span data-i18n="status.AbsentMeaning">no satisfying implementation</span><span class="status status--contradicts" data-i18n="status.Contradicts">Target conflict</span><span data-i18n="status.ContradictsMeaning">current structure diverges</span><span class="status status--consistent" data-i18n="status.Consistent">Policy aligned</span><span data-i18n="status.ConsistentMeaning">policy, not universal availability</span></div>
       </section>
       <div id="functions" aria-live="polite"></div>
-      <noscript><p class="noscript">JavaScript is required for interactive filtering. Use the <a href="./catalogue.json">structured JSON catalogue</a> or the <a href="./slides/r4-umrs-function-catalogue.pdf">PDF deck</a>.</p></noscript>
-      <section class="sources" id="sources"><p class="eyebrow">SOURCE AND REPRODUCIBILITY</p><h2>Regenerate from one function register</h2><p>The function reference and slide deck consume the same records. The JSON bundle is also the content hand-off for the future Next.js frontend.</p><div class="source-grid"><div><h3>Canonical status</h3><ul><li><a href="./concepts/platform.html">Target design</a></li><li><a href="./status/gap-analysis.html">D-row gap analysis</a></li><li><a href="./status/current-state.html">Dated platform snapshot</a></li><li><a href="./developers/adrs.html">Newest ADR rollout records</a></li></ul></div><div><h3>Build inputs</h3><ul><li><a href="./slides/r4_umrs_function_catalogue_data.js">Shared function records</a></li><li><a href="./slides/build_r4_umrs_function_catalogue.js">PowerPoint generator</a></li><li><a href="./build.js">Static JSON builder</a></li><li><a href="./catalogue.json">Framework-neutral JSON</a></li></ul></div></div><p class="sources__commit">Generated on 2026-11-20 from parent <code>5b012121</code> · UMRS <code>c01c86c3</code>. Status evidence reviewed on 2026-11-20; a later build does not advance that review. Recheck the D-row and newest ADR rollout before external use.</p></section>
+      <noscript><p class="noscript"><span data-i18n="functions.noscript">JavaScript is required for interactive filtering. Use the structured JSON catalogues or the English PDF deck.</span> <a href="./catalogue.json">catalogue.json</a> · <a href="./catalogue.ja.json">catalogue.ja.json</a> · <a href="./slides/r4-umrs-function-catalogue.pdf">PDF</a></p></noscript>
+      <section class="sources" id="sources">
+        <p class="eyebrow" data-i18n="functions.sourcesKicker">SOURCE AND REPRODUCIBILITY</p>
+        <h2 data-i18n="functions.sourcesTitle">Regenerate from one function register</h2>
+        <p data-i18n="functions.sourcesLede">The function reference and slide deck consume the same canonical records. Japanese locale JSON is merged and validated separately. Both JSON bundles are content hand-offs for the future Next.js frontend.</p>
+        <div class="source-grid">
+          <div><h3 data-i18n="functions.canonicalStatus">Canonical status</h3><ul><li><a href="./concepts/platform.html" data-i18n="functions.targetDesign">Target design</a></li><li><a href="./status/gap-analysis.html" data-i18n="functions.gapAnalysis">D-row gap analysis</a></li><li><a href="./status/current-state.html" data-i18n="functions.currentState">Dated platform snapshot</a></li><li><a href="./developers/adrs.html" data-i18n="functions.adrRollout">Newest ADR rollout records</a></li></ul></div>
+          <div><h3 data-i18n="functions.buildInputs">Build inputs</h3><ul><li><a href="./slides/r4_umrs_function_catalogue_data.js" data-i18n="functions.sharedRecords">Shared function records</a></li><li><a href="./slides/build_r4_umrs_function_catalogue.js" data-i18n="functions.pptxGenerator">PowerPoint generator</a></li><li><a href="./build.js" data-i18n="functions.jsonBuilder">Static JSON builder</a></li><li><a href="./catalogue.json" data-i18n="functions.jsonBundle">Canonical English JSON</a></li><li><a href="./catalogue.ja.json" data-i18n="functions.jsonBundleJa">Merged Japanese JSON</a></li></ul></div>
+        </div>
+        <p class="sources__commit" data-built-on="2026-11-29" data-parent="b85aa85a7" data-umrs="29924694" data-verified-on="2026-11-20">Generated on 2026-11-29 from parent <code>b85aa85a7</code> · UMRS <code>29924694</code>. Status evidence reviewed on 2026-11-20; a later build does not advance that review. Recheck the D-row and newest ADR rollout before external use.</p>
+      </section>
     </main>
   </div>
-  <footer class="footer">R4 · UMRS · <a href="./reference/index.html">Back to reference chapters</a> · <a href="./README.md">Hosting notes</a></footer>
+  <footer class="footer">R4 · UMRS · <a href="./reference/index.html" data-i18n="functions.footerBack">Back to reference chapters</a> · <a href="./README.md" data-i18n="functions.footerHosting">Hosting notes</a></footer>
 </body>
 </html>

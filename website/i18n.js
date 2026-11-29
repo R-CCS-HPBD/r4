@@ -8,6 +8,7 @@
       "nav.manual": "Documentation manual",
       "nav.menu": "Menu",
       "nav.skip": "Skip to chapter",
+      "nav.skipFunctions": "Skip to functions",
       "nav.primary": "Primary manual navigation",
       "nav.chapters": "Manual chapters",
       "nav.breadcrumb": "Breadcrumb",
@@ -22,8 +23,8 @@
       "functions.catalogue": "Function catalogue",
       "functions.heroKicker": "REFERENCE · IMPLEMENTED + PARTIAL + PLANNED",
       "functions.heroLede": "One capability per entry, with current repository evidence separated from the remaining execution, modality, rollout or design target.",
-      "functions.downloadPptx": "Download PowerPoint",
-      "functions.openPdf": "Open PDF deck",
+      "functions.downloadPptx": "Download PowerPoint (English)",
+      "functions.openPdf": "Open PDF deck (English)",
       "functions.referenceChapters": "All reference chapters",
       "functions.entries": "function entries",
       "functions.coreRows": "design-tracked D rows",
@@ -31,6 +32,38 @@
       "functions.slides": "slides in the full deck",
       "functions.introTitle": "Current code and target behavior stay separate",
       "functions.introKicker": "HOW TO READ EACH ENTRY",
+      "functions.introSearchTitle": "Search the manual’s capability register",
+      "functions.introSearchText": "Use function names, commands, concepts or D/F identifiers. This search covers functions only; the top bar searches every manual page.",
+      "functions.introCurrentTitle": "Read Current",
+      "functions.introCurrentText": "Current describes source-tree evidence. It does not turn branch-only, unreleased or undeployed work into a live-production claim.",
+      "functions.introTargetTitle": "Read Remaining / Target",
+      "functions.introTargetText": "Target identifies missing execution rails, modalities, lifecycle parity, review, rollout or an explicitly open design decision.",
+      "functions.translationNotice": "Japanese records are merged from locale JSON and checked for complete IDs and field shapes at build time. The canonical English records win on conflicts; this gate is not an independent human translation review.",
+      "functions.statusImportant": "Code status ≠ deployment status.",
+      "functions.statusQualifier": "Branch, release and live-front qualifiers are named where they matter.",
+      "functions.loading": "Loading catalogue…",
+      "functions.loadFailed": "Could not load both catalogues. Serve this directory over HTTP and try again.",
+      "functions.totalsAria": "Catalogue totals",
+      "functions.controlsAria": "Function controls",
+      "functions.sectionsAria": "Function sections",
+      "functions.statusMeanings": "Status meanings",
+      "functions.sourcesKicker": "SOURCE AND REPRODUCIBILITY",
+      "functions.sourcesTitle": "Regenerate from one function register",
+      "functions.sourcesLede": "The function reference and slide deck consume the same canonical records. Japanese locale JSON is merged and validated separately. Both JSON bundles are content hand-offs for the future Next.js frontend.",
+      "functions.canonicalStatus": "Canonical status",
+      "functions.buildInputs": "Build inputs",
+      "functions.targetDesign": "Target design",
+      "functions.gapAnalysis": "D-row gap analysis",
+      "functions.currentState": "Dated platform snapshot",
+      "functions.adrRollout": "Newest ADR rollout records",
+      "functions.sharedRecords": "Shared function records",
+      "functions.pptxGenerator": "PowerPoint generator",
+      "functions.jsonBuilder": "Static JSON builder",
+      "functions.jsonBundle": "Canonical English JSON",
+      "functions.jsonBundleJa": "Merged Japanese JSON",
+      "functions.footerBack": "Back to reference chapters",
+      "functions.footerHosting": "Hosting notes",
+      "functions.noscript": "JavaScript is required for interactive filtering. Use the structured JSON catalogues or the English PDF deck.",
       "nav.search": "Search the manual…  ( / )",
       "search.noResults": "No manual pages match this search.",
       "search.unavailable": "Search is unavailable. Use the section navigation instead.",
@@ -40,11 +73,6 @@
       "search.fallbackCopy": "Selected · Ctrl/Cmd-C",
       "chapters.all": "All chapters",
       "chapters.current": "Current section only",
-      "toc.title": "On this page",
-      "toc.empty": "Use the chapter headings to navigate.",
-      "source.original": "Original source",
-      "source.readCare": "Read with care",
-      "source.englishNotice": "Japanese UI is shown, but this chapter’s reviewed body text is currently available only in English.",
       "source.previous": "← Previous",
       "source.next": "Next →",
       "functions.search": "Search functions only",
@@ -65,19 +93,24 @@
       "functions.copy": "Copy link",
       "functions.copied": "Copied",
       "functions.linkInAddress": "Link in address bar",
-      "functions.englishNotice": "The function record remains in English so implementation boundaries are not altered by automatic translation.",
       "functions.path": "Function path",
       "status.Implemented": "Implemented",
       "status.Partial": "Partial",
       "status.Absent": "Planned · absent",
       "status.Contradicts": "Target conflict",
       "status.Consistent": "Policy aligned",
+      "status.ImplementedMeaning": "requirement met in code",
+      "status.PartialMeaning": "useful slice; named remainder",
+      "status.AbsentMeaning": "no satisfying implementation",
+      "status.ContradictsMeaning": "current structure diverges",
+      "status.ConsistentMeaning": "policy, not universal availability",
     },
     ja: {
       "nav.home": "マニュアルホーム",
       "nav.manual": "ドキュメンテーションマニュアル",
       "nav.menu": "メニュー",
       "nav.skip": "本文へ移動",
+      "nav.skipFunctions": "機能一覧へ移動",
       "nav.primary": "マニュアルのメインナビゲーション",
       "nav.chapters": "マニュアルの章",
       "nav.breadcrumb": "パンくずリスト",
@@ -92,8 +125,8 @@
       "functions.catalogue": "機能カタログ",
       "functions.heroKicker": "リファレンス・実装済み・一部実装・計画中",
       "functions.heroLede": "各機能について、ソースツリー上の現状と、残っている実行・モダリティ・ロールアウト・設計課題を区別して確認できます。",
-      "functions.downloadPptx": "PowerPoint をダウンロード",
-      "functions.openPdf": "PDF を開く",
+      "functions.downloadPptx": "PowerPoint をダウンロード（英語）",
+      "functions.openPdf": "PDF スライドを開く（英語）",
       "functions.referenceChapters": "すべての参照章",
       "functions.entries": "機能項目",
       "functions.coreRows": "設計トラッキング D 行",
@@ -101,6 +134,38 @@
       "functions.slides": "付属スライドの総数",
       "functions.introTitle": "現在の実装と目標を区別して読む",
       "functions.introKicker": "各項目の読み方",
+      "functions.introSearchTitle": "マニュアルの機能レジスタを検索",
+      "functions.introSearchText": "機能名、コマンド、概念、D／F 識別子で検索できます。この検索は機能だけを対象とし、上部の検索バーはすべてのマニュアルページを対象とします。",
+      "functions.introCurrentTitle": "現状を読む",
+      "functions.introCurrentText": "『現状』はソースツリー上の根拠を示します。ブランチのみ・未リリース・未デプロイの作業を、本番環境で利用可能であると示すものではありません。",
+      "functions.introTargetTitle": "残課題・目標を読む",
+      "functions.introTargetText": "『目標』は、不足している実行経路、モダリティ、ライフサイクルの同等性、レビュー、ロールアウト、明示的に未決定の設計事項を示します。",
+      "functions.translationNotice": "日本語レコードはロケール JSON から結合し、全 ID とフィールド構造をビルド時に検証しています。内容に相違がある場合は英語の正準レコードを優先します。この検証は独立した人間による翻訳レビューを示すものではありません。",
+      "functions.statusImportant": "コード上の状態 ≠ デプロイ状態。",
+      "functions.statusQualifier": "ブランチ・リリース・稼働フロントに関わる条件は、必要な箇所に明記しています。",
+      "functions.loading": "カタログを読み込み中…",
+      "functions.loadFailed": "英日両方のカタログを読み込めませんでした。このディレクトリを HTTP 経由で配信して再試行してください。",
+      "functions.totalsAria": "カタログの集計",
+      "functions.controlsAria": "機能の絞り込み",
+      "functions.sectionsAria": "機能セクション",
+      "functions.statusMeanings": "ステータスの意味",
+      "functions.sourcesKicker": "ソースと再現性",
+      "functions.sourcesTitle": "1 つの機能レジスタから再生成",
+      "functions.sourcesLede": "機能リファレンスとスライドは同じ正準レコードを使用します。日本語ロケール JSON は別途検証して結合します。両方の JSON が将来の Next.js フロントエンドへのデータ引き継ぎになります。",
+      "functions.canonicalStatus": "正準のステータス",
+      "functions.buildInputs": "ビルド入力",
+      "functions.targetDesign": "目標設計",
+      "functions.gapAnalysis": "D 行ギャップ分析",
+      "functions.currentState": "日付付きプラットフォームスナップショット",
+      "functions.adrRollout": "最新の ADR ロールアウト記録",
+      "functions.sharedRecords": "共有機能レコード",
+      "functions.pptxGenerator": "PowerPoint ジェネレーター",
+      "functions.jsonBuilder": "静的 JSON ビルダー",
+      "functions.jsonBundle": "正準英語 JSON",
+      "functions.jsonBundleJa": "結合済み日本語 JSON",
+      "functions.footerBack": "参照章へ戻る",
+      "functions.footerHosting": "ホスティングメモ",
+      "functions.noscript": "対話的な絞り込みには JavaScript が必要です。構造化 JSON カタログまたは英語の PDF スライドをご利用ください。",
       "nav.search": "マニュアルを検索…（ / ）",
       "search.noResults": "検索に一致するページはありません。",
       "search.unavailable": "検索を利用できません。セクションナビゲーションをご利用ください。",
@@ -110,11 +175,6 @@
       "search.fallbackCopy": "選択済み · Ctrl/Cmd-C",
       "chapters.all": "すべての章を表示",
       "chapters.current": "現在のセクションのみ",
-      "toc.title": "このページの内容",
-      "toc.empty": "見出しから移動できます。",
-      "source.original": "原文",
-      "source.readCare": "注意点",
-      "source.englishNotice": "ナビゲーションは日本語ですが、この章の本文はレビュー済みの英語原文を表示しています。",
       "source.previous": "← 前のページ",
       "source.next": "次のページ →",
       "functions.search": "機能だけを検索",
@@ -135,13 +195,17 @@
       "functions.copy": "リンクをコピー",
       "functions.copied": "コピーしました",
       "functions.linkInAddress": "アドレスバーに表示",
-      "functions.englishNotice": "実装上の境界を機械翻訳で変えないため、機能の説明本文は英語原文を表示しています。",
       "functions.path": "機能の流れ",
       "status.Implemented": "実装済み",
       "status.Partial": "一部実装",
       "status.Absent": "計画中・未実装",
       "status.Contradicts": "目標との差異",
       "status.Consistent": "方針との整合",
+      "status.ImplementedMeaning": "コード上で要件を満たす",
+      "status.PartialMeaning": "利用可能な部分があり、残課題を明示",
+      "status.AbsentMeaning": "要件を満たす実装なし",
+      "status.ContradictsMeaning": "現在の構造が目標と異なる",
+      "status.ConsistentMeaning": "方針との整合であり、どの環境でも利用可能という意味ではない",
     },
   };
   const sections = {
@@ -206,9 +270,41 @@
     if (sectionKey) element.textContent = section(sectionKey, element.textContent);
   }
 
-  function apply(root = document) {
-    document.documentElement.lang = language;
-    document.body.dataset.language = language;
+  function applyManualLanguages(root) {
+    root.querySelectorAll("[data-manual-lang]").forEach((element) => {
+      element.hidden = element.dataset.manualLang !== language;
+    });
+  }
+
+  function updateDocumentTitle() {
+    if (document.body.dataset.pageHome === "true") {
+      document.title = language === "ja" ? "R4 + UMRS · ドキュメンテーションマニュアル" : "R4 + UMRS · Documentation Manual";
+      const skip = document.querySelector(".skip-link");
+      if (skip) skip.href = language === "ja" ? "#manual-home-ja" : "#manual-home";
+      return;
+    }
+    const title = language === "ja" ? document.body.dataset.titleJa : document.body.dataset.titleEn;
+    if (title) document.title = `${title} · ${language === "ja" ? "R4 + UMRS マニュアル" : "R4 + UMRS Manual"}`;
+  }
+
+  function canonicalFragment(raw) {
+    const existing = document.getElementById(raw);
+    const boundary = existing && existing.closest("[data-manual-lang]");
+    const fromJapanese = boundary && boundary.dataset.manualLang === "ja";
+    return fromJapanese && raw.startsWith("ja-") ? raw.slice(3) : raw;
+  }
+
+  function alignChapterFragment() {
+    if (!window.location.hash) return;
+    const raw = decodeURIComponent(window.location.hash.slice(1));
+    const canonical = canonicalFragment(raw);
+    const japaneseId = `ja-${canonical}`;
+    const targetId = language === "ja" && document.getElementById(japaneseId) ? japaneseId : canonical;
+    const target = document.getElementById(targetId);
+    if (target && !target.closest("[hidden]")) target.scrollIntoView();
+  }
+
+  function translateNavigation(root) {
     root.querySelectorAll("[data-i18n], [data-i18n-placeholder], [data-i18n-aria-label], [data-i18n-section]").forEach(translateElement);
     root.querySelectorAll(".doc-brand span").forEach((element) => { element.textContent = text("nav.manual"); });
     root.querySelectorAll(".doc-header__nav a").forEach((link) => {
@@ -218,19 +314,22 @@
     });
     root.querySelectorAll("#site-search").forEach((input) => { input.placeholder = text("nav.search"); });
     root.querySelectorAll("#nav-toggle").forEach((button) => { button.textContent = text("nav.menu"); });
-    root.querySelectorAll(".skip-link").forEach((link) => { link.textContent = text("nav.skip"); });
+    root.querySelectorAll(".skip-link").forEach((link) => { link.textContent = text(link.getAttribute("href") === "#catalogue" ? "nav.skipFunctions" : "nav.skip"); });
+  }
+
+  function apply(root = document) {
+    document.documentElement.lang = language;
+    document.body.dataset.language = language;
+    applyManualLanguages(root);
+    translateNavigation(root);
     root.querySelectorAll("#search").forEach((input) => {
       input.placeholder = text("functions.searchPlaceholder");
       const label = document.querySelector('label[for="search"]');
       if (label) label.textContent = text("functions.search");
     });
     root.querySelectorAll("[data-home-lang]").forEach((element) => { element.hidden = element.dataset.homeLang !== language; });
-    root.querySelectorAll("[data-ja-only]").forEach((element) => { element.hidden = language !== "ja"; });
-    if (document.body.dataset.pageHome === "true") {
-      document.title = language === "ja" ? "R4 + UMRS · ドキュメンテーションマニュアル" : "R4 + UMRS · Documentation Manual";
-      const skip = document.querySelector(".skip-link");
-      if (skip) skip.href = language === "ja" ? "#manual-home-ja" : "#manual-home";
-    }
+    updateDocumentTitle();
+    alignChapterFragment();
     document.dispatchEvent(new CustomEvent("r4:language", { detail: { language } }));
   }
 

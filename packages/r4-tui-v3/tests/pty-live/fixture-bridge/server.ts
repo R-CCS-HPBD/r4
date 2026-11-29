@@ -42,6 +42,7 @@ interface Message {
 interface PlanState {
   pending: string;
   revising: boolean;
+  execution?: TurnScript["planExecution"];
 }
 
 /** A queued remote turn the fake worker answers over three venue_sync polls. */
@@ -380,7 +381,7 @@ function replyText(script: TurnScript, priorTurns: number): string {
 
 /** A plan reply leaves the session awaiting the card — in plan mode only (session.py). */
 function notePlan(script: TurnScript, text: string): void {
-  if (script.plan && session.mode === "plan") session.plan = { pending: text, revising: false };
+  if (script.plan && session.mode === "plan") session.plan = { pending: text, revising: false, execution: script.planExecution };
 }
 
 /** A turn the model endpoint failed: the RPC answers `ok: false` with the
@@ -388,11 +389,13 @@ function notePlan(script: TurnScript, text: string): void {
 class TurnFailure extends Error {
   readonly errorType: string;
   readonly hint?: string;
+  readonly data?: Json;
 
-  constructor(fail: NonNullable<TurnScript["fail"]>) {
+  constructor(fail: NonNullable<TurnScript["fail"]>, data?: Json) {
     super(fail.message);
     this.errorType = fail.type;
     this.hint = fail.hint;
+    this.data = data;
   }
 }
 
@@ -465,17 +468,64 @@ function permissionFor(mode: string): SnapshotSession["permission_mode"] {
   return mode === "autopilot" ? "trust" : "auto_safe";
 }
 
-/** confirm_plan (bridge_server + session.confirm_plan). */
-async function confirmPlan(params: Json): Promise<RpcResult<"confirm_plan">> {
+/** Another owner replaced the plan but emitted no snapshot: only a later
+ * load_session may make that fresh pending plan answerable. */
+function planConflict(plan: PlanState, stage: "before_turn" | "after_turn"): TurnFailure {
+  const conflict = plan.execution?.conflict;
+  if (!conflict || conflict.stage !== stage) throw new Error(`no ${stage} conflict in this fixture recipe`);
+  replacementPlans.set(listedId(1), { pending: plan.execution?.replacementPending ?? "fx plan owner B", revising: false });
+  return new TurnFailure(
+    { type: "SessionConflictError", message: conflict.message, hint: conflict.hint },
+    { code: "session_conflict", stage, session_id: session.id, copy_id: "" },
+  );
+}
+
+/** The prompt-scoped execution recipes use the real turn and tool shapes. */
+async function executePlannedTurn(action: string, plan: PlanState): Promise<RpcResult<"confirm_plan">> {
+  const mode = requestedPlanMode(action);
+  session.mode = mode;
+  session.permission = permissionFor(mode);
+  session.plan = null;
+  openTurn(plan.pending);
+  emitEvent("response_start");
+  if (plan.execution?.holdMs) await sleep(plan.execution.holdMs);
+  if (plan.execution?.conflict?.stage === "after_turn") {
+    await runStep({
+      tool: { id: "call_plan_after", name: "shell_exec", args: { command: "printf PLAN-AFTER-TOOL-RAN" }, result: "PLAN-AFTER-TOOL-RAN" },
+    });
+    emitEvent("response_chunk", "PLAN-AFTER-EXECUTION-RAN");
+    throw planConflict(plan, "after_turn");
+  }
+  const reply = `Executing the fixture plan (${action}): step 1 done, step 2 done.`;
+  emitEvent("response_chunk", reply);
+  session.messages.push({ role: "assistant", content: reply });
+  return { response: reply, state: snapshot() };
+}
+
+function requestedPlanAction(params: Json): string {
   const action = String(params.action ?? "").trim().toLowerCase();
   if (!action) throw new Error("action is required");
+  return action;
+}
+
+function requestedPlanMode(action: string): "autopilot" | "chat" {
+  const mode = PLAN_MODE[action];
+  if (!mode) throw new Error(`unknown plan action: ${action} (execute_auto|execute_ask|keep_planning)`);
+  return mode;
+}
+
+/** confirm_plan (bridge_server + session.confirm_plan). */
+async function confirmPlan(params: Json): Promise<RpcResult<"confirm_plan">> {
+  const action = requestedPlanAction(params);
   if (!session.plan || session.mode !== "plan") throw new Error("no plan awaiting confirmation");
   if (action === "keep_planning") {
     session.plan.revising = true;
     return { response: "", state: snapshot() };
   }
-  const mode = PLAN_MODE[action];
-  if (!mode) throw new Error(`unknown plan action: ${action} (execute_auto|execute_ask|keep_planning)`);
+  const mode = requestedPlanMode(action);
+  const plan = session.plan;
+  if (plan.execution?.conflict?.stage === "before_turn") throw planConflict(plan, "before_turn");
+  if (plan.execution) return executePlannedTurn(action, plan);
   session.mode = mode;
   session.permission = permissionFor(mode);
   session.plan = null;
@@ -594,15 +644,33 @@ const listedId = (i: number): string => `fxsess${String(i).padStart(2, "0")}-000
 /** Names given by session.rename, by session id. */
 const renamed = new Map<string, string>();
 
-/** The sessions this bridge left by load_session: name and messages, by id. */
-const parked = new Map<string, { name: string; messages: Message[] }>();
+interface ParkedSession {
+  name: string;
+  messages: Message[];
+  mode: "chat" | "plan" | "autopilot";
+  permission: SnapshotSession["permission_mode"];
+  plan: PlanState | null;
+}
 
-/** A listed session never opened here: its name and one canned exchange. */
-function listedSession(id: string): { name: string; messages: Message[] } | undefined {
+/** The sessions this bridge left by load_session, with every plan/mode field. */
+const parked = new Map<string, ParkedSession>();
+/** A different owner supplied these through a fresh snapshot, not session A. */
+const replacementPlans = new Map<string, PlanState>();
+
+/** A listed session never opened here: its complete independent snapshot. */
+function listedSession(id: string): ParkedSession | undefined {
   const row = fixtureSessions().find((one) => one.id === id);
   if (!row) return undefined;
   const history = `FIXTURE-HISTORY of ${id.slice(0, 8)}`;
-  return { name: String(row.name), messages: [{ role: "user", content: "what was this about?" }, { role: "assistant", content: history }] };
+  const plan = replacementPlans.get(id) ?? null;
+  const mode = plan ? "plan" : "chat";
+  return {
+    name: String(row.name),
+    messages: [{ role: "user", content: "what was this about?" }, { role: "assistant", content: history }],
+    mode,
+    permission: permissionFor(mode),
+    plan,
+  };
 }
 
 /** load_session (bridge_server.load_session): the session on screen is
@@ -612,10 +680,13 @@ function loadSession(params: Json): RpcResult<"load_session"> {
   const id = String(params.session_id ?? "");
   const next = parked.get(id) ?? listedSession(id);
   if (!next) throw new Error(`session not found: ${id}`);
-  parked.set(session.id, { name: session.name, messages: session.messages });
+  parked.set(session.id, { name: session.name, messages: session.messages, mode: session.mode, permission: session.permission, plan: session.plan });
   session.id = id;
   session.name = renamed.get(id) ?? next.name;
   session.messages = next.messages;
+  session.mode = next.mode;
+  session.permission = next.permission;
+  session.plan = next.plan;
   return { ...snapshot(), notice: null };
 }
 
@@ -790,6 +861,7 @@ function errorBody(err: unknown): Json {
   if (!(err instanceof TurnFailure)) return { type: "ValueError", message: err instanceof Error ? err.message : String(err) };
   const body: Json = { type: err.errorType, message: err.message };
   if (err.hint) body.hint = err.hint;
+  if (err.data) body.data = err.data;
   return body;
 }
 

@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="29. Stand-alone Deployment — the platform on one host, registered as an r4 source · R4 + UMRS documentation manual"><title>29. Stand-alone Deployment — the platform on one host, registered as an r4 source · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="29. Stand-alone Deployment — the platform on one host, registered as an r4 source" data-title-ja="29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html" aria-current="page">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" aria-current="page" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../operations/index.html" data-i18n-section="operations">Operations &amp; deployment</a><span>›</span><span lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</span></nav><div class="source-note source-note--dated"><a href="../../docs/user-manual/29-standalone-deployment.md"><span data-i18n="source.original">Original source</span>: docs/user-manual/29-standalone-deployment.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Contains dated tests and some older image-availability claims. The stand-alone operator README and newest ADR rollout take precedence; development/evaluation use does not imply sensitive-data readiness.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>29. Stand-alone Deployment — the platform on one host, registered as an r4 source</h1><blockquote>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" aria-current="page" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../operations/index.html">Operations &amp; deployment</a><span>›</span><span>29. Stand-alone Deployment — the platform on one host, registered as an r4 source</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../operations/index.html">運用・デプロイ</a><span>›</span><span>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</span></nav><div class="source-note source-note--dated" lang="en" data-manual-lang="en"><span><a href="../../docs/user-manual/29-standalone-deployment.md">Original source: docs/user-manual/29-standalone-deployment.md</a></span><span><strong>Read with care</strong>: Contains dated tests and some older image-availability claims. The stand-alone operator README and newest ADR rollout take precedence; development/evaluation use does not imply sensitive-data readiness.</span></div><div class="source-note source-note--dated" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/user-manual/29-standalone-deployment.md">英語原文: docs/user-manual/29-standalone-deployment.md</a> · <a href="../locales/ja/chapters/operations/standalone-manual/01.md">日本語訳ソース 1: website/locales/ja/chapters/operations/standalone-manual/01.md</a> · <a href="../locales/ja/chapters/operations/standalone-manual/02.md">日本語訳ソース 2: website/locales/ja/chapters/operations/standalone-manual/02.md</a> · <a href="../locales/ja/chapters/operations/standalone-manual/03.md">日本語訳ソース 3: website/locales/ja/chapters/operations/standalone-manual/03.md</a> · <a href="../locales/ja/chapters/operations/standalone-manual/04.md">日本語訳ソース 4: website/locales/ja/chapters/operations/standalone-manual/04.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: 日付のあるテスト結果と古いイメージ利用可能性の記述を含みます。スタンドアロン運用 README と最新の ADR ロールアウトを優先してください。開発・評価用途で使えることは、機密データへの対応を意味しません。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>29. Stand-alone Deployment — the platform on one host, registered as an r4 source</h1><blockquote>
 <p><strong>Updated:</strong> 2026-10-16. The one-command path (<code>./r4-local up</code>), the
 <code>register</code> verb and the Docker overlay <strong>ran live on Linux 2026-10-16</strong>
 (a Linux workstation, Docker Engine: build, bootstrap, stack up, register, the smoke
@@ -350,7 +350,7 @@ README, &quot;Ports&quot;).</p>
 <tr>
 <td>Code</td>
 <td>the image's</td>
-<td>your checkout, mounted (edit, then <code>./standalone.sh restart umrs</code>)</td>
+<td>your checkout, mounted (edit, then <code>./standalone.sh restart</code>: umrs, rag and umrs-docmodels; 2026-11-23, it said <code>restart umrs</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -424,9 +424,10 @@ settings in the operator README.</li>
 providers on the institutional provider list only;</li>
 <li><code>non_sensitive</code>: public and commercial providers too.</li>
 </ul>
-<p>On a stand-alone stack the packaged list applies (RIKEN's Rikyu) and
-cannot be changed yet. The stack does not read a list of your own, so a
-provider your institution runs elsewhere counts as public here.</p>
+<p>On a stand-alone stack the compose file sets RIKEN's Rikyu; set the
+variable before <code>./r4-local up</code> to replace it. Set it to your institution's
+own hosts, or a provider your institution runs elsewhere counts as public
+here.</p>
 <p>On the stack, new projects start as <code>non_sensitive</code>: it runs on your
 machine, for you alone. A shared deployment starts them as <code>sensitive</code>.
 <code>register</code> creates the stack's project through the stack's gateway, as any
@@ -588,8 +589,581 @@ first time. Prebuilt images are not published yet.</li>
 deploy/standalone/standalone.sh reset --yes      # DESTROY all volumes (graphs, vectors, buckets, embedder choice)
 r4 source remove standalone                      # forget the source on the client
 </code></pre>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../operations/standalone.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Stand-alone R4 + UMRS — the whole platform on one host</strong></a>
-      <a class="next" href="../operations/deployment.html"><span data-i18n="source.next">Next →</span><strong lang="en">16. Deployment Overview</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#one-command">One command</a><a class="toc-h3" href="#prerequisites-per-os">Prerequisites per OS</a><a class="toc-h3" href="#use-it">Use it</a><a class="toc-h3" href="#your-choices">Your choices</a><a class="toc-h2" href="#the-manual-path">The manual path</a><a class="toc-h3" href="#required-conditions">Required conditions</a><a class="toc-h3" href="#ports-on-loopback">Ports (on loopback)</a><a class="toc-h3" href="#profiles">Profiles</a><a class="toc-h3" href="#bring-the-stack-up">Bring the stack up</a><a class="toc-h3" href="#register-the-stack-as-an-r4-source">Register the stack as an r4 source</a><a class="toc-h3" href="#verify">Verify</a><a class="toc-h2" href="#using-it">Using it</a><a class="toc-h3" href="#data-class-on-the-stack">Data class on the stack</a><a class="toc-h3" href="#document-models-docling-and-gliner">Document models (Docling and GLiNER)</a><a class="toc-h2" href="#limits-2026-10-15">Limits (2026-10-15)</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h2" href="#stop-reset">Stop, reset</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · Operations &amp; deployment</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</h1><blockquote>
+<p><strong>更新:</strong> 2026-10-16。ワンコマンド経路（<code>./r4-local up</code>）、
+<code>register</code> サブコマンド、Docker オーバーレイは <strong>2026-10-16 に Linux で実機実行済み</strong>です
+（Linux ワークステーション、Docker Engine: ビルド、bootstrap、スタック起動、register、スモーク
+テスト、冪等な再実行、<code>down</code>、再開）。GPU オーバーレイと
+macOS、WSL2 のワンコマンド経路は
+<strong>まだ実機では実行していません</strong>。2026-10-12 に macOS で手動検証済み（Apple
+M3、podman machine、<code>llama3.2:3b</code> を使うネイティブ ollama、dev プロファイル）。登録は旧来の方法
+（<code>standalone.sh token</code>、続いて <code>r4 source add</code>、
+<code>r4 source use</code>、<code>r4 auth login</code>）を使い、<code>r4 chat</code>、<code>r4 knowledge query</code>、
+<code>r4 endpoint list</code>、<code>umrs info</code> の <code>direct</code> モードを確認しました。
+<code>register</code> がスタックのプロジェクトを作成する手順は、2026-10-16 に後から追加されたため、
+まだ実機では実行されていません。
+<strong>2026-11-13:</strong> 新セクション「ドキュメントモデル（Docling と GLiNER）」: 両方とも
+イメージに含まれ、デフォルトで有効です。<code>STANDALONE_DOCMODELS=0</code> を設定すると、それらの
+コンテナーは起動しません。
+<strong>ステータス:</strong> 開発と評価用のデプロイです。現時点では機密性のある研究データを
+格納しないでください。運用者向けリファレンス:
+<a href="standalone.html">deploy/standalone/README.md</a>。</p>
+</blockquote>
+<p>スタンドアロンデプロイは、1 人の研究者のために、1 台のマシン上のコンテナーでプラットフォーム全体を
+実行します:</p>
+<ul>
+<li><code>umrs-server</code>;</li>
+<li>Postgres + pgvector;</li>
+<li>SeaweedFS;</li>
+<li>NGINX + 認証サイドカーのエッジ;</li>
+<li>RAG サービス;</li>
+<li>ollama 上のモデル。</li>
+</ul>
+<p>同一の UMRS で、設定を 1 行変更しただけです（<code>scheduler.kind: compose</code>）。クライアントから見ると、既に使用しているクラスターと並ぶ、もう 1 つの
+<strong>プラットフォームソース</strong>（<a href="../guide/sources.html">第 11 章</a>）で、名前は <code>standalone</code> です。</p>
+<h2 id="ja-one-command">ワンコマンド</h2>
+<p><code>umrs</code> サブモジュールを含む、このリポジトリーのクローンで:</p>
+<pre><code class="language-bash">git clone --recurse-submodules https://github.com/R-CCS-HPBD/r4.git
+cd r4
+./r4-local up
+</code></pre>
+<p><code>./r4-local up</code> は <code>deploy/standalone/standalone.sh quickstart</code> を実行します。順序は次のとおりです:</p>
+<ol>
+<li>
+<p><strong>修正を伴うプリフライト。</strong> 次を確認します:</p>
+<ul>
+<li>ホストツールの <code>python3</code>、<code>curl</code>、<code>nc</code>、<code>openssl</code>。不足している場合は、
+正確なインストールコマンド行を表示します;</li>
+<li>メモリー（16 GB。MiB 単位で比較し、10 % の許容誤差があります。Docker
+Desktop ではその VM のメモリー）;</li>
+<li>ディスク;</li>
+<li>ポート 8080 と 5555–5563;</li>
+<li>下表の OS ごとの項目。</li>
+</ul>
+<p>マシンを変更する修正は、<code>--yes</code> または利用者の承認がある場合にだけ実行されます。
+それ以外はプリフライトが停止し、正確なコマンドを表示します。</p>
+</li>
+<li>
+<p><strong>メモリーに合わせたモデル:</strong></p>
+<table>
+<thead>
+<tr>
+<th>メモリー</th>
+<th>モデル</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&lt; 12 GB</td>
+<td><code>llama3.2:3b</code></td>
+</tr>
+<tr>
+<td>12–24 GB</td>
+<td><code>qwen2.5:7b</code></td>
+</tr>
+<tr>
+<td>≥ 24 GB のユニファイドメモリー（Apple silicon、モデルは利用者の ollama 上）、または ≥ 12 GB の GPU メモリー</td>
+<td><code>qwen2.5:14b</code></td>
+</tr>
+<tr>
+<td>≥ 48 GB</td>
+<td><code>qwen3:30b</code></td>
+</tr>
+</tbody>
+</table>
+<p>スタック内でモデルを実行する場合、メモリーはコンテナーエンジンのものです:
+Docker Desktop の VM、または macOS の podman machine。メモリーの各段階には
+5 % の余裕があります（「48 GB」の Linux ホストは約 47 GiB と読み取られます）。GPU メモリーには
+2 % の余裕があるため、11 GB のカードは 12 GB 未満として扱われます。<code>--model NAME</code> は表を
+上書きし、利用者が自分で設定したモデルも同様に上書きします。選択したモデルは
+<code>deploy/standalone/env/local.env</code> に書き込まれます。このファイルは git 無視対象であり、
+追跡対象の設定が編集されることはありません。</p>
+</li>
+<li>
+<p><strong>ollama</strong>: スタックが利用できる場合は利用者自身のものを、できない場合はスタック内のものを使います。
+モデルは pull されます。</p>
+</li>
+<li>
+<p><strong>スタック</strong>: <code>bootstrap</code>、続いて <code>up</code>。新規スタックには <strong>dev</strong>
+プロファイルが選択され、その旨が 1 行で表示されます。プロファイルが記録されていない
+既存のスタック（そのシークレットまたはボリュームがあるもの）は <strong>hardened</strong> のままです。
+プロファイルは <code>env/.state</code> に記録されるため、後のコマンドで <code>STANDALONE_PROFILE=dev</code> の
+プレフィックスは不要です。スタックが起動している状態での再実行では、保留中の
+スキーママイグレーションが適用されます。</p>
+</li>
+<li>
+<p><strong>このチェックアウトの r4 クライアント</strong>。<code>.venv</code> に、
+<code>uv sync --all-packages --extra client --inexact</code> でインストールされます。uv がなければ、
+1 行の uv インストールコマンドが表示されます。</p>
+</li>
+<li>
+<p><strong>登録。</strong> スタックユーザー用の 30 日間トークンがスタック内で
+発行され、stdin から
+<code>r4 source add standalone --kind platform … --api-key-stdin --default-model &lt;the model&gt; --project default --replace</code> にパイプで渡されます。トークンは
+コマンドライン引数、一時ファイル、表示出力のいずれにもなりません。r4 は、あらゆるソースの
+キーと同様に、これを r4 と umrs の設定（0600）に保持します。
+登録では <strong><code>r4 source use</code> と <code>r4 auth login</code> を実行しません</strong>。アクティブなソース、
+例えば rccs は完全にそのままです。また、スタック上にスタックのプロジェクト <code>default</code> を
+作成し、そのデータクラスを表示します（<a href="#ja-data-class-on-the-stack">スタック上のデータクラス</a>を参照）。</p>
+</li>
+<li>
+<p><strong>スモークテスト</strong>。PASS/FAIL の表を表示します:</p>
+<ul>
+<li>ソース自身のモデルとプロジェクトを使い、<code>R4_SOURCE=standalone r4 chat</code> の使用時と同じ方法で
+ゲートウェイ経由のチャットを 1 回実行;</li>
+<li>同梱の短いサンプルドキュメント <code>deploy/standalone/sample/r4-local-sample.md</code> を
+取り込み、そのナレッジレコードとベクトルを Postgres から読み取り;</li>
+<li>サンプルを引用しなければならない <code>r4 knowledge query</code> を 1 回実行。</li>
+</ul>
+<p>こうした証拠なしに PASS と報告することはありません。</p>
+</li>
+</ol>
+<p>正常なスタックでは、いつでも再実行できます。確認と、新しいトークンの発行、スモークテストの
+再実行だけを行い、サンプルを 2 回アップロードすることはありません
+（ただし、以前のアップロードでベクトルが作成されなかった場合は再アップロードされます）。
+データを削除することはありません。</p>
+<h3 id="ja-prerequisites-per-os">OS ごとの前提条件</h3>
+<table>
+<thead>
+<tr>
+<th>OS</th>
+<th>コンテナーエンジン</th>
+<th>メモリーとディスク</th>
+<th>ollama</th>
+<th>その他</th>
+<th>実機実行</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Linux</strong></td>
+<td>Compose v2 を備えた Docker Engine（<code>docker compose version</code>。<code>host-gateway</code> には Engine 20.10 以降）、または Docker Compose v2 をバックエンドとする <code>podman compose</code> を備えた podman ≥ 4.7。Python の <code>podman-compose</code> は拒否されます。</td>
+<td>16 GB RAM。実行には 15 GB、イメージのビルドには 30 GB の空きディスク。</td>
+<td>不要: スタックが独自の ollama を実行します。利用者の ollama は、<code>127.0.0.1</code> 以外でも待ち受け、<code>ollama</code> CLI がインストールされている場合にだけ使われます（後述）。</td>
+<td><code>python3 curl nc openssl</code>（Fedora: <code>sudo dnf install -y python3 curl nmap-ncat openssl</code>。Debian/Ubuntu: <code>sudo apt-get install -y python3 curl netcat-openbsd openssl</code>）。クライアントには <a href="https://docs.astral.sh/uv/">uv</a>。rootless podman: cgroup v2 の委任。</td>
+<td><strong>2026-10-16 に実機実行</strong>（Linux ワークステーション上の Docker Engine）</td>
+</tr>
+<tr>
+<td><strong>macOS</strong></td>
+<td>podman machine と Docker Compose v2 を compose プロバイダーとする podman ≥ 4.7（<code>brew install podman docker-compose</code>）、または Docker Desktop（Compose v2 を同梱）。</td>
+<td>16 GB RAM。モデルを利用者の ollama で実行する場合、podman machine には 8 GB、内部で実行する場合は 16 GB が必要で、Mac には少なくとも 4 GiB を残します。quickstart は利用者の承認を得て、<code>podman machine init/set --memory … --cpus … --disk-size …</code> で machine を作成、起動、サイズ変更します。machine が停止または未作成の初回実行でも、この提案が行われます。Docker Desktop: Settings &gt; Resources &gt; Memory。実行中である必要があります。両方がインストールされているが（Docker Desktop はそのアプリバンドルを指します。brew の docker や colima など、docker CLI 単体は Desktop ではありません）、Desktop が実行されていない場合、初回実行で podman が使われるのは machine が既に存在するときだけで、その旨が表示されます。machine がなければ停止し、Docker Desktop を起動するか <code>STANDALONE_ENGINE=podman</code> を設定するよう求めます。実行には 15 GB、イメージのビルドには 30 GB の空きディスク（machine のディスクは Mac 上のスパースファイル）。</td>
+<td>Ollama アプリ（<a href="https://ollama.com/download">https://ollama.com/download</a>）。Metal 利用に推奨。32768 トークンのウィンドウを提供する必要があります。quickstart は <code>launchctl setenv OLLAMA_CONTEXT_LENGTH 32768</code> と Ollama の再起動を提案します。</td>
+<td>ホストツールには <code>xcode-select --install</code>、uv。</td>
+<td>手動経路を手で実行（podman machine、ネイティブ ollama）。ワンコマンド経路: まだ実機では実行していません</td>
+</tr>
+<tr>
+<td><strong>WSL2</strong>（Windows）</td>
+<td>WSL 統合を備えた Docker Desktop（Compose v2 を同梱）、またはディストリビューション内で、Docker Compose v2 をプロバイダーとする podman ≥ 4.7（Linux と同様）。</td>
+<td><code>%UserProfile%\.wslconfig</code> を設定し、そこに <code>[wsl2]</code> と <code>memory=16GB</code> を記述して <code>wsl --shutdown</code> を実行。チェックは WSL VM の上限（Docker Desktop: その VM の値）を読み取り、この修正方法を表示します。実行には 15 GB、イメージのビルドには 30 GB の空きディスク。チェックアウトは <code>/mnt/c</code> ではなく Linux ファイルシステム上に保持します。</td>
+<td>デフォルトではスタック内。</td>
+<td><code>/etc/wsl.conf</code> を設定し、そこに <code>[boot]</code> と <code>systemd=true</code> を記述して <code>wsl --shutdown</code> を実行: podman では必須、Docker Desktop では警告のみ。ホストツールと uv は Linux と同様。</td>
+<td>まだ実機では実行していません</td>
+</tr>
+</tbody>
+</table>
+<p>サービスとして ollama が既にインストールされている Linux ホストでは、
+<code>127.0.0.1</code> のみで待ち受けるため、コンテナーからは到達できません。その場合スタックは独自の
+ollama を実行します。ホストへの変更も、ホスト外への経路もありません。
+全アドレスで待ち受けていてもホストに <code>ollama</code> CLI がない ollama は、通常コンテナーです
+（<code>docker run -p 11434:11434 ollama/ollama</code>）。この場合もスタックは独自の ollama を実行します。
+利用者の ollama（例えばその GPU）を使うために、quickstart は次の修正方法を表示します:</p>
+<ul>
+<li><code>sudo systemctl edit ollama</code> で
+<code>Environment=&quot;OLLAMA_HOST=0.0.0.0:11434&quot;</code> と
+<code>Environment=&quot;OLLAMA_CONTEXT_LENGTH=32768&quot;</code> を設定;</li>
+<li><code>STANDALONE_MODEL_HOST=native</code> を <code>env/local.env</code> で設定。</li>
+</ul>
+<p>ファイアウォールでポート 11434 を遮断しない限り、<code>0.0.0.0</code> は認証なしの ollama API を
+ネットワークに公開します。</p>
+<p>ウィンドウが 32768 トークン未満のネイティブ ollama、またはウィンドウを報告しないものが、
+警告なく登録されることはありません。macOS では利用者の承認を得て修正されます。
+それ以外では実行が停止し、正確な修正方法と回避策が表示されます。
+<code>STANDALONE_MODEL_HOST=container</code> を <code>env/local.env</code> で設定すると、スタック独自の ollama を実行します。</p>
+<p>Linux で動作する NVIDIA GPU とコンテナーツールキットがある場合、コンテナーの ollama は
+compose オーバーレイ経由で GPU を使用します。Docker では <code>nvidia</code> デバイスドライバー
+（ツールキットのランタイムまたはそのフック）、podman では CDI、Docker で CDI を使うのは
+デーモンで CDI が有効な場合だけです。<code>nvidia-smi</code> が失敗する場合、
+例えば再起動せずにドライバーを更新した後（&quot;Driver/library version
+mismatch&quot;）は、ホストは CPU のみとして扱われ、オーバーレイは追加されません。
+これはまだ実機では実行していません。</p>
+<h3 id="ja-use-it">使用方法</h3>
+<p>クライアントはチェックアウトの <code>.venv</code> にあります:</p>
+<pre><code class="language-bash">source .venv/bin/activate              # or call .venv/bin/r4 directly
+R4_SOURCE=standalone r4 chat &quot;hello&quot;   # one command against the stack
+export R4_SOURCE=standalone            # this shell: r4 chat, r4 console, r4 knowledge …
+r4 console
+</code></pre>
+<p>同じシェルでエクスポートされた <code>R4_MODEL</code> や <code>R4_PROJECT_ID</code> は、
+ソースのモデルとプロジェクトを上書きします。これらが設定されている場合、quickstart がその名前を示します。</p>
+<p><code>r4 source use standalone</code> を実行するとデフォルトになります。これは利用者だけが実行するもので、
+quickstart が実行することはありません。</p>
+<h3 id="ja-your-choices">選択項目</h3>
+<table>
+<thead>
+<tr>
+<th>目的</th>
+<th>操作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>モデルを自分で選択</td>
+<td><code>./r4-local up --model qwen2.5:7b</code>（後の実行でも保持）</td>
+</tr>
+<tr>
+<td>hardened プロファイルを使用</td>
+<td><code>STANDALONE_PROFILE=hardened ./r4-local up</code>（記録され、後のコマンドもこれに従います）</td>
+</tr>
+<tr>
+<td>両方を備えたホストでエンジンを選択</td>
+<td><code>STANDALONE_ENGINE=podman ./r4-local up</code>。指定しない場合は、<code>env/.state</code> に記録されたエンジン、なければデーモンが応答する場合は docker、それ以外は podman。内部が podman の <code>docker</code> は podman として扱われます。macOS で Docker Desktop がインストールされているが（そのアプリバンドルを指します。brew の docker や colima など、docker CLI 単体は Desktop ではありません）、実行されていない場合、podman は machine が存在するときだけエンジンとして認識されます。エクスポートまたは記録されたエンジンが応答しない場合は、その名前を示して実行を停止します</td>
+</tr>
+<tr>
+<td>Desktop チェックの検索場所を移動</td>
+<td><code>STANDALONE_DESKTOP_APP=/path/to/Docker.app ./r4-local up</code> — スクリプトが Docker Desktop のアプリバンドルを探す場所（デフォルト <code>/Applications/Docker.app</code>）。docker CLI 単体が Desktop と誤認されることはありません</td>
+</tr>
+<tr>
+<td>ホストへのすべての修正に承認</td>
+<td><code>./r4-local up --yes</code></td>
+</tr>
+<tr>
+<td>再登録（新しい 30 日間トークン）</td>
+<td><code>./r4-local register</code></td>
+</tr>
+<tr>
+<td>停止、状態確認、ログの追跡</td>
+<td><code>./r4-local down</code>（データは保持）、<code>./r4-local status</code>、<code>./r4-local doctor</code>、<code>./r4-local logs [service]</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-the-manual-path">手動経路</h2>
+<p>上記のすべてを <code>deploy/standalone/</code> から 1 コマンドずつ実行します。</p>
+<h3 id="ja-required-conditions">必須条件</h3>
+<p>上記の前提条件の表が適用されます。さらに:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>要件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>モデル</td>
+<td>ツール呼び出しをサポートしている必要があります（検証済み: <code>llama3.2:3b</code>）。ステージ済みである必要があります。ホスト上のモデルには <code>ollama pull</code>、コンテナー内のモデルには <code>./standalone.sh model pull</code> を使います。ステージされていないモデルは <code>up</code> が拒否します。</td>
+</tr>
+<tr>
+<td>クライアント</td>
+<td>このチェックアウトの <code>r4</code>（<code>.venv/bin/r4</code>）。古い <code>r4</code> が <code>PATH</code> 上にある場合、team-engine パッケージがないことがあります。</td>
+</tr>
+</tbody>
+</table>
+<p><code>./standalone.sh preflight</code> はホストを確認し、理由を示して早期に拒否します。</p>
+<h3 id="ja-ports-on-loopback">ポート（ループバック上）</h3>
+<table>
+<thead>
+<tr>
+<th>ポート</th>
+<th>内容</th>
+<th>使用者</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>127.0.0.1:8080</code></td>
+<td>NGINX エッジ（<code>/gw/*</code>、JWT は認証サイドカーで検証）</td>
+<td>すべての <code>r4</code> コマンド</td>
+</tr>
+<tr>
+<td><code>5555</code></td>
+<td>ZeroMQ コントロールプレーン</td>
+<td><code>umrs</code> CLI、ZMQ 対応の <code>r4</code> 操作</td>
+</tr>
+<tr>
+<td><code>5556–5563</code></td>
+<td>ZeroMQ データプレーン</td>
+<td>ファイルと埋め込みの転送</td>
+</tr>
+<tr>
+<td><code>11434</code>（ホスト）</td>
+<td><code>STANDALONE_MODEL_HOST=native</code> の場合のネイティブ ollama</td>
+<td>スタックのモデルエンドポイント</td>
+</tr>
+</tbody>
+</table>
+<p>hardened プロファイルでは、UMRS サイドカー（<code>8082</code>）は意図的に公開<strong>されません</strong>。
+dev プロファイルだけが、デバッグのためにサイドカーとストアをループバックへ公開します。
+これらの各ポートは <code>env/local.env</code> で移動できます（運用者向け
+README の「Ports」）。</p>
+<h3 id="ja-profiles">プロファイル</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>hardened</code>（デフォルト）</th>
+<th><code>dev</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>選択方法</td>
+<td>デフォルト、および記録されたプロファイルのない既存スタック</td>
+<td><code>STANDALONE_PROFILE=dev</code>、<code>./standalone.sh up --dev</code>、または新規スタックでの quickstart。<code>env/.state</code> に記録</td>
+</tr>
+<tr>
+<td>認証</td>
+<td>strict（JWT）</td>
+<td>strict（JWT）</td>
+</tr>
+<tr>
+<td>ZeroMQ 認証</td>
+<td><code>session</code>（ログイン時に発行される CURVE キー）</td>
+<td><code>none</code>、ループバックのみ</td>
+</tr>
+<tr>
+<td>ステップエグゼキューター</td>
+<td>兄弟 podman コンテナー</td>
+<td>プロセス内</td>
+</tr>
+<tr>
+<td>コード</td>
+<td>イメージ内のもの</td>
+<td>マウントされた利用者のチェックアウト（編集後に <code>./standalone.sh restart</code>: umrs、rag、umrs-docmodels。2026-11-23 までは <code>restart umrs</code> と記載）</td>
+</tr>
+</tbody>
+</table>
+<p>どちらのプロファイルでも、すべての <code>/gw/*</code> 呼び出しに JWT が必要です。dev が緩和するのは
+ZeroMQ 認証情報だけで、認証ゲートは緩和しません。</p>
+<h3 id="ja-bring-the-stack-up">スタックの起動</h3>
+<pre><code class="language-bash"># once
+echo 'STANDALONE_MODEL_HOST=native' &gt; env/local.env   # macOS: run the model on the host (Metal)
+ollama pull llama3.2:3b                               # the model the stack adopts
+./standalone.sh preflight
+./standalone.sh bootstrap        # secrets, IAM, migrations, bucket; the text embedder is in the image
+
+# every session
+./standalone.sh up --dev         # or plain `up`: the recorded profile, else hardened
+./standalone.sh doctor           # health probes
+</code></pre>
+<p><code>bootstrap</code> は生成されたシークレットを git 無視対象の <code>env/.env.secrets</code> に書き込みます。
+その中には、ナレッジバンドルへ署名する <code>UMRS_SECRET_KEY</code> が含まれます。このファイルを
+コミットしたり、別のマシンへコピーしたりしてはいけません。</p>
+<h3 id="ja-register-the-stack-as-an-r4-source">スタックを r4 ソースとして登録</h3>
+<pre><code class="language-bash">./standalone.sh register [user] [project]     # defaults: scientist, default
+</code></pre>
+<p><code>register</code> は <code>umrs</code> コンテナー内で 30 日間トークンを発行し、
+<code>r4 source add standalone … --api-key-stdin</code> にパイプで渡します。スタックのモデルが
+ソースのデフォルトモデルとプロジェクトに設定されます。<code>r4 source use</code> と
+<code>r4 auth login</code> は実行せず、アクティブなソースが変わった場合はエラーで停止します。
+続いてスタック上にプロジェクトを作成します（1 日間トークンを stdin に指定した
+<code>POST /gw/projects</code>。既存のプロジェクトはそのまま保持）し、プロジェクトのデータクラスを表示します。
+<code>source add</code> は、対応する <code>umrs</code> 接続プロファイル
+<code>~/.config/umrs/connections/standalone.json</code> も、SSH トンネルなしの <code>direct</code> モードで
+書き込みます。ただし、そのプロファイルを <code>umrs</code> CLI の現在のプロファイルにはしません。
+<code>umrs --profile standalone …</code> で名前を指定してください。</p>
+<p>旧来の手動ログインも利用できます。<code>./standalone.sh token</code> は、トークンを含んだ
+<code>r4 source add</code>、<code>r4 source use</code>、<code>r4 auth login … --api-key &lt;JWT&gt;</code>
+コマンドを表示します。これらのコマンドは<strong>アクティブなソースを切り替え</strong>、
+トークンをコマンドラインに残します。専用の設定でのみ使用してください
+（そのシェルで <code>export XDG_CONFIG_HOME=$HOME/.config-standalone</code>）。</p>
+<ul>
+<li><strong>モデルは重要です。</strong> r4 の組み込みデフォルトは、ここには存在しないクラスターモデルです。
+<code>register</code> はスタックのモデルをソースに設定します。</li>
+<li><code>http://</code> は <code>localhost</code> にのみ許可されます。その他のホストでは、認証情報を持つソースに
+<code>https://</code> が必要です。または <code>--allow-insecure-http</code> を指定します。</li>
+</ul>
+<h3 id="ja-verify">検証</h3>
+<pre><code class="language-bash">r4 source list                                         # &quot;standalone&quot; with a ✓ in AUTH
+R4_SOURCE=standalone r4 endpoint list                  # standalone-chat  ready  (the adopted model)
+R4_SOURCE=standalone r4 chat &quot;Reply with OK&quot;
+R4_SOURCE=standalone r4 knowledge graphs -p default
+umrs --profile standalone info                         # profile standalone, mode direct, zmq 127.0.0.1:5555
+</code></pre>
+<h2 id="ja-using-it">使用できる機能</h2>
+<p>Part II のすべての機能は、以下の制限内でスタンドアロンソースに対して動作します:</p>
+<ul>
+<li>チャットと TUI;</li>
+<li>プロジェクト;</li>
+<li>ナレッジのアップロード、検索、クエリー;</li>
+<li>研究ループ;</li>
+<li>チームプラン;</li>
+<li>Hatch 経由の MCP。運用者向け README にある追加の <code>R4_HATCH_BIND_HOST</code> / <code>R4_HATCH_ADVERTISE_HOST</code>
+設定が必要です。</li>
+</ul>
+<p>ローカルプロジェクト <code>default</code> は、<code>register</code> と <code>token</code> が使用するものです。</p>
+<h3 id="ja-data-class-on-the-stack">スタック上のデータクラス</h3>
+<p><em>2026-10-16 更新。</em></p>
+<p>プロジェクトのデータクラスは、どのモデルプロバイダーがそのデータを受信できるかを決定します
+（<a href="../guide/projects-models.html#data-class-what-may-leave-your-machine">第 5 章</a>）:</p>
+<ul>
+<li><code>sensitive</code>: スタック自身のモデル、利用者のマシン上のモデル、
+機関のプロバイダーリストにあるプロバイダーのみ;</li>
+<li><code>non_sensitive</code>: パブリックプロバイダーと商用プロバイダーも利用可能。</li>
+</ul>
+<p>スタンドアロンスタックでは、compose ファイルが理化学研究所の Rikyu を設定します。
+置き換えるには <code>./r4-local up</code> の前に変数を設定してください。利用者の機関自身のホストを
+設定してください。機関が別の場所で運用するプロバイダーでも、ここではパブリックとして扱われます。</p>
+<p>スタックでは、新規プロジェクトは <code>non_sensitive</code> で開始されます。利用者のマシン上で、
+利用者だけのために実行されるためです。共有デプロイでは <code>sensitive</code> で開始されます。
+<code>register</code> は、任意のクライアントと同様にスタックのゲートウェイを通じてスタックの
+プロジェクトを作成するため、初回実行時からそのクラスを持つプロジェクトが存在します。
+既存のプロジェクトは現在のクラスを保持し、再登録しても変更されません。続いて <code>register</code> は
+プロジェクトのクラスを表示し、<code>non_sensitive</code> プロジェクトではその範囲を狭めるコマンドも表示します:</p>
+<pre><code class="language-bash">R4_SOURCE=standalone r4 project data-class get default
+R4_SOURCE=standalone r4 project data-class set default sensitive   # narrow: no confirmation
+</code></pre>
+<p><code>non_sensitive</code> へ範囲を再び広げるには、確認文字列の入力が必要です
+（<code>--confirm 'default non_sensitive'</code>）。プロジェクトの所有者（最初に登録されたユーザー）
+または管理者だけが、そのクラスを変更できます。所有者が別ユーザーの場合、<code>register</code> はその名前を示します。</p>
+<h3 id="ja-document-models-docling-and-gliner">ドキュメントモデル（Docling と GLiNER）</h3>
+<p><em>2026-11-13 追加。</em></p>
+<p>サーバーイメージには、ナレッジ抽出が使用する 2 つのモデルが含まれています
+（<a href="../research/knowledge.html#how-documents-are-read-docling-and-gliner">第 27 章</a>）:
+PDF のレイアウトと表を読み取る Docling と、エンティティー名の候補をヒントとして
+マーキングする GLiNER です。どちらもデフォルトで有効です。イメージのビルド時に
+一度だけダウンロードされるため（ディスク使用量は約 1.4 GB 増加）、スタックで
+<code>docling pull</code> や <code>gliner pull</code> を実行する必要はもはやありません。これらのコマンドは、
+独自のモデルディレクトリーを使う場合のために残されています。実行時にダウンロードされるものはありません。</p>
+<p>スタックはこれらを <code>umrs-docmodels</code> コンテナーで実行し（<code>./r4-local status</code> の一覧に
+表示されます）、両方のモデルをロードしたまま保持します。<code>umrs</code> コンテナーは、この 2 つだけが
+共有するネットワーク経由で、解析とタグ付けをそのコンテナーに委譲します。そのコンテナーの
+起動中または停止中は、<code>umrs</code> がモデルを自身でロードすることはありません（6 GB の中に
+e5 埋め込みモデルと並べて収まらないためです）。ドキュメントは pypdf で、ヒントなしに
+読み取られます。これらは CPU で実行されます。ノート PC で 20 ページの PDF の場合、
+約 20–40 秒長くなることを想定してください。80 ページ超の PDF（または 64 MiB 超の
+ドキュメント）は pypdf で読み取られます。モデルを実行できない場合もドキュメントは読み取られ、
+モデルなしで処理され、ジョブの注記に理由が記録されます。<code>umrs-docmodels</code> は非特権ユーザーとして
+実行され、そのヘルスチェックは応答するかどうかだけを確認します。したがって、モデルのロードを
+<code>up</code> が待機したり、それを理由に失敗したりすることはありません。古い公開イメージには
+このサービスがありません。その場合 <code>up</code> はサービスなしでスタックを起動し、その旨を表示します
+（より新しい <code>UMRS_IMAGE</code> または <code>STANDALONE_BUILD=1</code> を使用してください）。</p>
+<p>メモリー: 両方のモデルをロードした後、コンテナーは約 3.4 GB を保持します
+（大きな PDF の解析中はさらに増加）。チャットモデルを独自の ollama で実行する 8 GB の
+podman machine では、スタックの残りと併せて容量が厳しくなります。この数値は、そのような
+マシンではまだ測定されていません。小規模マシンでは、<code>STANDALONE_DOCMODELS=0</code> を
+<code>env/local.env</code> で設定してこのサービスを起動しないようにするか
+（この場合 <code>umrs</code> が自身の 6 GB 内でモデルを実行します）、後述の方法で各ステージを無効にします。</p>
+<p>確認方法:</p>
+<pre><code class="language-bash">R4_SOURCE=standalone r4 doctor                  # line: knowledge_models (Docling … on, GLiNER on, …)
+R4_SOURCE=standalone r4 doctor --json           # the same, as the &quot;knowledge_models&quot; block
+./standalone.sh exec umrs python -m umrs.knowledge.ingest_models show   # what the server is set to
+</code></pre>
+<p><code>env/local.env</code> でいずれかを無効にし、<code>./r4-local up</code> を実行して、新しい設定で両方の
+コンテナーを再起動します（無効にしたステージは <code>umrs-docmodels</code> でもロードされません）:</p>
+<pre><code class="language-bash">UMRS_KNOWLEDGE_DOC_PARSER=pypdf        # PDFs read with pypdf
+UMRS_KNOWLEDGE_GLINER_MODEL=off        # no GLiNER hints
+STANDALONE_DOCMODELS=0                 # no umrs-docmodels container; umrs runs the models
+</code></pre>
+<p>モデルを再有効化するには、その行を削除します。</p>
+<h2 id="ja-limits-2026-10-15">制限（2026-10-15）</h2>
+<ul>
+<li><strong>モデルバックエンド:</strong> <code>local</code>（ollama。エンドポイントレジストリーのレコードとして採用）だけが
+接続されています。<code>hosted</code> と <code>remote</code> のバックエンドは接続されていません。</li>
+<li><strong>モダリティー:</strong> 埋め込みモデルはテキストのみです。画像、動画、音声は、
+embed ステップで名前を明示されて失敗します。</li>
+<li><strong><code>r4 knowledge health</code></strong> は、アーティファクトの取り込みから生成されたチャンクを
+<code>ORPHANED</code> と報告します。このチェッカーはドキュメント ID でチャンクをキー付けするため、
+誤検知です。<code>./standalone.sh orphan-repair</code>（<code>--apply</code> を指定しない限りドライラン）が
+実際の孤立数を示します。</li>
+<li><strong>速度:</strong> ノート PC では、3B モデルでもチャットターンには数秒かかりますが、ツール呼び出しの多い
+エージェントターンには数分かかります。GPU オーバーレイが適用されない限り、コンテナー内の
+モデルは CPU で実行されます。メモリーが許す場合、quickstart はコンテナーの ollama に
+<code>OLLAMA_NUM_PARALLEL=2</code> を設定します（運用者向け README の「Parallel slots」）。</li>
+<li><strong>イメージは利用者のマシンでビルドされます</strong>。初回は約 30 GB の空き容量が必要です。
+ビルド済みイメージはまだ公開されていません。</li>
+</ul>
+<h2 id="ja-troubleshooting">トラブルシューティング</h2>
+<table>
+<thead>
+<tr>
+<th>症状</th>
+<th>原因</th>
+<th>対処</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>No active endpoint for '&lt;model&gt;'</code></td>
+<td>ソースにデフォルトモデルがない、または <code>--model</code> を指定しない手動ログイン</td>
+<td><code>./r4-local register</code>（スタックのモデルを設定）、または <code>--model &lt;STANDALONE_CHAT_MODEL&gt;</code></td>
+</tr>
+<tr>
+<td><code>503</code> が <code>/gw/*</code> から返される（<code>restart umrs</code> の直後）</td>
+<td>NGINX が古いアップストリームを保持している</td>
+<td><code>./standalone.sh restart umrs</code> は既にゲートウェイを再読み込みします。手動でコンテナーを再起動した後は、ゲートウェイコンテナー内で NGINX を再読み込みしてください</td>
+</tr>
+<tr>
+<td>すべての呼び出しで <code>401</code></td>
+<td>トークンの期限切れ（30 日）、または別のスタックに対して発行された</td>
+<td><code>./r4-local register</code></td>
+</tr>
+<tr>
+<td><code>register</code> が引数エラーで失敗</td>
+<td><code>r4</code>（<code>.venv</code> 内）が <code>source add --default-model/--project/--replace</code> より古い</td>
+<td>チェックアウトを更新してから <code>uv sync --all-packages --extra client --inexact</code></td>
+</tr>
+<tr>
+<td><code>r4 project data-class …</code> が <code>project default not found</code> を返す</td>
+<td>スタックのプロジェクトが作成されていない: <code>token</code> でセットアップした、または 2026-10-16 より前に登録したスタック</td>
+<td><code>./r4-local register</code> が作成します</td>
+</tr>
+<tr>
+<td><code>creating project 'default' on the stack failed</code></td>
+<td>ゲートウェイまたは umrs が <code>/gw/projects</code> に応答しなかった</td>
+<td><code>./r4-local doctor</code>、続いて <code>./r4-local logs gateway-nginx umrs</code></td>
+</tr>
+<tr>
+<td><code>dev port 127.0.0.1:5432 … is held by …</code></td>
+<td>別プログラムがデバッグポートを使用している</td>
+<td><code>./r4-local up</code> が移動します。手動の場合は、表示された <code>STANDALONE_…_PORT=</code> の行を <code>env/local.env</code> に設定</td>
+</tr>
+<tr>
+<td><code>your ollama listens on loopback only</code></td>
+<td>Linux でデフォルトの ollama ユニットを使い、<code>STANDALONE_MODEL_HOST=native</code> を設定している</td>
+<td>表示された <code>OLLAMA_HOST=0.0.0.0:11434</code> の修正、または <code>STANDALONE_MODEL_HOST=container</code></td>
+</tr>
+<tr>
+<td><code>serves &lt;model&gt; with a 4096-token window</code></td>
+<td><code>OLLAMA_CONTEXT_LENGTH</code> がないネイティブ ollama</td>
+<td>表示された修正（macOS では <code>launchctl setenv …</code>、Linux では <code>systemctl edit ollama</code>）</td>
+</tr>
+<tr>
+<td><code>umrs info</code> に別のプロファイルまたは <code>ssh_tunnel</code> が表示される</td>
+<td><code>register</code> は <code>umrs</code> CLI の現在のプロファイルをそのままにする</td>
+<td><code>umrs --profile standalone info</code>（または <code>r4 source use standalone</code> でスタックをデフォルトにする）</td>
+</tr>
+<tr>
+<td><code>docker is recorded for this stack (env/.state), but its daemon does not answer</code></td>
+<td>Docker Desktop または dockerd が起動していない</td>
+<td>起動してから <code>./r4-local up</code></td>
+</tr>
+<tr>
+<td><code>Docker Desktop is installed but not running, and podman has no machine yet</code></td>
+<td>macOS の初回実行で、Docker Desktop（そのアプリバンドル）と podman の両方がインストールされている</td>
+<td>Docker Desktop を起動してから <code>./r4-local up</code>。または <code>STANDALONE_ENGINE=podman ./r4-local up</code> で podman machine を作成</td>
+</tr>
+<tr>
+<td><code>'podman compose' finds no compose provider</code></td>
+<td>Docker Compose v2 のない podman</td>
+<td>表示されたインストールコマンド（macOS では <code>brew install docker-compose</code>）</td>
+</tr>
+<tr>
+<td><code>up</code> が拒否: model not staged</td>
+<td>設定された <code>STANDALONE_CHAT_MODEL</code> が pull されていない</td>
+<td><code>ollama pull &lt;model&gt;</code>（ネイティブ）または <code>./standalone.sh model pull &lt;model&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-stop-reset">停止、リセット</h2>
+<pre><code class="language-bash">./r4-local down                                  # stop; data kept
+deploy/standalone/standalone.sh reset --yes      # DESTROY all volumes (graphs, vectors, buckets, embedder choice)
+r4 source remove standalone                      # forget the source on the client
+</code></pre>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../operations/standalone.html"><span>← Previous</span><strong>Stand-alone R4 + UMRS — the whole platform on one host</strong></a>
+      <a class="next" href="../operations/deployment.html"><span>Next →</span><strong>16. Deployment Overview</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../operations/standalone.html"><span>← 前のページ</span><strong>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</strong></a>
+      <a class="next" href="../operations/deployment.html"><span>次のページ →</span><strong>16. デプロイ概要</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#one-command">One command</a><a class="toc-h3" href="#prerequisites-per-os">Prerequisites per OS</a><a class="toc-h3" href="#use-it">Use it</a><a class="toc-h3" href="#your-choices">Your choices</a><a class="toc-h2" href="#the-manual-path">The manual path</a><a class="toc-h3" href="#required-conditions">Required conditions</a><a class="toc-h3" href="#ports-on-loopback">Ports (on loopback)</a><a class="toc-h3" href="#profiles">Profiles</a><a class="toc-h3" href="#bring-the-stack-up">Bring the stack up</a><a class="toc-h3" href="#register-the-stack-as-an-r4-source">Register the stack as an r4 source</a><a class="toc-h3" href="#verify">Verify</a><a class="toc-h2" href="#using-it">Using it</a><a class="toc-h3" href="#data-class-on-the-stack">Data class on the stack</a><a class="toc-h3" href="#document-models-docling-and-gliner">Document models (Docling and GLiNER)</a><a class="toc-h2" href="#limits-2026-10-15">Limits (2026-10-15)</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h2" href="#stop-reset">Stop, reset</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-one-command">ワンコマンド</a><a class="toc-h3" href="#ja-prerequisites-per-os">OS ごとの前提条件</a><a class="toc-h3" href="#ja-use-it">使用方法</a><a class="toc-h3" href="#ja-your-choices">選択項目</a><a class="toc-h2" href="#ja-the-manual-path">手動経路</a><a class="toc-h3" href="#ja-required-conditions">必須条件</a><a class="toc-h3" href="#ja-ports-on-loopback">ポート（ループバック上）</a><a class="toc-h3" href="#ja-profiles">プロファイル</a><a class="toc-h3" href="#ja-bring-the-stack-up">スタックの起動</a><a class="toc-h3" href="#ja-register-the-stack-as-an-r4-source">スタックを r4 ソースとして登録</a><a class="toc-h3" href="#ja-verify">検証</a><a class="toc-h2" href="#ja-using-it">使用できる機能</a><a class="toc-h3" href="#ja-data-class-on-the-stack">スタック上のデータクラス</a><a class="toc-h3" href="#ja-document-models-docling-and-gliner">ドキュメントモデル（Docling と GLiNER）</a><a class="toc-h2" href="#ja-limits-2026-10-15">制限（2026-10-15）</a><a class="toc-h2" href="#ja-troubleshooting">トラブルシューティング</a><a class="toc-h2" href="#ja-stop-reset">停止、リセット</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="operations">Operations &amp; deployment</span></footer></body></html>

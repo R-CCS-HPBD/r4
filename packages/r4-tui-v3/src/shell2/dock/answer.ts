@@ -16,6 +16,7 @@ import {
   type DockPorts,
   NOT_ANSWERABLE,
   UNKNOWN_OPTION,
+  isPlanAction,
 } from "./types";
 
 const APPROVAL_DECISIONS = ["once", "always", "reject"] as const;
@@ -41,9 +42,17 @@ function questionCalls(id: string, effect: DockEffect): DockCall[] {
   return answer === undefined ? [] : [{ call: "question", id, answer }];
 }
 
+function planCalls(sessionId: string, effect: DockEffect): DockCall[] {
+  const action = effect.kind === "reject" ? "keep_planning" : effect.optionId;
+  if (!isPlanAction(action)) return [{ call: "toast", text: UNKNOWN_OPTION }];
+  // confirm_plan has no note field: the next message is the plan revision.
+  return [{ call: "plan", sessionId, action }];
+}
+
 const CALL_BUILDERS: Record<string, CallBuilder> = {
   approval: approvalCalls,
   question: questionCalls,
+  plan: planCalls,
 };
 
 /**
@@ -53,8 +62,8 @@ const CALL_BUILDERS: Record<string, CallBuilder> = {
  *
  * The Ask id is split at its FIRST colon into a prefix and a wire id
  * (`approval:7` → `approval`, `7`; `question:a:b` → `question`, `a:b`).
- * No colon, an empty wire id, or a prefix other than `approval` and
- * `question`: `[{ call: "toast", text: NOT_ANSWERABLE }]`.
+ * No colon, an empty wire id, or a prefix other than `approval`, `question`
+ * and `plan`: `[{ call: "toast", text: NOT_ANSWERABLE }]`.
  *
  * Prefix `approval`:
  * - `reject` effect: `[{ call: "approval", id, decision: "reject" }]`.
@@ -70,6 +79,9 @@ const CALL_BUILDERS: Record<string, CallBuilder> = {
  * - `answer` effect: one call `{ call: "question", id, answer }` where
  *   `answer` is `optionId` (no note), `note` (no optionId), or
  *   `"<optionId> (<note>)"` (both). Neither: `[]`.
+ *
+ * Prefix `plan`: the three real option ids keep their names as actions;
+ * `reject` means `keep_planning`; anything else gets `UNKNOWN_OPTION`.
  */
 export function answerCalls(ask: Pick<Ask, "id">, effect: DockEffect): DockCall[] {
   if (effect.askId !== ask.id) return [];
@@ -92,6 +104,10 @@ export function runCalls(calls: readonly DockCall[], ports: DockPorts): void {
         break;
       case "question":
         ports.answerQuestion(call.id, call.answer);
+        break;
+      case "plan":
+        if (ports.confirmPlan) ports.confirmPlan(call.action, call.sessionId);
+        else ports.toast(NOT_ANSWERABLE);
         break;
       case "message":
         ports.submit(call.text);

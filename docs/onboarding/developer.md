@@ -153,9 +153,9 @@ install committed locks exported from it, with `pip install --no-deps`.
 ## 3. First green gate
 
 ```bash
-bash scripts/ci-lint-local.sh --full             # whole tree; must print ALL CHECKS PASSED
-bash scripts/ci-lint-local.sh --files <changed>  # what you run before every commit
-bash scripts/ci-lint-local.sh --umrs-changed     # after umrs edits (git -C umrs add -N new files first)
+bash scripts/ci-lint-local.sh --full             # whole tree; must print ALL CHECKS PASSED (AGENTS.md rule 1)
+bash scripts/ci-lint-local.sh --files <changed>  # what you run before every commit (AGENTS.md rule 1)
+bash scripts/ci-lint-local.sh --umrs-changed     # after umrs edits (git -C umrs add -N new files first) (AGENTS.md rule 1)
 ```
 
 The gate runs the secret scan, ruff lint and format, the complexity gate

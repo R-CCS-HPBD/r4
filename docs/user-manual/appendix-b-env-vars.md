@@ -34,6 +34,8 @@ Complete reference of environment variables by component.
 | `R4_COMPANION_OLD_ROUND_CHARS` | `400` | Chars kept per result and per argument string in rounds older than `R4_COMPANION_HISTORY_FULL_ROUNDS` |
 | `R4_COMPANION_ARG_MAX_CHARS` | `2000` | Tool calls of earlier rounds (all but the latest) are replayed with each long argument string clipped to about this many chars, head and tail kept (`0` = replay in full). Whole files written through `shell_exec` heredocs or `file_write` were replayed verbatim on every request: 390k of a 510k-char TB 4.0 prompt |
 | `R4_COMPANION_LENGTH_TAIL_CHARS` | `12000` | Chars of a cut-off reply's reasoning carried into the continuation nudge after `finish_reason=length` |
+| `R4_COMPANION_SUBAGENT_MAX_DEPTH` | `2` | Greatest descendant depth beneath one root companion (root 0, its children 1, grandchildren 2). Synchronous and asynchronous spawning share this limit. Read once at the root; descendants cannot loosen it through their own environment (2026-11-29) |
+| `R4_COMPANION_SUBAGENT_MAX_TOTAL` | `32` | Greatest number of unique descendants beneath one root companion across synchronous, asynchronous, and nested spawns. A real child keeps its allocation after completion or failure; a follow-up consumes no new allocation. Admission that fails before the child starts releases its reservation (2026-11-29) |
 | `R4_TRANSCRIPT_PATH` | (unset) | Write a JSONL transcript of the session (tool calls, results, model rounds, nudges) to this file |
 | `R4_TRANSCRIPT_DIR` | (unset) | As above, one `<session_id>.jsonl` per session in this directory |
 | `R4_OIDC_ISSUER` | — | OIDC issuer URL |

@@ -521,6 +521,18 @@ rows:
     notes: router-wide Depends(get_caller_scope); sealed secrets and grants are attributed to the caller only — no cross-user mutation; grants cover both /umrs/user-sources and /umrs/user-sources/grants prefixes
     review: "2026-09-16"
 
+  # ── Personal HPC accounts + gated delegation (ADR-112) ───────────────────
+  - id: hpc-accounts
+    path_prefix: /umrs/sites/me/hpc
+    methods: [GET, POST, DELETE]
+    mutating: true
+    gateway_auth: auth_request
+    umrs_authz: owner-scope
+    ux_gate: none
+    verified_by: hpc-accounts
+    notes: "issue #826 family audit (2026-11-29): every site/account, control, verification, link, transport-key and grant handler resolves get_verified_caller and acts on caller.user_id; project links also require an active own account, live project membership and a site-listed allocation, grant cancellation loads the grant under the same caller, and person-only mutation rules stay in the ADR-112 gate. The anonymous-denial canary is registered but was not fired in this wave; live acceptance requires a 401/403 receipt (503 is unavailability, not auth evidence). Owner/resource behavior is pinned by umrs/tests/test_hpc_accounts_api.py, test_hpc_accounts_b2_api.py and test_hpc_grants_api.py"
+    review: "2026-11-29"
+
   # ── Workstation inference leases (ADR-062 amendment 2, S-D37-3) ──────────
   - id: infer-workstation-leases
     path_prefix: /umrs/infer/leases
@@ -529,8 +541,9 @@ rows:
     gateway_auth: auth_request
     umrs_authz: owner-scope
     ux_gate: none
-    notes: "router-wide Depends(get_caller_scope); POST mints a kind=workstation lease for the verified caller only (body never names the owner, admins included), in a project writable_project_for admits, over the caller's own sealed sources, refusing a public provider unless the project reads non_sensitive or the host is institutional; ttl <= 3600 s with the lifetime capped at issue; DELETE revokes the caller's own workstation lease (others 404). The relay /gw/infer/<sid>/ is not a UMRS FastAPI route: the edge sends it to umrs-infer /w/ without auth_request, and umrs-infer re-checks the lease kind, source owner, class gate (fail closed), quota and usage row per request (umrs/tests/test_infer_workstation_lease.py). No canary yet: the authz_canaries.yaml chain (MB-S2b -> MB-S5) adds one."
-    review: "2026-11-27"
+    verified_by: infer-workstation-leases
+    notes: "router-wide Depends(get_caller_scope); POST mints a kind=workstation lease for the verified caller only (body never names the owner, admins included), in a project writable_project_for admits, over the caller's own sealed sources, refusing a public provider unless the project reads non_sensitive or the host is institutional; ttl <= 3600 s with the lifetime capped at issue; DELETE revokes the caller's own workstation lease (others 404). The relay /gw/infer/<sid>/ is not a UMRS FastAPI route: the edge sends it to umrs-infer /w/ without auth_request, and umrs-infer re-checks the lease kind, source owner, class gate (fail closed), quota and usage row per request (umrs/tests/test_infer_workstation_lease.py). Canary registered for issue #827 (2026-11-29) at /gw/infer/leases but not fired in this wave; live acceptance requires 401/403 (never 503), and the workstation relay remains separately lease-authenticated."
+    review: "2026-11-29"
 
   # ── Asset grants (WP-06 static write ladder) ──────────────────────────────
   - id: asset-grants
@@ -600,8 +613,9 @@ rows:
     gateway_auth: auth_request
     umrs_authz: owner-scope
     ux_gate: none
-    notes: "ADR-108 D-3 (2026-11-04). POST issues a token on the caller's verified identity (get_caller_identity); a child token must sit beneath its parent's path with a subset of its grants and no later expiry, else 403 scopes.forbidden. POST /revoke revokes a path prefix for the caller's own user and project only. A token never adds a right: routes that read x-r4-scope (ingest, upload, workflow trigger) refuse one bound to another user or project. No canary probe yet (specification only)"
-    review: "2026-11-04"
+    verified_by: scope-tokens
+    notes: "ADR-108 D-3 (2026-11-04). POST issues a token on the caller's verified identity (get_caller_identity); a child token must sit beneath its parent's path with a subset of its grants and no later expiry, else 403 scopes.forbidden. POST /revoke revokes a path prefix for the caller's own user and project only. A token never adds a right: routes that read x-r4-scope (ingest, upload, workflow trigger) refuse one bound to another user or project. Canary registered for issue #827 (2026-11-29) at /gw/scopes but not fired in this wave; live acceptance requires 401/403 (never 503), and child-path/grant containment remains covered by the UMRS behavioral tests."
+    review: "2026-11-29"
 
   # ── Catch-all row: any surface not listed above ───────────────────────────
   # ── Scientific catalogs (bundle registry) ────────────────────────────

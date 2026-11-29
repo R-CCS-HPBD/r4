@@ -15,7 +15,7 @@ import { turnsOf } from "../../../r4-console-core/src/view/index";
 import type { SlashBackend } from "../../src/shell2/composer/slash-adapter";
 import { type MigratedOverrides, migrateOverrides } from "../../src/shell2/keymap";
 import type { SessionRuntime } from "../../src/shell2/state/runtime";
-import { FakeBridge, initResult } from "../shell2/helpers";
+import { FakeBridge, initResult, settle } from "../shell2/helpers";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
 
@@ -155,6 +155,33 @@ describe("commands in Shell2App", () => {
     app.done();
   });
 
+  it("help advertises the working mode cycle but not shell execution", async () => {
+    const app = await mount();
+    await app.setup.mockInput.typeText("?");
+    const help = (await app.frame()).join("\n");
+    expect(help).toContain("mode: chat → plan → autopilot");
+    expect(help).not.toContain("run a shell command");
+
+    app.setup.mockInput.pressEscape();
+    await app.frame();
+    await app.setup.mockInput.pressTab({ shift: true });
+    await settle();
+    const mode = app.bridge.requests.findLast((made) => made.method === "set_interaction_mode");
+    expect(mode?.params).toEqual({ mode: "plan" });
+    expect(app.runtime.view().session.mode).toBe("chat");
+    mode?.resolve({ mode: "plan", state: initResult({ interaction_mode: "plan" }) });
+    await settle();
+    expect(app.runtime.view().session.mode).toBe("plan");
+
+    await app.setup.mockInput.typeText("!printf should-not-run");
+    app.setup.mockInput.pressEnter();
+    const shellRefusal = await app.frame();
+    expect(shellRefusal[23]).toContain("shell commands are not in this preview yet");
+    expect(sends(app.bridge)).toHaveLength(0);
+    expect(app.stand.dispatched).toEqual([]);
+    app.done();
+  });
+
   it("a removed key answers with a toast naming its replacement", async () => {
     const app = await mount();
     app.setup.mockInput.pressKey("F2");
@@ -215,6 +242,25 @@ describe("commands in Shell2App", () => {
     app.done();
   });
 
+  it("review: F1 while a Thread object has the keys is scoped help and dispatches no duplicate command", async () => {
+    const app = await mount();
+    app.bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: "t-object" } } });
+    app.bridge.deliver({
+      event: { type: "agent_spawn", message: "", data: { agent_id: "reviewer", child_session_id: "reviewer-log", task: "review the fit" } },
+    });
+    await settle();
+    await app.frame();
+    app.setup.mockInput.pressTab();
+    expect((await app.frame()).some((row) => row.startsWith("▌"))).toBe(true);
+    app.setup.mockInput.pressKey("F1");
+    const help = await app.frame();
+    expect(help[0]).toBe(" example › Help");
+    expect(help[1]).toBe(" THREAD OBJECTS");
+    expect(app.stand.dispatched).toEqual([]);
+    expect(sends(app.bridge)).toHaveLength(0);
+    app.done();
+  });
+
   it("review: Ctrl+K on the help page closes it; leaving Sessions shows the composer, not the page", async () => {
     const app = await mount();
     await app.setup.mockInput.typeText("?");
@@ -235,6 +281,34 @@ describe("commands in Shell2App", () => {
     expect((await app.frame()).join("\n")).toContain("STAND-IN PALETTE");
     app.setup.mockInput.pressKey("k", { ctrl: true });
     expect((await app.frame())[0]).not.toContain("Sessions");
+    app.done();
+  });
+
+  it("retained work uses the same attention in the mounted header and Sessions inbox", async () => {
+    const app = await mount();
+    app.bridge.deliver({ session_title: { session_id: "fx-1", name: "paper review" } });
+    app.bridge.deliver({
+      event: { type: "agent_spawn", message: "", data: { agent_id: "team", child_session_id: "team-log", task: "paper review" } },
+    });
+    app.bridge.deliver({
+      event: {
+        type: "agent_spawn",
+        message: "",
+        data: { agent_id: "reviewer", child_session_id: "reviewer-log", parent_agent_id: "team", task: "reviewer" },
+      },
+    });
+    app.bridge.deliver({ ask_user_request: { id: "question", question: "write results/fit.md?", options: ["Yes", "No"] } });
+    app.bridge.emit("init_state", initResult({ id: "quiet", name: "quiet" }));
+    await settle();
+    const rows = await app.frame();
+    expect(rows[0]).toContain("quiet");
+    expect(rows[0]).toContain("1 running · 1 needs you");
+
+    await app.setup.mockInput.typeText("/sessions");
+    app.setup.mockInput.pressEnter();
+    const inbox = (await app.frame()).join("\n");
+    expect(inbox).toContain("paper review");
+    expect(inbox).toContain("write results/fit.md?");
     app.done();
   });
 });

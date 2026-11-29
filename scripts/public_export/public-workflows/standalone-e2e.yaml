@@ -46,6 +46,16 @@ on:
         type: choice
         default: stub
         options: [stub, ollama]
+      engine:
+        description: "Container engine matrix (both preserves the default)"
+        type: choice
+        default: both
+        options: [both, docker, podman]
+      image_profile:
+        description: "full, or minimal without Docling/GLiNER"
+        type: choice
+        default: full
+        options: [full, minimal]
 
 permissions:
   contents: read
@@ -69,12 +79,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [docker, podman]
+        engine: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.engine != 'both' && format('["{0}"]', inputs.engine) || '["docker","podman"]') }}
         profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.profile) || github.event_name == 'schedule' && '["hardened","dev"]' || '["hardened"]') }}
     env:
       STANDALONE_ENGINE: ${{ matrix.engine }}
       STANDALONE_PROFILE: ${{ matrix.profile }}
       STANDALONE_BUILD: "1"
+      STANDALONE_MINIMAL: ${{ inputs.image_profile == 'minimal' && '1' || '0' }}
       STANDALONE_GPU: "off"
       MODEL_LANE: ${{ inputs.model || 'stub' }}
       # The floors are an interactive user's (a model beside the stack); a
@@ -170,6 +181,15 @@ jobs:
       - name: Doctor
         run: ./deploy/standalone/standalone.sh doctor
 
+      # A real minimal Docker receipt for the disk floor: report, never prune.
+      - name: Measure minimal stack storage
+        if: env.STANDALONE_MINIMAL == '1'
+        run: |
+          bytes="$("$STANDALONE_ENGINE" image inspect ai4s-standalone-umrs:latest --format '{{.Size}}')"
+          echo "minimal UMRS image: ${bytes} bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$STANDALONE_ENGINE" system df -v
+          df -h /
+
       # T2 skips its whole module when no stack answers, and skips the loop
       # plane except on dev with the staged podman lane (podman engine). The
       # step-lane receipt (S-D64-3) never skips here. A run must never pass
@@ -193,6 +213,10 @@ jobs:
         run: |
           mkdir -p reports
           ./deploy/standalone/standalone.sh status > reports/status.txt 2>&1 || true
+          # Keep health output in the run log too; artifact quota can be full.
+          "$STANDALONE_ENGINE" inspect ai4s-standalone-seaweedfs-1 --format '{{json .State.Health}}' || true
+          "$STANDALONE_ENGINE" logs --tail 120 ai4s-standalone-seaweedfs-1 || true
+          "$STANDALONE_ENGINE" logs --tail 160 ai4s-standalone-umrs-1 || true
           for c in $("$STANDALONE_ENGINE" ps -a --format '{{.Names}}'); do
             "$STANDALONE_ENGINE" logs --tail 400 "$c" > "reports/${c}.log" 2>&1 || true
           done
@@ -205,10 +229,10 @@ jobs:
           path: reports/
           retention-days: 3
 
-      # Always last: the stack and its volumes go (`reset --yes` is
-      # `compose down -v`); the stub is not a compose service, so it goes first.
-      - name: Tear down (down -v)
+      # Always last: the public r4-local uninstall path destroys only this
+      # disposable stack; the stub is not a compose service, so it goes first.
+      - name: Tear down (r4-local uninstall)
         if: always()
         run: |
           ./deploy/standalone/standalone.sh model stub stop || true
-          ./deploy/standalone/standalone.sh reset --yes
+          ./r4-local uninstall --yes

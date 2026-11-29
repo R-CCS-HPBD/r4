@@ -28,15 +28,27 @@ import {
   type ViewState,
   applyOps,
   emptyViewState,
+  openAsks,
   runningTurn,
   sessionView,
 } from "../../../../r4-console-core/src/view/index";
 import { staleSessionView } from "../../../../r4-console-core/src/view/state";
 import type { TaskSources } from "../../../../r4-console-core/src/tasks/index";
 import type { ApprovalWireDecision } from "../../bridge/wire";
-import { detailRequests, foldReply, listRequests, pollOps } from "../tasks/poll";
-import { POLL_TIMEOUT_MS, type PollRequest } from "../tasks/types";
+import { type PlanAction, isPlanAction } from "../dock/types";
+import {
+  OWNER_LIST_CURSOR_MAX,
+  OWNER_LIST_MAX_PAGES,
+  OWNER_LIST_MAX_ROWS,
+  detailRequests,
+  foldReply,
+  listRequests,
+  pollOps,
+} from "../tasks/poll";
+import { POLL_TIMEOUT_MS } from "../tasks/types";
 import { type BridgePort, WireTap } from "./wire-tap";
+
+export type { PlanAction } from "../dock/types";
 
 /** `offline`: started with no bridge (`R4_TUI_BACKEND=offline`). */
 export type BridgeStatus = "starting" | "up" | "down" | "offline";
@@ -90,6 +102,96 @@ function costTotal(entry: WireEntry): number | undefined {
   return typeof total === "number" && Number.isFinite(total) ? total : undefined;
 }
 
+interface PollRead {
+  method: string;
+  params: Readonly<Record<string, unknown>>;
+  timeoutMs: number;
+}
+
+interface PollOwner {
+  sid: string;
+  project: string;
+}
+
+function sameOwner(left: PollOwner, right: PollOwner): boolean {
+  return left.sid === right.sid && left.project === right.project;
+}
+
+function projectSwitchTarget(params: Rec, result: unknown): string {
+  const returned = isRec(result) ? result.project_id : undefined;
+  if (typeof returned === "string") return returned;
+  return typeof params.project_id === "string" ? params.project_id : "";
+}
+
+interface InventoryShape {
+  rowsKey: "executions" | "jobs";
+  countKey: "count" | "total";
+  idKey: "execution_id" | "job_id";
+}
+
+interface InventoryPage {
+  rows: Rec[];
+  next: string | null;
+}
+
+const INVENTORY_SHAPES: Readonly<Record<string, InventoryShape>> = {
+  "workflow.executions.list": { rowsKey: "executions", countKey: "count", idKey: "execution_id" },
+  "jobs.durable.list": { rowsKey: "jobs", countKey: "total", idKey: "job_id" },
+};
+
+function isRec(value: unknown): value is Rec {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validInventoryRow(row: unknown, idKey: string, ownerProject: string): row is Rec {
+  if (!isRec(row)) return false;
+  const id = row[idKey];
+  const status = row.status;
+  if (typeof id !== "string" || id === "" || typeof status !== "string" || status === "") return false;
+  const rowProject = row.project_id;
+  return rowProject === undefined || ownerProject === "" || rowProject === ownerProject;
+}
+
+function inventoryRows(result: Rec, shape: InventoryShape, limit: number, ownerProject: string): Rec[] | undefined {
+  const rows = result[shape.rowsKey];
+  if (!Array.isArray(rows) || result[shape.countKey] !== rows.length || rows.length > limit) return undefined;
+  if (!rows.every((row) => validInventoryRow(row, shape.idKey, ownerProject))) return undefined;
+  return rows as Rec[];
+}
+
+function inventoryCursor(result: Rec): string | null | undefined {
+  const cursor = result.next_cursor;
+  if (cursor === undefined || cursor === null || cursor === "") return null;
+  if (typeof cursor !== "string" || cursor.length > OWNER_LIST_CURSOR_MAX) return undefined;
+  return cursor;
+}
+
+function inventoryPage(result: unknown, method: string, limit: number, ownerProject: string): InventoryPage | undefined {
+  if (!isRec(result)) return undefined;
+  const shape = INVENTORY_SHAPES[method];
+  if (!shape) return undefined;
+  const rows = inventoryRows(result, shape, limit, ownerProject);
+  const next = inventoryCursor(result);
+  if (!rows || next === undefined) return undefined;
+  return { rows, next };
+}
+
+function continuedCursor(next: string | null, seen: ReadonlySet<string>): string | null | undefined {
+  if (next === null) return null;
+  if (seen.has(next)) return undefined;
+  return next;
+}
+
+function completeInventoryResult(method: string, rows: readonly Rec[], limit: number): Rec | undefined {
+  if (method === "workflow.executions.list") {
+    return { status: "ok", count: rows.length, executions: rows, next_cursor: null };
+  }
+  if (method === "jobs.durable.list") {
+    return { jobs: rows, total: rows.length, limit, offset: 0, next_cursor: null };
+  }
+  return undefined;
+}
+
 export class SessionRuntime {
   private state: ViewState = emptyViewState();
   private readonly projection: Projection = createProjection();
@@ -105,6 +207,9 @@ export class SessionRuntime {
   private tokens = { base: 0, total: 0 };
   /** What the task poll read of the stores (lane UX-S4). */
   private sources: TaskSources = {};
+  private sourceOwner: PollOwner = { sid: "", project: "" };
+  /** A successful switch waits for its canonical session snapshot; polls stay closed. */
+  private refreshingProject: string | null = null;
   private polling = false;
   /** Child sessions whose log page is still out (`inspectAgent`). */
   private readonly inspecting = new Set<string>();
@@ -211,10 +316,27 @@ export class SessionRuntime {
     this.tap?.answerQuestion(id, answer);
   }
 
+  /** Answer only the pending plan of this session. The same in-flight lock
+   * and message queue as send_message cover both execution and keep_planning. */
+  confirmPlan(action: PlanAction, sessionId = this.sid): boolean {
+    if (!isPlanAction(action) || this.bridgeStatus !== "up" || this.busy()) return false;
+    const askId = `plan:${sessionId}`;
+    const ask = openAsks(this.view()).find((candidate) => candidate.id === askId);
+    if (sessionId !== this.sid || ask?.kind !== "plan") return false;
+    this.beginRequest();
+    // Execution is a full turn: tools may run indefinitely until Esc Esc.
+    // The request/reply projection owns every Ask close and reopen.
+    const done = (): void => this.turnSettled();
+    this.request("confirm_plan", { action }, 0).then(done, done);
+    return true;
+  }
+
   /** Any other bridge RPC (pages, pollers): its reply is projected too. */
-  request(method: string, params: Rec = {}, timeoutMs?: number): Promise<unknown> {
-    if (!this.tap) return Promise.reject(new Error("no bridge (offline)"));
-    return this.tap.traced(method, params, timeoutMs);
+  async request(method: string, params: Rec = {}, timeoutMs?: number): Promise<unknown> {
+    if (!this.tap) throw new Error("no bridge (offline)");
+    const result = await this.tap.traced(method, params, timeoutMs);
+    if (method === "project_switch") this.refreshingProject = projectSwitchTarget(params, result);
+    return result;
   }
 
   /** Every session the reducer holds: the Tasks list and Ctrl+G read it. */
@@ -224,18 +346,24 @@ export class SessionRuntime {
 
   /**
    * One poll of the server-owned work (lane UX-S4, the restart rebuild):
-   * `teamup.list` and `loops.list`, then the status of every row that has
-   * not ended; the replies fold into the sources and the changed Tasks into
-   * the session on screen. Resolves to the number of ops folded. Nothing
-   * while the bridge is not up, before a session or while a poll runs.
+   * the two live stores and both complete raw owner inventories, then the
+   * status of every live row. Inventory pages accumulate locally and fold as
+   * one terminal snapshot; changed Tasks then enter the session on screen.
+   * Resolves to the number of ops folded. Nothing while the bridge is not up,
+   * before a session or while a poll runs.
    */
   async pollTasks(): Promise<number> {
-    if (this.bridgeStatus !== "up" || this.sid === "" || this.polling) return 0;
+    const owner = this.currentOwner();
+    if (this.bridgeStatus !== "up" || owner.sid === "" || this.polling || this.refreshingProject !== null) return 0;
+    if (!sameOwner(owner, this.sourceOwner)) {
+      this.sources = {};
+      this.sourceOwner = owner;
+    }
     this.polling = true;
     try {
-      for (const req of listRequests()) await this.pollOne(req);
-      for (const req of detailRequests(this.sources)) await this.pollOne(req);
-      return this.injectTasks();
+      await this.pollLists(owner);
+      for (const req of detailRequests(this.sources)) await this.pollOne(req, owner);
+      return this.ownsPoll(owner) ? this.injectTasks() : 0;
     } finally {
       this.polling = false;
     }
@@ -281,10 +409,14 @@ export class SessionRuntime {
     this.onChange();
   }
 
-  private send(text: string): void {
+  private beginRequest(): void {
     this.sending = true;
     this.tokens.base = this.tokens.total;
     this.onChange();
+  }
+
+  private send(text: string): void {
+    this.beginRequest();
     // No timeout: a turn runs as long as its tools do; Esc Esc stops it.
     const done = (): void => this.turnSettled();
     this.request("send_message", { text }, 0).then(done, done);
@@ -325,11 +457,74 @@ export class SessionRuntime {
     this.fold(project(this.projection, entry));
   }
 
+  private currentOwner(): PollOwner {
+    return { sid: this.sid, project: this.view().session.project };
+  }
+
+  private ownsPoll(owner: PollOwner): boolean {
+    return this.refreshingProject === null && sameOwner(owner, this.sourceOwner) && sameOwner(owner, this.currentOwner());
+  }
+
+  private async pollLists(owner: PollOwner): Promise<void> {
+    for (const req of listRequests()) await this.pollList(req, owner);
+  }
+
+  private async pollList(req: PollRead, owner: PollOwner): Promise<void> {
+    if (INVENTORY_SHAPES[req.method]) return this.pollInventory(req, owner);
+    return this.pollOne(req, owner);
+  }
+
+  /** A refused read and a read whose owner session/project changed are both no page. */
+  private async readInventoryPage(req: PollRead, cursor: string | undefined, owner: PollOwner): Promise<unknown> {
+    if (!this.ownsPoll(owner)) return undefined;
+    const params: Rec = { ...req.params };
+    if (cursor !== undefined) params.cursor = cursor;
+    try {
+      const result = await this.request(req.method, params, req.timeoutMs);
+      return this.ownsPoll(owner) ? result : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private foldInventory(req: PollRead, owner: PollOwner, rows: readonly Rec[], limit: number): void {
+    if (!this.ownsPoll(owner)) return;
+    const result = completeInventoryResult(req.method, rows, limit);
+    if (result) this.sources = foldReply(this.sources, req, result);
+  }
+
+  /** Collect a whole owner snapshot locally. No page becomes visible or gains
+   * disappearance authority until the terminal page has passed validation. */
+  private async pollInventory(req: PollRead, owner: PollOwner): Promise<void> {
+    if (!INVENTORY_SHAPES[req.method]) return;
+    const limit = req.params.limit;
+    if (typeof limit !== "number") return;
+    const rows: Rec[] = [];
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    for (let pageNumber = 0; pageNumber < OWNER_LIST_MAX_PAGES; pageNumber += 1) {
+      const result = await this.readInventoryPage(req, cursor, owner);
+      const page = inventoryPage(result, req.method, limit, owner.project);
+      if (!page) return;
+      if (rows.length + page.rows.length > OWNER_LIST_MAX_ROWS) return;
+      rows.push(...page.rows);
+      const next = continuedCursor(page.next, cursors);
+      if (next === undefined) return;
+      if (next === null) {
+        this.foldInventory(req, owner, rows, limit);
+        return;
+      }
+      cursors.add(next);
+      cursor = next;
+    }
+  }
+
   /** A failed read keeps what the last one gave. */
-  private async pollOne(req: PollRequest): Promise<void> {
+  private async pollOne(req: PollRead, owner: PollOwner): Promise<void> {
+    if (!this.ownsPoll(owner)) return;
     try {
       const result = await this.request(req.method, { ...req.params }, req.timeoutMs);
-      this.sources = foldReply(this.sources, req, result);
+      if (this.ownsPoll(owner)) this.sources = foldReply(this.sources, req, result);
     } catch {
       // the next poll asks again
     }
@@ -350,7 +545,11 @@ export class SessionRuntime {
 
   private fold(ops: readonly (ViewOp | Rec)[]): void {
     if (ops.length === 0) return;
-    for (const op of ops) if (op.op === "session.snapshot" && typeof op.sid === "string") this.sid = op.sid;
+    for (const op of ops) {
+      if (op.op !== "session.snapshot" || typeof op.sid !== "string") continue;
+      this.sid = op.sid;
+      if (isRec(op.session) && op.session.project === this.refreshingProject) this.refreshingProject = null;
+    }
     this.state = applyOps(this.state, ops);
     this.onChange();
   }

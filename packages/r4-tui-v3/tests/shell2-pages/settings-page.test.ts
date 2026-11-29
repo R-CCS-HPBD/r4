@@ -68,7 +68,7 @@ describe("parseSettings", () => {
 });
 
 describe("settingsItems", () => {
-  it("six rows in order: value as detail, hint on the right", () => {
+  it("six session rows and four read-only accessibility options, in order", () => {
     const items = settingsItems(snap({ model: "glm-5.3", mode: "chat", venue: "local", project: "example", webAccess: "off", sandbox: "on (bwrap)" }));
     expect(items).toEqual([
       { id: "settings:model", group: "session", title: "Model", detail: "glm-5.3", right: "enter picks" },
@@ -77,11 +77,32 @@ describe("settingsItems", () => {
       { id: "settings:sandbox", group: "session", title: "Local sandbox", detail: "on (bwrap)", right: "/sandbox changes" },
       { id: "settings:venue", group: "session", title: "Venue", detail: "local", right: "" },
       { id: "settings:project", group: "session", title: "Project", detail: "example", right: "enter picks" },
+      { id: "settings:accessibility:plain", group: "accessibility", title: "Plain", detail: "r4 console --plain", right: "enter shows" },
+      { id: "settings:accessibility:no-color", group: "accessibility", title: "No colour", detail: "NO_COLOR=1 r4 console --shell next", right: "enter shows" },
+      {
+        id: "settings:accessibility:reduced-motion",
+        group: "accessibility",
+        title: "Reduced motion",
+        detail: "r4 console --shell next --reduced-motion",
+        right: "enter shows",
+      },
+      { id: "settings:accessibility:high-contrast", group: "accessibility", title: "High contrast", detail: "/theme high-contrast", right: "enter shows" },
     ]);
   });
 
-  it("empty values: auto model (with the profile default), unknown, none", () => {
-    expect(settingsItems(snap({ profileDefault: "kimi-k3" })).map((one) => one.detail)).toEqual(["auto (kimi-k3)", "unknown", "unknown", "unknown", "unknown", "none"]);
+  it("empty values: auto model (with the profile default), unknown, none, then the four invocations", () => {
+    expect(settingsItems(snap({ profileDefault: "kimi-k3" })).map((one) => one.detail)).toEqual([
+      "auto (kimi-k3)",
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+      "none",
+      "r4 console --plain",
+      "NO_COLOR=1 r4 console --shell next",
+      "r4 console --shell next --reduced-motion",
+      "/theme high-contrast",
+    ]);
     expect(settingsItems(snap())[0]?.detail).toBe("auto");
   });
 });
@@ -96,6 +117,17 @@ describe("settingAction", () => {
     expect(settingAction("settings:venue")).toEqual({ kind: "toast", text: VENUE_HINT });
     expect(settingAction("settings:toString")).toEqual({ kind: "toast", text: UNKNOWN_SETTING });
     expect(settingAction("")).toEqual({ kind: "toast", text: UNKNOWN_SETTING });
+  });
+
+  it("each accessibility row shows only its own complete invocation", () => {
+    const options = [
+      ["settings:accessibility:plain", "r4 console --plain"],
+      ["settings:accessibility:no-color", "NO_COLOR=1 r4 console --shell next"],
+      ["settings:accessibility:reduced-motion", "r4 console --shell next --reduced-motion"],
+      ["settings:accessibility:high-contrast", "/theme high-contrast"],
+    ] as const;
+    for (const [id, invocation] of options) expect(settingAction(id)).toEqual({ kind: "toast", text: invocation });
+    expect(settingAction("settings:accessibility")).toEqual({ kind: "toast", text: UNKNOWN_SETTING });
   });
 });
 

@@ -19,6 +19,22 @@
 
 set -euo pipefail
 
+# Informational timing only: Bash SECONDS, with no external dependency or
+# threshold. The EXIT trap also covers argument, umrs and no-change early exits.
+CI_START_SECONDS=$SECONDS
+CI_STAGE_START_SECONDS=$SECONDS
+ci_stage_elapsed() {
+    printf 'Stage %s: %ds\n' "$1" "$((SECONDS - CI_STAGE_START_SECONDS))"
+    CI_STAGE_START_SECONDS=$SECONDS
+}
+# shellcheck disable=SC2329 # invoked indirectly by the EXIT trap below
+ci_total_elapsed() {
+    local status=$?
+    printf 'Total: %ds\n' "$((SECONDS - CI_START_SECONDS))"
+    return "$status"
+}
+trap ci_total_elapsed EXIT
+
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -196,6 +212,7 @@ fi
 if [ $SECRETS_FOUND -eq 0 ]; then
     pass "secret scanning (no secrets in diff)"
 fi
+ci_stage_elapsed "0 Secret scanning"
 
 # Early exit only if nothing changed (secret scanning already ran)
 if [ "$TOTAL_CHANGED" -eq 0 ] && [ $FULL -eq 0 ] && [ ${#SPECIFIC_FILES[@]} -eq 0 ]; then
@@ -261,6 +278,7 @@ if [ ${#LINT_FILES[@]} -gt 0 ]; then
 else
     pass "lint (no changed files in r4/src, gateway/sidecar, or mcp-servers/src)"
 fi
+ci_stage_elapsed "1 Lint"
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # 2. COMPLEXITY GATE
@@ -350,6 +368,7 @@ if [ ${#CHANGED_SH[@]} -gt 0 ]; then
         warn "shellcheck not installed — ${#CHANGED_SH[@]} changed shell files NOT checked locally (CI WILL gate them; brew install shellcheck)"
     fi
 fi
+ci_stage_elapsed "2 Complexity Gate"
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # 3. BOUNDARY CHECK (mutation-safety validators, full-repo)
@@ -428,6 +447,7 @@ while IFS= read -r _doc_file; do
     DOC_SANITY_ARGS+=("$_doc_file")
 done < <(find docs/adr docs/development -type f -name "*.md" 2>/dev/null)
 run_validator "doc_sanity_gate"             tools/doc_sanity_gate.py ${DOC_SANITY_ARGS[@]+"${DOC_SANITY_ARGS[@]}"}
+ci_stage_elapsed "3 Boundary Check"
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # 4. TESTS (scoped to changed components)
@@ -569,6 +589,7 @@ if [ $SLASH_DRIFT -eq 1 ]; then
         fail "slash-fixture drift (repair: \"$PYTHON\" scripts/regen-slash-fixture.py --write)"
     fi
 fi
+ci_stage_elapsed "4 Tests"
 
 echo "============================================================"
 if [ $FAILED -eq 0 ]; then

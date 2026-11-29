@@ -6,9 +6,11 @@
 
 import { describe, expect, it } from "bun:test";
 import { renderText, rowText } from "../../../r4-console-core/src/render/index";
+import { attention, taskSections } from "../../../r4-console-core/src/tasks/index";
 import { initialNav, withToast } from "../../src/shell2/state/nav";
 import { SessionRuntime } from "../../src/shell2/state/runtime";
 import { type ScreenInput, composeScreen, maxScroll, screenRows, threadUi } from "../../src/shell2/state/screen";
+import { retainedAttention } from "../shell2-sessions/helpers";
 import { FakeBridge, T0, clock, initResult, playRecording, recording } from "./helpers";
 
 const NOW = T0 + 60_000;
@@ -30,7 +32,7 @@ async function idleRuntime(): Promise<SessionRuntime> {
   return runtime;
 }
 
-function input(runtime: SessionRuntime, over: Partial<ScreenInput> = {}): ScreenInput {
+function input(runtime: Pick<SessionRuntime, "view">, over: Partial<ScreenInput> = {}): ScreenInput {
   return {
     view: runtime.view(),
     width: 80,
@@ -67,6 +69,16 @@ describe("composeScreen", () => {
     expect(screen.thread).toHaveLength(21);
     expect(rowText(screen.header[0]!)).toMatch(/^ example · fixture session\s+idle$/);
     expect(rowText(screen.composer[0]!)).toBe(" › Message R4…");
+  });
+
+  it("uses the same root-aware attention as Tasks over both retained sessions", () => {
+    const { state, current } = retainedAttention();
+    const expected = attention(state);
+    const tasks = taskSections(state, { now: NOW, focusSid: current.session.id });
+    expect(expected).toEqual({ running: 1, needsYou: 1 });
+    expect(tasks.counts).toMatchObject({ running: expected.running, needs: expected.needsYou });
+    const screen = composeScreen(input({ view: () => current }, { state }));
+    expect(rowText(screen.header[0]!)).toMatch(/1 running · 1 needs you$/);
   });
 
   it("a toast replaces the left half of the footer until it is over", async () => {

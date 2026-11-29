@@ -1,0 +1,115 @@
+/* Model Services is self-contained so Auth/Shell can mount it without style edits. */
+.r4-model-services {
+  --ms-ink: #172033;
+  --ms-muted: #536078;
+  --ms-line: #d7deea;
+  --ms-panel: #ffffff;
+  --ms-soft: #f4f7fb;
+  --ms-focus: #075dba;
+  --ms-accent: #174ea6;
+  --ms-error: #9d1c24;
+  color: var(--ms-ink);
+  width: 100%;
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 24px;
+  box-sizing: border-box;
+  font-family: inherit;
+}
+
+.r4-model-services *, .r4-model-services *::before, .r4-model-services *::after { box-sizing: border-box; }
+.r4-model-services h1, .r4-model-services h2, .r4-model-services h3 { margin: 0 0 10px; line-height: 1.2; }
+.r4-model-services h1 { font-size: clamp(1.55rem, 3vw, 2.15rem); }
+.r4-model-services h2 { font-size: 1.1rem; }
+.r4-model-services h3 { font-size: 0.98rem; }
+.r4-model-services p { line-height: 1.55; }
+.r4-model-services code { font-size: 0.85em; overflow-wrap: anywhere; }
+.r4-model-services button, .r4-model-services textarea { font: inherit; }
+.r4-model-services button { cursor: pointer; }
+.r4-model-services button:disabled, .r4-model-services textarea:disabled { cursor: not-allowed; opacity: 0.66; }
+.r4-model-services button:focus-visible, .r4-model-services textarea:focus-visible, .r4-ms-table-scroll:focus-visible, .r4-ms-problems:focus-visible {
+  outline: 3px solid var(--ms-focus);
+  outline-offset: 3px;
+}
+
+.r4-ms-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
+.r4-ms-heading p { margin: 6px 0 0; max-width: 75ch; color: var(--ms-muted); }
+.r4-ms-eyebrow { color: var(--ms-accent) !important; font-size: 0.77rem; font-weight: 750; letter-spacing: 0.07em; text-transform: uppercase; }
+.r4-ms-refresh, .r4-ms-primary {
+  min-height: 42px;
+  border: 1px solid var(--ms-accent);
+  border-radius: 7px;
+  padding: 9px 14px;
+  background: var(--ms-accent);
+  color: #fff;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+.r4-ms-refresh { background: #fff; color: var(--ms-accent); }
+.r4-ms-loading { min-height: 24px; color: var(--ms-muted); }
+.r4-ms-panel { background: var(--ms-panel); border: 1px solid var(--ms-line); border-radius: 10px; padding: 18px; margin-top: 16px; }
+.r4-ms-panel > p { color: var(--ms-muted); }
+.r4-ms-workspace { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 0.8fr); gap: 16px; align-items: start; }
+
+.r4-ms-source-list { list-style: none; padding: 0; margin: 14px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.r4-ms-source { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--ms-line); border-radius: 7px; padding: 12px; background: var(--ms-soft); font-size: 0.86rem; }
+.r4-ms-source > div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.r4-ms-source-error, .r4-ms-error { color: var(--ms-error); }
+.r4-ms-source-ok { color: #175d38; }
+.r4-ms-problems { margin-top: 12px; border: 1px solid var(--ms-line); border-radius: 7px; padding: 12px; }
+.r4-ms-problems summary { cursor: pointer; font-weight: 700; }
+.r4-ms-problems li { margin-top: 6px; font-family: ui-monospace, monospace; font-size: 0.82rem; }
+
+.r4-ms-family-counts { list-style: none; margin: 12px 0 16px; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.r4-ms-family-counts li { min-width: 76px; padding: 8px 10px; border-radius: 7px; background: var(--ms-soft); text-align: center; }
+.r4-ms-family-counts strong, .r4-ms-family-counts span { display: block; }
+.r4-ms-family-counts strong { font-size: 1.2rem; }
+.r4-ms-family-counts span { color: var(--ms-muted); font-size: 0.75rem; }
+.r4-ms-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--ms-line); border-radius: 7px; }
+.r4-ms-table { border-collapse: collapse; width: 100%; min-width: 740px; font-size: 0.84rem; }
+.r4-ms-table caption { text-align: left; padding: 10px; color: var(--ms-muted); background: var(--ms-soft); }
+.r4-ms-table th, .r4-ms-table td { padding: 10px; border-top: 1px solid var(--ms-line); text-align: left; vertical-align: top; }
+.r4-ms-table thead th { border-top: 0; background: #edf2f8; }
+.r4-ms-table tr[data-selected="true"] { background: #edf5ff; }
+.r4-ms-row-select { display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 42px; border: 0; padding: 4px; background: transparent; color: var(--ms-accent); text-align: left; font-weight: 750; }
+.r4-ms-row-select small { color: var(--ms-muted); font-weight: 500; }
+.r4-ms-evidence { display: block; max-width: 28ch; overflow-wrap: anywhere; color: var(--ms-muted); }
+.r4-ms-operation { display: inline-block; border-radius: 999px; padding: 4px 8px; font-size: 0.71rem; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.r4-ms-operation-available { color: #0c5431; background: #dff4e8; }
+.r4-ms-operation-adapters_required { color: #694500; background: #fff0c7; }
+.r4-ms-operation-unsupported_in_browser { color: #4f376f; background: #eee5fa; }
+.r4-ms-operation-unavailable { color: #76232a; background: #fae4e6; }
+.r4-ms-empty { padding: 12px; background: var(--ms-soft); }
+
+.r4-ms-detail { position: sticky; top: 12px; }
+.r4-ms-facts { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.r4-ms-facts div, .r4-ms-operation-detail dl div { display: grid; grid-template-columns: minmax(110px, 0.7fr) minmax(0, 1.3fr); gap: 10px; }
+.r4-ms-facts dt, .r4-ms-operation-detail dt { color: var(--ms-muted); }
+.r4-ms-facts dd, .r4-ms-operation-detail dd { margin: 0; overflow-wrap: anywhere; }
+.r4-ms-muted { color: var(--ms-muted); font-size: 0.82rem; }
+.r4-ms-operation-detail { margin-top: 16px; border-top: 1px solid var(--ms-line); padding-top: 14px; }
+.r4-ms-operation-detail dl { font-size: 0.8rem; }
+.r4-ms-operation-detail p { margin-bottom: 0; color: var(--ms-muted); font-size: 0.84rem; }
+.r4-ms-diagnostic { border-top: 1px solid var(--ms-line); margin-top: 16px; padding-top: 16px; }
+.r4-ms-diagnostic label { display: block; margin: 12px 0 6px; font-weight: 700; }
+.r4-ms-diagnostic textarea { width: 100%; resize: vertical; border: 1px solid #8794a8; border-radius: 6px; padding: 10px; background: #fff; color: var(--ms-ink); }
+.r4-ms-diagnostic .r4-ms-primary { margin-top: 12px; }
+.r4-ms-diagnostic-result { margin-top: 10px; }
+.r4-ms-receipt { color: #145234; }
+.r4-ms-footer { margin-top: 18px; color: var(--ms-muted); font-size: 0.78rem; line-height: 1.5; }
+
+@media (max-width: 1050px) {
+  .r4-ms-workspace { grid-template-columns: 1fr; }
+  .r4-ms-detail { position: static; }
+}
+@media (max-width: 700px) {
+  .r4-model-services { padding: 16px 12px; }
+  .r4-ms-heading { flex-direction: column; }
+  .r4-ms-refresh, .r4-ms-primary { width: 100%; min-height: 46px; }
+  .r4-ms-source-list { grid-template-columns: 1fr; }
+  .r4-ms-panel { padding: 14px 12px; }
+  .r4-ms-family-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .r4-ms-family-counts li { min-width: 0; padding: 7px 4px; }
+  .r4-ms-row-select { min-height: 46px; }
+  .r4-ms-facts div, .r4-ms-operation-detail dl div { grid-template-columns: 1fr; gap: 2px; }
+}

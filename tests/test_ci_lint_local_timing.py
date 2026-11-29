@@ -1,0 +1,97 @@
+"""Hermetic timing-output tests for the local CI gate.
+
+The gate runs in a scratch repository with a scratch HOME and a fake PYTHON,
+so its validators never inspect the caller's checkout or installed packages.
+Only Bash's SECONDS clock is needed; these tests intentionally set no timing
+threshold.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+GATE = REPO / "scripts" / "ci-lint-local.sh"
+STAGES = (
+    "Stage 0 Secret scanning",
+    "Stage 1 Lint",
+    "Stage 2 Complexity Gate",
+    "Stage 3 Boundary Check",
+    "Stage 4 Tests",
+)
+
+
+@pytest.fixture
+def scratch(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    home = tmp_path / "home"
+    repo = tmp_path / "repo"
+    home.mkdir()
+    repo.mkdir()
+    fake_python = tmp_path / "fake-python"
+    fake_python.write_text(
+        '#!/bin/sh\nif [ "${CI_FAKE_PYTHON_FAIL:-0}" = 1 ]; then exit 23; fi\nexit 0\n'
+    )
+    fake_python.chmod(0o755)
+    (repo / "change.sh").write_text("#!/usr/bin/env bash\nprintf 'ok\\n'\n")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(
+        HOME=str(home),
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CONFIG_GLOBAL=os.devnull,
+        PYTHON=str(fake_python),
+    )
+    subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True, capture_output=True)
+    return repo, env
+
+
+def _run_gate(repo: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(GATE), *args],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+
+def _elapsed_lines(output: str, label: str) -> list[str]:
+    return re.findall(rf"^{re.escape(label)}: [0-9]+s$", output, flags=re.MULTILINE)
+
+
+def test_success_prints_each_stage_and_exactly_one_total(scratch) -> None:
+    repo, env = scratch
+
+    result = _run_gate(repo, env, "--files", "change.sh")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    for stage in STAGES:
+        assert len(_elapsed_lines(result.stdout, stage)) == 1, stage
+    assert len(_elapsed_lines(result.stdout, "Total")) == 1
+    assert "ALL CHECKS PASSED" in result.stdout
+
+
+def test_failure_prints_total_and_preserves_nonzero_status(scratch) -> None:
+    repo, env = scratch
+    env["CI_FAKE_PYTHON_FAIL"] = "1"
+
+    result = _run_gate(repo, env, "--files", "change.sh")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert len(_elapsed_lines(result.stdout, "Total")) == 1
+    assert "CHECKS FAILED" in result.stdout
+
+
+def test_early_exit_also_prints_total_and_preserves_status(scratch) -> None:
+    repo, env = scratch
+
+    result = _run_gate(repo, env, "--not-a-real-option")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert len(_elapsed_lines(result.stdout, "Total")) == 1

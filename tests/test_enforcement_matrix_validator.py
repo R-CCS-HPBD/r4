@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tools.enforcement_matrix_validator import (
     ALLOWED_AUTHZ,
     ENFORCEABLE_AUTHZ,
     Finding,
     _load_canary_ids,
+    _match_row,
     format_json,
     load_matrix,
     main,
@@ -125,6 +128,32 @@ class TestVerifiedByRule:
         assert rows["asset-index"]["verified_by"] == "asset-index-cross-scope"
         canary_ids = _load_canary_ids()
         assert {"companion-workers", "asset-index-cross-scope"} <= canary_ids
+
+
+@pytest.mark.parametrize("row_id", ["hpc-accounts", "scope-tokens", "infer-workstation-leases"])
+def test_issue826_and_827_rows_have_real_canary_bindings(row_id: str) -> None:
+    loaded = load_matrix(DEFAULT_MATRIX)
+    assert loaded.matrix is not None
+    row = next(row for row in loaded.matrix["rows"] if row["id"] == row_id)
+    assert row["verified_by"] == row_id
+    assert row_id in _load_canary_ids()
+
+
+def test_issue826_hpc_routes_match_their_family_not_the_catch_all() -> None:
+    loaded = load_matrix(DEFAULT_MATRIX)
+    assert loaded.matrix is not None
+    paths = [
+        "/umrs/sites/me/hpc",
+        "/umrs/sites/me/hpc/control",
+        "/umrs/sites/me/hpc/grant-proposal",
+        "/umrs/sites/me/hpc/grants",
+        "/umrs/sites/me/hpc/grants/{grant_id}/cancel",
+        "/umrs/sites/me/hpc/links",
+        "/umrs/sites/me/hpc/links/{project_id}",
+        "/umrs/sites/me/hpc/transport-key",
+        "/umrs/sites/me/hpc/verify",
+    ]
+    assert all(_match_row(path, loaded.matrix["rows"])[0]["id"] == "hpc-accounts" for path in paths)
 
 
 def test_every_mutating_route_authz_is_enforceable() -> None:

@@ -18,6 +18,7 @@ import {
   own,
   patchSession,
   rec,
+  syncRunState,
   text,
 } from "./state";
 import { addError, appendText, closeTurn, ensureTurn, openTurn, takeUser } from "./turn";
@@ -32,6 +33,120 @@ function modeOf(session: Rec): string {
 /** The session fields a state reply carries (`result.session`). */
 function sessionFields(session: Rec): Pick<SentSession, "title" | "model" | "mode"> {
   return { title: text(session.name), model: text(session.model), mode: modeOf(session) };
+}
+
+const PLAN_OPTIONS = [
+  { id: "execute_auto", label: "accept — switch to autopilot and run" },
+  { id: "execute_ask", label: "accept — switch to chat (manual approval) and run" },
+  { id: "keep_planning", label: "keep planning — revise with the next message" },
+];
+
+type PlanAction = "execute_auto" | "execute_ask" | "keep_planning";
+interface PlanMemory {
+  /** Last owner Ask, compared with fresh snapshots while its execution is out. */
+  ask: Rec | null;
+  /** Whether the canonical view currently offers that Ask for an answer. */
+  open: boolean;
+  /** The confirm_plan action whose reply is still out. */
+  action: PlanAction | null;
+  /** Failed execution is quarantined until a full fresh owner snapshot. */
+  executionFailed: boolean;
+}
+type PlanProjection = Projection & { planMemory?: PlanMemory };
+
+/** Plan lifecycle is session-owned, not an approval/question in `p.asks`.
+ * The optional field lives here so the generic Ask lifecycle stays unchanged. */
+function planMemory(p: Projection): PlanMemory {
+  const scoped = p as PlanProjection;
+  scoped.planMemory ??= { ask: null, open: false, action: null, executionFailed: false };
+  return scoped.planMemory;
+}
+
+/** Only the server's pending-plan facts: no reconstructed steps or diff. */
+function planAsk(state: Rec, sid: string): Rec | null {
+  if (state.plan_awaiting_confirmation !== true) return null;
+  const preview = text(state.plan_pending_request);
+  const ask: Rec = { id: `plan:${sid}`, kind: "plan", prompt: "Plan awaiting confirmation" };
+  if (preview) ask.preview = preview;
+  ask.options = PLAN_OPTIONS;
+  ask.allowNote = false;
+  return ask;
+}
+
+function planAsks(state: Rec, sid: string): Rec[] {
+  const ask = planAsk(state, sid);
+  return ask ? [ask] : [];
+}
+
+function planActionOf(params: Rec): PlanAction | null {
+  const action = text(params.action);
+  return action === "execute_auto" || action === "execute_ask" || action === "keep_planning" ? action : null;
+}
+
+function syncPlanState(p: Projection, at: number, decisionPending = false): void {
+  if (planMemory(p).open) {
+    patchSession(p, at, { state: "needs_you" });
+    return;
+  }
+  syncRunState(p, at);
+  if (decisionPending && Object.keys(p.asks).length === 0) patchSession(p, at, { state: "working" });
+}
+
+function samePlan(before: Rec | null, next: Rec): boolean {
+  return before !== null && text(before.preview) === text(next.preview);
+}
+
+/** An owner snapshot can replenish a resolved Ask with the same stable id. */
+function openPlan(p: Projection, at: number, ask: Rec): void {
+  const memory = planMemory(p);
+  const changed = !memory.open || !samePlan(memory.ask, ask);
+  memory.ask = ask;
+  memory.open = true;
+  if (changed) emit(p, at, "ask.open", { ask });
+}
+
+function closePlan(p: Projection, at: number): void {
+  const memory = planMemory(p);
+  if (!memory.open || p.sid === null) return;
+  const fields: Rec = { askId: `plan:${p.sid}` };
+  if (memory.action) fields.answer = memory.action;
+  else fields.state = "expired";
+  emit(p, at, "ask.resolve", fields);
+  memory.open = false;
+}
+
+function planSnapshot(p: Projection, result: Rec): Rec | null {
+  const state = isRecord(result.session) ? result.session : rec(rec(result.state).session);
+  if (state.id !== p.sid || !Object.hasOwn(state, "plan_awaiting_confirmation")) return null;
+  return state;
+}
+
+/** Reconcile only an explicit current plan fact. Older partial replies leave
+ * the current owner-backed card alone rather than inventing a close/open. */
+function reconcilePlan(p: Projection, at: number, result: Rec): boolean {
+  const state = planSnapshot(p, result);
+  if (!state || p.sid === null) return false;
+  const memory = planMemory(p);
+  const ask = planAsk(state, p.sid);
+  if (ask && !memory.executionFailed) openPlan(p, at, ask);
+  else {
+    closePlan(p, at);
+    if (!ask) memory.ask = null;
+  }
+  return true;
+}
+
+function isExecution(action: PlanAction | null): boolean {
+  return action === "execute_auto" || action === "execute_ask";
+}
+
+/** Finish the owner request using only an explicit current plan snapshot.
+ * A failed reply supplies no such evidence and never restores the old card. */
+function settlePlan(p: Projection, at: number, result: Rec): void {
+  const memory = planMemory(p);
+  reconcilePlan(p, at, result);
+  memory.action = null;
+  syncPlanState(p, at);
 }
 
 // ── Snapshot ────────────────────────────────────────────────────────────────
@@ -100,6 +215,11 @@ function resetFor(p: Projection, sid: string): void {
   p.pendingUser = null;
   p.stopped = false;
   p.failed = false;
+  const memory = planMemory(p);
+  memory.ask = null;
+  memory.open = false;
+  memory.action = null;
+  memory.executionFailed = false;
 }
 
 /** `initialize` and `load_session` answer the whole session state: one
@@ -111,7 +231,12 @@ export function sessionReply(p: Projection, at: number, result: Rec): void {
   resetFor(p, state.id);
   const venue = text(state.venue) || "local";
   const fields = sessionFields(state);
-  p.sent = { ...fields, ctxPct: 0, state: "idle" };
+  const asks = planAsks(state, state.id);
+  const memory = planMemory(p);
+  memory.ask = asks[0] ?? null;
+  memory.open = asks.length > 0;
+  memory.action = null;
+  p.sent = { ...fields, ctxPct: 0, state: memory.open ? "needs_you" : "idle" };
   p.usageBase = usageSummary(result);
   const session = {
     id: state.id,
@@ -120,15 +245,23 @@ export function sessionReply(p: Projection, at: number, result: Rec): void {
     ...p.sent,
     detail: venue === "local" ? "full" : "limited",
   };
-  emit(p, at, "session.snapshot", { session, turns: historyTurns(result.messages, at), tasks: [], asks: [], artifacts: [] });
+  emit(p, at, "session.snapshot", {
+    session,
+    turns: historyTurns(result.messages, at),
+    tasks: [],
+    asks,
+    artifacts: [],
+  });
 }
 
 /** Any other reply that carries this session's read-model keeps title,
- * model and mode current (`session.rename`, `set_model`, …). */
+ * model and mode current (`session.rename`, `set_model`, …). Explicit
+ * pending-plan facts reconcile too; partial replies leave the card alone. */
 export function patchFromReply(p: Projection, at: number, result: Rec): void {
   const state = isRecord(result.session) ? result.session : rec(rec(result.state).session);
   if (state.id !== p.sid) return;
   patchSession(p, at, sessionFields(state));
+  if (reconcilePlan(p, at, result)) syncPlanState(p, at);
 }
 
 // ── Turn start and end ──────────────────────────────────────────────────────
@@ -137,6 +270,18 @@ export function patchFromReply(p: Projection, at: number, result: Rec): void {
 export function turnRequest(p: Projection, params: Rec): void {
   p.pendingUser = text(params.text) || text(params.command);
   p.stopped = false;
+  planMemory(p).action = planActionOf(params);
+}
+
+/** An accepted plan immediately stops being answerable. Only a later
+ * explicit owner snapshot can offer a pending plan again. */
+export function confirmPlanRequest(p: Projection, at: number, params: Rec): void {
+  turnRequest(p, params);
+  const memory = planMemory(p);
+  if (!isExecution(memory.action) || !memory.open || p.sid === null) return;
+  emit(p, at, "ask.resolve", { askId: `plan:${p.sid}`, answer: memory.action });
+  memory.open = false;
+  syncPlanState(p, at, true);
 }
 
 /** Legacy `turn_opened`: the turn's id. */
@@ -224,6 +369,7 @@ function stopConfirmed(p: Projection, at: number, result: Rec): void {
   p.pendingUser = null;
   closeTurn(p, p.main, at, "stopped");
   patchFromReply(p, at, result);
+  settlePlan(p, at, result);
 }
 
 /** A turn method answered `ok: true`. A reply to a turn that streamed
@@ -237,6 +383,7 @@ export function turnDone(p: Projection, at: number, result: Rec): void {
   if (p.main.turnId === null && response === "") {
     p.pendingUser = null;
     patchFromReply(p, at, result);
+    settlePlan(p, at, result);
     return;
   }
   const turnId = mainTurn(p, at);
@@ -245,17 +392,32 @@ export function turnDone(p: Projection, at: number, result: Rec): void {
   addCitations(p, at, turnId, citations);
   closeTurn(p, p.main, at, "done", usageOfTurn(p, result, citations.length));
   patchFromReply(p, at, result);
+  settlePlan(p, at, result);
+}
+
+function planFailureHint(error: Rec): string {
+  const data = rec(error.data);
+  const detail = [text(data.code), text(data.stage)].filter(Boolean).join(" / ");
+  const uncertain = "Plan state is uncertain after this failure. Reload the session before another plan decision; do not retry from the old plan card.";
+  const recovery = detail ? `Server detail: ${detail}. ${uncertain}` : uncertain;
+  return [text(error.hint), recovery].filter(Boolean).join("\n");
 }
 
 /** A turn method answered `ok: false`: the model call, the quota or the
  * session store refused. The bridge is alive, so this is never `bridge_exit`. */
 export function turnFailed(p: Projection, at: number, error: Rec): void {
+  const memory = planMemory(p);
+  const planFailed = isExecution(memory.action);
+  if (planFailed) memory.executionFailed = true;
   if (p.stopped) {
     p.stopped = false;
+    settlePlan(p, at, {});
     return;
   }
   mainTurn(p, at);
   const message = text(error.message) || "the request failed";
-  addError(p, p.main, at, classifyError(error), firstLine(message), text(error.hint));
+  const hint = planFailed ? planFailureHint(error) : text(error.hint);
+  addError(p, p.main, at, classifyError(error), firstLine(message), hint);
   closeTurn(p, p.main, at, "failed", usageOfTurn(p, {}, 0));
+  settlePlan(p, at, {});
 }

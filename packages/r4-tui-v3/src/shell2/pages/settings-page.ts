@@ -27,8 +27,9 @@
  *
  * ## `settingsItems(snap)`
  *
- * Six rows, `group` "session", no `state`, in this order (`detail` is the
- * value, `right` the hint):
+ * Ten rows: six with `group` "session", then four read-only options with
+ * `group` "accessibility" from `ACCESSIBILITY_OPTIONS`; no `state`. `detail`
+ * is the value or complete invocation, `right` the hint:
  *
  * | id | title | detail | right |
  * |---|---|---|---|
@@ -38,6 +39,10 @@
  * | `settings:sandbox` | `Local sandbox` | `snap.sandbox`, or `unknown` | `/sandbox changes` |
  * | `settings:venue` | `Venue` | `snap.venue`, or `unknown` | "" |
  * | `settings:project` | `Project` | `snap.project`, or `none` | `enter picks` |
+ * | `settings:accessibility:plain` | `Plain` | `r4 console --plain` | `enter shows` |
+ * | `settings:accessibility:no-color` | `No colour` | `NO_COLOR=1 r4 console --shell next` | `enter shows` |
+ * | `settings:accessibility:reduced-motion` | `Reduced motion` | `r4 console --shell next --reduced-motion` | `enter shows` |
+ * | `settings:accessibility:high-contrast` | `High contrast` | `/theme high-contrast` | `enter shows` |
  *
  * ## `settingAction(id)`
  *
@@ -45,7 +50,8 @@
  * `settings:project` → `{ kind: "page", page: "projects" }`;
  * `settings:mode` → toast `MODE_HINT`; `settings:web` → toast `WEB_HINT`;
  * `settings:sandbox` → toast `SANDBOX_HINT`; `settings:venue` → toast
- * `VENUE_HINT`; any other id → toast `UNKNOWN_SETTING`.
+ * `VENUE_HINT`; each `settings:accessibility:<id>` → toast of only that
+ * option's complete invocation; any other id → toast `UNKNOWN_SETTING`.
  *
  * ## `projectItems(reply)`: `project_list` → `{ projects: [...], current }`
  *
@@ -66,6 +72,7 @@
 
 import type { PickerGroup, PickerItem, SettingAction, SettingsSnapshot } from "./types";
 import { oneLine } from "../sessions/entry";
+import { ACCESSIBILITY_OPTIONS } from "../settings/discovery";
 import { SEP } from "../../../../r4-console-core/src/render/index";
 
 type Obj = Record<string, unknown>;
@@ -100,8 +107,8 @@ function sandboxOf(session: Obj): string {
 }
 
 /** One Settings row: the value as detail, the hint on the right. */
-function settingRow(id: string, title: string, detail: string, right: string): PickerItem {
-  return { id: `settings:${id}`, group: "session", title, detail, right };
+function settingRow(id: string, title: string, detail: string, right: string, group = "session"): PickerItem {
+  return { id: `settings:${id}`, group, title, detail, right };
 }
 
 /** The model row's detail: the model, or `auto` with the profile default. */
@@ -129,7 +136,10 @@ function projectItem(entry: Obj, id: string, current: string): PickerItem {
   };
 }
 
-export const SETTINGS_GROUPS: readonly PickerGroup[] = [{ key: "session", title: "This session" }];
+export const SETTINGS_GROUPS: readonly PickerGroup[] = [
+  { key: "session", title: "This session" },
+  { key: "accessibility", title: "Accessibility" },
+];
 export const PROJECT_GROUPS: readonly PickerGroup[] = [{ key: "projects", title: "Projects" }];
 export const PROJECTS_EMPTY = "no projects yet (r4 project create)";
 
@@ -144,6 +154,7 @@ const SETTING_TOASTS: Readonly<Record<string, string>> = {
   "settings:web": WEB_HINT,
   "settings:sandbox": SANDBOX_HINT,
   "settings:venue": VENUE_HINT,
+  ...Object.fromEntries(ACCESSIBILITY_OPTIONS.map((option) => [`settings:accessibility:${option.id}`, option.invocation])),
 };
 
 export function parseSettings(reply: unknown): SettingsSnapshot {
@@ -168,6 +179,9 @@ export function settingsItems(snap: SettingsSnapshot): PickerItem[] {
     settingRow("sandbox", "Local sandbox", orWord(snap.sandbox, "unknown"), "/sandbox changes"),
     settingRow("venue", "Venue", orWord(snap.venue, "unknown"), ""),
     settingRow("project", "Project", orWord(snap.project, "none"), "enter picks"),
+    ...ACCESSIBILITY_OPTIONS.map((option) =>
+      settingRow(`accessibility:${option.id}`, option.title, option.invocation, "enter shows", "accessibility"),
+    ),
   ];
 }
 

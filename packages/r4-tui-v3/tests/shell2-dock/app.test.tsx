@@ -21,12 +21,12 @@ interface Mounted {
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function mount(): Promise<Mounted> {
+async function mount(width = 80, height = 24, tasksSetting: "auto" | "docked" | "off" = "auto"): Promise<Mounted> {
   const bridge = new FakeBridge();
   bridge.initResult = initResult();
-  const setup = await testRender(() => <Shell2App bridge={bridge} onQuit={() => undefined} />, {
-    width: 80,
-    height: 24,
+  const setup = await testRender(() => <Shell2App bridge={bridge} onQuit={() => undefined} tasksSetting={tasksSetting} />, {
+    width,
+    height,
     exitOnCtrlC: false,
   });
   const frame = async (): Promise<string[]> => {
@@ -40,12 +40,17 @@ async function mount(): Promise<Mounted> {
 }
 
 /** A turn that runs, then a shell command that asks first. */
-async function askApproval(app: Mounted): Promise<string[]> {
+async function askApproval(app: Mounted, preview?: string, queued: readonly string[] = []): Promise<string[]> {
   await app.setup.mockInput.typeText("fit the residuals");
   app.setup.mockInput.pressEnter();
   await app.frame();
   app.bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: "t1" } } });
-  app.bridge.deliver({ approval_request: { id: 7, tool: "shell_exec", description: "Run this command?", options: ["once", "always", "reject"] } });
+  for (const text of queued) {
+    await app.setup.mockInput.typeText(text);
+    app.setup.mockInput.pressEnter();
+    await app.frame();
+  }
+  app.bridge.deliver({ approval_request: { id: 7, tool: "shell_exec", description: "Run this command?", options: ["once", "always", "reject"], ...(preview === undefined ? {} : { diff: preview }) } });
   await settle();
   return app.frame();
 }
@@ -123,6 +128,67 @@ describe("the dock in Shell2App", () => {
 
     app.setup.mockInput.pressKey("g", { ctrl: true });
     expect((await app.frame())[23]).toContain("1-3 or ↑↓ enter");
+    app.done();
+  });
+
+  it("PgUp/PgDn page only the card evidence, never answer, and preserve the selection", async () => {
+    const app = await mount();
+    const preview = Array.from({ length: 6 }, (_unused, index) => `evidence ${index + 1}`).join("\n");
+    await askApproval(app, preview);
+    for (let step = 0; step < 3; step += 1) {
+      app.setup.mockInput.pressKey("\x1b[6~");
+      await app.frame();
+    }
+    const bottom = await app.frame();
+    expect(bottom.join("\n")).toContain("evidence 6");
+    expect(bottom.join("\n")).toContain("4 lines above ↑");
+    expect(bottom.join("\n")).toContain("▸ 1 Yes, once");
+    expect(bottom[23]).toContain("Pg↑↓ card");
+    expect(answers(app.bridge)).toEqual([]);
+    app.setup.mockInput.pressArrow("down");
+    for (let step = 0; step < 3; step += 1) {
+      app.setup.mockInput.pressKey("\x1b[5~");
+      await app.frame();
+    }
+    const top = await app.frame();
+    expect(top.join("\n")).toContain("evidence 1");
+    expect(top.join("\n")).toContain("▸ 2 Yes, always");
+    expect(answers(app.bridge)).toEqual([]);
+    await app.setup.mockInput.typeText("1");
+    await app.frame();
+    expect(answers(app.bridge)).toEqual([{ approval_response: { id: "7", decision: "once" } }]);
+    app.done();
+  });
+
+  it("uses the narrowed Tasks card width after resize, with queued rows and the selection intact", async () => {
+    const app = await mount(160, 32, "docked");
+    const columns = Array.from({ length: 96 }, (_unused, index) => `--column-${index}`).join(" ");
+    const preview = `python fit.py ${columns}\nchmod 600 /protected/fit.csv && echo NARROW-TAIL-52d8`;
+    await askApproval(app, preview, ["queued one", "queued two"]);
+    app.setup.resize(120, 32);
+    const narrowed = await app.frame();
+    expect(narrowed.join("\n")).toContain("queued two");
+    app.setup.mockInput.pressArrow("down");
+    let bottom: string[] = [];
+    for (let step = 0; step < 30 && !bottom.join("\n").includes("NARROW-TAIL-52d8"); step += 1) {
+      app.setup.mockInput.pressKey("\x1b[6~");
+      bottom = await app.frame();
+    }
+    expect(bottom.join("\n")).toContain("NARROW-TAIL-52d8");
+    expect(bottom.join("\n")).toContain("lines above ↑");
+    expect(bottom.join("\n")).not.toContain("more lines ↓");
+    expect(bottom.join("\n")).toContain("▸ 2 Yes, always");
+    expect(answers(app.bridge)).toEqual([]);
+    app.setup.resize(160, 32);
+    let top: string[] = [];
+    for (let step = 0; step < 30 && !top.join("\n").includes("python fit.py --column-0"); step += 1) {
+      app.setup.mockInput.pressKey("\x1b[5~");
+      top = await app.frame();
+    }
+    expect(top.join("\n")).toContain("python fit.py --column-0");
+    expect(top.join("\n")).toContain("▸ 2 Yes, always");
+    expect(top.join("\n")).toContain("queued two");
+    expect(answers(app.bridge)).toEqual([]);
     app.done();
   });
 

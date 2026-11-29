@@ -1,47 +1,123 @@
 {
   "schemaVersion": "1.0",
   "generatedBy": "website/build_manual.py",
+  "translationPolicy": "English sources are canonical. Japanese translations are build-gated for completeness, source freshness and structure; they are not independently human-reviewed.",
   "pages": [
     {
       "title": "Architecture & contributors",
       "section": "Architecture & contributors",
       "url": "developers/index.html",
-      "description": "Code-map orientation, documentation governance, developer onboarding and architecture decisions."
+      "description": "Code-map orientation, documentation governance, developer onboarding and architecture decisions.",
+      "titleJa": "アーキテクチャ・開発者",
+      "sectionJa": "アーキテクチャ・開発者",
+      "descriptionJa": "コードマップ、ドキュメント規約、開発者向けオンボーディング、Architecture Decision Records を案内します。"
     },
     {
       "title": "Architecture Decision Records",
       "section": "Architecture & contributors",
       "url": "developers/adrs.html",
       "source": "docs/adr/README.md",
-      "description": "Architecture Decision Records, their current status and dated rollout evidence."
+      "description": "Architecture Decision Records, their current status and dated rollout evidence.",
+      "titleJa": "アーキテクチャ決定記録",
+      "sectionJa": "アーキテクチャ・開発者",
+      "descriptionJa": "この索引は 2026-10-11 に ADR ファイル（ステータス行と日付付きロールアウトブロック）に照らして検証され、ADR の外部により新しい記録が存在する場合には、各行が明示するその記録にも照らして検証されています。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/developers/adrs/001.md",
+            "website/locales/ja/chapters/developers/adrs/002.md",
+            "website/locales/ja/chapters/developers/adrs/003.md",
+            "website/locales/ja/chapters/developers/adrs/004.md",
+            "website/locales/ja/chapters/developers/adrs/005.md",
+            "website/locales/ja/chapters/developers/adrs/006.md",
+            "website/locales/ja/chapters/developers/adrs/007.md"
+          ],
+          "englishSourceSha256": "94d08b1e27121fe09e8c8e59b3b68ca7d22e0ddccd520d12686cd1e0f717429a",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Developer onboarding — day 1 to first PR",
       "section": "Architecture & contributors",
       "url": "developers/onboarding.html",
       "source": "docs/onboarding/developer.md",
-      "description": "Developer setup, first green gate, test workflow and contribution conventions."
+      "description": "Developer setup, first green gate, test workflow and contribution conventions.",
+      "titleJa": "開発者オンボーディング — 1日目から最初の PR まで",
+      "sectionJa": "アーキテクチャ・開発者",
+      "descriptionJa": "ステータス: LIVE — 2026-10-18 に記述（計画 H-11.5）、同日時点のツリーと照合して検証済み。 読書順序と各種の正準情報の所在: docs/README.md 。 規則: AGENTS.md （短縮版）および CONSTITUTION.md （拘束力あり）。 人間のワークフロー: CONTRIBUTING.md 。このファイルが、セットアップ、 ゲート、スイートのコマンドを保持する唯一の場所です。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/developers/onboarding.md"
+          ],
+          "englishSourceSha256": "f29f9acbc766a1fff94338ff2937541825dcdfee43e5172186dea70ac04ee409",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Documentation map — R4 + UMRS",
       "section": "Architecture & contributors",
       "url": "developers/documentation-map.html",
       "source": "docs/README.md",
-      "description": "Canonical documentation reading order, source precedence and status vocabulary."
+      "description": "Canonical documentation reading order, source precedence and status vocabulary.",
+      "titleJa": "ドキュメントマップ — R4 + UMRS",
+      "sectionJa": "アーキテクチャ・開発者",
+      "descriptionJa": "ステータス: LIVE — 2026-10-18 作成（プラットフォーム強化計画 H-11.2）。 このファイルは、リポジトリの 唯一の読書順序 を保持します。エントリーファイル （ AGENTS.md 、 CLAUDE.md 、 GEMINI.md 、 .github/copilot-instructions.md 、 README.md 、 CONTRIBUTING.md 、 docs/index.md 、 CANONICAL…",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/developers/documentation-map.md"
+          ],
+          "englishSourceSha256": "6052725845b333a69db549cc02ac40c9c603a681ff98dd0322def135e2f7d22b",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "13. CLI Reference",
       "section": "CLI, SDK & API reference",
       "url": "reference/cli.html",
       "source": "docs/user-manual/13-cli-reference.md",
-      "description": "Complete R4 command tree, ownership boundaries, flags and task-oriented examples."
+      "description": "Complete R4 command tree, ownership boundaries, flags and task-oriented examples.",
+      "titleJa": "13. CLI リファレンス",
+      "sectionJa": "CLI・SDK・API リファレンス",
+      "descriptionJa": "r4 CLI の完全なコマンドツリー。各コマンドの正確なフラグについては、 r4 <command> --help を使用すること。（プロジェクトループ、ナレッジ転送、スキルレビューの項目は 2026-09-24 更新。 r4 project storage は 2026-10-01 追加。 r4 bucket 、 r4 files list/--bucket/--recursive 、 r4 workflow results は…",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/reference/cli/01.md",
+            "website/locales/ja/chapters/reference/cli/02.md",
+            "website/locales/ja/chapters/reference/cli/03.md",
+            "website/locales/ja/chapters/reference/cli/04.md",
+            "website/locales/ja/chapters/reference/cli/05.md",
+            "website/locales/ja/chapters/reference/cli/06.md",
+            "website/locales/ja/chapters/reference/cli/07.md"
+          ],
+          "englishSourceSha256": "6478a0c6d273f53f869df0809ce7204606826f786e10f18ffccbe72fe365b851",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "14. SDK Reference",
       "section": "CLI, SDK & API reference",
       "url": "reference/sdk.html",
       "source": "docs/user-manual/14-sdk-reference.md",
-      "description": "Python SDK installation, client methods, sub-clients and integration examples."
+      "description": "Python SDK installation, client methods, sub-clients and integration examples.",
+      "titleJa": "14. SDK リファレンス",
+      "sectionJa": "CLI・SDK・API リファレンス",
+      "descriptionJa": "これは r4 SDK の完全な Python API リファレンスである。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/reference/sdk.md"
+          ],
+          "englishSourceSha256": "8281f639d7f01236979f1f6cb6242d944b7e5167ac99bf927aaf9c0696dfd549",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Appendix B — Environment Variables",
@@ -49,33 +125,75 @@
       "url": "reference/environment.html",
       "source": "docs/user-manual/appendix-b-env-vars.md",
       "description": "Environment variables grouped by client, server, deployment and runtime component.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "付録 B — 環境変数",
+      "sectionJa": "CLI・SDK・API リファレンス",
+      "descriptionJa": "コンポーネント別環境変数の完全なリファレンス。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/reference/environment.md"
+          ],
+          "englishSourceSha256": "12b708166dd5211295e43f3ab7db7260cded9b06b077092a636dbe8fb968bd65",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "CLI, SDK & API reference",
       "section": "CLI, SDK & API reference",
       "url": "reference/index.html",
-      "description": "Exact client commands, Python interfaces, HTTP lanes, protocol, environment variables and function status."
+      "description": "Exact client commands, Python interfaces, HTTP lanes, protocol, environment variables and function status.",
+      "titleJa": "CLI・SDK・API リファレンス",
+      "sectionJa": "CLI・SDK・API リファレンス",
+      "descriptionJa": "正確なクライアントコマンド、Python インターフェース、HTTP レーン、プロトコル、環境変数、機能の状態を示します。"
     },
     {
       "title": "Design: APIs",
       "section": "CLI, SDK & API reference",
       "url": "reference/api.html",
       "source": "docs/architecture/design/apis.md",
-      "description": "Edge routes, UMRS families and v1-stable, v1beta and internal lanes."
+      "description": "Edge routes, UMRS families and v1-stable, v1beta and internal lanes.",
+      "titleJa": "設計：API",
+      "sectionJa": "CLI・SDK・API リファレンス",
+      "descriptionJa": "2026-09-22 更新（設計リセット） 。§2–§3 は 2026-10-18 に修正 （ハードニング H-10.1 のフォローアップ： pipelines と verification のファミリー、 ならびに /gw/pipelines ロケーションは削除され、 buckets と scientific-catalogs が v1beta の行から抜けていた） 対象読者： 開発者、アーキテクト、コントリビューター ステータ…",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/reference/api.md"
+          ],
+          "englishSourceSha256": "aec3bfdd1da5d4e4608425c433554d621802b5fe5424cf980db3f9dc21051b79",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "R4 ↔ UMRS Wire Protocol — v1.0",
       "section": "CLI, SDK & API reference",
       "url": "reference/protocol.html",
       "source": "docs/R4-UMRS-PROTOCOL.md",
-      "description": "Versioned R4–UMRS protocol, ZeroMQ handshake, HTTP lanes and bridge contracts."
+      "description": "Versioned R4–UMRS protocol, ZeroMQ handshake, HTTP lanes and bridge contracts.",
+      "titleJa": "R4 ↔ UMRS 通信プロトコル — v1.0",
+      "sectionJa": "CLI・SDK・API リファレンス",
+      "descriptionJa": "ステータス： 正式プロトコル（2026-09-22、ギャップ行 D-04）。本書は、 公開されバージョン管理された R4–UMRS プロトコルである。バージョン定数： r4_contracts.protocol.PROTOCOL_VERSION （\"1.0\"）。変更規則：コマンドまたは フレーミングの変更では MAJOR を上げる（双方が合意するか、拒否しなければならない）。 コマンドの追加では MINOR を上げる（古いピアは新…",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/reference/protocol.md"
+          ],
+          "englishSourceSha256": "94923943f74bae885ef2de5eb01821cca002c5fc91660e93b4997875bfe07b9e",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Concepts & architecture",
       "section": "Concepts & architecture",
       "url": "concepts/index.html",
-      "description": "The R4/UMRS ownership model, target design, protocol, security boundaries and shared vocabulary."
+      "description": "The R4/UMRS ownership model, target design, protocol, security boundaries and shared vocabulary.",
+      "titleJa": "概念・アーキテクチャ",
+      "sectionJa": "概念・アーキテクチャ",
+      "descriptionJa": "R4 と UMRS の責任分界、目標設計、プロトコル、セキュリティ境界、共通語彙を説明します。"
     },
     {
       "title": "Design: Security",
@@ -83,21 +201,57 @@
       "url": "concepts/security.html",
       "source": "docs/architecture/design/security.md",
       "description": "Security architecture, trust boundaries, transport, isolation, storage and tool access.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "設計：セキュリティ",
+      "sectionJa": "概念・アーキテクチャ",
+      "descriptionJa": "2026-09-22 更新（設計リセット） 対象読者: 開発者、アーキテクト、セキュリティレビュアー ステータス: 正規セキュリティモデル — §1 が設計上のモデルです （ R4-UMRS-DESIGN.md の「データフローとセキュリティモデル」）。§3 では、レイヤーごとに、現在それを何が強制しているか（ファイルパスは上記の日付に検証済み）、およびどのギャップ行で設計に及んでいないかを述べます （ R4-UMRS-GAP-A…",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/concepts/security.md"
+          ],
+          "englishSourceSha256": "b13910afc086579dd14d59a0d9fd50f90d2f0543dff70102ff61cf1ec59a446a",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Glossary — Canonical Terminology",
       "section": "Concepts & architecture",
       "url": "concepts/glossary.html",
       "source": "docs/architecture/design/glossary.md",
-      "description": "Canonical platform terms and the relationship between design and implementation vocabulary."
+      "description": "Canonical platform terms and the relationship between design and implementation vocabulary.",
+      "titleJa": "用語集 — 正規用語",
+      "sectionJa": "概念・アーキテクチャ",
+      "descriptionJa": "目的: すべてのドキュメントで、1 つの用語に 1 つの意味を対応付けます。 最終更新: 2026-09-22（ 設計 に基づいて書き直し。コードで今も使用されている実装側の用語は維持しています）。 依然として決定待ちの命名事項（R4 と UMRS の展開形）は、ギャップ行 D-53 です。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/concepts/glossary.md"
+          ],
+          "englishSourceSha256": "b9b4d87fbe203368d4f6c0df5fae59fb11cf4faf1b5342714345a6b0dd81920f",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "R4 + UMRS — Architecture",
       "section": "Concepts & architecture",
       "url": "concepts/architecture.html",
       "source": "ARCHITECTURE.md",
-      "description": "Target architecture and the repository locations that implement each platform pillar."
+      "description": "Target architecture and the repository locations that implement each platform pillar.",
+      "titleJa": "R4 + UMRS — アーキテクチャ",
+      "sectionJa": "概念・アーキテクチャ",
+      "descriptionJa": "2026-09-22 時点のステータス。 このファイルには、意図的に区別した 2 つのレイヤーがあります。 目標アーキテクチャ （ docs/R4-UMRS-DESIGN.md より）と、現在ツリーが行うことの 実装マップ です。両者が 異なる場合、その差は docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md の番号付き行に記載されています （ D-nn と表記）。決定は docs/adr/ に記録され…",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/concepts/architecture.md"
+          ],
+          "englishSourceSha256": "bf4633253691f7a41083178c9bc23ba32d06c1b7cc421f1809c61b000cbd9e7e",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "R4 + UMRS — Project Design Overview",
@@ -105,13 +259,28 @@
       "url": "concepts/platform.html",
       "source": "docs/R4-UMRS-DESIGN.md",
       "description": "Canonical target design: R4, UMRS, Scientific Catalog, research loop, MCP and deployment topology.",
-      "notice": "This is the canonical target adopted 2026-09-22, not an implementation-status claim. Use the gap analysis and newest ADR rollouts for current behavior."
+      "notice": "This is the canonical target adopted 2026-09-22, not an implementation-status claim. Use the gap analysis and newest ADR rollouts for current behavior.",
+      "titleJa": "R4 + UMRS — プロジェクト設計概要",
+      "sectionJa": "概念・アーキテクチャ",
+      "descriptionJa": "R4 + UMRS は、現場で研究に取り組む科学者のための AI プラットフォームおよび基盤です。研究グループ自身の知識、ツール、コンピュート資源を AI エージェントから直接利用できるようにし、日常の研究活動の効率、正確さ、速度を AI によって高めます。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/concepts/platform.md"
+          ],
+          "englishSourceSha256": "20a7c4287525c5801dd064a4cbf9a899de42d0f55b503ba9eb4db9bb8247772a",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Current state & design gaps",
       "section": "Current state & design gaps",
       "url": "status/index.html",
-      "description": "Current platform evidence, the canonical D-row gap analysis and the distinction between code and rollout."
+      "description": "Current platform evidence, the canonical D-row gap analysis and the distinction between code and rollout.",
+      "titleJa": "現状と設計ギャップ",
+      "sectionJa": "現状と設計ギャップ",
+      "descriptionJa": "現在のプラットフォーム根拠、正準の D 行ギャップ分析、コードとロールアウトの違いを確認できます。"
     },
     {
       "title": "R4 + UMRS Platform — What Runs Today",
@@ -119,7 +288,19 @@
       "url": "status/current-state.html",
       "source": "docs/R4-UMRS-PLATFORM-OVERVIEW.md",
       "description": "Implementation snapshot verified 2026-09-22, where code lives and the durable planes, with later dated notes.",
-      "notice": "This is a named implementation snapshot with a 2026-09-22 basis, not a live-status audit. Use the current gap rows and newest ADR rollout evidence for newer behavior."
+      "notice": "This is a named implementation snapshot with a 2026-09-22 basis, not a live-status audit. Use the current gap rows and newest ADR rollout evidence for newer behavior.",
+      "titleJa": "R4 + UMRS プラットフォーム — 現在稼働しているもの",
+      "sectionJa": "現状と設計ギャップ",
+      "descriptionJa": "2026-09-22 時点のステータス （親 91996611 / umrs 0aa92cde 、リリース系 0.2.0rc1 と照合して事実確認済み） · 対象範囲: 実装 — 何が稼働し、コードがどこにあり、どのようにデプロイ・テストされ、現在のキューがどうなっているか。 目標 は R4-UMRS-DESIGN.md 、両者の距離は R4-UMRS-GAP-ANALYSIS-2026-09-22.md （ D-nn として引用…",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/status/current-state.md"
+          ],
+          "englishSourceSha256": "286a189028ee08077fd1bc3b87c8d8732e21ed69c73a40aaa271812690d82f39",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "R4 + UMRS — Design-to-Implementation Gap Analysis",
@@ -127,41 +308,105 @@
       "url": "status/gap-analysis.html",
       "source": "docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md",
       "description": "Canonical D-row comparison between target design and current source-tree evidence.",
-      "notice": "Use row-level statuses and the function catalogue's aggregates. Top-level summary counts can lag later D-row additions and reopenings."
+      "notice": "Use row-level statuses and the function catalogue's aggregates. Top-level summary counts can lag later D-row additions and reopenings.",
+      "titleJa": "R4 + UMRS — 設計から実装へのギャップ分析",
+      "sectionJa": "現状と設計ギャップ",
+      "descriptionJa": "日付: 2026-09-22 · 根拠: R4-UMRS-DESIGN.md （目標設計）を、親 91996611 / umrs 0aa92cde （ v0.2.0-rc1 系）のリポジトリと照合。· ステータス: LIVE — ステータスを変更するのと同じ wave で行を更新し、新しい設計決定には行を追加する。 第2パス（2026-09-22、同日の後半）: 引用されたすべてのパスを開く独立した精読により、D-25…D-46 …",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/status/gap-analysis/01.md",
+            "website/locales/ja/chapters/status/gap-analysis/02.md"
+          ],
+          "englishSourceSha256": "a571cbcb6aad310ba391f1457fb064093e77ecf5e50f04381bbae13a0ac56201",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "0. Account Creation & Onboarding",
       "section": "Get started",
       "url": "start/onboarding.html",
       "source": "docs/user-manual/00-onboarding.md",
-      "description": "Administrator account creation followed by the researcher's first login."
+      "description": "Administrator account creation followed by the researcher's first login.",
+      "titleJa": "0. アカウント作成とオンボーディング",
+      "sectionJa": "はじめに",
+      "descriptionJa": "このガイドでは、管理者と新規ユーザーそれぞれの視点から、ユーザーアカウントの作成と 初回ログインの完了までを説明します。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/start/onboarding.md"
+          ],
+          "englishSourceSha256": "a43c4cb2729786efed61d8a67b4933a08cf064b2237b7434a2de440e5ad0abb4",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "2. Quick Start",
       "section": "Get started",
       "url": "start/quickstart.html",
       "source": "docs/user-manual/02-quickstart.md",
-      "description": "Install the client, authenticate and reach a working model in minutes."
+      "description": "Install the client, authenticate and reach a working model in minutes.",
+      "titleJa": "2. クイックスタート",
+      "sectionJa": "はじめに",
+      "descriptionJa": "このガイドでは、5 分以内にモデルとチャットできる状態になるまでの手順を説明します。管理者が Gateway、UMRS、およびその基盤となるインフラストラクチャーをすでにデプロイしていることを前提とします。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/start/quickstart.md"
+          ],
+          "englishSourceSha256": "6b11ca77324c3c41f811f7eee242f42c31c3b6c83b21f29ff0f319c2ed599b34",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "3. Authentication",
       "section": "Get started",
       "url": "start/authentication.html",
       "source": "docs/user-manual/03-authentication.md",
-      "description": "API-key, OIDC and connection-profile authentication."
+      "description": "API-key, OIDC and connection-profile authentication.",
+      "titleJa": "3. 認証",
+      "sectionJa": "はじめに",
+      "descriptionJa": "R4 は、デプロイメントに応じて複数の認証モードをサポートしています。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/start/authentication.md"
+          ],
+          "englishSourceSha256": "0d01338cee5103d6325f0c1500c92982497728a04a1c9a4b49517477a22fd7bd",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Get started",
       "section": "Get started",
       "url": "start/index.html",
-      "description": "Install R4, understand the platform, authenticate and complete your first research tasks."
+      "description": "Install R4, understand the platform, authenticate and complete your first research tasks.",
+      "titleJa": "はじめに",
+      "sectionJa": "はじめに",
+      "descriptionJa": "R4 をインストールし、プラットフォームを理解して、認証と最初の研究タスクを進めます。"
     },
     {
       "title": "R4 + UMRS — Introduction",
       "section": "Get started",
       "url": "start/introduction.html",
       "source": "docs/getting-started/introduction.md",
-      "description": "What R4 + UMRS is, who it serves and how a research project moves through the platform."
+      "description": "What R4 + UMRS is, who it serves and how a research project moves through the platform.",
+      "titleJa": "R4 + UMRS — 概要",
+      "sectionJa": "はじめに",
+      "descriptionJa": "対象読者: 新規ユーザー、評価担当者、管理者、新規開発者 ステータス: 2026-09-22 時点で最新（ 設計書 から書き直し）",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/start/introduction.md"
+          ],
+          "englishSourceSha256": "a1f53a4f0e0977feb7b64f03e000abafb05e34dc9647d60344dd620036e4894e",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "R4 Platform — Troubleshooting Guide",
@@ -169,12 +414,26 @@
       "url": "start/troubleshooting.html",
       "source": "docs/getting-started/troubleshooting.md",
       "description": "Diagnose common installation, authentication, console, transport and deployment problems.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "R4 Platform — トラブルシューティングガイド",
+      "sectionJa": "はじめに",
+      "descriptionJa": "対象読者: エンドユーザー、オペレーター、管理者 ステータス: コマンド例は 2026-11-20 に更新。デプロイメント/トポロジーに関する注記は 2026-06-07 時点のものであり、サイトでの確認が必要",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/start/troubleshooting.md"
+          ],
+          "englishSourceSha256": "69b402ad31551f05433c61511c8c5527d5db0c900b9695d6f82283400ff58800",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "R4 + UMRS Documentation Manual",
       "section": "Home",
-      "url": "index.html"
+      "url": "index.html",
+      "titleJa": "R4 + UMRS ドキュメンテーションマニュアル",
+      "sectionJa": "ホーム"
     },
     {
       "title": "16. Deployment Overview",
@@ -182,7 +441,19 @@
       "url": "operations/deployment.html",
       "source": "docs/user-manual/16-deployment.md",
       "description": "Deployment modes, prerequisites and site-profile concepts.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "16. デプロイ概要",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "本章では、R4 プラットフォームを運用するための前提条件、デプロイモード、サイトプロファイルについて説明します。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/deployment.md"
+          ],
+          "englishSourceSha256": "dd6c54ff5824fdab753ecab4b1bf350ff1a02639b7ea1230815a58ce27aeebed",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "17. Docker/Compose Deployment",
@@ -190,7 +461,19 @@
       "url": "operations/docker.html",
       "source": "docs/user-manual/17-docker-deployment.md",
       "description": "Local Docker or Podman Compose deployment.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "17. Docker/Compose デプロイ",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "Docker Compose を使用した、ローカル開発およびテスト向けのデプロイです。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/docker.md"
+          ],
+          "englishSourceSha256": "611d200a1098a970c0a5269489fde482c9285ffaac858ac87481156fcc4e8575",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "18. HPC Deployment",
@@ -198,7 +481,19 @@
       "url": "operations/hpc.html",
       "source": "docs/user-manual/18-hpc-deployment.md",
       "description": "HPC deployment concepts and scheduler integration; legacy Singularity detail is dated.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "18. HPC デプロイ",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "Slurm と Singularity/Apptainer を使用して、HPC クラスターに R4 をデプロイします。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/hpc.md"
+          ],
+          "englishSourceSha256": "1b81fc48b7f22524bb2764e3b41744893eb1dcbdcefb3d722c8f930c4f023e27",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "19. Kubernetes Deployment",
@@ -206,14 +501,38 @@
       "url": "operations/kubernetes.html",
       "source": "docs/user-manual/19-k8s-deployment.md",
       "description": "Kubernetes deployment and operational configuration.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "19. Kubernetes デプロイ",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "マルチテナント本番環境向けに、Kubernetes 上に R4 をデプロイします。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/kubernetes.md"
+          ],
+          "englishSourceSha256": "41d5fe49ad5f348f85bdb96766f9a02e3116f384773767bdc56f236cc6363443",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "20. User & Access Management",
       "section": "Operations & deployment",
       "url": "operations/users-access.html",
       "source": "docs/user-manual/20-user-management.md",
-      "description": "Enroll users, issue tokens, bind Slurm accounts and manage project membership."
+      "description": "Enroll users, issue tokens, bind Slurm accounts and manage project membership.",
+      "titleJa": "20. ユーザーとアクセス管理",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "本章では、ユーザー登録、トークン管理、Slurm アカウントの関連付け、プロジェクトメンバーシップについて説明します。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/users-access.md"
+          ],
+          "englishSourceSha256": "5b8aed09c494d9b2573a850f2506adf105f79f2bde08ce4fdff6c521ac9dd9c4",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "21. UMRS Operations",
@@ -221,7 +540,19 @@
       "url": "operations/umrs.html",
       "source": "docs/user-manual/21-umrs-operations.md",
       "description": "UMRS server management, diagnostics, monitoring and maintenance.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "21. UMRS 運用",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "UMRS（Unified Model Runtime Service）は、データプレーンおよびオーケストレーションバックエンドです。本章では、オペレーター向けの管理タスクについて説明します。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/umrs.md"
+          ],
+          "englishSourceSha256": "4fa5708db516342c4e0eb07694119a5ec56ec25e15620167f9b339b002aca265",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "29. Stand-alone Deployment — the platform on one host, registered as an r4 source",
@@ -229,13 +560,31 @@
       "url": "operations/standalone-manual.html",
       "source": "docs/user-manual/29-standalone-deployment.md",
       "description": "Detailed prerequisites, one-command bring-up, registration and known stand-alone limitations.",
-      "notice": "Contains dated tests and some older image-availability claims. The stand-alone operator README and newest ADR rollout take precedence; development/evaluation use does not imply sensitive-data readiness."
+      "notice": "Contains dated tests and some older image-availability claims. The stand-alone operator README and newest ADR rollout take precedence; development/evaluation use does not imply sensitive-data readiness.",
+      "titleJa": "29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "更新: 2026-10-16。ワンコマンド経路（ ./r4-local up ）、 register サブコマンド、Docker オーバーレイは 2026-10-16 に Linux で実機実行済み です （Linux ワークステーション、Docker Engine: ビルド、bootstrap、スタック起動、register、スモーク テスト、冪等な再実行、 down 、再開）。GPU オーバーレイと macOS、WSL2 のワ…",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/standalone-manual/01.md",
+            "website/locales/ja/chapters/operations/standalone-manual/02.md",
+            "website/locales/ja/chapters/operations/standalone-manual/03.md",
+            "website/locales/ja/chapters/operations/standalone-manual/04.md"
+          ],
+          "englishSourceSha256": "5cdd7f610baf1b84648ced79e3b92970567eceaacea6b3b8e7fae90f38836c7a",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Operations & deployment",
       "section": "Operations & deployment",
       "url": "operations/index.html",
-      "description": "Stand-alone bring-up, deployment profiles, user administration, UMRS operations and production readiness."
+      "description": "Stand-alone bring-up, deployment profiles, user administration, UMRS operations and production readiness.",
+      "titleJa": "運用・デプロイ",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "スタンドアロン起動、デプロイ形態、ユーザー管理、UMRS 運用、本番運用の準備状況を説明します。"
     },
     {
       "title": "Production Readiness Gate",
@@ -243,7 +592,19 @@
       "url": "operations/readiness.html",
       "source": "docs/admin/operations/PRODUCTION_READINESS_GATE.md",
       "description": "Production-readiness checks and the evidence expected before operation.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "本番運用準備ゲート",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "制定: 2026-05-15 — 運用継続性フェーズ ステータス: 正準 — オペレーター向けリファレンス · エビデンスへのポインターを 2026-09-17 に更新 （ converge 実行 35175637231 が成功。現在、このバナー以降の行には当日の機械検証レシートが記載されています。日付のない 行には依然としてライブ環境／所有者による証明が必要なため、注意して読み進めてください）。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/readiness.md"
+          ],
+          "englishSourceSha256": "b0d93592c133adb4caea84377d9fa340972313f3738d086a407bdf2bdd31c0e8",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "R4 Platform Contract",
@@ -251,7 +612,19 @@
       "url": "operations/platform-contract.html",
       "source": "PLATFORM_CONTRACT.md",
       "description": "Operational transport, storage, authentication and deployment contracts.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "R4 プラットフォーム契約",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "対象読者: R4 をデプロイする 運用者 、およびそれを利用する ユーザー 。 コントリビューター向けのアーキテクチャについては ARCHITECTURE.md を参照してください。 下り通信（egress）インフラの詳細については docs/admin/security/EGRESS_INFRASTRUCTURE.md を参照してください。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/platform-contract.md"
+          ],
+          "englishSourceSha256": "4904eb5493b57d7797f846f7a2f9b9dd01dc14cd9dc36ad37042e606ab95db61",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "R4 Platform — Admin Guide",
@@ -259,19 +632,51 @@
       "url": "operations/admin-guide.html",
       "source": "docs/admin/admin-guide.md",
       "description": "Administrator deployment, configuration, identity, monitoring and backup guide.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "R4 プラットフォーム — 管理者ガイド",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "対象読者: オペレーター、管理者 ステータス: 2026-06-07 時点の内容",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/admin-guide/001.md",
+            "website/locales/ja/chapters/operations/admin-guide/002.md",
+            "website/locales/ja/chapters/operations/admin-guide/003.md"
+          ],
+          "englishSourceSha256": "a754666113de72639a07736148e3104dac5ad3f7ef5c195d7c66b232ea6a3082",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Stand-alone R4 + UMRS — the whole platform on one host",
       "section": "Operations & deployment",
       "url": "operations/standalone.html",
       "source": "deploy/standalone/README.md",
-      "description": "Run the whole R4 + UMRS platform on one host and register it as an R4 source."
+      "description": "Run the whole R4 + UMRS platform on one host and register it as an R4 source.",
+      "titleJa": "スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用",
+      "sectionJa": "運用・デプロイ",
+      "descriptionJa": "ステータス（2026-10-15）。 スタックは起動し、 r4 chat 、ナレッジのアップロード、 r4 knowledge query がエンドツーエンドで動作します。これは macOS（Apple M3、 podman machine、ネイティブ ollama、dev プロファイル）で測定された経路です: r4 → nginx → 認証サイドカー（JWT）→ umrs /umrs/llm → エンドポイントレジストリー → …",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/operations/standalone/01.md",
+            "website/locales/ja/chapters/operations/standalone/02.md",
+            "website/locales/ja/chapters/operations/standalone/03.md",
+            "website/locales/ja/chapters/operations/standalone/04.md",
+            "website/locales/ja/chapters/operations/standalone/05.md"
+          ],
+          "englishSourceSha256": "572406c783c6d731f5c80bf0ac2509a1ccd9f63b9da12aa7f9286ff22cb6d7db",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Function catalogue",
       "section": "Reference",
-      "url": "functions.html"
+      "url": "functions.html",
+      "titleJa": "機能カタログ",
+      "sectionJa": "リファレンス"
     },
     {
       "title": "26. Autonomous Research — Project → Knowledge → Loop",
@@ -279,7 +684,19 @@
       "url": "research/autonomous-loop.html",
       "source": "docs/user-manual/26-autonomous-research.md",
       "description": "Create a project, seed knowledge, start and supervise an autonomous research loop.",
-      "notice": "Refreshed section-by-section on 2026-09-24, not wholly revalidated today. Publication delivery and several governed plan features remain open in the gap register."
+      "notice": "Refreshed section-by-section on 2026-09-24, not wholly revalidated today. Publication delivery and several governed plan features remain open in the gap register.",
+      "titleJa": "26. 自律的研究 — プロジェクト → ナレッジ → ループ",
+      "sectionJa": "研究・ナレッジ",
+      "descriptionJa": "対象読者: エンドユーザー（研究者） 目標: プロジェクトを作成して初期ナレッジを投入し、自律的研究ループを開始して、 Research Workspace でその動作を確認します。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/research/autonomous-loop.md"
+          ],
+          "englishSourceSha256": "21612bdb4ede8cbb10aee57abc2f90aec0482a77db90bb543a8e7c50b475ec07",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "27. Knowledge Management",
@@ -287,7 +704,19 @@
       "url": "research/knowledge.html",
       "source": "docs/user-manual/27-knowledge-management.md",
       "description": "Explore, query, verify, export and restore project knowledge and Scientific Catalog material.",
-      "notice": "Refresh scope is section-specific: export/import sections were revised 2026-09-24 and ingest-model notes added 2026-11-12/13. Earlier sections keep their original verification date."
+      "notice": "Refresh scope is section-specific: export/import sections were revised 2026-09-24 and ingest-model notes added 2026-11-12/13. Earlier sections keep their original verification date.",
+      "titleJa": "27. ナレッジ管理",
+      "sectionJa": "研究・ナレッジ",
+      "descriptionJa": "R4 プロジェクトには、ドキュメント、埋め込み、ナレッジグラフ、カタログ、科学的メモリー、 エビデンスから成る永続的な研究レイヤーが蓄積されます。これらはすべて UMRS が所有し、 プロジェクトごとにスコープが設定されます。本章では、このレイヤーを探索、検索、検証し、 デプロイ環境間で移動する方法を説明します。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/research/knowledge.md"
+          ],
+          "englishSourceSha256": "2bd281a0331935fef08d3a97d1cbff909f6c95ec1c8e94c31dcd945484838613",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "28. Knowledge & Catalogue — Planes, Visibility, and Operation Modes",
@@ -295,7 +724,19 @@
       "url": "research/knowledge-visibility.html",
       "source": "docs/user-manual/28-knowledge-catalogue-visibility.md",
       "description": "Knowledge planes, visibility scopes, operation modes, ontology and write flows.",
-      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict."
+      "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
+      "titleJa": "28. ナレッジとカタログ — プレーン、可視性、動作モード",
+      "sectionJa": "研究・ナレッジ",
+      "descriptionJa": "WP-22（2026-09-13） 時点のナレッジとカタログの利用体験を深掘りする章です。 背景を最もよく理解できる読み順: 27. ナレッジ管理 、 7. RAG 、 6. エンドポイント 。 基盤: 正準グラフ、RAG の統合枠組み、アセット許可、型付き契約としてのオントロジー、 可視性の階層化 + セッション履歴ビルド 。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/research/knowledge-visibility.md"
+          ],
+          "englishSourceSha256": "c72b8b93142209e7fffccb67a231b39f6e9166e3e95b917bbb319ca3754b6ce4",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "31. Your Own HPC Accounts (Gated Delegation)",
@@ -303,14 +744,40 @@
       "url": "research/hpc-accounts.html",
       "source": "docs/user-manual/31-own-hpc-accounts.md",
       "description": "Use your own HPC login and allocation through signed, gated delegation and grants.",
-      "notice": "This chapter deliberately mixes merged, staged, undeployed and acceptance-pending status lines. Do not present every gated-delegation function as live for every researcher."
+      "notice": "This chapter deliberately mixes merged, staged, undeployed and acceptance-pending status lines. Do not present every gated-delegation function as live for every researcher.",
+      "titleJa": "31. 自分の HPC アカウント（ゲート付き委任）",
+      "sectionJa": "研究・ナレッジ",
+      "descriptionJa": "対象読者: UMRS に接続された 1 つ以上の HPC サイトに自分のログインを持つ研究者、およびそれらのサイトのオペレーター。 現在のステータス（2026-11-11。以下の以前のロールアウト記述を置き換える）: ウェーブ C と D は #829 で e7cc6d45 にマージされ、厳格なカナリアチェックに合格したうえで 34be4f31 として全フロントにデプロイされました。C/D バッジ、セッションスライス S2.1–S…",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/research/hpc-accounts/001.md",
+            "website/locales/ja/chapters/research/hpc-accounts/002.md",
+            "website/locales/ja/chapters/research/hpc-accounts/003.md"
+          ],
+          "englishSourceSha256": "f0dc0d5f3ec4995bff2bbe7526e9fe6d2142ac04a03c4447a9bf83b9371d8239",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "7. RAG (Retrieval-Augmented Generation)",
       "section": "Research & knowledge",
       "url": "research/rag.html",
       "source": "docs/user-manual/07-rag.md",
-      "description": "Upload documents, build retrieval indexes and ask evidence-grounded questions."
+      "description": "Upload documents, build retrieval indexes and ask evidence-grounded questions.",
+      "titleJa": "7. RAG（検索拡張生成）",
+      "sectionJa": "研究・ナレッジ",
+      "descriptionJa": "R4 の RAG システムでは、ドキュメントのアップロード、埋め込みの構築、および LLM による回答拡張を組み合わせたセマンティック検索でデータを照会できます。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/research/rag.md"
+          ],
+          "englishSourceSha256": "8a64cb8b8d58f694989c4b8935968f8c241cc23b3e874bcaed10b81500dbc9f5",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Frontend-Venue Sessions (Remote Companion Sessions)",
@@ -318,34 +785,85 @@
       "url": "research/remote-sessions.html",
       "source": "docs/user-manual/30-frontend-venue.md",
       "description": "Remote companion workers, sealed sources, web policy, checkpoints and durable approvals.",
-      "notice": "Availability depends on an enabled front-end venue. The chapter's 'available since' statement is not a current deployment receipt."
+      "notice": "Availability depends on an enabled front-end venue. The chapter's 'available since' statement is not a current deployment receipt.",
+      "titleJa": "Frontend-Venue セッション（リモートコンパニオンセッション）",
+      "sectionJa": "研究・ナレッジ",
+      "descriptionJa": "ステータス: 2026-09-10 以降利用可能。venue システムが有効な UMRS フロントエンドが必要です （ UMRS_VENUE_ENABLED 、マイグレーション 0085〜0087 が適用済みであること）。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/research/remote-sessions.md"
+          ],
+          "englishSourceSha256": "7d23854170b2c006d648c597eb31cd5a8f02447c52bc2e53d69310df559de17e",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Research & knowledge",
       "section": "Research & knowledge",
       "url": "research/index.html",
-      "description": "RAG, knowledge graphs, Scientific Catalogs, autonomous research and remote research sessions."
+      "description": "RAG, knowledge graphs, Scientific Catalogs, autonomous research and remote research sessions.",
+      "titleJa": "研究・ナレッジ",
+      "sectionJa": "研究・ナレッジ",
+      "descriptionJa": "RAG、ナレッジグラフ、Scientific Catalog、自律研究、リモート研究セッションを扱います。"
     },
     {
       "title": "10. Vision",
       "section": "Researcher guide",
       "url": "guide/vision.html",
       "source": "docs/user-manual/10-vision.md",
-      "description": "Vision endpoints, asynchronous tasks and SAM3, MAE and custom model workflows."
+      "description": "Vision endpoints, asynchronous tasks and SAM3, MAE and custom model workflows.",
+      "titleJa": "10. ビジョン",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "R4 は、BentoML をバックエンドとするエンドポイントによるビジョンモデル推論をサポートします。これにより、画像セグメンテーション（SAM3）、特徴抽出（MAE）、その他のコンピュータービジョンワークフローが可能になります。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/guide/vision.md"
+          ],
+          "englishSourceSha256": "aa5fe1b0bcf938eab2b134f679591bb68b4c458ee456f6b6485ef2a2de0d682a",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "11. Multi-Source Routing",
       "section": "Researcher guide",
       "url": "guide/sources.html",
       "source": "docs/user-manual/11-sources.md",
-      "description": "Route among institutional, local and explicitly permitted OpenAI-compatible providers."
+      "description": "Route among institutional, local and explicitly permitted OpenAI-compatible providers.",
+      "titleJa": "11. マルチソースルーティング",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "R4 は、自分のプラットフォーム、パブリッククラウド API、その他の OpenAI 互換サービスなど、複数の LLM バックエンドへ同時に接続できます。これらの接続は source システムで管理します。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/guide/sources.md"
+          ],
+          "englishSourceSha256": "e17db4778281303ce6f4910ebf11e346f260d5805242d9f60f9f55f5f019389b",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "12. Agent, Search & Team",
       "section": "Researcher guide",
       "url": "guide/agent-search-teams.html",
       "source": "docs/user-manual/12-ask.md",
-      "description": "Agentic tasks, multi-step search and multi-agent collaboration."
+      "description": "Agentic tasks, multi-step search and multi-agent collaboration.",
+      "titleJa": "12. エージェント、検索、チーム",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "シンプルなチャットを超えた高度な AI インターフェースです。エージェント型ワークフロー ビルダー、複数ステップの検索、マルチエージェントコラボレーションが含まれます。これらは現在、 トップレベルコマンド です（以前の r4 ask 統括コマンドは削除されました）。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/guide/agent-search-teams.md"
+          ],
+          "englishSourceSha256": "faa2c79729c2405b41800027ff2067ba86d4edcfeb72968cc86b4cd5745646b7",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "4. Chat & Companion",
@@ -353,48 +871,130 @@
       "url": "guide/chat-companion.html",
       "source": "docs/user-manual/04-chat.md",
       "description": "One-shot chat, streaming, companion operation and session interaction.",
-      "notice": "Mixed-date chapter. References to the retired JS/Ink companion UI are historical; use the separate Console v3 reference for the current interactive surface."
+      "notice": "Mixed-date chapter. References to the retired JS/Ink companion UI are historical; use the separate Console v3 reference for the current interactive surface.",
+      "titleJa": "4. チャットと Companion",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "R4 は、シンプルなワンショットコマンドから高機能な対話型 TUI まで、会話型 AI のための複数のインターフェースを提供します。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/guide/chat-companion.md"
+          ],
+          "englishSourceSha256": "35c40a3ab7cd04017c362bed586bbaf8b946eaf876f0146cab500e0aa1acf9ad",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "5. Projects & Models",
       "section": "Researcher guide",
       "url": "guide/projects-models.html",
       "source": "docs/user-manual/05-projects-models.md",
-      "description": "Project lifecycle, data classes, model discovery, staging and registration."
+      "description": "Project lifecycle, data classes, model discovery, staging and registration.",
+      "titleJa": "5. プロジェクトとモデル",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "プロジェクトは、チームや研究グループのための分離されたワークスペースです。プラットフォームのすべてのリソース（データ、モデル、エンドポイント、ワークフロー）は、プロジェクトをスコープとします。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/guide/projects-models.md"
+          ],
+          "englishSourceSha256": "3d5ca0822e967ea42c7381e21d57fb3508519962d98432ba1b462682950b0a3a",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "6. Endpoints",
       "section": "Researcher guide",
       "url": "guide/endpoints.html",
       "source": "docs/user-manual/06-endpoints.md",
-      "description": "Provision, inspect, share and manage institutional and external model endpoints."
+      "description": "Provision, inspect, share and manage institutional and external model endpoints.",
+      "titleJa": "6. エンドポイント",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "エンドポイントは、推論リクエストを処理する、実行中のモデルインスタンスです。R4 は、プラットフォーム管理のエンドポイント（UMRS／Slurm／K8s 経由）とパブリッククラウドエンドポイントの両方をサポートします。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/guide/endpoints.md"
+          ],
+          "englishSourceSha256": "df14ddcbccd771d5076bb17ae4772d81af4c110c8344f1fc3f66961cde0b3cb2",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "8. MCP Tools",
       "section": "Researcher guide",
       "url": "guide/mcp-tools.html",
       "source": "docs/user-manual/08-mcp.md",
-      "description": "Discover, register, package and safely invoke Model Context Protocol tools."
+      "description": "Discover, register, package and safely invoke Model Context Protocol tools.",
+      "titleJa": "8. MCP ツール",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "MCP（Model Context Protocol）ツールは、ファイルアクセス、データベースクエリ、Web 取得、コード実行などの外部アクションによって、LLM の機能を拡張します。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/guide/mcp-tools.md"
+          ],
+          "englishSourceSha256": "0995ec18a3f2d6bdeb74f7368670ae9d25ab58e3dff912b1b857a2ffde68d91a",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "9. Workflows & Jobs",
       "section": "Researcher guide",
       "url": "guide/workflows-jobs.html",
       "source": "docs/user-manual/09-workflows-jobs.md",
-      "description": "Author workflows, trigger durable runs, inspect jobs and use the pipeline SDK."
+      "description": "Author workflows, trigger durable runs, inspect jobs and use the pipeline SDK.",
+      "titleJa": "9. ワークフローとジョブ",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "R4 は、複雑な複数ステップのタスク向けに、宣言型ワークフローと永続ジョブ追跡をサポートします。",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/guide/workflows-jobs.md"
+          ],
+          "englishSourceSha256": "0be3da679a9cdf471f64bde47f878b0a1e2a73c72fe81fef8e532e9ff281ff3e",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "R4 Console v3 Reference",
       "section": "Researcher guide",
       "url": "guide/console.html",
       "source": "docs/r4/TUI_REFERENCE.md",
-      "description": "Current Console v3 routes, keyboard controls, slash commands, sessions and approvals."
+      "description": "Current Console v3 routes, keyboard controls, slash commands, sessions and approvals.",
+      "titleJa": "R4 Console v3 リファレンス",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "2026-09-22 更新（設計リセット。Console v3 向けに全面改訂）。§6 のモードと承認を 2026-10-31 に改訂（ADR-104）。起動順序を 2026-09-25 に更新。ワークフロー定義カードを 2026-10-02 に追加。Terminal ペインを 2026-10-03 に追加。ブリッジ RPC 契約を 2026-10-18 に追加。2026-10-21 に安定化修正（Esc の段階的处理、承認時の …",
+      "translation": {
+        "ja": {
+          "sources": [
+            "website/locales/ja/chapters/guide/console/001.md",
+            "website/locales/ja/chapters/guide/console/002.md",
+            "website/locales/ja/chapters/guide/console/003.md",
+            "website/locales/ja/chapters/guide/console/004.md",
+            "website/locales/ja/chapters/guide/console/005.md",
+            "website/locales/ja/chapters/guide/console/006.md",
+            "website/locales/ja/chapters/guide/console/007.md",
+            "website/locales/ja/chapters/guide/console/008.md"
+          ],
+          "englishSourceSha256": "2fcf383b470a48bdcc1d93df972f056f9f64b2949575161a18f06326188aeb5d",
+          "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
+        }
+      }
     },
     {
       "title": "Researcher guide",
       "section": "Researcher guide",
       "url": "guide/index.html",
-      "description": "Day-to-day console, companion, project, model, workflow, vision and MCP tasks."
+      "description": "Day-to-day console, companion, project, model, workflow, vision and MCP tasks.",
+      "titleJa": "研究者ガイド",
+      "sectionJa": "研究者ガイド",
+      "descriptionJa": "日常的なコンソール、コンパニオン、プロジェクト、モデル、ワークフロー、ビジョン、MCP の操作方法を示します。"
     }
   ]
 }

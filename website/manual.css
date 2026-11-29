@@ -1,5 +1,7 @@
 /* Shared multi-page manual layout. Colors inherit from styles.css. */
 :root { --header-height: 66px; }
+[data-manual-lang][hidden], [data-home-lang][hidden] { display: none !important; }
+[data-manual-lang="ja"] { line-break: strict; overflow-wrap: break-word; word-break: normal; }
 .doc-header { position: sticky; z-index: 40; top: 0; min-height: var(--header-height); color: var(--paper); background: var(--ink); box-shadow: 0 8px 24px rgb(23 23 22 / 12%); }
 .doc-header__inner { max-width: 1600px; min-height: var(--header-height); margin: 0 auto; padding: 10px 3%; display: flex; align-items: center; gap: 24px; }
 .doc-brand { flex: 0 0 auto; color: var(--r4); font-family: Cambria, "Times New Roman", serif; font-size: 25px; font-weight: 900; letter-spacing: -.03em; text-decoration: none; }
@@ -146,6 +148,7 @@ html[lang="ja"] .manual-home-content h2 { text-wrap: balance; }
   .chapter-list a { grid-template-columns: 1fr; gap: 4px; }
 }
 @media print {
+  [data-manual-lang][hidden], [data-home-lang][hidden] { display: none !important; }
   .doc-header, .manual-sidebar, .page-toc, .breadcrumbs, .source-note, .prev-next, .code-copy, .mobile-chapters-toggle { display: none !important; }
   .manual-layout { display: block; padding: 0; }
   .manual-article { max-width: none; }

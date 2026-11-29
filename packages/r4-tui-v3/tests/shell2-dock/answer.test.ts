@@ -79,6 +79,43 @@ describe("answerCalls: question", () => {
   });
 });
 
+describe("answerCalls: plan", () => {
+  const plan = () => ask({ id: "plan:s1", kind: "plan", options: [] });
+
+  it.each([
+    ["execute_auto", "execute_auto"],
+    ["execute_ask", "execute_ask"],
+    ["keep_planning", "keep_planning"],
+  ] as const)("the %s option uses the existing confirm_plan action", (optionId, action) => {
+    expect(answerCalls(plan(), answer("plan:s1", { optionId }))).toEqual([{ call: "plan", sessionId: "s1", action }]);
+  });
+
+  it("a confirmed rejection keeps planning, never invents a reject action", () => {
+    expect(answerCalls(plan(), { kind: "reject", askId: "plan:s1" })).toEqual([
+      { call: "plan", sessionId: "s1", action: "keep_planning" },
+    ]);
+  });
+
+  it("unknown options and untrusted action strings are never forwarded", () => {
+    for (const optionId of ["approve", "reject", "execute_shell", "toString"]) {
+      expect(answerCalls(plan(), answer("plan:s1", { optionId }))).toEqual([{ call: "toast", text: UNKNOWN_OPTION }]);
+    }
+  });
+
+  it("a plan has no note field; an effect cannot smuggle one in as a message", () => {
+    expect(answerCalls(plan(), answer("plan:s1", { optionId: "keep_planning", note: "revise this" }))).toEqual([
+      { call: "plan", sessionId: "s1", action: "keep_planning" },
+    ]);
+  });
+
+  it("the session id is everything after the first colon", () => {
+    const asked = ask({ id: "plan:venue:one", kind: "plan", options: [] });
+    expect(answerCalls(asked, answer("plan:venue:one", { optionId: "execute_ask" }))).toEqual([
+      { call: "plan", sessionId: "venue:one", action: "execute_ask" },
+    ]);
+  });
+});
+
 describe("answerCalls: what cannot be answered", () => {
   it("an effect for another Ask sends nothing", () => {
     expect(answerCalls(approval(), answer("approval:8", { optionId: "once" }))).toEqual([]);
@@ -87,7 +124,7 @@ describe("answerCalls: what cannot be answered", () => {
 
   it("an Ask whose id names no bridge call gets a toast", () => {
     const toast: DockCall[] = [{ call: "toast", text: NOT_ANSWERABLE }];
-    for (const id of ["a1", "plan:1", "approval:", ":7", "constructor:1", "toString:2"]) {
+    for (const id of ["a1", "approval:", ":7", "constructor:1", "toString:2"]) {
       const asked = ask({ id, options: [{ id: "once", label: "Yes" }] });
       expect(answerCalls(asked, answer(id, { optionId: "once" }))).toEqual(toast);
       expect(answerCalls(asked, { kind: "reject", askId: id })).toEqual(toast);
@@ -101,6 +138,7 @@ describe("runCalls", () => {
     const ports = {
       answerApproval: (id: string, decision: string) => void log.push(["approval", id, decision]),
       answerQuestion: (id: string, value: string | null) => void log.push(["question", id, value]),
+      confirmPlan: (action: string, sessionId: string) => void log.push(["plan", sessionId, action]),
       submit: (text: string) => void log.push(["submit", text]),
       toast: (text: string) => void log.push(["toast", text]),
     };
@@ -114,6 +152,7 @@ describe("runCalls", () => {
       { call: "message", text: "use the venv" },
       { call: "question", id: "3", answer: null },
       { call: "question", id: "4", answer: "KMI" },
+      { call: "plan", sessionId: "s1", action: "execute_auto" },
       { call: "toast", text: NOT_ANSWERABLE },
     ];
     runCalls(calls, ports);
@@ -122,6 +161,7 @@ describe("runCalls", () => {
       ["submit", "use the venv"],
       ["question", "3", null],
       ["question", "4", "KMI"],
+      ["plan", "s1", "execute_auto"],
       ["toast", NOT_ANSWERABLE],
     ]);
   });

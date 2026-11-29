@@ -31,8 +31,8 @@ const GROUPS: SessionGroup[] = [
 ];
 
 function sidebar(props: Partial<SidebarProps> = {}) {
-  const handlers = { onFilter: vi.fn(), onOpen: vi.fn(), onNew: vi.fn(), onClose: vi.fn() };
-  const mounted = mount(<Sidebar groups={GROUPS} filter="" open={false} {...handlers} {...props} />);
+  const handlers = { onFilter: vi.fn(), onOpen: vi.fn(), onNavigate: vi.fn(), onNew: vi.fn(), onClose: vi.fn() };
+  const mounted = mount(<Sidebar groups={GROUPS} filter="" route={{ page: "home" }} open={false} {...handlers} {...props} />);
   return { ...mounted, ...handlers };
 }
 
@@ -40,7 +40,7 @@ describe("Sidebar", () => {
   test("the aside, its head and the groups in order", () => {
     const { container } = sidebar();
     const aside = one(container, "aside.r4-app-sidebar");
-    expect(aside.getAttribute("aria-label")).toBe("Sessions");
+    expect(aside.getAttribute("aria-label")).toBe("Workspace");
     expect(aside.dataset.open).toBe("false");
     expect(one(aside, ".r4-app-new").textContent).toBe("New chat");
     expect(one(aside, ".r4-app-new").getAttribute("type")).toBe("button");
@@ -51,6 +51,22 @@ describe("Sidebar", () => {
     const groups = all(aside, "section.r4-session-group");
     expect(groups.map((g) => g.dataset.group)).toEqual(["needs", "working", "recent"]);
     expect(groups.map((g) => one(g, "h3").textContent)).toEqual(["Needs you", "Working", "Recent"]);
+  });
+
+  test("service entries navigate to real models and workflows routes", () => {
+    const { container, onNavigate } = sidebar();
+    expect(one(container, "nav.r4-app-services").getAttribute("aria-label")).toBe("R4 services");
+    expect(one(container, 'button[data-service="chat"]').getAttribute("aria-current")).toBe("page");
+    click(one(container, 'button[data-service="models"]'));
+    expect(onNavigate).toHaveBeenLastCalledWith({ page: "models" });
+    click(one(container, 'button[data-service="workflows"]'));
+    expect(onNavigate).toHaveBeenLastCalledWith({ page: "workflows" });
+  });
+
+  test("a workflow execution marks the Workflow service current", () => {
+    const { container } = sidebar({ route: { page: "workflow", executionId: "wf-1" } });
+    expect(one(container, 'button[data-service="workflows"]').getAttribute("aria-current")).toBe("page");
+    expect(one(container, 'button[data-service="chat"]').hasAttribute("aria-current")).toBe(false);
   });
 
   test("a row: title, counts and question; the current one is marked", () => {

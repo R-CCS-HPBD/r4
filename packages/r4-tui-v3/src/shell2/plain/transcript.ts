@@ -7,11 +7,61 @@
  * TASK ux-s7-02 implements `plainTurns`; the doc comment is the spec.
  */
 
-import { makeCtx, placed, rowText, turnRows, userLines } from "../../../../r4-console-core/src/render/index";
-import type { ThreadUi } from "../../../../r4-console-core/src/render/index";
-import { turnsOf } from "../../../../r4-console-core/src/view/index";
-import type { SessionView } from "../../../../r4-console-core/src/view/index";
-import type { PlainTurn } from "./types";
+import {
+  MARK,
+  type Line,
+  type RenderCtx,
+  type ThreadUi,
+  blockLines,
+  line,
+  makeCtx,
+  placed,
+  rowText,
+  safeData,
+  span,
+  turnFooterId,
+  turnFooterRow,
+  turnRows,
+  userLines,
+} from "../../../../r4-console-core/src/render/index";
+import { type Block, type SessionView, type Turn, blockDisplayKind, turnsOf } from "../../../../r4-console-core/src/view/index";
+import type { PlainTurn, PlainTurnPart } from "./types";
+
+const LIMITED_KINDS = new Set(["text", "tool"]);
+
+function textRows(rows: readonly Line[]): string[] {
+  return rows.map((row) => rowText(row).trimEnd());
+}
+
+function limitedPart(turn: Turn, ctx: RenderCtx): PlainTurnPart[] {
+  if (ctx.view.session.detail !== "limited") return [];
+  const rows = placed([line(span(`${MARK.note} limited detail (remote)`, "dim"))], ctx);
+  return [{ id: `limited:${turn.id}`, lines: textRows(rows), settled: true }];
+}
+
+function blockPart(block: Block, ctx: RenderCtx): PlainTurnPart {
+  return {
+    id: block.id,
+    lines: textRows(placed(blockLines(block, ctx), ctx)),
+    settled: block.state !== "running" && block.state !== "waiting",
+  };
+}
+
+/** Blocks stay unfolded here even after the Turn closes. Folding several
+ * already-printed tool rows into a new summary would repeat them in a pipe. */
+function turnParts(source: Turn, ctx: RenderCtx): PlainTurnPart[] {
+  const turn = safeData(source);
+  const blocks = turn.blocks.filter((block) => ctx.view.session.detail !== "limited" || LIMITED_KINDS.has(blockDisplayKind(block)));
+  return [
+    ...limitedPart(turn, ctx),
+    ...blocks.map((block) => blockPart(block, ctx)),
+    {
+      id: turnFooterId(turn),
+      lines: textRows(placed(turnFooterRow(turn, ctx), ctx)),
+      settled: turn.status !== "running",
+    },
+  ];
+}
 
 /**
  * Every turn of the session's own Thread (`turnsOf(view)`, no Task id),
@@ -28,6 +78,8 @@ import type { PlainTurn } from "./types";
  *   trailing blanks removed (`trimEnd`).
  * - `userCount`: `placed(userLines(turn, ctx, previous), ctx, { lead: 0 }).length`
  *   (the rows `turnRows` starts with).
+ * - `parts`: the limited-detail note, visible blocks and footer as separately
+ *   identified, unfolded rows; only settled parts print before the Turn ends.
  * - `id`, `status`: the turn's.
  *
  * All of `makeCtx`, `turnRows`, `userLines`, `placed`, `rowText` come from
@@ -47,8 +99,9 @@ export function plainTurns(view: SessionView, width: number, ui: ThreadUi = {}):
     return {
       id: turn.id,
       status: turn.status,
-      lines: turnRows(turn, ctx, previous).map((row) => rowText(row).trimEnd()),
+      lines: textRows(turnRows(turn, ctx, previous)),
       userCount: placed(userLines(turn, ctx, previous), ctx, { lead: 0 }).length,
+      parts: turnParts(turn, ctx),
     };
   });
 }

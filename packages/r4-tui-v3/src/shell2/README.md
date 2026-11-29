@@ -29,6 +29,7 @@ bridge line → WireTap → project() → ops → applyOps → SessionView → r
 | `tasks/` | Lane UX-S4, all pure but `controller.ts`: `types.ts` (the seam), `placement.ts`, `window.ts`, `folds.ts`, `list-state.ts` (the list's keys), `panel.ts` (the region as rows), `thread-nav.ts` (child Thread, Ctrl+G), `poll.ts` (the restart rebuild), `side.ts` (one `SideState` and its keys), `side-screen.ts` (the frame with Tasks), `run-verb.ts` (a verb's command to a port), `controller.ts` (the signal and the effects in the app) |
 | `viewers/` | Lane UX-S6b: the Artifact viewers and where they sit, with its own [README](viewers/README.md) |
 | `menu/` | Lane UX-S4: the verb menu (`model.ts`, `render.ts`) and what a verb means as a command (`actions.ts`) |
+| `objects/` | One semantic Thread-object controller: stable focus, per-object disclosure, exact Task/Artifact/Ask/verb targets; no independent fold or authority |
 | `thread/row-view.tsx`, `thread/styles.ts` | One core `Row` as one `<text>`; style names → theme attributes |
 | `state/runtime.ts` | `SessionRuntime`: one bridge client, one projection, one reducer state; queue, stop, restart, live tokens; the task poll (`pollTasks`) and a child agent's log (`inspectAgent`) |
 | `state/wire-tap.ts` | The bridge client's channel events and promises put back together as wire lines |
@@ -55,7 +56,7 @@ Every row on screen is a row of `@r4/console-core`'s `renderLines`, so the termi
 | Esc Esc | stop the running turn |
 | Ctrl+O | detail: open or close every fold (a toast, never a message) |
 | Ctrl+K | the Sessions inbox in place of the Thread: Needs you / Working / Recent. Typing filters; Up/Down, PgUp/PgDn, Home/End select; Enter switches to the session (refused while a turn runs or a message is queued; the composer refuses to send until the switch answers); Ctrl+R renames; F5 refreshes; Esc clears the filter, then closes; Ctrl+C clears the filter or the rename, else twice quits. Ctrl+N and Ctrl+E answer with a toast |
-| PgUp, PgDn | scroll the Thread |
+| PgUp, PgDn | scroll the Thread; while an Ask card is in its choose stage, page its preview/reason instead. Note and confirmation stages resume Thread scrolling |
 | Ctrl+C | clear the draft; twice on an empty draft quits. `/quit` and `/exit` quit too |
 | Enter on an empty line while the bridge is down | restart the bridge into the session on screen |
 | Enter with a draft while the bridge is down | restart the bridge and queue the draft: it is sent when the bridge is up |
@@ -69,7 +70,7 @@ While an Ask card has the keys (it takes them when it arrives):
 | Up, Down, Enter | move the selection, answer with it |
 | y, a, n | an approval only: once, always, reject |
 | Tab | add a note to the selected option (the note of an approval is sent as the next message) |
-| Esc | `reject? enter confirms`; Esc again goes back. Esc never rejects by itself |
+| Esc | an approval asks `reject? enter confirms`; a plan asks `revise? enter confirms` (keep planning for the next message); Esc again goes back. Esc never answers by itself |
 
 ### Tasks (lane UX-S4)
 
@@ -88,7 +89,13 @@ While an Ask card has the keys (it takes them when it arrives):
 
 A verb runs as a bridge RPC (team-ups, loops, runs, a steerable venue), a copy (OSC 52), or the Task's Thread (`logs`). Jobs have no bridge RPC for stop and retry and shell2 does not load the classic platform adapter, so they answer with a toast. `open DAG` on a run or a step, and `logs` on a job or a step with a job id, open lane UX-S6b's Artifact viewers ([viewers/README.md](viewers/README.md), 2026-11-27); traces have no viewer yet and keep their toast.
 
-The task poll (`state/runtime.ts` `pollTasks`, every 5 s, the first once the bridge is up) asks `teamup.list` and `loops.list`, then the status of every row that has not ended, and folds the changed Tasks into the session. Its ops are numbered after the projection's last op and the projection counts on from them: otherwise the next wire op would look old to the reducer and be dropped.
+### Thread objects
+
+With an empty composer, **Tab** selects the last semantic Thread object; Tab or Esc returns to the composer. Up, Down, Home, End, PgUp and PgDn move focus without losing stable ids across updates. Enter cycles disclosure `0 → 1 → 2 → 0` through the existing core renderer, independent of Ctrl+O's all-fold switch. Session and Task switches clear that focus and disclosure. A Task's Enter/Right enters its real Thread, an Artifact opens its exact existing viewer, and an open Ask focuses its original dock card without answering it. `.` lists supported actions only; numeric choices execute against that object, while a turn retry/edit/details remains an explicit unavailable result because no such RPC exists. Object focus never creates a second fold, journal, verifier or client job store.
+
+### Polling and durable inventory
+
+The task poll (`state/runtime.ts` `pollTasks`, every 5 s, the first once the bridge is up) reads `teamup.list`, `loops.list`, `workflow.executions.list` and `jobs.durable.list`, then the details of discovered and unfinished rows. Workflow pages continue through the owner's opaque cursor: `limit: 50`, maximum 25 pages / 2,500 total rows and 512 characters per cursor. Incomplete or malformed pages, cursor cycles and oversized cursors stop the aggregate rather than publishing partial inventory. Only a complete list can create, update or retire Tasks; a late A→B reply is ignored when either the session or project changes. A successful same-session project switch waits for a canonical `load_session` snapshot for that project before polling again; a failed refresh leaves the previous truthful snapshot and good work but keeps polling paused rather than silently reading under the old project. Cached sources, first/continuation pages and detail reads are all bound to the `(session id, project)` pair, and owner workflow rows without `project_id` use the request binding rather than fabricated row metadata. `durable_job_id` links one job beneath its workflow rather than duplicating it as a root. Workflow specs and attempt/job detail are never replaced by shell-local guesses. Folded ops continue after the projection's last op so the next wire op is not mistaken for stale history.
 
 ### Who has the keys
 
@@ -101,7 +108,8 @@ One order, first match wins (joined 2026-11-27, lanes UX-S3, UX-S4 and UX-S5; wa
 5. The Tasks verb menu, while it is open.
 6. The Tasks list (Ctrl+T), or else a viewer of lane UX-S6b, while one is open: the viewer wraps the side controller (`viewers.wrap`), so the list opened over a viewer has the keys and Esc gives the viewer back.
 7. The Ask card, while it has the focus (`DockController.hasFocus`).
-8. The composer.
+8. A focused Thread object, from the object controller described above; the Tasks menu/list and card retain their earlier precedence.
+9. The composer.
 
 The command layer's free keys sit between 2 and 3: **Ctrl+P** (palette) and **F1** (help) reach every layer from 4 down, and the help page's first section is the keys of what had them (a page, Tasks, the card, the composer). A removed key's toast (`keymap/removed.ts`) and a migrated key override fire only while no page of lane UX-S6a and no viewer has the keys: F5 is their refresh, not the removed Infrastructure key. In the keyboard handler the layer comes first while the Sessions page is closed; a key it used is prevented and stopped, so no later listener (the composer) sees it. *Corrected 2026-11-27 (UX-S6c review): it ran after the Sessions page, so Ctrl+K opened Sessions under a setup overlay and the help page came back when Sessions closed, and F1 never reached the Tasks list.*
 
@@ -134,25 +142,22 @@ The seam has one definition: `composer/types.ts` declares `ComposerProps`, `Comp
 | Shell | The view keys. Ctrl+T, Ctrl+G, Ctrl+O, Ctrl+P and F1 arrive as `onGlobalKey(chord)`. While an Ask card has the keys the composer is not focused (`focused={false}`); the shell feeds the keys the card does not use to the composer model it got through `onModel`. PgUp and PgDn it reads from the keyboard itself (`SHELL_KEYS` in `state/nav.ts`); a composer must leave those two alone. Ctrl+K, and every key while the Sessions page is open, the shell reads before the composer and stops there (`preventDefault` + `stopPropagation`); the composer is unfocused while the page is open. Enter is the composer's alone, so no key press is handled twice. |
 | Shell | The row budget. `ShellLayout` measures the composer's box; `composeScreen` takes the rows above one from the Thread, so the frame is always the terminal's height. |
 
-`host.mode()` is the session's mode from the view; `host.readOnly()` is the child Thread's label (lane UX-S4), and `onEscape` goes up one Task level. `onHelp` opens the help page (lane UX-S6c); `onModeCycle` and `onShell` answer with a toast until their lanes land; `onFocusThread` and `onNotice` have nothing to do yet. While the Tasks list or its verb menu has the keys the shell passes `focused={false}` and reads the keyboard itself (`chordOf`).
+`host.mode()` is the session's mode from the view; `host.readOnly()` is the child Thread's label (lane UX-S4), and `onEscape` goes up one Task level. `onHelp` opens the help page (lane UX-S6c). `onModeCycle` sends `set_interaction_mode` to the owner and changes only from its canonical reply, including the plan card's explicit pending facts; `onShell` still answers with its unavailable toast. An empty-composer Tab calls `onFocusThread`, which moves focus to the last semantic Thread object. `onNotice` keeps the autopilot warning in the footer until the next key, with an untruncated mode label. While the Tasks list or its verb menu has the keys the shell passes `focused={false}` and reads the keyboard itself (`chordOf`).
 
 ## What is not here yet
 
 | Missing | Lane |
 |---|---|
 | The note of an approval in its closed row (`(rejected: "use venv")`): the wire's `approval_response` carries no text | projection (r4-console-core) |
-| Answering a plan gate: no bridge call exists; such an Ask is drawn and answered with a toast | not assigned |
-| `. retry · edit · details` of a failed turn: `menu/model.ts` has `turnVerbs`, but `.` on the composer types a dot and the Thread has no focus yet | Thread focus: not assigned |
-| The header's attention summary counts Tasks (`tasks/attention.ts`): the core's default still counts the session, so a polled team-up leaves the header `idle` | decision: changes UX-S1's goldens |
+| Genuine child-Ask lineage on the current child JSONL stream (the stream has no pending-approval event with a stable answer id). Native taskId projection and breadcrumbs work, but end-to-end child approval is not claimed. Plan gates are answerable through the owner's `execute_auto`, `execute_ask` and `keep_planning`; failed execution requires a fresh owner snapshot rather than reopening a stale card | child event contract; plan lifecycle landed |
+| `. retry · edit · details` of a failed turn: the Thread object exists, but the action explicitly reports unavailable rather than inventing an RPC | owner verb contract |
 | `tasks: auto / docked / off` has no store: the app takes it as a prop (default `auto`) | settings lane |
-| Workflow runs after a restart: no bridge RPC lists runs, so the poll knows a run only from a `workflow.detail` reply | bridge change |
-| Two sessions in the Tasks list: the list and Ctrl+G read every session of the reducer state, but the runtime holds one (a Sessions switch is `load_session` on the one bridge) | UX-S5 follow-up |
-| Sessions: a new session (`^N`) and the project switch (`^E`) from the inbox; more than one open session (one runtime per session, `tabs/registry.ts` of the plan): today a switch is `load_session` on the one bridge | UX-S5 follow-up, UX-S6a |
+| One active session on one bridge: Tasks and Ctrl+G aggregate retained views correctly, but more than one concurrently active session (`tabs/registry.ts` of the plan) still needs the session architecture, not another polling source | UX-S5 follow-up |
+| Sessions: a new session (`^N`) and the project switch (`^E`) from the inbox remain unavailable | UX-S5 follow-up, UX-S6a |
 | Accessibility (UX-S7, landed 2026-11-27: [settings/](settings/README.md), [plain/](plain/README.md)): a saved `mouse: off`; no colour in the composer, the frame background and the command layer's setup overlays (classic components on the theme palette); the classic shell ignores the switches. Plain mode is the line printer: it has no pages, viewers or help page (it refuses those verbs) | UX-S6a, UX-RM |
-| Focus on one block and Enter to expand it (Ctrl+O opens all); `N new ↓` when scrolled up | not assigned: the plan lists them under UX-S1 |
-| Mode cycle (Shift+Tab): the composer reports it (`onModeCycle`); nothing sets the mode yet | not assigned |
+| `N new ↓` when scrolled up | not assigned: the plan lists it under UX-S1 |
 | Viewers: opening an artifact by command (`viewers.openArtifact`; `/workflow graph <id>` is wired since the wave-4 join) | not assigned |
-| Viewers: a traces viewer; opening an artifact block from the Thread (Enter on it); a PTY golden of a viewer (no key path reaches one in the fixture bridge yet: no RPC lists workflow runs, so a run enters Tasks only after a `workflow.detail` read, which `/workflow graph` will make) | after UX-S6c |
+| Viewers: a traces viewer and a PTY golden of a viewer. Artifact blocks now open the exact existing viewer via the Thread object; bridge-backed inventory has bounded tests, not a live production-inventory acceptance receipt | traces lane + owner acceptance |
 
 ## Known limits
 

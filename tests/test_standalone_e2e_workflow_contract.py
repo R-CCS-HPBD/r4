@@ -114,9 +114,21 @@ def test_a_foreign_label_does_not_cancel_a_running_lane(wf):
 
 def test_both_engines_run(wf):
     matrix = wf["jobs"]["e2e"]["strategy"]["matrix"]
-    assert matrix["engine"] == ["docker", "podman"]
+    assert '["docker","podman"]' in matrix["engine"]
     assert wf["jobs"]["e2e"]["strategy"]["fail-fast"] is False
     assert wf["jobs"]["e2e"]["env"]["STANDALONE_ENGINE"] == "${{ matrix.engine }}"
+
+
+def test_a_manual_lane_can_select_docker_and_the_minimal_image(wf):
+    inputs = wf[True]["workflow_dispatch"]["inputs"]
+    assert inputs["engine"]["default"] == "both"
+    assert set(inputs["engine"]["options"]) == {"both", "docker", "podman"}
+    assert inputs["image_profile"]["default"] == "full"
+    assert set(inputs["image_profile"]["options"]) == {"full", "minimal"}
+    matrix = wf["jobs"]["e2e"]["strategy"]["matrix"]
+    assert "inputs.engine" in matrix["engine"]
+    env = wf["jobs"]["e2e"]["env"]
+    assert env["STANDALONE_MINIMAL"] == "${{ inputs.image_profile == 'minimal' && '1' || '0' }}"
 
 
 def test_the_image_is_built_from_the_checkout(wf, steps):
@@ -178,7 +190,7 @@ def test_t2_runs_with_the_e2e_tier_and_a_skip_guard(wf, steps):
 def test_it_ends_with_down_v(steps):
     last = steps[-1]
     assert last["if"] == "always()"
-    assert last["run"].strip().splitlines()[-1] == "./deploy/standalone/standalone.sh reset --yes"
+    assert last["run"].strip().splitlines()[-1] == "./r4-local uninstall --yes"
     assert "compose down -v" in _function(SCRIPT.read_text(), "cmd_reset")
 
 

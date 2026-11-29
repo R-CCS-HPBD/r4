@@ -91,12 +91,14 @@ def _gateway_container(
     umrs_port: int,
     app_conf: Path | None = None,
     extra_env: dict[str, str] | None = None,
+    copies: list[tuple[Path, str]] | None = None,
 ):
     """Run the gateway image; yield (runtime, container name, service URL).
 
     ``app_conf`` is copied to the server-scoped ``/etc/nginx/app.d/`` before
     nginx starts (the include the deployment roles use), e.g. a stub UMRS
-    route served by the gateway itself."""
+    route served by the gateway itself. ``copies`` adds hermetic static-file
+    fixtures without relying on a host build or deployment checkout."""
     runtime, image_tag = image
     container_name = f"r4-nginx-{suffix}-test-{os.getpid()}"
     host_port = _free_port()
@@ -110,6 +112,9 @@ def _gateway_container(
     if app_conf is not None:
         target = f"{container_name}:/etc/nginx/app.d/{app_conf.name}"
         subprocess.run([runtime, "cp", str(app_conf), target], cwd=REPO_ROOT, check=True)
+    for source, destination in copies or []:
+        target = f"{container_name}:{destination}"
+        subprocess.run([runtime, "cp", str(source), target], cwd=REPO_ROOT, check=True)
     subprocess.run([runtime, "start", container_name], cwd=REPO_ROOT, check=True)
     try:
         service_url = f"http://127.0.0.1:{host_port}"
@@ -532,3 +537,83 @@ def test_health_backend_is_rate_limited_with_the_json_429(nginx_container):
     assert set(codes) == {429, 503}, codes  # the backend is down: 503 until the burst is spent
     limited = responses[codes.index(429)]
     assert (limited.json()["error"], limited.headers["Retry-After"]) == ("Too Many Requests", "1")
+
+
+@pytest.fixture(scope="module")
+def nginx_container_workspace(nginx_image, tmp_path_factory):
+    """The exact staged Nginx fragment with a synthetic static artifact.
+
+    The sidecar upstream points back at this Nginx on :8080. Its /validate
+    stub accepts auth_request subrequests without credentials, secrets or any
+    dependency on the developer's packages/r4-app/dist.
+    """
+    staging = tmp_path_factory.mktemp("workspace-static")
+    static_root = staging / "r4-web"
+    (static_root / "dist").mkdir(parents=True)
+    (static_root / "next" / "assets").mkdir(parents=True)
+    (static_root / "dist" / "index.html").write_text("<main>legacy-dashboard</main>")
+    (static_root / "next" / "index.html").write_text("<main>native-workspace</main>")
+    (static_root / "next" / "assets" / "main.js").write_text("export const asset = 'staged';")
+
+    source = (
+        REPO_ROOT / "deploy" / "ansible" / "roles" / "r4_web" / "templates" / "app.conf.j2"
+    ).read_text()
+    rendered = "\n".join(line for line in source.splitlines() if "{%" not in line)
+    rendered = rendered.replace("{{ r4_web_static_root }}", "/srv/r4-web")
+    rendered = rendered.replace("{{ r4_app_static_root }}", "/srv/r4-web/next")
+    app_conf = staging / "workspace.conf"
+    app_conf.write_text(rendered + "\nlocation = /validate { return 204; }\n")
+    extra = {"SIDECAR_PORT": "8080"}
+    yield from _gateway_container(
+        nginx_image,
+        "workspace",
+        8082,
+        app_conf,
+        extra,
+        copies=[(static_root, "/srv/r4-web")],
+    )
+
+
+def _assert_workspace_redirect(redirect: httpx.Response) -> None:
+    assert redirect.status_code == 302
+    assert redirect.headers["Location"] == "/app/next/"
+
+
+def _assert_workspace_static_content(
+    index: httpx.Response,
+    deep_link: httpx.Response,
+    asset: httpx.Response,
+    legacy: httpx.Response,
+) -> None:
+    assert index.status_code == 200
+    assert index.text == "<main>native-workspace</main>"
+    assert deep_link.text == index.text
+    assert asset.status_code == 200
+    assert asset.text == "export const asset = 'staged';"
+    assert legacy.text == "<main>legacy-dashboard</main>"
+
+
+def _assert_workspace_security_headers(index: httpx.Response) -> None:
+    csp = index.headers["Content-Security-Policy"]
+    assert "script-src 'self';" in csp
+    assert "frame-ancestors 'none';" in csp
+    assert "unsafe" not in csp
+    assert index.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.integration
+@pytest.mark.e2e
+def test_workspace_static_artifact_and_spa_fallback_are_hermetic(nginx_container_workspace):
+    """``/app/next/`` serves only its own dist; deep links fall back to it and
+    the old dashboard stays on its own index at /app/."""
+    _, _, service_url = nginx_container_workspace
+    with httpx.Client(timeout=10) as client:
+        redirect = client.get(f"{service_url}/app/next", follow_redirects=False)
+        index = client.get(f"{service_url}/app/next/")
+        deep_link = client.get(f"{service_url}/app/next/runs/example-run")
+        asset = client.get(f"{service_url}/app/next/assets/main.js")
+        legacy = client.get(f"{service_url}/app/")
+
+    _assert_workspace_redirect(redirect)
+    _assert_workspace_static_content(index, deep_link, asset, legacy)
+    _assert_workspace_security_headers(index)

@@ -63,9 +63,10 @@ In short:
    [`uv`](https://docs.astral.sh/uv/); then
    [`bun`](https://bun.sh) 1.3.14 or newer, which runs the console.
 2. Clone the repository with its submodule (the page has the exact lines).
-3. Run **`./r4-local up`** in the repository folder. It checks your machine,
-   downloads the model, starts the local stack and installs the `r4`
-   client. This is the long step.
+3. Run **`STANDALONE_MINIMAL=1 ./r4-local up`** in the repository folder. This
+   selects the smaller tutorial image (Docling and GLiNER omitted; Markdown
+   RAG and embeddings retained). It checks your machine, downloads the model,
+   starts the local stack and installs the `r4` client. This is the long step.
 4. Open the console (`source .venv/bin/activate`, then `r4`), pick the
    local stack with `/source` (`standalone`), run `/health`, and type a
    one-sentence chat message.
@@ -92,7 +93,7 @@ WARN rows are fine (for example `numba` missing, or the ISC Bulletin not
 reachable from your current network: the labs then use a synthetic event).
 
 Then stop the stack until the day with `./r4-local down` (your data is
-kept); `./r4-local up` starts it again.
+kept); **`STANDALONE_MINIMAL=1 ./r4-local up`** starts it again.
 
 ### 4. If something fails
 

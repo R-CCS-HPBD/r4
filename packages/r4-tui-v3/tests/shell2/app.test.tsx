@@ -135,6 +135,121 @@ describe("Shell2App", () => {
     app.done();
   });
 
+  it("Shift+Tab cycles only from canonical owner replies: chat, plan, autopilot, chat", async () => {
+    const app = await mount(ready());
+    const bridge = app.bridge as FakeBridge;
+    for (const [before, next] of [["chat", "plan"], ["plan", "autopilot"], ["autopilot", "chat"]] as const) {
+      const count = bridge.requests.length;
+      await app.setup.mockInput.pressTab({ shift: true });
+      await settle();
+      expect(bridge.requests).toHaveLength(count + 1);
+      expect(requestOf(bridge, "set_interaction_mode").params).toEqual({ mode: next });
+      expect(app.runtime.view().session.mode).toBe(before);
+      requestOf(bridge, "set_interaction_mode").resolve({ mode: next, state: initResult({ interaction_mode: next }) });
+      await settle();
+      await app.frame();
+      expect(app.runtime.view().session.mode).toBe(next);
+      expect(rowsOf(await app.frame())[23]).toMatch(new RegExp(`(?:^|· )${next}(?: ·| |$)`));
+    }
+    expect(await app.frame()).not.toContain("the mode cycle is not in this preview yet");
+    app.done();
+  });
+
+  it("the autopilot notice stays past the toast window and clears on the next key", async () => {
+    const app = await mount(ready(), { width: 120, height: 24 });
+    const bridge = app.bridge as FakeBridge;
+    for (const next of ["plan", "autopilot"]) {
+      await app.setup.mockInput.pressTab({ shift: true });
+      await settle();
+      requestOf(bridge, "set_interaction_mode").resolve({ mode: next, state: initResult({ interaction_mode: next }) });
+      await settle();
+    }
+    const notice = "autopilot: tools run without asking · deleting your files still asks · shift+tab changes mode";
+    expect(await app.frame()).toContain(notice);
+    await pause(2_100);
+    expect(await app.frame()).toContain(notice);
+    app.setup.mockInput.pressBackspace();
+    const cleared = await app.frame();
+    expect(cleared).not.toContain(notice);
+    expect(cleared).toContain("· autopilot ·");
+    app.done();
+  });
+
+  it("a key consumed by Sessions also dismisses the autopilot notice permanently", async () => {
+    const app = await mount(ready(), { width: 120, height: 24 });
+    const bridge = app.bridge as FakeBridge;
+    for (const next of ["plan", "autopilot"]) {
+      await app.setup.mockInput.pressTab({ shift: true });
+      await settle();
+      requestOf(bridge, "set_interaction_mode").resolve({ mode: next, state: initResult({ interaction_mode: next }) });
+      await settle();
+    }
+    const notice = "autopilot: tools run without asking";
+    expect(await app.frame()).toContain(notice);
+    app.setup.mockInput.pressKey("k", { ctrl: true });
+    expect(await app.frame()).not.toContain(notice);
+    app.setup.mockInput.pressEscape();
+    expect(await app.frame()).not.toContain(notice);
+    app.done();
+  });
+
+  it("a mode reply never releases queued turns early", async () => {
+    const app = await mount(ready());
+    const bridge = app.bridge as FakeBridge;
+    for (const text of ["first", "second", "third"]) {
+      await app.setup.mockInput.typeText(text);
+      app.setup.mockInput.pressEnter();
+      await app.frame();
+    }
+    await app.setup.mockInput.pressTab({ shift: true });
+    await settle();
+    requestOf(bridge, "set_interaction_mode").resolve({ mode: "plan", state: initResult({ interaction_mode: "plan" }) });
+    await settle();
+    expect(app.runtime.queued()).toEqual(["second", "third"]);
+    expect(sends(bridge).map((made) => made.params.text)).toEqual(["first"]);
+
+    sends(bridge)[0]?.resolve({ response: "first done" });
+    await settle();
+    expect(sends(bridge).map((made) => made.params.text)).toEqual(["first", "second"]);
+    sends(bridge)[1]?.resolve({ response: "second done" });
+    await settle();
+    expect(sends(bridge).map((made) => made.params.text)).toEqual(["first", "second", "third"]);
+    app.done();
+  });
+
+  it("a failed mode switch leaves canonical state alone and says why", async () => {
+    const app = await mount(ready());
+    const bridge = app.bridge as FakeBridge;
+    await app.setup.mockInput.pressTab({ shift: true });
+    await settle();
+    requestOf(bridge, "set_interaction_mode").reject(new Error("owner refused"));
+    await settle();
+    const frame = await app.frame();
+    expect(app.runtime.view().session.mode).toBe("chat");
+    expect(frame).toContain("mode unchanged");
+    expect(frame).toContain("owner refused");
+    expect(sends(bridge)).toEqual([]);
+    app.done();
+  });
+
+  it("a late mode failure from A never appears after B has loaded", async () => {
+    const app = await mount(ready());
+    const bridge = app.bridge as FakeBridge;
+    await app.setup.mockInput.pressTab({ shift: true });
+    await settle();
+    const loading = app.runtime.request("load_session", { session_id: "fx-2" });
+    requestOf(bridge, "load_session").resolve(initResult({ id: "fx-2", name: "other session" }));
+    await loading;
+    requestOf(bridge, "set_interaction_mode").reject(new Error("A refused"));
+    await settle();
+    const frame = await app.frame();
+    expect(app.runtime.sessionId).toBe("fx-2");
+    expect(app.runtime.view().session.mode).toBe("chat");
+    expect(frame).not.toContain("A refused");
+    expect(frame).not.toContain("mode unchanged");
+    app.done();
+  });
+
   it("a slash command is never sent to the model; /quit quits", async () => {
     const app = await mount(ready());
     await app.setup.mockInput.typeText("/teamup list");
@@ -162,6 +277,10 @@ describe("Shell2App", () => {
     const frame = await app.frame();
     expect(frame).toContain("offline: there is no bridge to send to");
     expect(rowsOf(frame)[22]).toBe(" › hello world");
+    await app.setup.mockInput.pressTab({ shift: true });
+    const refusedMode = await app.frame();
+    expect(refusedMode).toContain("mode unchanged: bridge is offline");
+    expect(app.runtime.view().session.mode).toBe("chat");
     app.done();
   });
 

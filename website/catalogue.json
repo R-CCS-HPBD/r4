@@ -7,11 +7,11 @@
     "functions": 112,
     "slides": 130
   },
-  "builtOn": "2026-11-20",
+  "builtOn": "2026-11-29",
   "verifiedOn": "2026-11-20",
   "sourceTree": {
-    "parent": "5b012121",
-    "umrs": "c01c86c3"
+    "parent": "b85aa85a7",
+    "umrs": "29924694"
   },
   "statusNotice": "Statuses describe repository evidence, not a universal live-deployment claim. Check STATE.md and the newest ADR rollout before an operational demo.",
   "sections": [

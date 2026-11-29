@@ -174,7 +174,11 @@ function askOpen(view: SessionView, op: AskOpenOp): Handled {
   if (!isRecord(input) || !isId(input.id)) return null;
   const ask = askRow(input, op.sid, op.at, ASK_OPEN);
   if (!ask) return null;
-  if (tableHas(view.asks, ask.id)) return view;
+  const current = tableGet(view.asks, ask.id);
+  // Only this session's stable owner-backed plan may refresh or reopen;
+  // every other duplicate Ask, including arbitrary plan ids, stays a no-op.
+  const ownerPlan = current?.kind === "plan" && ask.kind === "plan" && ask.id === `plan:${op.sid}`;
+  if (current && !ownerPlan) return view;
   return { ...view, asks: tablePut(view.asks, ask.id, ask) };
 }
 

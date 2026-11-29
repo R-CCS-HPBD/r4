@@ -4,12 +4,16 @@ import { describe, expect, test } from "vitest";
 
 import {
   REASON_LOCAL,
+  REASON_NONE,
   REASON_ONE,
   REASON_TOKEN,
   expiryLabel,
+  membershipNotice,
   parseAuthSession,
   projectHeaders,
   projectSwitch,
+  sessionIdentity,
+  sessionWithProject,
   userLabel,
 } from "../../src/lib/auth";
 import type { AuthSession } from "../../src/types";
@@ -155,9 +159,48 @@ describe("auth", () => {
     });
     expect(projectSwitch(session({ membershipMode: "local" }))).toEqual({ enabled: false, reason: REASON_TOKEN });
     expect(projectSwitch(session({ membershipMode: "live", memberships: ["a"] }))).toEqual({ enabled: false, reason: REASON_ONE });
-    expect(projectSwitch(session({ membershipMode: "enforce", memberships: [] }))).toEqual({ enabled: false, reason: REASON_ONE });
+    expect(projectSwitch(session({ membershipMode: "enforce", memberships: [] }))).toEqual({ enabled: false, reason: REASON_NONE });
     expect(projectSwitch(session({ membershipMode: "live", memberships: ["a", "b"] }))).toEqual({ enabled: true });
     expect(projectSwitch(session({ membershipMode: "enforce", memberships: ["a", "b"] }))).toEqual({ enabled: true });
+  });
+
+  test("project selection admits only memberships in live/enforce mode", () => {
+    const current = session({
+      user: "owner",
+      admin: true,
+      project: "p-alpha",
+      memberships: ["p-alpha", "p-beta"],
+      membershipMode: "live",
+    });
+    const selected = sessionWithProject(current, "p-beta");
+    expect(selected).toEqual({ ...current, project: "p-beta" });
+    expect(selected.user).toBe("owner");
+    expect(selected.admin).toBe(true);
+    for (const mode of ["live", "enforce"] as const) {
+      const owned = session({ membershipMode: mode, project: "p", memberships: ["p", "other"] });
+      expect(sessionWithProject(owned, "not-a-membership")).toBe(owned);
+      expect(sessionWithProject(owned, "other")).toEqual({ ...owned, project: "other" });
+      expect(sessionWithProject(owned, "p")).toBe(owned);
+    }
+    expect(sessionWithProject(current, "p-beta")).not.toBe(current);
+    expect(sessionWithProject(session({ membershipMode: "token" }), "p-alpha")).toEqual(session({ membershipMode: "token" }));
+    expect(sessionWithProject(session({ local: true, membershipMode: "live", memberships: ["p", "other"] }), "other")).toEqual(
+      session({ local: true, membershipMode: "live", memberships: ["p", "other"] }),
+    );
+  });
+
+  test("identity is exactly user NUL project", () => {
+    expect(sessionIdentity({ user: "u", project: "p" })).toBe("u\u0000p");
+    expect(sessionIdentity({ user: "u2", project: "p" })).not.toBe(sessionIdentity({ user: "u", project: "p" }));
+  });
+
+  test("live is not presented as a cross-user guarantee; enforce names server checks", () => {
+    expect(membershipNotice({ membershipMode: "token" })).toBeNull();
+    expect(membershipNotice({ membershipMode: "local" })).toBeNull();
+    expect(membershipNotice({ membershipMode: "live" })?.title).toContain("not a cross-user isolation guarantee");
+    expect(membershipNotice({ membershipMode: "live" })?.title).toContain("token's own project");
+    expect(membershipNotice({ membershipMode: "enforce" })?.title).toContain("server-owned membership");
+    expect(membershipNotice({ membershipMode: "enforce" })?.title).not.toContain("not a cross-user isolation guarantee");
   });
 
   test("projectHeaders", () => {

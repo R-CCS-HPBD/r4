@@ -155,6 +155,10 @@ def _turn_requested(p: Projection, _at: int, line: Rec) -> None:
     replies.turn_request(p, rec(line.get("params")))
 
 
+def _plan_requested(p: Projection, at: int, line: Rec) -> None:
+    replies.confirm_plan_request(p, at, rec(line.get("params")))
+
+
 def _cost(p: Projection, at: int, payload: Rec) -> None:
     replies.cost_envelope(p, at, payload)
 
@@ -195,7 +199,7 @@ HANDLERS: dict[str, Handler] = {
     "reply:inspect_subagent": _ok_only(_subagent_log),
     "reply:*": _ok_only(patch_from_reply),
     "request:send_message": _turn_requested,
-    "request:confirm_plan": _turn_requested,
+    "request:confirm_plan": _plan_requested,
     "request:dispatch_slash_command": _turn_requested,
 }
 

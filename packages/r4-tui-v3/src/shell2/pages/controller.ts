@@ -446,10 +446,24 @@ export class PagesController {
       const reply = await this.opts.host.request("project_switch", { project_id: project }, PAGE_TIMEOUT_MS);
       const note = fieldOf(reply, "note");
       this.opts.toast([`project: ${safeText(project)}`, note].filter((part) => part !== "").join(SEP));
+      this.remountProjectSession(project);
       this.forget("projects", "settings");
     } catch (err) {
       this.opts.toast(`project not switched: ${failureText(err)}`);
     }
+  }
+
+  /** The switch reply is not a canonical snapshot. Reload this same session
+   * through the existing projection. A refresh failure keeps its truthful old
+   * snapshot and leaves runtime inventory polling paused until a later reload. */
+  private remountProjectSession(project: string): void {
+    const sessionId = this.opts.host.view().session.id;
+    void this.opts.host.request("load_session", { session_id: sessionId }, PAGE_TIMEOUT_MS).catch((err: unknown) => {
+      this.opts.toast(
+        `project bridge accepted ${safeText(project)}, but session reload failed: ${failureText(err)}; ` +
+        "inventory polling is paused on the prior canonical snapshot",
+      );
+    });
   }
 
   /** Pages whose rows changed: reloaded when they are open. */

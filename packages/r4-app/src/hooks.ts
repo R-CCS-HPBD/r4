@@ -5,9 +5,9 @@
 
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { AppEnv } from "./env";
+import { scopedAppEnv, type AppEnv } from "./env";
 import { listSessions, loadAuth, logout } from "./lib/api";
-import { parseAuthSession, projectHeaders } from "./lib/auth";
+import { parseAuthSession, projectHeaders, sessionWithProject } from "./lib/auth";
 import { drainQueue } from "./lib/effects";
 import { parseRoute, routePath, sameRoute } from "./lib/route";
 import { columnsFor } from "./lib/thread";
@@ -29,22 +29,79 @@ const SIGN_OUT_REFUSED: AuthStatus = {
   message: "Sign-out failed: you may still be signed in.",
 };
 
-/** The sign-in state; `signOut` ends the cookie session. */
-export function useAuth(env: AppEnv): { status: AuthStatus; signOut: () => void } {
+interface AuthHook {
+  status: AuthStatus;
+  signOut: () => void;
+  selectProject: (project: string) => void;
+}
+
+/** The sign-in state and browser project context. Every async completion is
+ * generation-checked, so a response cannot cross logout or a selection. */
+export function useAuth(env: AppEnv): AuthHook {
   const [status, setStatus] = useState<AuthStatus>({ kind: "loading" });
+  const current = useRef(status);
+  current.current = status;
+  const generation = useRef(0);
+  const authRequest = useRef<AbortController | null>(null);
+  const logoutRequest = useRef<AbortController | null>(null);
   useEffect(() => {
-    let live = true;
-    void loadAuth(env.fetch, parseAuthSession).then((next) => {
-      if (live) setStatus(next);
+    const own = ++generation.current;
+    const controller = new AbortController();
+    authRequest.current?.abort();
+    authRequest.current = controller;
+    setStatus({ kind: "loading" });
+    void loadAuth(env.fetch, parseAuthSession, {}, controller.signal).then((next) => {
+      if (generation.current === own) setStatus(next);
     });
     return () => {
-      live = false;
+      controller.abort();
+      if (generation.current === own) generation.current += 1;
     };
   }, [env]);
+  useEffect(
+    () => () => {
+      generation.current += 1;
+      authRequest.current?.abort();
+      logoutRequest.current?.abort();
+    },
+    [],
+  );
   const signOut = useCallback(() => {
-    void logout(env.fetch).then((ok) => setStatus(ok ? { kind: "signed-out" } : SIGN_OUT_REFUSED));
+    if (current.current.kind === "signing-out") return;
+    const own = ++generation.current;
+    authRequest.current?.abort();
+    logoutRequest.current?.abort();
+    const controller = new AbortController();
+    logoutRequest.current = controller;
+    setStatus({ kind: "signing-out" });
+    void logout(env.fetch, controller.signal).then((ok) => {
+      if (generation.current === own) setStatus(ok ? { kind: "signed-out" } : SIGN_OUT_REFUSED);
+    });
   }, [env]);
-  return { status, signOut };
+  const selectProject = useCallback((project: string) => {
+    if (current.current.kind !== "signed-in") return;
+    const session = sessionWithProject(current.current.session, project);
+    if (session === current.current.session) return;
+    generation.current += 1;
+    authRequest.current?.abort();
+    setStatus({ kind: "signed-in", session });
+  }, []);
+  return { status, signOut, selectProject };
+}
+
+/** All resource calls of one mounted user/project context share cancellation. */
+export function useScopedEnv(env: AppEnv, project: string): AppEnv {
+  const pair = useMemo(() => {
+    const controller = new AbortController();
+    return { controller, env: scopedAppEnv(env, project, controller.signal) };
+  }, [env, project]);
+  useEffect(
+    () => () => {
+      pair.controller.abort();
+    },
+    [pair],
+  );
+  return pair.env;
 }
 
 /** One store over one SSE transport per signed-in project; closed on unmount. */
@@ -97,13 +154,15 @@ export function useSessionList(
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
-    void listSessions(env.fetch, projectHeaders(session)).then((result) => {
+    const controller = new AbortController();
+    void listSessions(env.fetch, projectHeaders(session), API_BASE, controller.signal).then((result) => {
       if (!live) return;
       setError(result.ok ? undefined : result.error);
       if (result.ok) setSessions(result.sessions);
     });
     return () => {
       live = false;
+      controller.abort();
     };
   }, [env, session, tick]);
   const refresh = useCallback(() => setTick((n) => n + 1), []);

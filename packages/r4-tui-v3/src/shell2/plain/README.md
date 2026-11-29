@@ -14,7 +14,7 @@ Plain mode wins over `--shell`: it has no renderer at all, only the session runt
 The rows of the core renderer (`@r4/console-core` `turnRows`), so a finished session prints the Thread rows of the text goldens (`packages/r4-console-core/tests/golden/thread`). Output is append-only:
 
 - a turn's user lines when the turn starts;
-- its blocks and footer when it ends (a running turn's rows still change), after an empty line when an Ask or a note went out since its user lines;
+- each settled context/thought/prose/tool block as it settles, even while a later tool runs. Running/waiting blocks form a chronological barrier, and stable turn/part identity prevents a later frame from repeating settled work. Completion footers appear once; a tool already printed incrementally is not repeated as a folded summary. An empty line follows an Ask or note printed since the turn's user lines;
 - an Ask when it opens: the question, what it is about, numbered options, how to answer;
 - a line of the console itself as `· text` (queued, refused, stopping; with two or more Asks open, which one a typed number answers: the oldest, not the last printed).
 

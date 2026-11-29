@@ -19,6 +19,8 @@ export interface ComposerHost {
    * runtime, or the server lane for a remote session). */
   queued(): readonly string[];
   mode(): ComposerMode;
+  /** The canonical session behind mode(); absent in isolated composer tests. */
+  sessionId?(): string;
   /** A label when the Thread on screen cannot be typed into
    * (`read-only child · esc back`); null or absent when it can. */
   readOnly?(): string | null;

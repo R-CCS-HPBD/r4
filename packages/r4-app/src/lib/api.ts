@@ -128,12 +128,14 @@ export async function loadAuth(
   fetch: ApiFetch,
   parse: (json: unknown) => AuthSession | null,
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<AuthStatus> {
   try {
     const res = await fetch(AUTH_SESSION_PATH, {
       method: "GET",
       headers: { accept: "application/json", ...headers },
       credentials: "same-origin",
+      ...(signal === undefined ? {} : { signal }),
     });
     const body = await res.text();
     if (res.status === 401) return { kind: "signed-out" };
@@ -154,13 +156,14 @@ export async function loadAuth(
  * True when the answer is ok (2xx); false on any other status or when
  * fetch throws.
  */
-export async function logout(fetch: ApiFetch): Promise<boolean> {
+export async function logout(fetch: ApiFetch, signal?: AbortSignal): Promise<boolean> {
   try {
     const res = await fetch(AUTH_LOGOUT_PATH, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
       credentials: "same-origin",
+      ...(signal === undefined ? {} : { signal }),
     });
     return res.ok;
   } catch {
@@ -183,6 +186,7 @@ export async function listSessions(
   fetch: ApiFetch,
   headers: Record<string, string> = {},
   base: string = API_BASE,
+  signal?: AbortSignal,
 ): Promise<ListResult> {
   const root = base.endsWith("/") ? base.slice(0, -1) : base;
   try {
@@ -190,6 +194,7 @@ export async function listSessions(
       method: "GET",
       headers: { accept: "application/json", ...headers },
       credentials: "same-origin",
+      ...(signal === undefined ? {} : { signal }),
     });
     const body = await res.text();
     if (!res.ok) return { ok: false, error: errorMessage(res.status, body) };

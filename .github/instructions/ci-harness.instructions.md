@@ -75,6 +75,11 @@ or baseline to make it pass (CONSTITUTION §7).
    Python < 3.11) when `umrs/` changed — including when only the submodule
    pointer moved or the submodule worktree is dirty. `--full` runs all four.
 
+Stages 0–4 print informational elapsed seconds, followed by one total on
+success, failure, or early exit (added 2026-11-29). These measurements have no
+pass/fail time threshold, and the total line preserves the gate's original exit
+status.
+
 E2E lanes are not part of this script; they opt in with `R4_RUN_E2E=1`
 (ADR-054).
 

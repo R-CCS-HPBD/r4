@@ -37,12 +37,15 @@ export const SESSION_LIST_LIMIT = 50;
 
 // ── Routes (lib/route.ts) ───────────────────────────────────────────────────
 
-/** A page of the app. Deep links (plan section 5): `<base>s/<sid>` and
- * `<base>s/<sid>/t/<taskId>`. */
+/** A page of the app. Ids are decoded path segments; lib/route.ts is the
+ * only module that turns a Route into an address or parses an address back. */
 export type Route =
   | { page: "home" }
   | { page: "session"; sid: string }
   | { page: "task"; sid: string; taskId: string }
+  | { page: "models" }
+  | { page: "workflows" }
+  | { page: "workflow"; executionId: string }
   /** A path under the app that names no page; `path` is what was asked. */
   | { page: "missing"; path: string };
 
@@ -72,7 +75,9 @@ export interface AuthSession {
 export type AuthStatus =
   | { kind: "loading" }
   | { kind: "signed-in"; session: AuthSession }
-  /** 401: no session; the app shows the sign-in link. */
+  /** The logout request is pending; the old identity is already unmounted. */
+  | { kind: "signing-out" }
+  /** 401, or a completed logout: the app shows the sign-in link. */
   | { kind: "signed-out" }
   | { kind: "error"; message: string };
 
@@ -93,6 +98,8 @@ export type ApiFetch = (
     headers: Record<string, string>;
     body?: string;
     credentials: "same-origin";
+    /** Cancels this request when its owning identity or caller goes away. */
+    signal?: AbortSignal;
   },
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 

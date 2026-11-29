@@ -27,6 +27,8 @@ class PollBridge extends FakeBridge {
     const answers: Record<string, () => unknown> = {
       "teamup.list": () => ({ sessions: [TEAM], count: 1 }),
       "loops.list": () => ({ loops: this.loops }),
+      "workflow.executions.list": () => ({ status: "ok", count: 0, executions: [], next_cursor: null }),
+      "jobs.durable.list": () => ({ jobs: [], total: 0, next_cursor: null }),
       "teamup.status": () => ({ ...TEAM, agents: AGENTS }),
       "loops.status": () => this.loops.find((loop) => loop.loop_id === params.loop_id),
     };

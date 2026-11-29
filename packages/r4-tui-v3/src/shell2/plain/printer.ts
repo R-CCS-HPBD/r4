@@ -8,7 +8,7 @@
  * comments are the spec.
  */
 
-import type { PlainAsk, PlainFrame, PlainTurn, PrintStep, PrinterState } from "./types";
+import type { PlainAsk, PlainFrame, PlainPartRef, PlainTurn, PrintStep, PrinterState } from "./types";
 
 /** Nothing printed: every list empty, `started: false`, `userTail: ""`. */
 export function initialPrinter(): PrinterState {
@@ -22,6 +22,7 @@ interface Draft {
   asks: string[];
   lines: string[];
   userTail: string;
+  printedParts?: PlainPartRef[];
 }
 
 /** One block of lines; `blank` asks for an empty line before it when started,
@@ -42,16 +43,49 @@ function printUser(draft: Draft, started: boolean, turn: PlainTurn): boolean {
   return next;
 }
 
-/** The blocks and footer wait for the turn's end: they still change while it
- * runs. They follow the turn's own user lines directly when those are the
- * last lines out; after anything else (an Ask the turn opened, a note) an
- * empty line comes first, so they do not read as part of the Ask. */
-function printRest(draft: Draft, started: boolean, turn: PlainTurn): boolean {
-  if (turn.status === "running" || draft.turns.includes(turn.id)) return started;
+/** Whole-turn-only callers retain the original end-of-Turn behaviour. */
+function printWholeRest(draft: Draft, started: boolean, turn: PlainTurn): boolean {
+  if (turn.status === "running") return started;
   const next = emit(draft, started, turn.lines.slice(turn.userCount), draft.userTail !== turn.id);
   draft.turns.push(turn.id);
   draft.userTail = "";
   return next;
+}
+
+function partPrinted(draft: Draft, turn: PlainTurn, id: string): boolean {
+  return draft.printedParts?.some((part) => part.turn === turn.id && part.id === id) ?? false;
+}
+
+function markPart(draft: Draft, turn: PlainTurn, id: string): void {
+  const printed = draft.printedParts ?? [];
+  printed.push({ turn: turn.id, id });
+  draft.printedParts = printed;
+}
+
+/** Settled blocks go out as soon as all earlier blocks have settled. A live
+ * block is a barrier: printing later rows now would reorder the transcript. */
+function printParts(draft: Draft, started: boolean, turn: PlainTurn): boolean {
+  let next = started;
+  for (const part of turn.parts ?? []) {
+    if (partPrinted(draft, turn, part.id)) continue;
+    if (turn.status === "running" && !part.settled) break;
+    next = emit(draft, next, part.lines, draft.userTail !== turn.id);
+    markPart(draft, turn, part.id);
+    draft.userTail = turn.id;
+  }
+  if (turn.status !== "running") {
+    draft.turns.push(turn.id);
+    draft.userTail = "";
+  }
+  return next;
+}
+
+/** Blocks follow the turn's own lines directly; after anything else (an Ask
+ * the turn opened, a note) an empty line comes first. Ids make elapsed-time,
+ * context and presentation updates idempotent instead of repeated output. */
+function printRest(draft: Draft, started: boolean, turn: PlainTurn): boolean {
+  if (draft.turns.includes(turn.id)) return started;
+  return turn.parts ? printParts(draft, started, turn) : printWholeRest(draft, started, turn);
 }
 
 function printTurn(draft: Draft, started: boolean, turn: PlainTurn): boolean {
@@ -75,12 +109,12 @@ function printAsk(draft: Draft, started: boolean, ask: PlainAsk): boolean {
  *       when anything was printed before (`started`, or an earlier line of
  *       this step), then `lines.slice(0, userCount)`; add the id to
  *       `users`.
- *    b. If its `status` is not `"running"` and its id is not in
- *       `state.turns`: print an empty line `""` first when anything was
- *       printed before and the last lines out are not this turn's user
- *       lines (`userTail`), then `lines.slice(userCount)`; add the id to
- *       `turns`. (A running turn's blocks still change, so they wait for
- *       the turn's end; its user lines go out at once.)
+ *    b. With `parts`, print each settled, unprinted part whose predecessors
+ *       have settled, and the footer when the Turn ends. Without `parts`,
+ *       retain the legacy behaviour: print `lines.slice(userCount)` only when
+ *       the Turn ends. Add an empty line first when the last output was not
+ *       this turn (`userTail`). A live block defers itself and later parts.
+ *       Add the Turn id to `turns` once its final parts are out.
  * 2. For each Ask of `frame.asks`, in order, whose id is not in
  *    `state.asks`: print an empty line `""` when anything was printed
  *    before, then its `lines`; add the id to `asks`.
@@ -98,12 +132,20 @@ export function printStep(state: PrinterState, frame: PlainFrame): PrintStep {
     asks: [...state.asks],
     lines: [],
     userTail: state.userTail,
+    ...(state.printedParts ? { printedParts: [...state.printedParts] } : {}),
   };
   let started = state.started;
   for (const turn of frame.turns) started = printTurn(draft, started, turn);
   for (const ask of frame.asks) started = printAsk(draft, started, ask);
   return {
-    state: { users: draft.users, turns: draft.turns, asks: draft.asks, started, userTail: draft.userTail },
+    state: {
+      users: draft.users,
+      turns: draft.turns,
+      asks: draft.asks,
+      ...(draft.printedParts ? { printedParts: draft.printedParts } : {}),
+      started,
+      userTail: draft.userTail,
+    },
     lines: draft.lines,
   };
 }

@@ -69,13 +69,76 @@ function previewLines(ask: Ask, inner: number): Span[][] {
   );
 }
 
-/** Lines cut from below to `room` rows; the last row says how much is
- * hidden. */
+/** Where a page of preview and reason starts, and how far it can move. */
+export interface AskCardScroll {
+  /** Wrapped evidence rows one PgUp or PgDn moves. */
+  page: number;
+  /** Largest useful offset; every remaining row fits at the bottom. */
+  maxOffset: number;
+}
+
+interface EvidenceWindow extends AskCardScroll {
+  rows: Span[][];
+}
+
+function scrollOffset(offset: number, maxOffset: number): number {
+  const whole = Number.isFinite(offset) ? Math.floor(offset) : 0;
+  return Math.min(maxOffset, Math.max(0, whole));
+}
+
+/** One status row counts everything hidden on both sides of the window. */
+function scrollStatus(above: number, below: number): Span[] {
+  const upper = `${above} ${above === 1 ? "line" : "lines"} above`;
+  const text = below === 0
+    ? `${MARK.more} ${upper} ↑`
+    : above === 0
+      ? `${MARK.more} ${below} more lines ↓`
+      : `${MARK.more} ${upper} ↑ · ${below} more lines ↓`;
+  return [span(text, "dim")];
+}
+
+/** Input and confirmation stages keep their first row for the text/caret. */
 function clipped(lines: Span[][], room: number): Span[][] {
   if (lines.length <= room) return lines;
   if (room <= 0) return [];
   const kept = room - 1;
   return [...lines.slice(0, kept), [span(`${MARK.more} ${lines.length - kept} more lines`, "dim")]];
+}
+
+function inputBody(preview: Span[][], reason: Span[][], room: number): EvidenceWindow {
+  const forPreview = Math.min(preview.length, Math.ceil(room / 2));
+  const shownReason = clipped(reason, room - forPreview);
+  const rows = [...clipped(preview, room - shownReason.length), ...shownReason];
+  return { rows, page: Math.max(1, room), maxOffset: 0 };
+}
+
+const ABOVE = "↑ ";
+const BELOW = " ↓";
+const DISCLOSURE_ROOM = displayWidth(ABOVE) + displayWidth(BELOW);
+
+/** With one row, evidence and its hidden-line directions share that row. */
+function compactEvidence(line: Span[], above: number, below: number, inner: number): Span[] {
+  const prefix = above > 0 ? ABOVE : "";
+  const suffix = below > 0 ? BELOW : "";
+  const room = Math.max(0, inner - displayWidth(prefix) - displayWidth(suffix));
+  return [
+    ...(prefix === "" ? [] : [span(prefix, "dim")]),
+    ...truncateSpans(line, room),
+    ...(suffix === "" ? [] : [span(suffix, "dim")]),
+  ];
+}
+
+/** A bounded window of the full evidence, with the options outside it. */
+function scrolled(lines: Span[][], room: number, offset: number, inner: number): EvidenceWindow {
+  if (lines.length <= room) return { rows: lines, page: Math.max(1, room), maxOffset: 0 };
+  if (room <= 0) return { rows: [], page: 1, maxOffset: 0 };
+  const page = Math.max(1, room - 1);
+  const maxOffset = Math.max(0, lines.length - page);
+  const at = scrollOffset(offset, maxOffset);
+  const shown = lines.slice(at, at + page);
+  const below = lines.length - at - shown.length;
+  if (room === 1) return { rows: [compactEvidence(shown[0] ?? [], at, below, inner)], page, maxOffset };
+  return { rows: [...shown, scrollStatus(at, below)], page, maxOffset };
 }
 
 /** Option rows in `room` rows: a window that keeps row `at` (the selected
@@ -124,32 +187,44 @@ const CARD_FRAME = 2;
 /** The smallest card: the frame and one row of body. */
 export const CARD_MIN_ROWS = CARD_FRAME + 1;
 
-/** The body of the card in `room` rows: a card taller than its room scrolls
- * inside itself (plan section 2.2). The options come first and keep the
- * selected one in view; they leave a row each for a preview and a reason.
- * The preview may take half of what the options left, the reason what the
- * preview does not need, and the preview the rest. */
-function cardBody(ask: Ask, ctx: RenderCtx, inner: number, room: number): Span[][] {
-  const allPreview = previewLines(ask, inner);
-  const allReason = ask.reason ? wrapSpans([span(ask.reason, "dim")], inner) : [];
-  const held = Math.min(1, allPreview.length) + Math.min(1, allReason.length);
+/** The body of the card in `room` rows: preview and reason share one bounded
+ * scrolling window, while the numbered options stay below it. */
+function cardBody(ask: Ask, ctx: RenderCtx, inner: number, room: number, offset: number): EvidenceWindow {
+  const preview = previewLines(ask, inner);
+  const reason = ask.reason ? wrapSpans([span(ask.reason, "dim")], inner) : [];
+  if (ask.options.length === 0) return inputBody(preview, reason, room);
+  const held = Math.min(1, preview.length) + Math.min(1, reason.length);
   const options = optionLines(ask, ctx, inner, Math.max(1, room - held));
-  const rest = Math.max(0, room - options.length);
-  const forPreview = Math.min(allPreview.length, Math.ceil(rest / 2));
-  const reason = clipped(allReason, rest - forPreview);
-  return [...clipped(allPreview, rest - reason.length), ...reason, ...options];
+  const evidenceRoom = Math.max(0, room - options.length);
+  const pagedInner = evidenceRoom === 1 ? Math.max(1, inner - DISCLOSURE_ROOM) : inner;
+  const pagedPreview = evidenceRoom === 1 ? previewLines(ask, pagedInner) : preview;
+  const pagedReason = evidenceRoom === 1 && ask.reason ? wrapSpans([span(ask.reason, "dim")], pagedInner) : reason;
+  const evidence = scrolled([...pagedPreview, ...pagedReason], evidenceRoom, offset, inner);
+  return { ...evidence, rows: [...evidence.rows, ...options] };
+}
+
+function cardMeasurements(ask: Ask, ctx: RenderCtx, maxRows: number, offset: number): EvidenceWindow {
+  const cardWidth = Math.max(24, Math.min(ctx.width - 2, CARD_MAX_WIDTH));
+  return cardBody(ask, ctx, cardWidth - 4, Math.max(1, maxRows - CARD_FRAME), offset);
+}
+
+/** The exact paging range of an Ask card, including text wrapping. */
+export function askCardScroll(source: Ask, ctx: RenderCtx, maxRows = Number.POSITIVE_INFINITY): AskCardScroll {
+  const { page, maxOffset } = cardMeasurements(safeData(source), ctx, maxRows, 0);
+  return { page, maxOffset };
 }
 
 /** The Ask as a card: prompt, preview, reason, numbered options, in at most
- * `maxRows` rows (never fewer than `CARD_MIN_ROWS`). */
-export function askCard(source: Ask, ctx: RenderCtx, maxRows = Number.POSITIVE_INFINITY): Row[] {
+ * `maxRows` rows (never fewer than `CARD_MIN_ROWS`). `offset` starts the
+ * preview/reason window at that wrapped row; the options never scroll away. */
+export function askCard(source: Ask, ctx: RenderCtx, maxRows = Number.POSITIVE_INFINITY, offset = 0): Row[] {
   const ask = safeData(source);
   const cardWidth = Math.max(24, Math.min(ctx.width - 2, CARD_MAX_WIDTH));
   const inner = cardWidth - 4;
-  const body = cardBody(ask, ctx, inner, Math.max(1, maxRows - CARD_FRAME));
+  const body = cardMeasurements(ask, ctx, maxRows, offset);
   return [
     titleRow(`${origin(ask, ctx)}${ask.prompt}`, cardWidth),
-    ...body.map((spans) => bordered(spans, inner)),
+    ...body.rows.map((spans) => bordered(spans, inner)),
     { region: "dock", spans: [span(` └${"─".repeat(cardWidth - 2)}┘`, "border")] },
   ];
 }

@@ -22,13 +22,19 @@ import {
   renderLines,
   threadRows,
 } from "../../../../r4-console-core/src/render/index";
-import { type SessionView, turnsOf } from "../../../../r4-console-core/src/view/index";
+import { attention, sessionAttention } from "../../../../r4-console-core/src/tasks/index";
+import { type SessionView, type ViewState, turnsOf } from "../../../../r4-console-core/src/view/index";
 import { type DockFace, dockCap, dockFaceRows, dockFooterKeys, placeDock } from "../dock";
+import { type ObjectControllerState, type ObjectSelection, initialObjectState, updateObjectSelection } from "../objects";
 import { activeGlyphOptions } from "../settings/active";
 import { type NavState, toastAt } from "./nav";
 
 export interface ScreenInput {
   view: SessionView;
+  /** The reducer frame behind `view`, including sessions retained after a
+   * switch. The header sums its attention; without it the header reads
+   * `view` alone. */
+  state?: ViewState;
   width: number;
   height: number;
   /** The clock (epoch ms): a 1 Hz timer in the app drives it. */
@@ -57,9 +63,21 @@ export interface ScreenInput {
   /** "Recent in <project>" on the idle screen (lane UX-S5,
    * `sessions/recent.ts`); the core draws it while the session has no turn. */
   recent?: readonly RecentSession[];
+  /** The app's one Thread-object state, scoped to this session and Task.
+   * Focus and disclosure go through the core's existing ThreadUi fields. */
+  objects?: ObjectControllerState;
 }
 
-export type Screen = Record<Region, Row[]>;
+/** Selection metadata travels with spreads of a Screen, but is not a region. */
+export const OBJECT_SELECTION: unique symbol = Symbol("shell2.object-selection");
+export const OBJECT_THREAD_ROWS: unique symbol = Symbol("shell2.object-thread-rows");
+
+export type Screen = Record<Region, Row[]> & {
+  /** Selection derived from this actual base frame, before page/side output. */
+  [OBJECT_SELECTION]?: ObjectSelection;
+  /** The cached full rows behind that selection (not cropped rows). */
+  [OBJECT_THREAD_ROWS]?: readonly Row[];
+};
 
 /** The smallest screen the shell lays out; a smaller terminal is drawn as this. */
 export const MIN_WIDTH = 20;
@@ -91,16 +109,26 @@ function coreHeight(input: ScreenInput): number {
   return Math.max(MIN_HEIGHT, Math.max(MIN_HEIGHT, input.height) - extra);
 }
 
+function scopedObjects(input: ScreenInput): ObjectControllerState {
+  const current = input.objects;
+  if (current && current.sid === input.view.session.id && current.taskId === input.taskId) return current;
+  return initialObjectState(input.view.session.id, input.taskId);
+}
+
 /** The UI state `renderLines` takes, from the shell's own state. */
 export function threadUi(input: ScreenInput): ThreadUi {
   const toast = toastAt(input.nav, input.now);
+  const counts = input.state === undefined ? sessionAttention(input.view) : attention(input.state);
+  const objects = input.objects === undefined ? undefined : scopedObjects(input);
   return {
     // Lane UX-S7: the ASCII set and the static running mark, when set.
     ...activeGlyphOptions(),
     now: input.now,
+    attention: counts,
     height: coreHeight(input),
     spinnerFrame: input.spinnerFrame,
     detail: input.nav.detail,
+    ...(objects === undefined ? {} : { focus: objects.focusId, expand: objects.expand }),
     input: "",
     queued: input.queued,
     exceptions: input.exceptions,
@@ -108,7 +136,7 @@ export function threadUi(input: ScreenInput): ThreadUi {
     ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
     ...(input.answering === undefined ? {} : { answering: input.answering }),
     ...(input.liveTokens === undefined ? {} : { liveTokens: input.liveTokens }),
-    ...(toast === "" ? {} : { toast }),
+    ...(toast === "" && input.nav.notice === "" ? {} : { toast: toast || input.nav.notice }),
     ...(input.recent === undefined ? {} : { recent: input.recent }),
   };
 }
@@ -130,30 +158,42 @@ export function maxScroll(input: ScreenInput): number {
 }
 
 /** The Thread region `scroll` rows above its tail. */
-function scrolled(input: ScreenInput, room: number): Row[] {
-  const all = wholeThread(input);
+function scrolled(input: ScreenInput, room: number, all: Row[]): Row[] {
   const end = Math.max(room, all.length - input.nav.scroll);
   return all.slice(Math.max(0, end - room), end);
 }
 
 /** The dock of lane UX-S3 in place of the core's own: as many rows as the
  * dock cap allows, and the Thread cut to what is left of the same frame. */
-function withDock(input: ScreenInput, face: DockFace, screen: Screen): void {
+function withDock(input: ScreenInput, face: DockFace, screen: Screen, thread: Row[]): void {
   const ui = threadUi(input);
   const fixed = screen.header.length + screen.live.length + screen.composer.length + screen.footer.length;
   const rows = dockFaceRows(face, makeCtx(input.view, width(input), ui), dockCap(ui.height ?? MIN_HEIGHT, fixed));
-  const placed = placeDock({ thread: screen.thread, dock: screen.dock }, wholeThread(input), rows);
+  const placed = placeDock({ thread: screen.thread, dock: screen.dock }, thread, rows);
   screen.thread = placed.thread;
   screen.dock = placed.dock;
 }
 
 export function composeScreen(input: ScreenInput): Screen {
   const screen = emptyScreen();
+  let whole: Row[] | undefined;
+  const allThread = (): Row[] => (whole ??= wholeThread(input));
   for (const row of renderLines(input.view, width(input), threadUi(input))) screen[row.region].push(row);
-  if (input.dock) withDock(input, input.dock, screen);
+  if (input.dock) withDock(input, input.dock, screen, allThread());
   if (input.nav.scroll > 0) {
-    const window = scrolled(input, screen.thread.length);
+    const window = scrolled(input, screen.thread.length, allThread());
     if (window.length === screen.thread.length) screen.thread = window;
+  }
+  if (input.objects) {
+    // The full semantic rows, not just their visible tail: an expanded body
+    // may scroll its focused head offscreen without losing the selection.
+    screen[OBJECT_THREAD_ROWS] = allThread();
+    screen[OBJECT_SELECTION] = updateObjectSelection(scopedObjects(input), {
+      screen: { thread: screen[OBJECT_THREAD_ROWS] },
+      view: input.view,
+      taskId: input.taskId,
+      detail: input.nav.detail,
+    });
   }
   return screen;
 }

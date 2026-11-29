@@ -64,7 +64,9 @@ def _approval_ask(p: Projection, request: Rec, ask_id: str, tool: str) -> Rec:
         "options": _approval_options(request.get("options"), tool),
         "allowNote": False,
     }
-    preview = _preview_of(args)
+    # The canonical envelope carries edit arguments, not the legacy request's
+    # server-computed unified diff; prefer that complete diff when it exists.
+    preview = text(request.get("diff")) or _preview_of(args)
     if preview:
         ask["preview"] = preview
     reason = text(request.get("fence_reason"))
@@ -105,11 +107,12 @@ def approval_request(p: Projection, at: int, request: Rec) -> None:
          Labels: ``once`` -> ``Yes, once``; ``always`` -> ``Yes, always for
          <tool> this session``; ``reject`` -> ``No``; any other id is its
          own label.
-       * ``preview``: from the arguments :func:`approval_envelope` kept for
-         this id: the first non-empty string of ``command, code, path,
-         file_path, url``; else the arguments as ``JSON.stringify``
-         prints them (``js_json``: compact, array-index keys first, ``30.0``
-         as ``30``) when there are any; else no preview.
+       * ``preview``: a non-empty string ``request["diff"]`` (the legacy
+         server-computed unified diff), else from the arguments
+         :func:`approval_envelope` kept for this id: the first non-empty string
+         of ``command, code, path, file_path, url``; else the arguments as
+         ``JSON.stringify`` prints them (``js_json``: compact, array-index keys
+         first, ``30.0`` as ``30``) when there are any; else no preview.
        * ``reason``: ``request["fence_reason"]`` when it is a non-empty string.
        * ``blockId``: the block of the newest open call of
          ``request["tool"]`` on the session's thread

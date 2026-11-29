@@ -213,6 +213,57 @@ export type DispatchSlashResult = {
   cancelled?: boolean;
 };
 
+/** One raw UMRS ``AttemptResponse`` row, when an owner row includes it. */
+export type DurableJobAttemptRecord = {
+  attempt_id: string;
+  job_id: string;
+  attempt_no: number;
+  backend: string;
+  backend_ref: string | null;
+  status: string;
+  started_at: string | null;
+  ended_at: string | null;
+  exit_reason: string | null;
+  log_uri: string | null;
+  status_detail: string | null;
+  metrics: Record<string, unknown>;
+  created_at: string;
+};
+
+/** jobs.durable.list: one raw UMRS durable-job owner-list page. */
+export type DurableJobListResult = {
+  jobs: DurableJobListRow[];
+  total: number;
+  limit: number;
+  offset: number;
+  next_cursor: string | null;
+};
+
+/** One raw UMRS ``JobResponse`` durable-job owner-list row. */
+export type DurableJobListRow = {
+  job_id: string;
+  project_id: string;
+  user_id: string;
+  job_type: string;
+  spec: Record<string, unknown>;
+  status: string;
+  priority: number;
+  desired_max_attempts: number;
+  restart_policy: string;
+  ttl_seconds: number | null;
+  remaining_alive_seconds: number | null;
+  fan_out_child_job_ids: string[];
+  venue: string;
+  next_run_at: string | null;
+  active_attempt_id: string | null;
+  commit_attempt_id: string | null;
+  created_at: string;
+  updated_at: string;
+  last_state_change_at: string | null;
+  attempts?: DurableJobAttemptRecord[] | null;
+  execution_id?: string | null;
+};
+
 /** One UMRS durable job view (``_durable_job``). */
 export type DurableJobRow = {
   id: string;
@@ -2104,6 +2155,14 @@ export type WorkflowDetailResult = {
   execution: WorkflowExecutionRecord;
 };
 
+/** workflow.executions.list: one raw UMRS owner-list page. */
+export type WorkflowExecutionListResult = {
+  status: string;
+  count: number;
+  executions: WorkflowExecutionRecord[];
+  next_cursor: string | null;
+};
+
 /** The raw UMRS execution record (``ExecutionRecord.to_dict`` or its */
 export type WorkflowExecutionRecord = {
   execution_id?: string;
@@ -2119,6 +2178,8 @@ export type WorkflowExecutionRecord = {
   progress?: number | null;
   params?: Record<string, unknown>;
   steps?: WorkflowStepProgress[];
+  steps_done?: number;
+  steps_total?: number;
   artifacts?: unknown[];
   durable_job_id?: string | null;
   durable_job?: Record<string, unknown>;
@@ -2338,6 +2399,7 @@ export interface RpcResultMap {
   "grants.mine": GrantsMineResult;
   "initialize": InitializeResult;
   "inspect_subagent": InspectSubagentResult;
+  "jobs.durable.list": DurableJobListResult;
   "knowledge.save": KnowledgeSaveResult;
   "knowledge_graph_content": KnowledgeGraphContentResult;
   "list_active_agents": ListActiveAgentsResult;
@@ -2467,6 +2529,7 @@ export interface RpcResultMap {
   "workflow.approve_gate": WorkflowStatusAck;
   "workflow.cancel": WorkflowStatusAck;
   "workflow.detail": WorkflowDetailResult;
+  "workflow.executions.list": WorkflowExecutionListResult;
   "workflow.export": WorkflowExportResult;
   "workflow.list": WorkflowListResult;
   "workflow.package": WorkflowPackage;

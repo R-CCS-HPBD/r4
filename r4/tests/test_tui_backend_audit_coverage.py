@@ -239,6 +239,8 @@ EXPECTED_BRIDGE_METHODS = {
     "list_active_agents",
     "list_checkpoints",
     "list_jobs",
+    # Real UMRS durable-job inventory, distinct from session-local list_jobs.
+    "jobs.durable.list",
     "list_mcp_servers",
     "list_mcp_tools",
     "list_models",
@@ -283,6 +285,8 @@ EXPECTED_BRIDGE_METHODS = {
     "summarize_session",
     "update_task",
     "workflow.list",
+    # Complete-list workflow execution discovery and its durable-job lineage.
+    "workflow.executions.list",
     "workflow.status",
     "workflow.run",
     "workflow.cancel",

@@ -1,0 +1,175 @@
+/** Owner refs in, existing viewer targets / verb commands / target ids out. Never dispatch. */
+import { safeText } from "../../../../r4-console-core/src/render/index";
+import { taskVerbIds, taskVerbs } from "../../../../r4-console-core/src/tasks/index";
+import { BLOCK_KINDS } from "../../../../r4-console-core/src/view/index";
+import { verbCommand } from "../menu/actions";
+import { turnVerbs } from "../menu/model";
+import type { VerbCommand } from "../menu/types";
+import { canEnter } from "../tasks/thread-nav";
+import { artifactTarget, taskTarget } from "../viewers/targets";
+import type { ViewerTarget } from "../viewers/types";
+import { NO_OBJECT, discloseObject, objectAt } from "./model";
+import type {
+  ObjectAction,
+  ObjectActivation,
+  ObjectMenuItem,
+  ObjectSelection,
+  ThreadObject,
+} from "./types";
+
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
+
+function unavailable(verb: string, reason: string): ObjectAction {
+  return { kind: "unavailable", verb: safeText(verb), reason: safeText(reason) };
+}
+
+function cleanId(value: string): boolean {
+  return value !== "" && !CONTROL.test(value);
+}
+
+function rawCopy(object: ThreadObject): ObjectAction {
+  const text = object.kind === "turn" ? object.turn.id : (object.block?.id ?? object.id);
+  if (!cleanId(text)) return unavailable("copy_id", "that id contains control characters and cannot be copied");
+  return { kind: "run_verb", command: { kind: "copy", text, done: `copied ${text}` } };
+}
+
+function commandSafe(command: VerbCommand): boolean {
+  if (command.kind === "refused") return true;
+  if (command.kind === "rpc") return cleanId(command.method) && Object.values(command.params).every(cleanId);
+  if (command.kind === "adapter") return cleanId(command.id);
+  if (command.kind === "copy") return cleanId(command.text);
+  return cleanId(command.taskId);
+}
+
+function existingCommand(verb: string, command: VerbCommand): ObjectAction {
+  if (command.kind === "refused") return unavailable(verb, command.reason);
+  if (!commandSafe(command)) return unavailable(verb, "that action has a control character in its target id");
+  return { kind: "run_verb", command };
+}
+
+function targetSafe(target: ViewerTarget): boolean {
+  return Object.values(target).every((value) => typeof value !== "string" || cleanId(value));
+}
+
+function openTask(object: ThreadObject, verb: string): ObjectAction {
+  const task = object.task;
+  if (!task) return unavailable(verb, "the Task named by this row is not in the session");
+  if (!canEnter(task)) return unavailable(verb, `a ${task.kind} has no thread to open`);
+  if (!cleanId(task.sessionId) || !cleanId(task.id)) return unavailable(verb, "the Task target has an invalid id");
+  return { kind: "open_task", sid: task.sessionId, taskId: task.id };
+}
+
+function taskAction(object: ThreadObject, verb: string): ObjectAction {
+  if (verb === "open" || verb === "open_thread") return openTask(object, verb);
+  const task = object.task;
+  if (!task) return unavailable(verb, "the Task named by this row is not in the session");
+  if (!(taskVerbIds(task) as readonly string[]).includes(verb)) return unavailable(verb, `${verb} is not available for this task`);
+  if (verb === "dag" || verb === "logs") return taskViewOrThread(object, verb);
+  return existingCommand(verb, verbCommand(task, verb));
+}
+
+function taskViewOrThread(object: ThreadObject, verb: "dag" | "logs"): ObjectAction {
+  const task = object.task;
+  if (!task) return unavailable(verb, "the Task named by this row is not in the session");
+  const target = taskTarget(task, verb);
+  if (target && targetSafe(target)) return { kind: "open_viewer", target };
+  if (target) return unavailable(verb, "the viewer target has an invalid id");
+  if (verb === "logs") return openTask(object, verb);
+  return existingCommand(verb, verbCommand(task, verb));
+}
+
+function artifactAction(object: ThreadObject, verb: string): ObjectAction {
+  if (!object.artifact) return unavailable(verb, "the Artifact named by this row is not in the session");
+  const target = artifactTarget(object.artifact);
+  if ("refused" in target) return unavailable(verb, target.refused);
+  if (!targetSafe(target)) return unavailable(verb, "the viewer target has an invalid id");
+  return { kind: "open_viewer", target };
+}
+
+function askAction(object: ThreadObject, verb: string): ObjectAction {
+  const ask = object.ask;
+  if (!ask) return unavailable(verb, "the Ask named by this row is not in the session");
+  if (ask.state !== "open") return unavailable(verb, `this Ask is already ${ask.state}`);
+  if (!cleanId(ask.sessionId) || !cleanId(ask.id)) return unavailable(verb, "the Ask target has an invalid id");
+  return { kind: "focus_ask", sid: ask.sessionId, askId: ask.id };
+}
+
+function turnAction(object: ThreadObject, requested: string): ObjectAction {
+  const verb = requested === "open" ? "details" : requested;
+  const supported = turnVerbs(object.turn).some((item) => item.id === verb);
+  if (!supported || (verb !== "retry" && verb !== "edit" && verb !== "details")) {
+    return unavailable(requested, `${requested} is not available for this turn`);
+  }
+  if (!cleanId(object.turn.sessionId) || !cleanId(object.turn.id)) return unavailable(requested, "the turn target has an invalid id");
+  return { kind: "turn_verb", sid: object.turn.sessionId, turnId: object.turn.id, verb };
+}
+
+function rawCopyRequested(object: ThreadObject, verb: string): boolean {
+  return verb === "copy_id" && (object.kind !== "task" || !object.task);
+}
+
+function openAction(object: ThreadObject, verb: string): ObjectAction {
+  if (object.kind === "artifact") return artifactAction(object, verb);
+  if (object.kind === "ask") return askAction(object, verb);
+  if (object.kind === "turn") return turnAction(object, verb);
+  if (object.kind === "task") return taskAction(object, verb);
+  return unavailable(verb, `no ${verb} action for this ${object.kind} object`);
+}
+
+/** Resolve without dispatch. Unsupported/unknown verbs are explicit, never fake commands. */
+export function resolveObjectAction(selection: ObjectSelection, verb: string, id?: string): ObjectAction {
+  const object = objectAt(selection, id);
+  if (!object) return unavailable(verb, NO_OBJECT);
+  if (rawCopyRequested(object, verb)) return rawCopy(object);
+  if (verb === "copy_id" || verb === "open" || object.kind === "task") return openAction(object, verb);
+  if (object.kind === "turn") return turnAction(object, verb);
+  return unavailable(verb, `no ${verb} action for this ${object.kind} object`);
+}
+
+function menuItem(selection: ObjectSelection, object: ThreadObject, id: string, label: string): ObjectMenuItem {
+  const action = resolveObjectAction(selection, id, object.id);
+  if (action.kind !== "unavailable") return { id, label, available: true };
+  return { id, label, available: false, reason: action.reason };
+}
+
+function duplicateThreadLog(object: ThreadObject, verb: string): boolean {
+  return verb === "logs" && !!object.task && canEnter(object.task) && taskTarget(object.task, "logs") === undefined;
+}
+
+function taskMenu(selection: ObjectSelection, object: ThreadObject): ObjectMenuItem[] {
+  const items = [menuItem(selection, object, "open_thread", "open Thread")];
+  if (!object.task) return [...items, menuItem(selection, object, "copy_id", "copy block id")];
+  const verbs = taskVerbs(object.task).filter((verb) => !duplicateThreadLog(object, verb.id));
+  return [...items, ...verbs.map((verb) => menuItem(selection, object, verb.id, verb.label))];
+}
+
+function baseMenu(selection: ObjectSelection, object: ThreadObject): ObjectMenuItem[] {
+  const copy = menuItem(selection, object, "copy_id", "copy id");
+  if (object.kind === "artifact") return [menuItem(selection, object, "open", "open viewer"), copy];
+  if (object.kind === "ask") return [menuItem(selection, object, "open", "open Ask"), copy];
+  if (object.kind === "turn") {
+    return [...turnVerbs(object.turn).map((verb) => menuItem(selection, object, verb.id, verb.label)), copy];
+  }
+  if (object.kind === "block" && object.block && !(BLOCK_KINDS as readonly string[]).includes(object.block.kind)) {
+    return [menuItem(selection, object, "open", "open"), copy];
+  }
+  return [copy];
+}
+
+/** Actual-owner menu. Future kinds offer no made-up lifecycle actions. */
+export function objectMenu(selection: ObjectSelection, id?: string): readonly ObjectMenuItem[] {
+  const object = objectAt(selection, id);
+  if (!object) return [];
+  return object.kind === "task" ? taskMenu(selection, object) : baseMenu(selection, object);
+}
+
+/** Enter: native Task/Artifact/Ask owners first; other semantic rows use core disclosure. */
+export function activateObject(selection: ObjectSelection, id?: string): ObjectActivation {
+  const object = objectAt(selection, id);
+  if (!object) return { selection, action: unavailable("open", NO_OBJECT) };
+  if (object.kind === "task") return { selection, action: resolveObjectAction(selection, "open_thread", object.id) };
+  if (object.kind === "artifact" || object.kind === "ask") {
+    return { selection, action: resolveObjectAction(selection, "open", object.id) };
+  }
+  return discloseObject(selection, object.id);
+}

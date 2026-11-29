@@ -20,7 +20,8 @@
  */
 
 import type { Row } from "../../../../r4-console-core/src/render/index";
-import { type SessionView } from "../../../../r4-console-core/src/view/index";
+import { type Attention, attention, sessionAttention } from "../../../../r4-console-core/src/tasks/index";
+import { type SessionView, type ViewState, sessionViews } from "../../../../r4-console-core/src/view/index";
 import { type RecentSession, MARK, SEP, justify, span, truncateSpans } from "../sessions/render-kit";
 import {
   type InboxEffect,
@@ -57,6 +58,10 @@ export interface SessionsHost {
   request: RequestPort;
   sessionId(): string;
   view(): SessionView;
+  /** The same reducer frame as the Thread and Tasks, including sessions
+   * retained after a switch. Single-view hosts may omit it; their summaries
+   * then read `view()` alone. */
+  viewState?(): ViewState;
   busy(): boolean;
   queued(): readonly string[];
 }
@@ -176,9 +181,19 @@ export class SessionsController {
     return this.state !== state;
   }
 
-  /** The sessions this console has open: one runtime, one view. */
+  /** Every retained session of this console's runtime, the current one first. */
   live(): LiveSession[] {
-    return liveSessions([this.opts.host.view()], new Set([BOOT_SID])).map((one) => this.withName(one));
+    const host = this.opts.host;
+    const all = host.viewState === undefined ? [host.view()] : sessionViews(host.viewState());
+    const current = host.sessionId();
+    const views = [...all.filter((view) => view.session.id === current), ...all.filter((view) => view.session.id !== current)];
+    return liveSessions(views, new Set([BOOT_SID])).map((one) => this.withName(one));
+  }
+
+  /** The header and terminal title read the same core selector as Tasks. */
+  private counts(): Attention {
+    const host = this.opts.host;
+    return host.viewState === undefined ? sessionAttention(host.view()) : attention(host.viewState());
   }
 
   /** An open session renamed here shows the new name until its view changes its title. */
@@ -205,11 +220,7 @@ export class SessionsController {
 
   /** The terminal title over every open session. */
   title(): string {
-    const counts = this.live().reduce((sum, one) => ({ running: sum.running + one.running, needsYou: sum.needsYou + one.needsYou }), {
-      running: 0,
-      needsYou: 0,
-    });
-    return titleText(counts);
+    return titleText(this.counts());
   }
 
   /** The frame with the page in place of the Thread, the live line and
@@ -227,7 +238,7 @@ export class SessionsController {
   private header(width: number): Row {
     const session = this.opts.host.view().session;
     const left = [session.project, `${MARK.crumb} ${SESSIONS_CRUMB}`].filter((part) => part !== "").join(" ");
-    const count = this.live().reduce((sum, one) => sum + one.needsYou, 0);
+    const count = this.counts().needsYou;
     const right = count > 0 ? [span(`${count} ${count === 1 ? "needs" : "need"} you`, "needsYou")] : [];
     return { region: "header", spans: justify([span(` ${left}`, "bold")], right, width) };
   }

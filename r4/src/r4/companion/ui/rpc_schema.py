@@ -59,8 +59,14 @@ from .rpc_schema_base import (  # noqa: F401 — re-exported for callers of rpc_
     wire,
 )
 from .rpc_schema_console import CONSOLE_RESULT_TYPES
+from .rpc_schema_jobs import JOBS_RESULT_TYPES
 from .rpc_schema_research import RESEARCH_RESULT_TYPES
 from .rpc_schema_teams import TEAMS_RESULT_TYPES
+from .rpc_schema_workflows import (  # noqa: F401 — shared execution-record re-export
+    WORKFLOWS_RESULT_TYPES,
+    WorkflowExecutionRecord,
+    WorkflowStepProgress,
+)
 
 RPC_SCHEMA_VERSION = 1
 
@@ -487,47 +493,6 @@ class WorkflowRunResult:
     # UMRS; absent from bridges before 2026-11-08).
     workflow_version: str = absent("")
     source_sha256: str = absent("")
-
-
-@dataclass(frozen=True)
-class WorkflowStepProgress:
-    """One step row of an execution record (UMRS ``StepProgress.to_dict``)."""
-
-    name: str = ""
-    status: str = ""
-    started_at: Optional[float] = absent(None)
-    finished_at: Optional[float] = absent(None)
-    error: Optional[str] = absent(None)
-    progress: float = absent(0.0)
-    extra: Dict[str, Any] = absent(factory=dict)
-
-
-@dataclass(frozen=True)
-class WorkflowExecutionRecord:
-    """The raw UMRS execution record (``ExecutionRecord.to_dict`` or its
-    durable-job projection); relayed, so every key may be missing ({} when
-    UMRS answers without one). ``progress`` is a 0..1 fraction."""
-
-    execution_id: str = absent("")
-    workflow_name: Optional[str] = absent(None)
-    workflow_version: str = absent("")  # ADR-113 D-4
-    source_sha256: str = absent("")
-    user_id: str = absent("")
-    status: str = absent("")
-    submitted_at: Optional[float] = absent(None)
-    started_at: Optional[float] = absent(None)
-    finished_at: Optional[float] = absent(None)
-    error: Optional[str] = absent(None)
-    progress: Optional[float] = absent(None)
-    params: Dict[str, Any] = absent(factory=dict)
-    steps: List[WorkflowStepProgress] = absent(factory=list)
-    artifacts: List[Any] = absent(factory=list)
-    durable_job_id: Optional[str] = absent(None)
-    durable_job: Dict[str, Any] = absent(factory=dict)
-    cancel_requested: bool = absent(False)
-    gates: Dict[str, Any] = absent(factory=dict)
-    # Not in today's record; the TUI also reads the older ``results.steps`` map.
-    results: Dict[str, Any] = absent(factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1123,7 +1088,12 @@ def _merged_registry(*families: Dict[str, ResultSchemaRoot]) -> Dict[str, Result
 
 # Every covered verb: the core families above plus the per-family modules.
 RPC_RESULT_TYPES: Dict[str, ResultSchemaRoot] = _merged_registry(
-    CORE_RESULT_TYPES, CONSOLE_RESULT_TYPES, RESEARCH_RESULT_TYPES, TEAMS_RESULT_TYPES
+    CORE_RESULT_TYPES,
+    CONSOLE_RESULT_TYPES,
+    RESEARCH_RESULT_TYPES,
+    TEAMS_RESULT_TYPES,
+    WORKFLOWS_RESULT_TYPES,
+    JOBS_RESULT_TYPES,
 )
 
 

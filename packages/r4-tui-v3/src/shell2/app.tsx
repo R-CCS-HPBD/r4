@@ -25,7 +25,8 @@
 
 import type { KeyEvent } from "@opentui/core";
 import { useKeyboard, usePaste, useTerminalDimensions } from "@opentui/solid";
-import { type Component, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { type Component, createComputed, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { makeCtx } from "../../../r4-console-core/src/render/index";
 import { copyText } from "../lib/clipboard";
 import {
   Composer,
@@ -39,15 +40,31 @@ import {
 import { pastedText } from "./composer/composer";
 import { ShellLayout } from "./layout";
 import { PagesController } from "./pages";
-import type { DockEnv } from "./dock";
+import { type DockEnv, type DockScrollPosition, dockCap, dockPage, withDockScroll } from "./dock";
+import { menuKey, openMenu } from "./menu/model";
+import { menuRows, verbFooterKeys } from "./menu/render";
+import type { MenuState } from "./menu/types";
+import {
+  type ObjectAction,
+  type ObjectControllerState,
+  type ObjectSelection,
+  initialObjectState,
+  moveObjectFocus,
+  objectKey,
+  objectMenu,
+  resolveObjectAction,
+  updateObjectSelection,
+} from "./objects";
+import { activeA11y } from "./settings/active";
 import type { TitleWriter } from "./sessions/index";
 import { DockController } from "./state/dock";
-import { type KeyContext, type NavState, SHELL_KEYS, afterSubmit, applyChord, initialNav, keyId, toastAt, withToast } from "./state/nav";
+import { type KeyContext, type NavState, SHELL_KEYS, afterSubmit, applyChord, initialNav, keyId, toastAt, withNotice, withToast } from "./state/nav";
 import { type SubmitOutcome, SessionRuntime } from "./state/runtime";
-import { MIN_WIDTH, type Screen, type ScreenInput, composeScreen, maxScroll } from "./state/screen";
+import { MIN_HEIGHT, MIN_WIDTH, OBJECT_SELECTION, OBJECT_THREAD_ROWS, type Screen, type ScreenInput, composeScreen, maxScroll, threadUi } from "./state/screen";
 import { SWITCHING, SessionsController } from "./state/sessions";
 import type { BridgePort } from "./state/wire-tap";
 import { createSideController } from "./tasks/controller";
+import { type VerbPort, runVerb } from "./tasks/run-verb";
 import type { TasksSetting } from "./tasks/types";
 import { type CommandHost, type KeyVerdict, createCommandLayer } from "./commands";
 import type { HelpFocus } from "./help";
@@ -100,6 +117,22 @@ const QUIT_COMMANDS: ReadonlySet<string> = new Set(["/quit", "/exit"]);
  * its first word has a second slash or a dot, and it is sent as prose. */
 const COMMAND_SHAPE = /^\/[A-Za-z][\w-]*(?:\s|$)/u;
 
+const OBJECT_GLOBAL: ReadonlySet<string> = new Set(["ctrl+t", "ctrl+g", "ctrl+o"]);
+const OBJECT_THREAD_KEYS: readonly string[] = ["enter open", ". actions", "tab composer", "esc composer"];
+
+interface OpenObjectMenu {
+  objectId: string;
+  model: MenuState;
+}
+
+/** The sole app-owned object signal: pure controller scope plus its open menu. */
+type ShellObjectState = ObjectControllerState & { menu?: OpenObjectMenu };
+type ObjectOwnerAction = Extract<ObjectAction, { kind: "open_task" | "focus_ask" | "open_viewer" }>;
+
+function isObjectOwnerAction(action: ObjectAction): action is ObjectOwnerAction {
+  return action.kind === "open_task" || action.kind === "focus_ask" || action.kind === "open_viewer";
+}
+
 export function Shell2App(props: Shell2Props) {
   const now = props.now ?? Date.now;
   const dims = useTerminalDimensions();
@@ -108,6 +141,8 @@ export function Shell2App(props: Shell2Props) {
   const [frame, setFrame] = createSignal(0);
   const [nav, setNav] = createSignal<NavState>(initialNav());
   const [composerRows, setComposerRows] = createSignal(1);
+  const [previewScroll, setPreviewScroll] = createSignal<DockScrollPosition>();
+  const [objects, setObjects] = createSignal<ShellObjectState>(initialObjectState());
 
   // The bridge writes many lines per chunk: one repaint per frame, not per line.
   // The dock syncs once per frame too: an Ask that arrived takes the keys,
@@ -129,6 +164,7 @@ export function Shell2App(props: Shell2Props) {
     {
       answerApproval: (id, decision) => runtime.answerApproval(id, decision),
       answerQuestion: (id, answer) => runtime.answerQuestion(id, answer),
+      confirmPlan: (action, sessionId) => void runtime.confirmPlan(action, sessionId),
       submit: (text) => void runtime.submit(text),
       toast: (text) => toast(text),
     },
@@ -142,7 +178,7 @@ export function Shell2App(props: Shell2Props) {
    * the keys from it. The dock knows the Thread on screen (a child's Ask). */
   const dockEnv = (): DockEnv => {
     const taskId = sides.taskId();
-    const typing = (composerModel?.draft() ?? "") !== "" || sides.hasKeys() || sessions.isOpen() || commands.hasKeys() || pages.isOpen();
+    const typing = (composerModel?.draft() ?? "") !== "" || objectsActive() || sides.hasKeys() || sessions.isOpen() || commands.hasKeys() || pages.isOpen();
     return taskId === undefined ? { typing } : { typing, taskId };
   };
 
@@ -176,6 +212,7 @@ export function Shell2App(props: Shell2Props) {
       request: (method, params, timeoutMs) => runtime.request(method, params, timeoutMs),
       sessionId: () => runtime.sessionId,
       view: () => runtime.view(),
+      viewState: () => runtime.viewState(),
       busy: () => runtime.busy(),
       queued: () => runtime.queued(),
     },
@@ -193,11 +230,43 @@ export function Shell2App(props: Shell2Props) {
     quit: () => props.onQuit(),
   });
   const pagesOpen = (): boolean => (version(), pages.isOpen());
+  /** The Sessions inbox is a full-width page; the side column hides under it. */
+  const sessionsOpen = (): boolean => (version(), sessions.isOpen());
+  const placement = () => sides.frame().placement;
+  /** No Tasks column while the Sessions page or a page is open. */
+  const sideMode = () => (sessionsOpen() || pagesOpen() ? "none" : placement().mode);
+  const composerWidth = () => (sideMode() === "none" || sideMode() === "page" ? dims().width : placement().threadWidth);
+
+  const objectsActive = (): boolean => {
+    version();
+    return objects().focusId !== undefined || objects().menu !== undefined;
+  };
+
+  const objectUi = (): Pick<ScreenInput, "keys"> => {
+    if (!objectsActive() || sides.hasKeys() || dock.hasFocus() || pages.isOpen()) return {};
+    const menu = objects().menu;
+    return { keys: menu ? verbFooterKeys(menu.model.items) : OBJECT_THREAD_KEYS };
+  };
+
+  /** Menus use the established dock-row renderer and take their rows from
+   * this already-composed frame; they do not re-render the Thread. */
+  const withObjectMenu = (base: Screen, width: number): Screen => {
+    const menu = objects().menu;
+    if (!menu || sides.hasKeys() || dock.hasFocus() || pages.isOpen()) return base;
+    const rows = menuRows(menu.model, Math.max(MIN_WIDTH, width), { ascii: activeA11y().ascii });
+    return {
+      ...base,
+      thread: base.thread.slice(0, Math.max(0, base.thread.length - rows.length)),
+      dock: [...base.dock, ...rows],
+    };
+  };
+
   /** What has the keys under the help page (its first section). */
   const helpFocus = (): HelpFocus => {
     if (pages.isOpen()) return "page";
     if (sides.hasKeys()) return "tasks";
-    return dock.hasFocus() ? "ask" : "composer";
+    if (dock.hasFocus()) return "ask";
+    return objectsActive() ? "objects" : "composer";
   };
   // Lane UX-S6c: slash and palette over the frozen dispatcher, the setup
   // overlays, the help and command output pages, removed-key toasts. A
@@ -245,6 +314,7 @@ export function Shell2App(props: Shell2Props) {
     version();
     return {
       view: runtime.view(),
+      state: runtime.viewState(),
       width: dims().width,
       height: dims().height,
       now: clock(),
@@ -254,14 +324,13 @@ export function Shell2App(props: Shell2Props) {
       queued: runtime.queued(),
       liveTokens: runtime.liveTokens(),
       exceptions: runtime.exceptions(),
-      dock: dock.face(runtime.view()),
+      dock: withDockScroll(dock.face(runtime.view()), previewScroll()),
       ...sides.ui(),
+      objects: objects(),
+      ...objectUi(),
       recent: sessions.recent(),
     };
   };
-  /** The Sessions inbox (lane UX-S5) is a page over everything, across the
-   * whole width: no Tasks column beside it. */
-  const sessionsOpen = (): boolean => (version(), sessions.isOpen());
   /** Under the Sessions page and the command layer's text page: a page of
    * lane UX-S6a (across the whole width), else the Thread and Tasks. */
   const baseScreen = (frameInput: ScreenInput, width: number, toastText: string): Screen => {
@@ -273,9 +342,136 @@ export function Shell2App(props: Shell2Props) {
     props.title?.set(sessions.title());
     const width = Math.max(MIN_WIDTH, frameInput.width);
     const toastText = toastAt(frameInput.nav, frameInput.now);
-    if (!sessionsOpen()) return commands.screen(baseScreen(frameInput, width, toastText), width, toastText);
+    if (!sessionsOpen()) {
+      const based = baseScreen(frameInput, width, toastText);
+      return commands.screen(withObjectMenu(based, composerWidth()), width, toastText);
+    }
     return sessions.page(composeScreen(frameInput), width, frameInput.now, toastAt(frameInput.nav, frameInput.now));
   });
+
+  // Object focus and disclosure never cross the real Thread boundary.
+  createComputed(() => {
+    version();
+    const sid = runtime.sessionId;
+    const taskId = sides.taskId();
+    setObjects((current) => current.sid === sid && current.taskId === taskId ? current : initialObjectState(sid, taskId));
+  });
+
+  /** Key handling reads the selection of the actual base Screen on screen. */
+  const currentObjectSelection = (): ObjectSelection => {
+    const current = screen();
+    const based = current[OBJECT_SELECTION];
+    if (based && based.state === objects() && based.detail === nav().detail) return based;
+    // Reconcile the latest signal against the cached full rows. Several keys
+    // can arrive inside one paint, and a menu or expansion may crop the head.
+    return updateObjectSelection(objects(), {
+      screen: { thread: current[OBJECT_THREAD_ROWS] ?? current.thread },
+      view: runtime.view(),
+      taskId: sides.taskId(),
+      detail: nav().detail,
+    });
+  };
+
+  const objectVerbPort: VerbPort = {
+    request: (method, params) => runtime.request(method, { ...params }),
+    toast,
+    copy: props.copy ?? ((text) => void copyText(text)),
+    enter: (taskId) => sides.openTask(runtime.sessionId, taskId),
+    view: (view, taskId) => viewers.openTask(view, taskId),
+  };
+
+  const leaveObjectForOwner = (selection: ObjectSelection): void => {
+    setObjects({ ...selection.state, focusId: undefined, menu: undefined });
+  };
+
+  const runObjectOwner = (action: ObjectOwnerAction, selection: ObjectSelection): void => {
+    leaveObjectForOwner(selection);
+    switch (action.kind) {
+      case "open_task":
+        sides.openTask(action.sid, action.taskId);
+        return;
+      case "focus_ask":
+        if (action.sid === runtime.sessionId && dock.open(runtime.view(), action.askId)) return;
+        toast("that Ask is no longer open in this session");
+        return;
+      case "open_viewer":
+        viewers.open(action.target);
+        return;
+    }
+  };
+
+  const runObjectAction = (action: ObjectAction, selection: ObjectSelection): void => {
+    if (isObjectOwnerAction(action)) return runObjectOwner(action, selection);
+    switch (action.kind) {
+      case "run_verb":
+        setObjects({ ...objects(), menu: undefined });
+        runVerb(action.command, objectVerbPort);
+        return;
+      case "turn_verb":
+        setObjects({ ...objects(), menu: undefined });
+        toast(`turn ${action.verb} is not available here; use copy id`);
+        return;
+      case "unavailable":
+        toast(action.verb ? `${action.verb}: ${action.reason}` : action.reason);
+        return;
+    }
+  };
+
+  const openObjectMenu = (selection: ObjectSelection, objectId: string): void => {
+    const items = objectMenu(selection, objectId).filter((item) => item.available);
+    const model = openMenu(objectId, items);
+    if (!model) {
+      toast("no supported actions for this object");
+      return;
+    }
+    setObjects({ ...selection.state, menu: { objectId, model } });
+  };
+
+  const objectMenuChord = (chord: string, menu: OpenObjectMenu): void => {
+    const result = menuKey(menu.model, chord);
+    setObjects({ ...objects(), menu: result.menu ? { ...menu, model: result.menu } : undefined });
+    if (result.run === undefined) return;
+    const selection = currentObjectSelection();
+    runObjectAction(resolveObjectAction(selection, result.run, menu.objectId), selection);
+  };
+
+  const focusThread = (): void => {
+    const selection = moveObjectFocus(currentObjectSelection(), "last");
+    setObjects(selection.state);
+  };
+
+  const objectGlobalKeyboard = (key: KeyEvent, chord: string): boolean => {
+    if (chord === "ctrl+c") {
+      composerModel?.key(key);
+      return true;
+    }
+    if (OBJECT_GLOBAL.has(chord)) {
+      viewKey(chord);
+      return true;
+    }
+    return chord === "left" && sides.escape();
+  };
+
+  const objectSelectionKeyboard = (selection: ObjectSelection, chord: string): void => {
+    const result = objectKey(selection, chord, Math.max(1, screen().thread.length - 1));
+    if (!result.used) return;
+    if (result.menuObjectId) {
+      openObjectMenu(result.selection, result.menuObjectId);
+      return;
+    }
+    setObjects(result.selection.state);
+    if (result.action) runObjectAction(result.action, result.selection);
+  };
+
+  /** Thread-object keys run after the established pages, Tasks, viewers and
+   * Ask card. Their global chords still win; other keys never reach text input. */
+  const objectKeyboard = (key: KeyEvent): void => {
+    const chord = chordOf(key);
+    if (objectGlobalKeyboard(key, chord)) return;
+    const menu = objects().menu;
+    if (menu) return objectMenuChord(chord, menu);
+    objectSelectionKeyboard(currentObjectSelection(), chord);
+  };
 
   /** A view key by name: from the keyboard, or handed over by the composer. */
   const viewKey = (chord: string): void => {
@@ -294,15 +490,30 @@ export function Shell2App(props: Shell2Props) {
     if (result.effect === "restart") void runtime.restart();
   };
 
-  /** A key while the card has the keys (the composer is not focused). The
-   * card first; PgUp and PgDn scroll; the rest (Ctrl+C, Ctrl+O, Ctrl+G, …)
-   * goes to the composer's model, which hands view keys to `viewKey`.
-   * True: the key was used, the focused renderable must not see it. */
+  /** Page only the focused card's evidence, using the same Thread width and cap as its frame. */
+  const pageDock = (chord: string): boolean => {
+    const frameInput = input();
+    const current = screen();
+    const ui = threadUi(frameInput);
+    const fixed = current.header.length + current.live.length + current.composer.length + current.footer.length;
+    const ctx = makeCtx(frameInput.view, Math.max(MIN_WIDTH, composerWidth()), ui);
+    const room = dockCap(ui.height ?? MIN_HEIGHT, fixed);
+    const next = dockPage(dock.face(frameInput.view), ctx, room, previewScroll(), chord);
+    if (!next) return false;
+    setPreviewScroll(next);
+    return true;
+  };
+
+  /** A key while the card has the keys (the composer is not focused). PgUp
+   * and PgDn page its evidence; answers stay the card's own one decision.
+   * The rest goes to the composer or the shell as before. */
   const dockKeyboard = (key: KeyEvent): boolean => {
-    if (dock.key(runtime.view(), chordOf(key))) return true;
-    const chord = keyId(key);
-    if (!SHELL_KEYS.has(chord)) return composerModel?.key(key) ?? false;
-    viewKey(chord);
+    const chord = chordOf(key);
+    if (pageDock(chord)) return true;
+    if (dock.key(runtime.view(), chord)) return true;
+    const shellChord = keyId(key);
+    if (!SHELL_KEYS.has(shellChord)) return composerModel?.key(key) ?? false;
+    viewKey(shellChord);
     return true;
   };
 
@@ -385,7 +596,29 @@ export function Shell2App(props: Shell2Props) {
     return verdict !== "none";
   };
 
+  const afterSideKeyboard = (key: KeyEvent): boolean => {
+    if (dock.hasFocus()) {
+      if (dockKeyboard(key)) key.preventDefault();
+      return true;
+    }
+    if (objectsActive()) {
+      key.preventDefault();
+      key.stopPropagation();
+      objectKeyboard(key);
+      return true;
+    }
+    if (chordOf(key) === "left" && sides.taskId() !== undefined && sides.escape()) {
+      key.preventDefault();
+      key.stopPropagation();
+      return true;
+    }
+    return false;
+  };
+
   useKeyboard((key) => {
+    // Keys consumed by a page, Sessions, Tasks or a card never reach the
+    // composer model, but they still dismiss its persistent mode notice.
+    if (nav().notice !== "") setNav((state) => withNotice(state, null));
     if (commandKey(key)) return;
     if (sessionsKey(key)) return;
     if (pages.isOpen()) {
@@ -399,17 +632,16 @@ export function Shell2App(props: Shell2Props) {
       sideKeyboard(key);
       return;
     }
-    if (dock.hasFocus()) {
-      if (dockKeyboard(key)) key.preventDefault();
-      return;
-    }
+    if (afterSideKeyboard(key)) return;
     const chord = keyId(key);
     if (SHELL_KEYS.has(chord)) viewKey(chord);
   });
   // A paste while a card has the keys is the card's note, not a draft.
-  // A paste while a page (Sessions, the Tasks list) has the keys is nobody's.
+  // A page, Tasks list or focused Thread object takes no paste at all.
   usePaste((event) => {
-    if (sessions.isOpen() || pages.isOpen() || sides.hasKeys() || dock.paste(pastedText(event))) event.preventDefault();
+    if (sessions.isOpen() || pages.isOpen() || sides.hasKeys()) event.preventDefault();
+    else if (dock.paste(pastedText(event))) event.preventDefault();
+    else if (objectsActive()) event.preventDefault();
   });
 
   const refuse = (why: string): boolean => {
@@ -447,6 +679,7 @@ export function Shell2App(props: Shell2Props) {
     busy: () => (version(), runtime.busy()),
     queued: () => (version(), runtime.queued()),
     mode: () => (version(), runtime.view().session.mode),
+    sessionId: () => (version(), runtime.sessionId),
     readOnly: () => (version(), sides.readOnly()),
   };
   const events: ComposerEvents = {
@@ -456,8 +689,21 @@ export function Shell2App(props: Shell2Props) {
     onStop: () => {
       if (runtime.stop()) toast("stopping the turn");
     },
-    onModeCycle: () => toast("the mode cycle is not in this preview yet"),
+    onModeCycle: (next) => {
+      if (sessions.switching()) return refuse(SWITCHING);
+      const owner = runtime.sessionId;
+      if (runtime.status !== "up" || owner === "") return refuse(`mode unchanged: bridge is ${runtime.status}`);
+      // The owner snapshot is the only mode change. This mutation is not a
+      // turn: it neither takes the turn lock nor releases queued messages.
+      void runtime.request("set_interaction_mode", { mode: next }, 0).catch((error: unknown) => {
+        if (runtime.sessionId !== owner) return;
+        const detail = error instanceof Error ? error.message : String(error);
+        toast(`mode unchanged — switch to ${next} failed: ${detail}`);
+      });
+    },
     onShell: () => toast("shell commands are not in this preview yet (lane UX-S6c)"),
+    onNotice: (notice) => setNav((state) => withNotice(state, notice)),
+    onFocusThread: focusThread,
     onEnterEmpty: () => viewKey("return"),
     onHelp: () => viewKey("f1"),
     onToast: toast,
@@ -470,10 +716,6 @@ export function Shell2App(props: Shell2Props) {
   const slash: SlashPort = commands.port;
 
   const ComposerComponent = props.composer ?? Composer;
-  const placement = () => sides.frame().placement;
-  /** No Tasks column while the Sessions page or a page is open. */
-  const sideMode = () => (sessionsOpen() || pagesOpen() ? "none" : placement().mode);
-  const composerWidth = () => (sideMode() === "none" || sideMode() === "page" ? dims().width : placement().threadWidth);
   return (
     <>
       <ShellLayout
@@ -489,7 +731,7 @@ export function Shell2App(props: Shell2Props) {
             host={host}
             events={events}
             ports={{ slash }}
-            focused={!dockFocused() && !sides.hasKeys() && !sessionsOpen() && !pagesOpen() && !commands.hasKeys()}
+            focused={!objectsActive() && !dockFocused() && !sides.hasKeys() && !sessionsOpen() && !pagesOpen() && !commands.hasKeys()}
             width={composerWidth()}
             showQueued={false}
             onModel={(model) => (composerModel = model)}

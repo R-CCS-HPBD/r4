@@ -39,7 +39,6 @@ docs/autonomous-science/FUNCTIONAL_VALIDATION_AND_DEMOS.md	../../../docs/autonom
 docs/getting-started/troubleshooting.md	OPERATOR_RUNBOOK.md
 docs/getting-started/troubleshooting.md	operations/ERRORS.md
 docs/getting-started/troubleshooting.md	user-manual/appendix-a-troubleshooting.md
-docs/getting-started/user-guide.md	../user-manual/appendix-b-env-vars.md#r4-retrieval-adr-093
 docs/r4/admin-guide/README.md	../../LIBRARY_GROUP_STRUCTURE.md
 docs/r4/admin-guide/README.md	../../SERVER_CLIENT_DEPLOYMENT.md
 docs/r4/admin-guide/docker-deployment.md	#configuration-reference
@@ -70,8 +69,6 @@ docs/research/external_tools/05_copilot-cli.md	../../../tmp/copilot-cli/changelo
 docs/research/external_tools/06_openclaw.md	../../../tmp/openclaw/AGENTS.md
 docs/research/external_tools/06_openclaw.md	../../../tmp/openclaw/README.md
 docs/research/external_tools/06_openclaw.md	../../../tmp/openclaw/VISION.md
-docs/user-manual/07-rag.md	appendix-b-env-vars.md#r4-retrieval-adr-093
-docs/user-manual/14-sdk-reference.md	appendix-b-env-vars.md#r4-retrieval-adr-093
 docs/user-manual/15-tui-reference.md	../../r4/TUI_REFERENCE.md
 observability/README.md	../gateway/gateway/metrics.py
 r4/src/r4/companion/builtin/ml-paper-writing/references/reviewer-guidelines.md	#systems-conference-reviewer-guidelines

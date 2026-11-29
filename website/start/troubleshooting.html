@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="R4 Platform — Troubleshooting Guide · R4 + UMRS documentation manual"><title>R4 Platform — Troubleshooting Guide · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="R4 Platform — Troubleshooting Guide" data-title-ja="R4 Platform — トラブルシューティングガイド"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html" aria-current="page">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group is-current"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" aria-current="page" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../start/index.html" data-i18n-section="start">Get started</a><span>›</span><span lang="en">R4 Platform — Troubleshooting Guide</span></nav><div class="source-note source-note--dated"><a href="../../docs/getting-started/troubleshooting.md"><span data-i18n="source.original">Original source</span>: docs/getting-started/troubleshooting.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>R4 Platform — Troubleshooting Guide</h1><blockquote>
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group is-current"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" aria-current="page" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../start/index.html">Get started</a><span>›</span><span>R4 Platform — Troubleshooting Guide</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../start/index.html">はじめに</a><span>›</span><span>R4 Platform — トラブルシューティングガイド</span></nav><div class="source-note source-note--dated" lang="en" data-manual-lang="en"><span><a href="../../docs/getting-started/troubleshooting.md">Original source: docs/getting-started/troubleshooting.md</a></span><span><strong>Read with care</strong>: Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.</span></div><div class="source-note source-note--dated" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/getting-started/troubleshooting.md">英語原文: docs/getting-started/troubleshooting.md</a> · <a href="../locales/ja/chapters/start/troubleshooting.md">日本語訳ソース: website/locales/ja/chapters/start/troubleshooting.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: 日付のある運用参考資料です。設計リセット前の構成要素や廃止されたトポロジーが含まれる場合があります。矛盾する記述は、現在の設計、最新の ADR ロールアウト、デプロイ済みサイトの設定を優先して解決してください。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>R4 Platform — Troubleshooting Guide</h1><blockquote>
 <p><strong>Audience:</strong> End users, operators, administrators
 <strong>Status:</strong> Command examples refreshed 2026-11-20; deployment/topology notes remain dated 2026-06-07 and require site verification</p>
 </blockquote>
@@ -436,8 +436,438 @@ r4 --verbose chat &quot;test&quot;
 </tr>
 </tbody>
 </table>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../start/authentication.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">3. Authentication</strong></a>
-      <a class="next" href="../concepts/index.html"><span data-i18n="source.next">Next →</span><strong lang="en">Concepts &amp; architecture</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#table-of-contents">Table of Contents</a><a class="toc-h2" href="#client-side-issues">Client-Side Issues</a><a class="toc-h3" href="#connection-refused-or-cannot-reach-gateway">&quot;Connection refused&quot; or &quot;Cannot reach gateway&quot;</a><a class="toc-h3" href="#ssl-certificate-verify-failed">&quot;SSL certificate verify failed&quot;</a><a class="toc-h3" href="#command-not-found-r4">&quot;Command not found: r4&quot;</a><a class="toc-h2" href="#authentication-issues">Authentication Issues</a><a class="toc-h3" href="#401-unauthorized">&quot;401 Unauthorized&quot;</a><a class="toc-h3" href="#403-forbidden">&quot;403 Forbidden&quot;</a><a class="toc-h3" href="#oidc-login-opens-browser-but-fails">OIDC login opens browser but fails</a><a class="toc-h2" href="#endpoint-issues">Endpoint Issues</a><a class="toc-h3" href="#endpoint-stuck-in-provisioning">Endpoint stuck in &quot;provisioning&quot;</a><a class="toc-h3" href="#endpoint-starting-but-never-ready">Endpoint &quot;starting&quot; but never &quot;ready&quot;</a><a class="toc-h3" href="#no-endpoints-available">&quot;No endpoints available&quot;</a><a class="toc-h2" href="#chat-rag-issues">Chat/RAG Issues</a><a class="toc-h3" href="#chat-returns-empty-or-timeout">Chat returns empty or timeout</a><a class="toc-h3" href="#rag-returns-no-results">RAG returns no results</a><a class="toc-h3" href="#model-not-found">&quot;Model not found&quot;</a><a class="toc-h2" href="#workflow-job-issues">Workflow/Job Issues</a><a class="toc-h3" href="#job-fails-immediately">Job fails immediately</a><a class="toc-h3" href="#job-stuck-in-running">Job stuck in &quot;running&quot;</a><a class="toc-h2" href="#deployment-issues">Deployment Issues</a><a class="toc-h3" href="#gateway-won-t-start">Gateway won&#x27;t start</a><a class="toc-h3" href="#umrs-can-t-connect-to-postgresql">UMRS can&#x27;t connect to PostgreSQL</a><a class="toc-h3" href="#minio-s3-unreachable">MinIO/S3 unreachable</a><a class="toc-h2" href="#performance-issues">Performance Issues</a><a class="toc-h3" href="#chat-latency-is-high">Chat latency is high</a><a class="toc-h3" href="#rag-search-is-slow">RAG search is slow</a><a class="toc-h3" href="#endpoint-provisioning-is-slow">Endpoint provisioning is slow</a><a class="toc-h2" href="#getting-help">Getting Help</a><a class="toc-h3" href="#diagnostic-commands">Diagnostic Commands</a><a class="toc-h3" href="#log-locations">Log Locations</a><a class="toc-h3" href="#escalation">Escalation</a><a class="toc-h2" href="#related-documents">Related Documents</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · Get started</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>R4 Platform — トラブルシューティングガイド</h1><blockquote>
+<p><strong>対象読者:</strong> エンドユーザー、オペレーター、管理者
+<strong>ステータス:</strong> コマンド例は 2026-11-20 に更新。デプロイメント/トポロジーに関する注記は 2026-06-07 時点のものであり、サイトでの確認が必要</p>
+</blockquote>
+<p>このガイドでは、一般的な問題、その原因、解決方法を説明します。運用上の
+エラーコードと診断については、<a href="../../docs/admin/operations/ERRORS.md">運用: エラー</a>と
+<a href="../../docs/admin/operations/DIAGNOSTICS.md">運用: 診断</a>を参照してください。</p>
+<hr />
+<h2 id="ja-table-of-contents">目次</h2>
+<ol>
+<li><a href="#ja-client-side-issues">クライアント側の問題</a></li>
+<li><a href="#ja-authentication-issues">認証の問題</a></li>
+<li><a href="#ja-endpoint-issues">エンドポイントの問題</a></li>
+<li><a href="#chatrag-issues">チャット/RAG の問題</a></li>
+<li><a href="#workflowjob-issues">ワークフロー/ジョブの問題</a></li>
+<li><a href="#ja-deployment-issues">デプロイメントの問題</a></li>
+<li><a href="#ja-performance-issues">パフォーマンスの問題</a></li>
+<li><a href="#ja-getting-help">サポートを受ける</a></li>
+</ol>
+<hr />
+<h2 id="ja-client-side-issues">クライアント側の問題</h2>
+<h3 id="ja-connection-refused-or-cannot-reach-gateway">&quot;Connection refused&quot; または &quot;Cannot reach gateway&quot;</h3>
+<p><strong>症状:</strong> いずれかの <code>r4</code> コマンドが接続エラーで失敗します。</p>
+<p><strong>原因:</strong></p>
+<ul>
+<li>Gateway が動作していない</li>
+<li>誤った Gateway URL が設定されている</li>
+<li>ネットワーク/VPN に接続していない</li>
+<li>ファイアウォールがポートをブロックしている</li>
+</ul>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># 1. Check the saved profile and authenticated health
+r4 config show
+r4 health
+
+# 2. Try a different gateway without editing the saved profile
+R4_GATEWAY_URL=&quot;https://&lt;gateway-host&gt;/&lt;site&gt;&quot; r4 health
+
+# 3. Check if VPN is required and connected
+</code></pre>
+<h3 id="ja-ssl-certificate-verify-failed">&quot;SSL certificate verify failed&quot;</h3>
+<p><strong>症状:</strong> Gateway への接続時に SSL エラーが発生します。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Only for a deliberate development endpoint with a self-signed cert:
+R4_VERIFY_SSL=0 r4 health
+
+# For production: install the private CA into the system/Python trust store.
+# Keep certificate verification enabled; do not use R4_VERIFY_SSL=0 as a fix.
+</code></pre>
+<h3 id="ja-command-not-found-r4">&quot;Command not found: r4&quot;</h3>
+<p><strong>症状:</strong> <code>r4: command not found</code></p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Locate the installed command
+command -v r4 || true
+export PATH=&quot;$HOME/.local/bin:$PATH&quot;
+
+# Re-run the release installer (do not use the unrelated PyPI package named r4)
+curl -fsSL https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/scripts/install-r4.sh | bash
+r4 --version
+</code></pre>
+<hr />
+<h2 id="ja-authentication-issues">認証の問題</h2>
+<h3 id="ja-401-unauthorized">&quot;401 Unauthorized&quot;</h3>
+<p><strong>症状:</strong> すべてのリクエストが 401 を返します。</p>
+<p><strong>原因:</strong></p>
+<ul>
+<li>トークンの有効期限切れ</li>
+<li>無効な API キー</li>
+<li>誤った Gateway URL（別の Gateway に対して認証されている）</li>
+<li>Gateway がトークンを拒否している</li>
+</ul>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># 1. Re-authenticate
+r4 auth login --gateway-url &lt;correct-url&gt;
+
+# 2. Inspect token/account and project status
+r4 auth status
+r4 project current
+
+# 3. Inspect saved contexts; choose one explicitly for a command
+r4 config context list
+R4_PROFILE=&lt;profile-name&gt; r4 auth status
+
+# 4. Clear and re-authenticate
+r4 auth logout
+r4 auth login --gateway-url &lt;url&gt;
+</code></pre>
+<h3 id="ja-403-forbidden">&quot;403 Forbidden&quot;</h3>
+<p><strong>症状:</strong> 特定の操作で 403 が発生します。</p>
+<p><strong>原因:</strong></p>
+<ul>
+<li>権限不足（プロジェクトメンバーシップ、モデルアクセス）</li>
+<li>レート制限の超過</li>
+<li>操作に管理者ロールが必要</li>
+</ul>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Check project membership
+r4 project member list &lt;project&gt;
+
+# Check available models (scope-limited)
+r4 model list
+
+# Contact admin for access
+</code></pre>
+<h3 id="ja-oidc-login-opens-browser-but-fails">OIDC ログインでブラウザーは開くが失敗する</h3>
+<p><strong>症状:</strong> ブラウザーが開き、ログインには成功しますが、CLI がトークンを受け取りません。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Use API key instead
+r4 auth login --api-key sk-xxxx
+
+# Or check callback URL reachability
+# OIDC callback must be reachable from the browser
+</code></pre>
+<hr />
+<h2 id="ja-endpoint-issues">エンドポイントの問題</h2>
+<h3 id="ja-endpoint-stuck-in-provisioning">エンドポイントが &quot;provisioning&quot; のまま進まない</h3>
+<p><strong>症状:</strong> <code>r4 endpoint up</code> はジョブ ID を返しますが、エンドポイントが ready 状態になりません。</p>
+<p><strong>原因:</strong></p>
+<ul>
+<li>Slurm キューがいっぱいで、ジョブがリソースを待っている</li>
+<li>利用可能な GPU ノードがない</li>
+<li>Slurm パーティションの設定が誤っている</li>
+</ul>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># 1. Check Slurm queue (admin)
+squeue -p gpu
+
+# 2. Check specific endpoint status
+r4 endpoint status &lt;endpoint-id&gt;
+
+# 3. Check UMRS job status
+r4 job describe &lt;job-id&gt;
+
+# 4. Cancel and retry with different model
+r4 endpoint down &lt;endpoint-id&gt;
+r4 endpoint up --model &lt;smaller-model&gt;
+
+# 5. Check Slurm logs (admin)
+sacct -j &lt;slurm-job-id&gt;
+</code></pre>
+<h3 id="ja-endpoint-starting-but-never-ready">エンドポイントが &quot;starting&quot; のまま &quot;ready&quot; にならない</h3>
+<p><strong>症状:</strong> エンドポイントが <code>starting</code> ステータスのまま、いつまで経っても変わりません。</p>
+<p><strong>原因:</strong></p>
+<ul>
+<li>モデルの読み込みが遅い（大規模モデルのコールドスタート）</li>
+<li>vLLM の起動に失敗した</li>
+<li>LiteLLM のヘルスチェックが失敗している</li>
+<li>コンテナーランタイムのエラー</li>
+</ul>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Wait — large models can take 5-15 minutes to load
+# Check endpoint details for errors
+r4 endpoint status &lt;endpoint-id&gt;
+
+# Admin: check Slurm job output
+scontrol show job &lt;slurm-job-id&gt;
+# Check container logs on compute node
+
+# Cancel and retry
+r4 endpoint down &lt;endpoint-id&gt;
+</code></pre>
+<h3 id="ja-no-endpoints-available">&quot;No endpoints available&quot;</h3>
+<p><strong>症状:</strong> チャットまたは推論を実行できません。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Check active endpoints
+r4 endpoint list
+
+# Provision an endpoint
+r4 endpoint up --model &lt;model-name&gt;
+
+# If endpoints exist but are &quot;draining&quot;:
+# Wait for drain to complete or provision new one
+r4 endpoint up --model &lt;model-name&gt;
+</code></pre>
+<hr />
+<h2 id="ja-chat-rag-issues">チャット/RAG の問題</h2>
+<h3 id="ja-chat-returns-empty-or-timeout">チャットが空を返す、またはタイムアウトする</h3>
+<p><strong>症状:</strong> チャットリクエストが応答を待ち続けるか、空の応答を返します。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># 1. Check endpoint is ready
+r4 endpoint list
+
+# 2. Try with explicit model
+r4 chat &quot;test&quot; --model &lt;model-name&gt;
+
+# 3. Increase the request timeout for this invocation
+R4_TIMEOUT=120 r4 chat &quot;test&quot; --model &lt;model-name&gt;
+
+# Non-streaming is already the default. Add --stream only to test the streaming path.
+</code></pre>
+<h3 id="ja-rag-returns-no-results">RAG が結果を返さない</h3>
+<p><strong>症状:</strong> <code>r4 rag query</code> が空の結果、または無関係な結果を返します。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># 1. Verify documents were uploaded
+r4 rag docs list --project &lt;project&gt;
+
+# 2. Recursively upload a directory when needed
+r4 rag bulk-upload ./docs/ --project &lt;project&gt; --recursive
+
+# 3. Try broader query
+r4 rag query &quot;broader search terms&quot; --project &lt;project&gt;
+
+# 4. Check project is correct
+r4 project current
+</code></pre>
+<h3 id="ja-model-not-found">&quot;Model not found&quot;</h3>
+<p><strong>症状:</strong> モデルが見つからないため、チャットまたはエンドポイントのプロビジョニングが失敗します。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># List available models
+r4 model list
+
+# Check model name spelling
+# Model names are static — use exact name from the list
+
+# If model is missing (admin):
+r4 model register &lt;model-name&gt; --path /shared/models/&lt;model-name&gt;
+</code></pre>
+<hr />
+<h2 id="ja-workflow-job-issues">ワークフロー/ジョブの問題</h2>
+<h3 id="ja-job-fails-immediately">ジョブが即座に失敗する</h3>
+<p><strong>症状:</strong> ジョブが投入後まもなく <code>failed</code> に遷移します。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Check job details, attempts and status detail
+r4 job describe &lt;job-id&gt;
+r4 job describe &lt;job-id&gt; --json
+
+# Common causes:
+# - Invalid workflow YAML syntax
+# - Missing required parameters
+# - Model not available
+# - File not found in S3
+</code></pre>
+<h3 id="ja-job-stuck-in-running">ジョブが &quot;running&quot; のまま進まない</h3>
+<p><strong>症状:</strong> ジョブが予想よりもはるかに長時間 <code>running</code> と表示されます。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Check for long-running steps
+r4 job describe &lt;job-id&gt; --json
+
+# Cancel and retry
+r4 job cancel &lt;job-id&gt;
+r4 workflow run &lt;workflow&gt; --params '{&quot;input&quot;: &quot;data.csv&quot;}'
+
+# Admin: check UMRS logs for reconciler issues
+</code></pre>
+<hr />
+<h2 id="ja-deployment-issues">デプロイメントの問題</h2>
+<h3 id="ja-gateway-won-t-start">Gateway が起動しない</h3>
+<p><strong>症状:</strong> Gateway サービスの起動に失敗します。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Check environment
+echo $GATEWAY_ENVIRONMENT
+
+# Check JWT secret presence without printing its value
+test -n &quot;${JWT_SECRET:-}&quot; || echo &quot;JWT_SECRET is unset&quot;
+
+# Check NGINX config
+nginx -t
+
+# Check auth sidecar logs
+journalctl -u r4-gateway-sidecar -n 50
+
+# Check port availability
+lsof -i :8080
+</code></pre>
+<h3 id="ja-umrs-can-t-connect-to-postgresql">UMRS が PostgreSQL に接続できない</h3>
+<p><strong>症状:</strong> データベース接続エラーにより UMRS の起動に失敗します。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Verify PostgreSQL is running
+pg_isready -h &lt;host&gt; -p 5432
+
+# Check connection from UMRS host
+psql -h &lt;host&gt; -U umrs -d umrs -c &quot;SELECT 1&quot;
+
+# Check pgvector extension
+psql -h &lt;host&gt; -U umrs -d umrs -c &quot;SELECT * FROM pg_extension WHERE extname='vector'&quot;
+
+# Check firewall rules between UMRS and PostgreSQL
+</code></pre>
+<h3 id="ja-minio-s3-unreachable">MinIO/S3 に到達できない</h3>
+<p><strong>症状:</strong> ファイルのアップロードに失敗し、RAG のインデックス作成に失敗します。</p>
+<p><strong>解決方法:</strong></p>
+<pre><code class="language-bash"># Check MinIO health
+curl http://&lt;s3-host&gt;:9000/status            # SeaweedFS; MinIO profiles: /minio/health/live
+
+# List buckets visible to your account through UMRS (no workstation S3 keys)
+r4 bucket list
+
+# Operators: check the deployed store's protected configuration and logs on the host.
+# Do not put S3 credentials into shared diagnostics or shell history.
+</code></pre>
+<hr />
+<h2 id="ja-performance-issues">パフォーマンスの問題</h2>
+<h3 id="ja-chat-latency-is-high">チャットのレイテンシーが高い</h3>
+<p><strong>原因:</strong></p>
+<ul>
+<li>モデルが大規模でコールド状態にある（エンドポイントプロビジョニング後の最初のリクエスト）</li>
+<li>HPC ネットワークのレイテンシー</li>
+<li>プロキシーのオーバーヘッド</li>
+</ul>
+<p><strong>緩和方法:</strong></p>
+<pre><code class="language-bash"># Pre-warm endpoint with a simple request
+r4 chat &quot;ping&quot; --model &lt;model&gt;
+
+# Use smaller model for latency-sensitive tasks
+r4 endpoint up --model &lt;smaller-model&gt;
+
+# Check endpoint node location vs client location
+</code></pre>
+<h3 id="ja-rag-search-is-slow">RAG 検索が遅い</h3>
+<p><strong>原因:</strong></p>
+<ul>
+<li>ドキュメントコレクションが大きい</li>
+<li>ベクトルインデックスが最適化されていない</li>
+</ul>
+<p><strong>緩和方法:</strong></p>
+<pre><code class="language-bash"># Inspect corpus size before changing query or indexing policy
+r4 rag stats --project &lt;project&gt;
+
+# Keep projects separated by corpus; operators can inspect parser/index timings.
+</code></pre>
+<h3 id="ja-endpoint-provisioning-is-slow">エンドポイントのプロビジョニングが遅い</h3>
+<p><strong>原因:</strong></p>
+<ul>
+<li>Slurm キューの競合</li>
+<li>大規模モデルの読み込み時間</li>
+<li>HPC ノードのコールドブート</li>
+</ul>
+<p><strong>緩和方法:</strong></p>
+<pre><code class="language-bash"># Use warm pool (system tier, admin-configured)
+# Provision during off-peak hours
+# Use smaller model for quick iterations
+</code></pre>
+<hr />
+<h2 id="ja-getting-help">サポートを受ける</h2>
+<h3 id="ja-diagnostic-commands">診断コマンド</h3>
+<pre><code class="language-bash"># Full config dump
+r4 config show
+
+# Version info
+r4 --version
+
+# Check all active resources
+r4 endpoint list
+r4 project list
+r4 model list
+r4 job list --limit 10
+
+# Gateway + authenticated platform health
+r4 health
+
+# Verbose mode for any command
+r4 --verbose chat &quot;test&quot;
+</code></pre>
+<h3 id="ja-log-locations">ログの場所</h3>
+<table>
+<thead>
+<tr>
+<th>コンポーネント</th>
+<th>ログパス</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gateway NGINX</td>
+<td><code>/var/log/r4-gateway/access.log</code>、<code>error.log</code></td>
+</tr>
+<tr>
+<td>Auth Sidecar</td>
+<td><code>journalctl -u r4-gateway-sidecar</code></td>
+</tr>
+<tr>
+<td>UMRS</td>
+<td><code>journalctl -u umrs-server</code></td>
+</tr>
+<tr>
+<td>Mini-RiVault</td>
+<td><code>r4 endpoint logs &lt;id&gt; --tail 100</code>（フォローモードなし。応答にはジョブの試行とログオブジェクトが示されます）</td>
+</tr>
+<tr>
+<td>Slurm ジョブ</td>
+<td><code>/var/log/slurm/</code> または <code>sacct</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-escalation">エスカレーション</h3>
+<ol>
+<li>このガイドを確認し、次に<a href="../../docs/admin/operations/ERRORS.md">運用: エラー</a></li>
+<li>次に<a href="../../docs/admin/operations/OPERATOR_RUNBOOK.md">オペレーターランブック</a>を確認する（管理者）</li>
+<li>診断コマンドを実行し、ログを収集する</li>
+<li>r4 バージョン、使用したコマンド、完全なエラー出力、ログを添えて GitHub Issue を開く</li>
+</ol>
+<hr />
+<h2 id="ja-related-documents">関連ドキュメント</h2>
+<table>
+<thead>
+<tr>
+<th>ドキュメント</th>
+<th>目的</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../docs/getting-started/user-guide.md">ユーザーガイド</a></td>
+<td>使用方法</td>
+</tr>
+<tr>
+<td><a href="../operations/admin-guide.html">管理者ガイド</a></td>
+<td>デプロイメントと管理</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/ERRORS.md">運用: エラー</a></td>
+<td>エラーコードリファレンス</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/DIAGNOSTICS.md">運用: 診断</a></td>
+<td>診断手順</td>
+</tr>
+<tr>
+<td><a href="../../docs/admin/operations/OPERATOR_RUNBOOK.md">オペレーターランブック</a></td>
+<td>障害の検出と修復</td>
+</tr>
+<tr>
+<td><a href="../../docs/user-manual/appendix-a-troubleshooting.md">ユーザーマニュアル: 付録 A</a></td>
+<td>追加のトラブルシューティング</td>
+</tr>
+</tbody>
+</table>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../start/authentication.html"><span>← Previous</span><strong>3. Authentication</strong></a>
+      <a class="next" href="../concepts/index.html"><span>Next →</span><strong>Concepts &amp; architecture</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../start/authentication.html"><span>← 前のページ</span><strong>3. 認証</strong></a>
+      <a class="next" href="../concepts/index.html"><span>次のページ →</span><strong>概念・アーキテクチャ</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#table-of-contents">Table of Contents</a><a class="toc-h2" href="#client-side-issues">Client-Side Issues</a><a class="toc-h3" href="#connection-refused-or-cannot-reach-gateway">&quot;Connection refused&quot; or &quot;Cannot reach gateway&quot;</a><a class="toc-h3" href="#ssl-certificate-verify-failed">&quot;SSL certificate verify failed&quot;</a><a class="toc-h3" href="#command-not-found-r4">&quot;Command not found: r4&quot;</a><a class="toc-h2" href="#authentication-issues">Authentication Issues</a><a class="toc-h3" href="#401-unauthorized">&quot;401 Unauthorized&quot;</a><a class="toc-h3" href="#403-forbidden">&quot;403 Forbidden&quot;</a><a class="toc-h3" href="#oidc-login-opens-browser-but-fails">OIDC login opens browser but fails</a><a class="toc-h2" href="#endpoint-issues">Endpoint Issues</a><a class="toc-h3" href="#endpoint-stuck-in-provisioning">Endpoint stuck in &quot;provisioning&quot;</a><a class="toc-h3" href="#endpoint-starting-but-never-ready">Endpoint &quot;starting&quot; but never &quot;ready&quot;</a><a class="toc-h3" href="#no-endpoints-available">&quot;No endpoints available&quot;</a><a class="toc-h2" href="#chat-rag-issues">Chat/RAG Issues</a><a class="toc-h3" href="#chat-returns-empty-or-timeout">Chat returns empty or timeout</a><a class="toc-h3" href="#rag-returns-no-results">RAG returns no results</a><a class="toc-h3" href="#model-not-found">&quot;Model not found&quot;</a><a class="toc-h2" href="#workflow-job-issues">Workflow/Job Issues</a><a class="toc-h3" href="#job-fails-immediately">Job fails immediately</a><a class="toc-h3" href="#job-stuck-in-running">Job stuck in &quot;running&quot;</a><a class="toc-h2" href="#deployment-issues">Deployment Issues</a><a class="toc-h3" href="#gateway-won-t-start">Gateway won&#x27;t start</a><a class="toc-h3" href="#umrs-can-t-connect-to-postgresql">UMRS can&#x27;t connect to PostgreSQL</a><a class="toc-h3" href="#minio-s3-unreachable">MinIO/S3 unreachable</a><a class="toc-h2" href="#performance-issues">Performance Issues</a><a class="toc-h3" href="#chat-latency-is-high">Chat latency is high</a><a class="toc-h3" href="#rag-search-is-slow">RAG search is slow</a><a class="toc-h3" href="#endpoint-provisioning-is-slow">Endpoint provisioning is slow</a><a class="toc-h2" href="#getting-help">Getting Help</a><a class="toc-h3" href="#diagnostic-commands">Diagnostic Commands</a><a class="toc-h3" href="#log-locations">Log Locations</a><a class="toc-h3" href="#escalation">Escalation</a><a class="toc-h2" href="#related-documents">Related Documents</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-table-of-contents">目次</a><a class="toc-h2" href="#ja-client-side-issues">クライアント側の問題</a><a class="toc-h3" href="#ja-connection-refused-or-cannot-reach-gateway">&quot;Connection refused&quot; または &quot;Cannot reach gateway&quot;</a><a class="toc-h3" href="#ja-ssl-certificate-verify-failed">&quot;SSL certificate verify failed&quot;</a><a class="toc-h3" href="#ja-command-not-found-r4">&quot;Command not found: r4&quot;</a><a class="toc-h2" href="#ja-authentication-issues">認証の問題</a><a class="toc-h3" href="#ja-401-unauthorized">&quot;401 Unauthorized&quot;</a><a class="toc-h3" href="#ja-403-forbidden">&quot;403 Forbidden&quot;</a><a class="toc-h3" href="#ja-oidc-login-opens-browser-but-fails">OIDC ログインでブラウザーは開くが失敗する</a><a class="toc-h2" href="#ja-endpoint-issues">エンドポイントの問題</a><a class="toc-h3" href="#ja-endpoint-stuck-in-provisioning">エンドポイントが &quot;provisioning&quot; のまま進まない</a><a class="toc-h3" href="#ja-endpoint-starting-but-never-ready">エンドポイントが &quot;starting&quot; のまま &quot;ready&quot; にならない</a><a class="toc-h3" href="#ja-no-endpoints-available">&quot;No endpoints available&quot;</a><a class="toc-h2" href="#ja-chat-rag-issues">チャット/RAG の問題</a><a class="toc-h3" href="#ja-chat-returns-empty-or-timeout">チャットが空を返す、またはタイムアウトする</a><a class="toc-h3" href="#ja-rag-returns-no-results">RAG が結果を返さない</a><a class="toc-h3" href="#ja-model-not-found">&quot;Model not found&quot;</a><a class="toc-h2" href="#ja-workflow-job-issues">ワークフロー/ジョブの問題</a><a class="toc-h3" href="#ja-job-fails-immediately">ジョブが即座に失敗する</a><a class="toc-h3" href="#ja-job-stuck-in-running">ジョブが &quot;running&quot; のまま進まない</a><a class="toc-h2" href="#ja-deployment-issues">デプロイメントの問題</a><a class="toc-h3" href="#ja-gateway-won-t-start">Gateway が起動しない</a><a class="toc-h3" href="#ja-umrs-can-t-connect-to-postgresql">UMRS が PostgreSQL に接続できない</a><a class="toc-h3" href="#ja-minio-s3-unreachable">MinIO/S3 に到達できない</a><a class="toc-h2" href="#ja-performance-issues">パフォーマンスの問題</a><a class="toc-h3" href="#ja-chat-latency-is-high">チャットのレイテンシーが高い</a><a class="toc-h3" href="#ja-rag-search-is-slow">RAG 検索が遅い</a><a class="toc-h3" href="#ja-endpoint-provisioning-is-slow">エンドポイントのプロビジョニングが遅い</a><a class="toc-h2" href="#ja-getting-help">サポートを受ける</a><a class="toc-h3" href="#ja-diagnostic-commands">診断コマンド</a><a class="toc-h3" href="#ja-log-locations">ログの場所</a><a class="toc-h3" href="#ja-escalation">エスカレーション</a><a class="toc-h2" href="#ja-related-documents">関連ドキュメント</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="start">Get started</span></footer></body></html>

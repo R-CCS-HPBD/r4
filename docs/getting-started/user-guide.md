@@ -220,7 +220,7 @@ knowledge back only by proposal (`knowledge_graph_propose` → your decision).
 asks UMRS for passages sized for the session model's detected scale (see
 `r4 model scale` below). Searching before the model's first round is off by
 default; `R4_RAG_ROUTER=auto` turns it on for small models and
-`R4_RAG_ROUTER=on` for every model ([Appendix B](../user-manual/appendix-b-env-vars.md#r4-retrieval-adr-093)).
+`R4_RAG_ROUTER=on` for every model ([Appendix B](../user-manual/appendix-b-env-vars.md#r4-retrieval)).
 
 ### Python SDK and Jupyter
 

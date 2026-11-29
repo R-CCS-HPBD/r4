@@ -188,7 +188,7 @@ and for answering with your own model, see
 In the console, the agent's `search_docs` tool uses the same verb. To have R4
 search before the model's first round, and to check the citations in the
 answer, see the `R4_RAG_*` variables in
-[Appendix B](appendix-b-env-vars.md#r4-retrieval-adr-093).
+[Appendix B](appendix-b-env-vars.md#r4-retrieval).
 
 ## How RAG Works Internally
 

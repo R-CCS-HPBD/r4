@@ -1,6 +1,6 @@
 /**
- * Deep links (plan section 5): `<base>`, `<base>s/<sid>`,
- * `<base>s/<sid>/t/<taskId>`. Pure: no `window`, no history. Task ux-w2-01.
+ * Deep links: `<base>`, chat sessions/tasks, Model Services and Workflow
+ * Workbench (including one execution). Pure: no `window`, no history.
  *
  * `base` is where the app is served: `/app/next/` on the gateway until the
  * flip, `/app/` under `r4 web` (vite.config.ts; `import.meta.env.BASE_URL`
@@ -60,9 +60,18 @@ function taskRoute(parts: string[]): Route | undefined {
   return { page: "task", sid: parts[1], taskId: parts[3] };
 }
 
+function serviceRoute(parts: string[]): Route | undefined {
+  if (parts.length === 1 && parts[0] === "models") return { page: "models" };
+  if (parts.length === 1 && parts[0] === "workflows") return { page: "workflows" };
+  if (parts.length === 2 && parts[0] === "workflows" && validId(parts[1])) {
+    return { page: "workflow", executionId: parts[1] };
+  }
+  return undefined;
+}
+
 function routeFromParts(parts: string[]): Route | undefined {
   if (parts.length === 0) return { page: "home" };
-  return sessionRoute(parts) ?? taskRoute(parts);
+  return sessionRoute(parts) ?? taskRoute(parts) ?? serviceRoute(parts);
 }
 
 /**
@@ -105,21 +114,24 @@ export function routePath(route: Route, base: string): string {
   if (route.page === "task") {
     return `${base}s/${encodeURIComponent(route.sid)}/t/${encodeURIComponent(route.taskId)}`;
   }
+  if (route.page === "models") return `${base}models`;
+  if (route.page === "workflows") return `${base}workflows`;
+  if (route.page === "workflow") return `${base}workflows/${encodeURIComponent(route.executionId)}`;
   return base;
 }
 
 /** True when `a` and `b` name the same page (same `page` and the same ids;
  * two `missing` routes are the same when their `path` is). */
-export function sameRoute(a: Route, b: Route): boolean {
-  if (a.page !== b.page) return false;
-  if (a.page === "home") return true;
-  if (a.page === "missing" && b.page === "missing") return a.path === b.path;
-  if (a.page === "session" && b.page === "session") return a.sid === b.sid;
-  return sameTask(a, b);
+function routeKey(route: Route): string {
+  if (route.page === "missing") return route.path;
+  if (route.page === "session") return route.sid;
+  if (route.page === "task") return `${route.sid}\u0000${route.taskId}`;
+  if (route.page === "workflow") return route.executionId;
+  return "";
 }
 
-function sameTask(a: Route, b: Route): boolean {
-  return a.page === "task" && b.page === "task" && a.sid === b.sid && a.taskId === b.taskId;
+export function sameRoute(a: Route, b: Route): boolean {
+  return a.page === b.page && routeKey(a) === routeKey(b);
 }
 
 /** The session a route shows, or undefined for home and missing. */

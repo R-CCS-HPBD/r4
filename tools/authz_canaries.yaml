@@ -192,3 +192,15 @@ probes:
   # at the edge; the identity-derived grant itself stays spec-only (matrix row).
   path: /gw/mcp/invoke
   expect_denied: true
+- id: hpc-accounts
+  # Issue #826: ADR-112 personal HPC account/delegation family.
+  path: /gw/sites/me/hpc
+  expect_denied: true
+- id: scope-tokens
+  # Issue #827: ADR-108 D-3 work-level scope-token minting.
+  path: /gw/scopes
+  expect_denied: true
+- id: infer-workstation-leases
+  # Issue #827: workstation lease minting, distinct from the lease-token relay.
+  path: /gw/infer/leases
+  expect_denied: true

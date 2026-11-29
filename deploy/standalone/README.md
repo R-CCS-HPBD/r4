@@ -197,9 +197,24 @@ Part 2 bundle). It installs nothing and exits 1 on any FAIL.
 | OS | Linux (Docker Engine or rootless podman), macOS (podman machine or Docker Desktop), Windows **via WSL2 only** |
 | Engine | Docker Compose v2, or `podman compose` (podman ≥ 4.7) with Docker Compose v2 as its provider. The Python `podman-compose` is refused by name. With both installed: `STANDALONE_ENGINE`, else the engine recorded in `env/.state`, else docker when its daemon answers, else podman. A `docker` that is podman underneath (the podman-docker shim) counts as podman. On macOS with Docker Desktop installed (its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) but not running, podman counts only if its machine exists; otherwise the run stops and names both choices. (`STANDALONE_DESKTOP_APP` moves where the bundle is looked for.) An exported or recorded engine must answer, or the run stops naming it. Under Docker, `compose.docker.yaml` maps `host.containers.internal` to the host (podman does that itself). |
 | RAM | Linux and WSL2: 16 GB (compared in MiB, 10 % tolerance; WSL2: the VM's `.wslconfig` limit). macOS: the podman VM needs 16 GB if it also runs the model, **~8 GB with `STANDALONE_MODEL_HOST=native`** — on a 16 GB Mac use native, or the VM starves macOS and ollama. `preflight` checks the right number and prints the resize line with it. |
-| Disk | **15 GB to run**: the UMRS image is pulled, published for linux/amd64 and linux/arm64 (about 1 GB compressed; since 2026-11-06). **30 GB to build** it yourself with `STANDALONE_BUILD=1` (~16 GB transient, never returned by a macOS podman VM). Measured, not guessed. |
+| Disk | **15 GB to run full, 10 GB with `STANDALONE_MINIMAL=1`**: the UMRS image is pulled for linux/amd64 and linux/arm64; chat-model space is additional. **30 GB to build** it yourself with `STANDALONE_BUILD=1` (~16 GB transient, never returned by a macOS podman VM). `STANDALONE_MIN_DISK_GB` overrides the run floor intentionally. |
 | GPU | optional. CPU-only works. On Linux the container ollama gets the GPU when `nvidia-smi` works: `compose.gpu-nvidia.yaml` under Docker with the NVIDIA runtime registered or `nvidia-container-runtime-hook` on PATH; `compose.gpu-cdi.yaml` with a CDI spec under podman, or under Docker whose daemon has CDI enabled (`docker info --format '{{json .CDISpecDirs}}'` is not `[]`). A broken NVML is a CPU host. `STANDALONE_GPU=auto\|off\|nvidia\|cdi`, exported or in `env/local.env`, overrides. Not yet run live. |
 | Network | **Internet required for now** (image pulls, `model pull`). The runtime model network has no egress. Fully offline/air-gapped is a later milestone — ADR-090 D-9. |
+
+The run/build disk floor is checked before creating, starting or resizing a VM.
+An existing `*_pg_data` volume keeps its original role password:
+`POSTGRES_PASSWORD` is used only on first initialisation. When moving a stack to
+another checkout, reuse the original secrets rather than generating replacements:
+
+```bash
+STANDALONE_SECRETS_FILE=/absolute/path/to/original/deploy/standalone/env/.env.secrets ./r4-local up
+```
+
+If the original file is unavailable, use the original stack to back up any data
+you need first. Only for a completely disposable stack, `./deploy/standalone/standalone.sh reset --yes`
+removes all local volumes (projects, knowledge, artifacts and models), then
+`./r4-local up` initialises a fresh one. Reset deliberately keeps `./config/r4`
+and the secrets file itself.
 
 Native Windows is unsupported: `_BINARY_SUFFIXES` (`r4/src/r4/_cli/tui.py:43-48`)
 has no win32 key, so the console binary cannot be fetched.
@@ -232,6 +247,17 @@ Intel Macs and Linux; linux/arm64 for Apple-silicon Macs), pinned by digest in
 not built on your machine; only the two small gateway images (`gateway-sidecar`,
 `gateway-nginx`) are.
 
+- **Smaller tutorial image:** `STANDALONE_MINIMAL=1 ./r4-local up` selects the
+  separately published `ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal` package;
+  `--model llama3.2:3b` also chooses the smallest supported local chat model.
+  It retains the e5 embedder, CPU torch, pypdf, python-pptx, chat and knowledge
+  extraction, but omits Docling's layout-aware PDF handling and GLiNER
+  pre-tagging (and their model bundles). Markdown RAG, ordinary embedded-text
+  PDF/PPTX parsing, embeddings and semantic search remain. A local amd64
+  comparison measured **2.93 GB minimal vs 4.64 GB full**, about **1.71 GB (37%)**
+  less image storage. The full package above stays the default; set
+  `STANDALONE_MINIMAL=0` or unset it to return. Its run floor is 10 GB; full
+  remains 15 GB and local builds remain 30 GB, with chat-model space additional.
 - **While the image is private**, log in once with a GitHub token that has
   `read:packages`: `podman login ghcr.io -u <github-user>` (or
   `docker login ghcr.io -u <github-user>`). Without it the pull stops with
@@ -276,6 +302,30 @@ The edit-run loop:
 ./standalone.sh down                   # stop, keep data
 ./standalone.sh reset --yes            # DESTROY all volumes
 ```
+
+## Uninstall completely
+
+Run this from the repository root. Without `--yes` it refuses before touching the
+engine; with it, the command removes this checkout's compose containers and
+**all of this stack's volumes**, including projects, knowledge, vectors,
+artifacts, S3 objects and downloaded models:
+
+```bash
+./r4-local uninstall --yes
+```
+
+If you have used both engines, their volumes are separate: repeat the command
+once with `STANDALONE_ENGINE=docker` and once with `STANDALONE_ENGINE=podman`,
+but only for the engines you actually used.
+
+This is the guarded `./deploy/standalone/standalone.sh reset --yes` path; your
+existing-volume data is not removed by `down`, `status`, `doctor`, or an ordinary
+`up`. To finish removing the installation afterward, delete
+`deploy/standalone/env/.env.secrets` and `.venv` if you do not need them, and
+remove the repository checkout from outside it. The command deliberately does
+**not** delete `$HOME/.config/r4/**`: it can contain sources, tokens and companion
+stores for other R4 deployments. Review that directory and remove it yourself
+only when none of that data is needed elsewhere.
 
 `env/local.env` (gitignored) holds this machine's own settings — it is layered
 after the profile, and anything exported in your shell still wins. Never edit the

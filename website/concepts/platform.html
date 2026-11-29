@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="R4 + UMRS — Project Design Overview · R4 + UMRS documentation manual"><title>R4 + UMRS — Project Design Overview · R4 + UMRS Manual</title>
 <link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
-<body data-root=".."><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
+<body data-root=".." data-title-en="R4 + UMRS — Project Design Overview" data-title-ja="R4 + UMRS — プロジェクト設計概要"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
       <nav id="doc-navigation" class="doc-header__nav" aria-label="Primary manual navigation" data-i18n-aria-label="nav.primary"><a href="../start/index.html">Get started</a><a href="../guide/index.html">Researcher guide</a><a href="../research/index.html">Research & knowledge</a><a href="../reference/index.html">CLI · SDK · API</a><a href="../operations/index.html">Operations</a><a href="../functions.html">Functions</a></nav>
       <div class="language-switch" role="group" aria-label="Language / 言語"><button type="button" data-language-choice="en" aria-pressed="true">EN</button><button type="button" data-language-choice="ja" aria-pressed="false">日本語</button></div>
       <div class="doc-search"><input id="site-search" type="search" placeholder="Search the manual…  ( / )" aria-label="Search the R4 and UMRS manual" data-i18n-aria-label="nav.searchAria"><div id="site-search-results" class="site-search-results" aria-live="polite"></div></div>
     </div></header>
-<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start">Get started</strong><a href="../start/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../start/introduction.html" lang="en">R4 + UMRS — Introduction</a><a href="../start/onboarding.html" lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/quickstart.html" lang="en">2. Quick Start</a><a href="../start/authentication.html" lang="en">3. Authentication</a><a href="../start/troubleshooting.html" lang="en">R4 Platform — Troubleshooting Guide</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="concepts">Concepts &amp; architecture</strong><a href="../concepts/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../concepts/platform.html" aria-current="page" lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/architecture.html" lang="en">R4 + UMRS — Architecture</a><a href="../concepts/security.html" lang="en">Design: Security</a><a href="../concepts/glossary.html" lang="en">Glossary — Canonical Terminology</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide">Researcher guide</strong><a href="../guide/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../guide/chat-companion.html" lang="en">4. Chat &amp; Companion</a><a href="../guide/console.html" lang="en">R4 Console v3 Reference</a><a href="../guide/projects-models.html" lang="en">5. Projects &amp; Models</a><a href="../guide/endpoints.html" lang="en">6. Endpoints</a><a href="../guide/mcp-tools.html" lang="en">8. MCP Tools</a><a href="../guide/workflows-jobs.html" lang="en">9. Workflows &amp; Jobs</a><a href="../guide/vision.html" lang="en">10. Vision</a><a href="../guide/sources.html" lang="en">11. Multi-Source Routing</a><a href="../guide/agent-search-teams.html" lang="en">12. Agent, Search &amp; Team</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research">Research &amp; knowledge</strong><a href="../research/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../research/rag.html" lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/autonomous-loop.html" lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/knowledge.html" lang="en">27. Knowledge Management</a><a href="../research/knowledge-visibility.html" lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/remote-sessions.html" lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/hpc-accounts.html" lang="en">31. Your Own HPC Accounts (Gated Delegation)</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../reference/cli.html" lang="en">13. CLI Reference</a><a href="../reference/sdk.html" lang="en">14. SDK Reference</a><a href="../reference/api.html" lang="en">Design: APIs</a><a href="../reference/protocol.html" lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/environment.html" lang="en">Appendix B — Environment Variables</a><a href="../functions.html" data-i18n="functions.catalogue">Function catalogue</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations">Operations &amp; deployment</strong><a href="../operations/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../operations/standalone.html" lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone-manual.html" lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/deployment.html" lang="en">16. Deployment Overview</a><a href="../operations/docker.html" lang="en">17. Docker/Compose Deployment</a><a href="../operations/hpc.html" lang="en">18. HPC Deployment</a><a href="../operations/kubernetes.html" lang="en">19. Kubernetes Deployment</a><a href="../operations/users-access.html" lang="en">20. User &amp; Access Management</a><a href="../operations/umrs.html" lang="en">21. UMRS Operations</a><a href="../operations/admin-guide.html" lang="en">R4 Platform — Admin Guide</a><a href="../operations/readiness.html" lang="en">Production Readiness Gate</a><a href="../operations/platform-contract.html" lang="en">R4 Platform Contract</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers">Architecture &amp; contributors</strong><a href="../developers/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../developers/documentation-map.html" lang="en">Documentation map — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/adrs.html" lang="en">Architecture Decision Records</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status">Current state &amp; design gaps</strong><a href="../status/index.html" data-i18n="nav.sectionGuide">Section guide</a><a href="../status/current-state.html" lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/gap-analysis.html" lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" aria-label="Breadcrumb" data-i18n-aria-label="nav.breadcrumb"><a href="../index.html" data-i18n="nav.home">Manual home</a><span>›</span><a href="../concepts/index.html" data-i18n-section="concepts">Concepts &amp; architecture</a><span>›</span><span lang="en">R4 + UMRS — Project Design Overview</span></nav><div class="source-note source-note--dated"><a href="../../docs/R4-UMRS-DESIGN.md"><span data-i18n="source.original">Original source</span>: docs/R4-UMRS-DESIGN.md</a><span><strong data-i18n="source.readCare">Read with care</strong>: <span lang="en">This is the canonical target adopted 2026-09-22, not an implementation-status claim. Use the gap analysis and newest ADR rollouts for current behavior.</span></span></div><div class="language-source-note" data-ja-only hidden data-i18n="source.englishNotice">This chapter is available in English.</div><article class="manual-article" lang="en"><h1>R4 + UMRS — Project Design Overview</h1><!--
+<div class="manual-layout"><nav class="manual-sidebar" aria-label="Manual chapters" data-i18n-aria-label="nav.chapters"><div class="manual-sidebar__group"><strong data-i18n-section="start" data-title-en="Get started" data-title-ja="はじめに">Get started</strong><a href="../start/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../start/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../start/introduction.html" lang="en" data-manual-lang="en">R4 + UMRS — Introduction</a><a href="../start/introduction.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 概要</a><a href="../start/onboarding.html" lang="en" data-manual-lang="en">0. Account Creation &amp; Onboarding</a><a href="../start/onboarding.html" lang="ja" data-manual-lang="ja" hidden>0. アカウント作成とオンボーディング</a><a href="../start/quickstart.html" lang="en" data-manual-lang="en">2. Quick Start</a><a href="../start/quickstart.html" lang="ja" data-manual-lang="ja" hidden>2. クイックスタート</a><a href="../start/authentication.html" lang="en" data-manual-lang="en">3. Authentication</a><a href="../start/authentication.html" lang="ja" data-manual-lang="ja" hidden>3. 認証</a><a href="../start/troubleshooting.html" lang="en" data-manual-lang="en">R4 Platform — Troubleshooting Guide</a><a href="../start/troubleshooting.html" lang="ja" data-manual-lang="ja" hidden>R4 Platform — トラブルシューティングガイド</a></div><div class="manual-sidebar__group is-current"><strong data-i18n-section="concepts" data-title-en="Concepts &amp; architecture" data-title-ja="概念・アーキテクチャ">Concepts &amp; architecture</strong><a href="../concepts/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../concepts/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../concepts/platform.html" aria-current="page" lang="en" data-manual-lang="en">R4 + UMRS — Project Design Overview</a><a href="../concepts/platform.html" aria-current="page" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — プロジェクト設計概要</a><a href="../concepts/architecture.html" lang="en" data-manual-lang="en">R4 + UMRS — Architecture</a><a href="../concepts/architecture.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — アーキテクチャ</a><a href="../concepts/security.html" lang="en" data-manual-lang="en">Design: Security</a><a href="../concepts/security.html" lang="ja" data-manual-lang="ja" hidden>設計：セキュリティ</a><a href="../concepts/glossary.html" lang="en" data-manual-lang="en">Glossary — Canonical Terminology</a><a href="../concepts/glossary.html" lang="ja" data-manual-lang="ja" hidden>用語集 — 正規用語</a></div><div class="manual-sidebar__group"><strong data-i18n-section="guide" data-title-en="Researcher guide" data-title-ja="研究者ガイド">Researcher guide</strong><a href="../guide/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../guide/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../guide/chat-companion.html" lang="en" data-manual-lang="en">4. Chat &amp; Companion</a><a href="../guide/chat-companion.html" lang="ja" data-manual-lang="ja" hidden>4. チャットと Companion</a><a href="../guide/console.html" lang="en" data-manual-lang="en">R4 Console v3 Reference</a><a href="../guide/console.html" lang="ja" data-manual-lang="ja" hidden>R4 Console v3 リファレンス</a><a href="../guide/projects-models.html" lang="en" data-manual-lang="en">5. Projects &amp; Models</a><a href="../guide/projects-models.html" lang="ja" data-manual-lang="ja" hidden>5. プロジェクトとモデル</a><a href="../guide/endpoints.html" lang="en" data-manual-lang="en">6. Endpoints</a><a href="../guide/endpoints.html" lang="ja" data-manual-lang="ja" hidden>6. エンドポイント</a><a href="../guide/mcp-tools.html" lang="en" data-manual-lang="en">8. MCP Tools</a><a href="../guide/mcp-tools.html" lang="ja" data-manual-lang="ja" hidden>8. MCP ツール</a><a href="../guide/workflows-jobs.html" lang="en" data-manual-lang="en">9. Workflows &amp; Jobs</a><a href="../guide/workflows-jobs.html" lang="ja" data-manual-lang="ja" hidden>9. ワークフローとジョブ</a><a href="../guide/vision.html" lang="en" data-manual-lang="en">10. Vision</a><a href="../guide/vision.html" lang="ja" data-manual-lang="ja" hidden>10. ビジョン</a><a href="../guide/sources.html" lang="en" data-manual-lang="en">11. Multi-Source Routing</a><a href="../guide/sources.html" lang="ja" data-manual-lang="ja" hidden>11. マルチソースルーティング</a><a href="../guide/agent-search-teams.html" lang="en" data-manual-lang="en">12. Agent, Search &amp; Team</a><a href="../guide/agent-search-teams.html" lang="ja" data-manual-lang="ja" hidden>12. エージェント、検索、チーム</a></div><div class="manual-sidebar__group"><strong data-i18n-section="research" data-title-en="Research &amp; knowledge" data-title-ja="研究・ナレッジ">Research &amp; knowledge</strong><a href="../research/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../research/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../research/rag.html" lang="en" data-manual-lang="en">7. RAG (Retrieval-Augmented Generation)</a><a href="../research/rag.html" lang="ja" data-manual-lang="ja" hidden>7. RAG（検索拡張生成）</a><a href="../research/autonomous-loop.html" lang="en" data-manual-lang="en">26. Autonomous Research — Project → Knowledge → Loop</a><a href="../research/autonomous-loop.html" lang="ja" data-manual-lang="ja" hidden>26. 自律的研究 — プロジェクト → ナレッジ → ループ</a><a href="../research/knowledge.html" lang="en" data-manual-lang="en">27. Knowledge Management</a><a href="../research/knowledge.html" lang="ja" data-manual-lang="ja" hidden>27. ナレッジ管理</a><a href="../research/knowledge-visibility.html" lang="en" data-manual-lang="en">28. Knowledge &amp; Catalogue — Planes, Visibility, and Operation Modes</a><a href="../research/knowledge-visibility.html" lang="ja" data-manual-lang="ja" hidden>28. ナレッジとカタログ — プレーン、可視性、動作モード</a><a href="../research/remote-sessions.html" lang="en" data-manual-lang="en">Frontend-Venue Sessions (Remote Companion Sessions)</a><a href="../research/remote-sessions.html" lang="ja" data-manual-lang="ja" hidden>Frontend-Venue セッション（リモートコンパニオンセッション）</a><a href="../research/hpc-accounts.html" lang="en" data-manual-lang="en">31. Your Own HPC Accounts (Gated Delegation)</a><a href="../research/hpc-accounts.html" lang="ja" data-manual-lang="ja" hidden>31. 自分の HPC アカウント（ゲート付き委任）</a></div><div class="manual-sidebar__group"><strong data-i18n-section="reference" data-title-en="CLI, SDK &amp; API reference" data-title-ja="CLI・SDK・API リファレンス">CLI, SDK &amp; API reference</strong><a href="../reference/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../reference/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../reference/cli.html" lang="en" data-manual-lang="en">13. CLI Reference</a><a href="../reference/cli.html" lang="ja" data-manual-lang="ja" hidden>13. CLI リファレンス</a><a href="../reference/sdk.html" lang="en" data-manual-lang="en">14. SDK Reference</a><a href="../reference/sdk.html" lang="ja" data-manual-lang="ja" hidden>14. SDK リファレンス</a><a href="../reference/api.html" lang="en" data-manual-lang="en">Design: APIs</a><a href="../reference/api.html" lang="ja" data-manual-lang="ja" hidden>設計：API</a><a href="../reference/protocol.html" lang="en" data-manual-lang="en">R4 ↔ UMRS Wire Protocol — v1.0</a><a href="../reference/protocol.html" lang="ja" data-manual-lang="ja" hidden>R4 ↔ UMRS 通信プロトコル — v1.0</a><a href="../reference/environment.html" lang="en" data-manual-lang="en">Appendix B — Environment Variables</a><a href="../reference/environment.html" lang="ja" data-manual-lang="ja" hidden>付録 B — 環境変数</a><a href="../functions.html" lang="en" data-manual-lang="en">Function catalogue</a><a href="../functions.html" lang="ja" data-manual-lang="ja" hidden>機能カタログ</a></div><div class="manual-sidebar__group"><strong data-i18n-section="operations" data-title-en="Operations &amp; deployment" data-title-ja="運用・デプロイ">Operations &amp; deployment</strong><a href="../operations/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../operations/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../operations/standalone.html" lang="en" data-manual-lang="en">Stand-alone R4 + UMRS — the whole platform on one host</a><a href="../operations/standalone.html" lang="ja" data-manual-lang="ja" hidden>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</a><a href="../operations/standalone-manual.html" lang="en" data-manual-lang="en">29. Stand-alone Deployment — the platform on one host, registered as an r4 source</a><a href="../operations/standalone-manual.html" lang="ja" data-manual-lang="ja" hidden>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</a><a href="../operations/deployment.html" lang="en" data-manual-lang="en">16. Deployment Overview</a><a href="../operations/deployment.html" lang="ja" data-manual-lang="ja" hidden>16. デプロイ概要</a><a href="../operations/docker.html" lang="en" data-manual-lang="en">17. Docker/Compose Deployment</a><a href="../operations/docker.html" lang="ja" data-manual-lang="ja" hidden>17. Docker/Compose デプロイ</a><a href="../operations/hpc.html" lang="en" data-manual-lang="en">18. HPC Deployment</a><a href="../operations/hpc.html" lang="ja" data-manual-lang="ja" hidden>18. HPC デプロイ</a><a href="../operations/kubernetes.html" lang="en" data-manual-lang="en">19. Kubernetes Deployment</a><a href="../operations/kubernetes.html" lang="ja" data-manual-lang="ja" hidden>19. Kubernetes デプロイ</a><a href="../operations/users-access.html" lang="en" data-manual-lang="en">20. User &amp; Access Management</a><a href="../operations/users-access.html" lang="ja" data-manual-lang="ja" hidden>20. ユーザーとアクセス管理</a><a href="../operations/umrs.html" lang="en" data-manual-lang="en">21. UMRS Operations</a><a href="../operations/umrs.html" lang="ja" data-manual-lang="ja" hidden>21. UMRS 運用</a><a href="../operations/admin-guide.html" lang="en" data-manual-lang="en">R4 Platform — Admin Guide</a><a href="../operations/admin-guide.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム — 管理者ガイド</a><a href="../operations/readiness.html" lang="en" data-manual-lang="en">Production Readiness Gate</a><a href="../operations/readiness.html" lang="ja" data-manual-lang="ja" hidden>本番運用準備ゲート</a><a href="../operations/platform-contract.html" lang="en" data-manual-lang="en">R4 Platform Contract</a><a href="../operations/platform-contract.html" lang="ja" data-manual-lang="ja" hidden>R4 プラットフォーム契約</a></div><div class="manual-sidebar__group"><strong data-i18n-section="developers" data-title-en="Architecture &amp; contributors" data-title-ja="アーキテクチャ・開発者">Architecture &amp; contributors</strong><a href="../developers/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../developers/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../developers/documentation-map.html" lang="en" data-manual-lang="en">Documentation map — R4 + UMRS</a><a href="../developers/documentation-map.html" lang="ja" data-manual-lang="ja" hidden>ドキュメントマップ — R4 + UMRS</a><a href="../developers/onboarding.html" lang="en" data-manual-lang="en">Developer onboarding — day 1 to first PR</a><a href="../developers/onboarding.html" lang="ja" data-manual-lang="ja" hidden>開発者オンボーディング — 1日目から最初の PR まで</a><a href="../developers/adrs.html" lang="en" data-manual-lang="en">Architecture Decision Records</a><a href="../developers/adrs.html" lang="ja" data-manual-lang="ja" hidden>アーキテクチャ決定記録</a></div><div class="manual-sidebar__group"><strong data-i18n-section="status" data-title-en="Current state &amp; design gaps" data-title-ja="現状と設計ギャップ">Current state &amp; design gaps</strong><a href="../status/index.html" lang="en" data-manual-lang="en">Section guide</a><a href="../status/index.html" lang="ja" data-manual-lang="ja" hidden>セクションガイド</a><a href="../status/current-state.html" lang="en" data-manual-lang="en">R4 + UMRS Platform — What Runs Today</a><a href="../status/current-state.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS プラットフォーム — 現在稼働しているもの</a><a href="../status/gap-analysis.html" lang="en" data-manual-lang="en">R4 + UMRS — Design-to-Implementation Gap Analysis</a><a href="../status/gap-analysis.html" lang="ja" data-manual-lang="ja" hidden>R4 + UMRS — 設計から実装へのギャップ分析</a></div></nav><main id="manual-content" class="manual-main"><nav class="breadcrumbs" lang="en" data-manual-lang="en" aria-label="Breadcrumb"><a href="../index.html">Manual home</a><span>›</span><a href="../concepts/index.html">Concepts &amp; architecture</a><span>›</span><span>R4 + UMRS — Project Design Overview</span></nav><nav class="breadcrumbs" lang="ja" data-manual-lang="ja" hidden aria-label="パンくずリスト"><a href="../index.html">マニュアルホーム</a><span>›</span><a href="../concepts/index.html">概念・アーキテクチャ</a><span>›</span><span>R4 + UMRS — プロジェクト設計概要</span></nav><div class="source-note source-note--dated" lang="en" data-manual-lang="en"><span><a href="../../docs/R4-UMRS-DESIGN.md">Original source: docs/R4-UMRS-DESIGN.md</a></span><span><strong>Read with care</strong>: This is the canonical target adopted 2026-09-22, not an implementation-status claim. Use the gap analysis and newest ADR rollouts for current behavior.</span></div><div class="source-note source-note--dated" lang="ja" data-manual-lang="ja" hidden><span><a href="../../docs/R4-UMRS-DESIGN.md">英語原文: docs/R4-UMRS-DESIGN.md</a> · <a href="../locales/ja/chapters/concepts/platform.md">日本語訳ソース: website/locales/ja/chapters/concepts/platform.md</a></span><span class="source-note__translation">日本語訳です。内容に相違がある場合は英語原文を優先します。完全性・原文 SHA・構造はビルド時に検証されますが、独立した人間によるレビューを示すものではありません。</span><span><strong>注意点</strong>: これは 2026-09-22 に採用された正準の目標設計であり、実装状況を示すものではありません。現在の動作は、ギャップ分析と最新の ADR ロールアウトで確認してください。</span></div><article class="manual-article" lang="en" data-manual-lang="en"><h1>R4 + UMRS — Project Design Overview</h1><!--
 Status: CANONICAL DESIGN — the target the platform is built toward.
 Adopted: 2026-09-22 (moved from the repo-root draft `updated_concepts.md` unchanged).
 Companions: R4-UMRS-GAP-ANALYSIS-2026-09-22.md (design vs code), R4-UMRS-PLATFORM-OVERVIEW.md (what runs today), ../ROADMAP.md (order of closing the gaps).
@@ -637,8 +637,639 @@ Change rule: edits to this file are design decisions — record them as a dated 
 <li><strong>An independent reviewer agent.</strong> Use a different model or held-out data for the reviewer role to reduce self-confirmation inside the loop.</li>
 <li><strong>A catalog registry with citable identifiers.</strong> Mirror the MCP registry for shared catalogs, with DOI-like ids so a paper can cite the exact catalog version it came from.</li>
 </ol>
-</article><nav class="prev-next" aria-label="Adjacent manual pages">
-      <a href="../concepts/index.html"><span data-i18n="source.previous">← Previous</span><strong lang="en">Concepts &amp; architecture</strong></a>
-      <a class="next" href="../concepts/architecture.html"><span data-i18n="source.next">Next →</span><strong lang="en">R4 + UMRS — Architecture</strong></a>
-    </nav></main><aside class="page-toc"><strong data-i18n="toc.title">On this page</strong><a class="toc-h2" href="#vision-and-purpose">Vision and purpose</a><a class="toc-h2" href="#principal-objectives">Principal objectives</a><a class="toc-h2" href="#why-a-general-llm-is-not-enough">Why a general LLM is not enough</a><a class="toc-h2" href="#system-architecture-at-a-glance">System architecture at a glance</a><a class="toc-h2" href="#r4-the-researcher-facing-agent-environment">R4: the researcher-facing agent environment</a><a class="toc-h2" href="#umrs-the-infrastructure-backbone">UMRS: the infrastructure backbone</a><a class="toc-h2" href="#scientific-catalog-the-domain-knowledge-foundation">Scientific Catalog: the domain knowledge foundation</a><a class="toc-h2" href="#autonomous-research-loop-and-the-self-educating-knowledge-graph">Autonomous research loop and the self-educating knowledge graph</a><a class="toc-h2" href="#custom-mcp-servers-via-hatch-hatchling">Custom MCP servers via Hatch/Hatchling</a><a class="toc-h2" href="#deployment-topology">Deployment topology</a><a class="toc-h2" href="#data-flow-and-security-model">Data flow and security model</a><a class="toc-h2" href="#end-to-end-scenario-a-research-project-lifecycle">End-to-end scenario: a research project lifecycle</a><a class="toc-h2" href="#glossary">Glossary</a><a class="toc-h2" href="#open-design-questions">Open design questions</a><a class="toc-h2" href="#design-suggestions">Design suggestions</a></aside></div>
-<footer class="manual-footer">R4 · UMRS · Documentation manual · Concepts &amp; architecture</footer></body></html>
+</article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>R4 + UMRS — プロジェクト設計概要</h1><!--
+ステータス: 正規設計 — プラットフォームが構築を目指す目標。
+採用: 2026-09-22（リポジトリールートの草案 `updated_concepts.md` から変更せずに移動）。
+関連文書: R4-UMRS-GAP-ANALYSIS-2026-09-22.md（設計とコードの対比）、R4-UMRS-PLATFORM-OVERVIEW.md（現在稼働しているもの）、../ROADMAP.md（ギャップを解消する順序）。
+変更規則: このファイルへの編集は設計上の決定です。日付付きの ADR（docs/adr）として記録し、同じ wave でギャップ分析も更新してください。
+-->
+<p>2026-09-22 · RIKEN R-CCS</p>
+<h2 id="ja-vision-and-purpose">ビジョンと目的</h2>
+<p>R4 + UMRS は、現場で研究に取り組む科学者のための AI プラットフォームおよび基盤です。研究グループ自身の知識、ツール、コンピュート資源を AI エージェントから直接利用できるようにし、日常の研究活動の効率、正確さ、速度を AI によって高めます。</p>
+<p>対象ユーザーは、日々のワークフローが HPC や GPU クラスター、動画・画像認識、ロボティクス、測定器制御、その他の専用ツールといった特化したインフラストラクチャにすでに依存している科学者です。こうしたユーザーは各分野の専門家ですが、AI データ投入パイプラインの構築に関する専門家ではなく、その専門家になる必要もありません。</p>
+<p>このプラットフォームは、2 つの部分と 1 つの共有アセットで構成されます。</p>
+<ul>
+<li><strong>R4</strong> は研究者向けの部分です。科学者が実際に作業するインターフェイス、エージェントハーネス、自律的研究ループを提供します。</li>
+<li><strong>UMRS</strong> はインフラストラクチャのバックボーンです。アカウント、セキュアなデータ転送、ジョブおよびセッションのスケジューリング、HPC/GPU クラスター上のサンドボックス環境内に自己デプロイするモデルを担います。</li>
+<li><strong>Scientific Catalog</strong> は、両方の部分が構築し、利用するナレッジアセットです。ある領域またはプロジェクトが知っているすべてを束ねたもので、科学者の作業に伴って半自動的に拡張され、より広いコミュニティーと共有するためにエクスポートできます。</li>
+</ul>
+<p>長期的な構想は、領域の Scientific Catalog が十分に充実し、LLM が自律的に研究を進め、最終的には科学者が監督する立場となって、科学論文の執筆または実用的な科学プロダクトの作成を行えるようにすることです。</p>
+<h2 id="ja-principal-objectives">主要目標</h2>
+<p>プロジェクトは 6 つの目標を掲げます。アーキテクチャ内のすべての要素は、少なくともその 1 つにさかのぼって説明できる必要があります。</p>
+<ol>
+<li><strong>科学者の能力を拡張する。</strong> 科学者に作業方法の変更を強いることなく、HPC、vision/VLM、ロボティクス、その他の専用ツールを利用する研究活動の効率、正確さ、速度を高めます。</li>
+<li><strong>領域知識の投入を容易にする。</strong> 研究グループの資料から LLM が利用できる知識への、迅速で手間のかからない経路を提供します。RAG、ベクトル DB、ナレッジグラフ、スキル、カスタム MCP サーバー、およびそれらを束ねる Scientific Catalog を対象とします。</li>
+<li><strong>作業の副産物として知識を育てる。</strong> Scientific Catalog、特にそのナレッジグラフは、別途キュレーションに労力を割くのではなく、自律的研究ループの会話と完了したタスクから半自動的に構築・拡張されます。</li>
+<li><strong>自律的研究に到達する。</strong> このループを通じて LLM が領域について自己学習し、判断点では科学者に意見や方向性を求めながら研究の大部分を自律的に実行できるようになり、最終的に論文の執筆または実用的な科学プロダクトの提供を目指します。</li>
+<li><strong>コミュニティー全体に知識を広める。</strong> Scientific Catalog はバンドルとしてエクスポート・共有できるため、獲得した知識があるグループからより広い分野へ伝わり、科学全体を加速させます。</li>
+<li><strong>科学者自身のインフラストラクチャ上でセキュアに実行する。</strong> モデル、エージェント、データは機関内に保持します。既存のスケジューラー上のファイアウォールで保護されたサンドボックス（mini-rivault）内に LLM/Vision/VLM を自己デプロイし、認証・暗号化されたデータ転送（ZeroMQ/Curve/ZAP）と制御されたストレージ（生データおよび処理済みデータ用の S3、UMRS が生データから導出するベクトル埋め込み用の Postgres + pgvector）を使用します。</li>
+</ol>
+<h2 id="ja-why-a-general-llm-is-not-enough">汎用 LLM だけでは不十分な理由</h2>
+<p>汎用 LLM アシスタントは公開文献について知っていても、特定の研究グループの活動については何も知りません。科学者が持つ知識のうち、汎用モデルでは到達できないものには 3 種類あります。</p>
+<table>
+<thead>
+<tr>
+<th>知識の種類</th>
+<th>例</th>
+<th>LLM に必要なもの</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>領域資料</td>
+<td>論文、学位論文、実験ノート、データセット、測定ログ、画像、動画</td>
+<td>RAG / ベクトル DB / ナレッジグラフへの投入</td>
+</tr>
+<tr>
+<td>暗黙のノウハウ</td>
+<td>そのグループが実験をどう実行するか、どのパラメーターが重要か、失敗がどのように見えるか</td>
+<td>手順と関係を捉えるスキルとナレッジグラフ</td>
+</tr>
+<tr>
+<td>専用ツール</td>
+<td>ロボット制御装置、測定器 API、HPC ジョブスクリプト、独自の分析コード</td>
+<td>エージェントが安全に呼び出すためのカスタム MCP サーバー</td>
+</tr>
+</tbody>
+</table>
+<p>この投入パイプラインの構築自体が専門的なエンジニアリング作業です。チャンク分割と埋め込みの戦略の選択、グラフスキーマの設計、MCP サーバーとしてのツールのラッピング、データの近くへのモデルのデプロイが必要になります。多くの研究グループには、これを適切に行う時間も人員もありません。</p>
+<p>R4 + UMRS はこの障壁を取り除くために存在します。プラットフォームがパイプラインをプロダクトとして提供し、科学者は資料を提供して質問に答えます。プラットフォームは、それらをエージェントが利用できる Scientific Catalog に変換し、作業の進行に合わせてカタログを拡張し続けます。</p>
+<h2 id="ja-system-architecture-at-a-glance">システムアーキテクチャの概要</h2>
+<p>システムには 4 つの柱があります。R4（科学者が作業する場所）、UMRS（コンピュート、データ、モデルが存在する場所）、Scientific Catalog（エージェントが知っていること）、カスタム MCP サーバー（エージェントが実行できること）です。R4 が UMRS と通信するのは、認証・暗号化されたチャネルのみです。データプレーンには ZeroMQ チャネル（CurveZMQ + ZAP）、コントロールプレーンには UMRS のエッジプロセスへの HTTPS を使用します（ADR-059）。高負荷な処理はすべて UMRS の背後で実行されます。</p>
+<pre><code class="language-mermaid">flowchart TD
+    S[Scientist] --&gt; R4[R4 client&lt;br/&gt;TUI · agent harness · research loop]
+    R4 &lt;--&gt; SC[Scientific Catalog&lt;br/&gt;RAG · Vector DB · KG · Skills]
+    R4 &lt;--&gt; MCP[Custom MCP servers&lt;br/&gt;Hatch / Hatchling]
+    R4 -- &quot;ZeroMQ (data) + HTTPS (control)&lt;br/&gt;Curve · ZAP&quot; --&gt; U[UMRS server + edge&lt;br/&gt;front-end]
+    U --&gt; JOB[Workflow jobs&lt;br/&gt;mini-rivault on Slurm / k8s / podman]
+    U --&gt; AG[Remote agent sessions&lt;br/&gt;front-end or CPU-only servers]
+    U --&gt; S3[(S3 buckets&lt;br/&gt;raw + processed data)]
+    U -- raw → vector --&gt; PG[(Postgres + pgvector&lt;br/&gt;embeddings)]
+    PG -. vector DB .-&gt; SC
+    JOB --&gt; MOD[Self-deployed&lt;br/&gt;LLM · Vision · VLM]
+    AG &lt;--&gt; SC
+    U -.registry.-&gt; MCP
+</code></pre>
+<p>上から順に見ると、科学者が R4 を操作します。R4 はローカルでカタログと MCP ツールを利用し、ジョブ、エージェントセッション、データを UMRS に送ります。UMRS はそれらをクラスター上のサンドボックスへ配置し、結果を保存します。</p>
+<table>
+<thead>
+<tr>
+<th>柱</th>
+<th>役割</th>
+<th>実行場所</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R4</td>
+<td>ユーザーインターフェイス、エージェントハーネス、スキル、コンテキスト制御、マルチエージェントチーム、ローカル／リモートセッション制御、プロジェクトおよびワークフロー管理、自律的研究／エンジニアリングループ</td>
+<td>科学者のワークステーション。リモートセッションはフロントエンドまたは CPU 専用サーバー</td>
+</tr>
+<tr>
+<td>UMRS</td>
+<td>アカウント管理、セキュアなデータ転送、ワークフロージョブのスケジューリング、リモートエージェントセッションのスケジューリング、mini-rivault サンドボックス内への LLM/Vision/VLM の自己デプロイ、データストレージ</td>
+<td>フロントエンドサーバー。HPC/GPU クラスターおよび専用サーバーへ処理を割り振る</td>
+</tr>
+<tr>
+<td>Scientific Catalog</td>
+<td>ある領域またはプロジェクトの、RAG インデックス、ベクトル DB、ナレッジグラフ、スキル、MCP サーバー定義、元資料を束ねたもの。エクスポート・共有可能</td>
+<td>R4 と UMRS を通じて構築。資料と出力は S3、ベクトルインデックスは Postgres + pgvector</td>
+</tr>
+<tr>
+<td>カスタム MCP サーバー</td>
+<td>エージェントから呼び出せるように、研究グループの専用ツール（ロボティクス、測定器、HPC スクリプト、分析コード）をラップする</td>
+<td>ローカル、フロントエンド、または専用の信頼されたサーバー。Hatch/Hatchling が管理</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-r4-the-researcher-facing-agent-environment">R4：研究者向けエージェント環境</h2>
+<p>R4 はプラットフォームのユーザー向けレイヤー全体です。科学者はターミナルで R4 を開き、エージェントがローカルで実行される場合も UMRS 配下のリモートセッションとして実行される場合も、そこからエージェントの実行、プロジェクトおよびワークフローの管理、自律的研究ループの監督を行います。</p>
+<table>
+<thead>
+<tr>
+<th>機能</th>
+<th>処理内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TUI インターフェイス</td>
+<td>単一のエントリーポイントとなるターミナル UI。ラップトップ上と同じように自然に、SSH 経由でフロントエンドへ接続して使用できる</td>
+</tr>
+<tr>
+<td>エージェントハーネス</td>
+<td>LLM エージェントを実行。ツール呼び出し、計画、実行、エラー回復、ステップ間の引き継ぎを行う</td>
+</tr>
+<tr>
+<td>スキル</td>
+<td>エージェントが必要に応じて読み込む、再利用可能でバージョン管理された手順（この分析の実行方法、このデータセットの準備方法など）。スキルは Scientific Catalog の一部でもある</td>
+</tr>
+<tr>
+<td>コンテキスト制御</td>
+<td>モデルのコンテキストに入れる内容を決定。カタログ検索、セッション履歴、プロジェクト状態、長時間タスクの予算管理を対象とする</td>
+</tr>
+<tr>
+<td>マルチエージェントチーム編成</td>
+<td>1 つのタスクのために、異なる役割を持つ複数のエージェント（例：計画者、実験者、分析者、レビュアー）をチームとして編成する</td>
+</tr>
+<tr>
+<td>ローカルおよびリモートのセッション制御</td>
+<td>同じ UI で、ローカルマシンまたは UMRS が管理するリモートホスト上のエージェントセッションを開始、アタッチ、一時停止、再開する</td>
+</tr>
+<tr>
+<td>プロジェクトおよびワークフロー管理</td>
+<td>資料、カタログ、ワークフロー、ジョブ履歴、出力をプロジェクト単位で整理。UMRS がスケジュールする複数ステップのワークフローを定義する</td>
+</tr>
+<tr>
+<td>自律的研究／エンジニアリングループ</td>
+<td>計画 → 実行 → 観測 → 知識更新を反復し、必要に応じて科学者に意見や方向性を求めるために一時停止する（専用セクションを参照）</td>
+</tr>
+</tbody>
+</table>
+<p>R4 は意図的にインフラストラクチャを薄く保ちます。スケジューラー、バケット、データベースと直接通信することは決してありません。それらの処理はすべて UMRS を通じて行うため、ある機関のクラスターに UMRS がデプロイされていれば、同じ R4 クライアントをどの機関のクラスターに対しても使用できます。</p>
+<h2 id="ja-umrs-the-infrastructure-backbone">UMRS：インフラストラクチャのバックボーン</h2>
+<p>UMRS はサーバー側のバックボーンであり、アカウント、コンピュート、モデル、ストレージを直接公開することなく、R4 からそれらへのアクセスを提供します。機関のクラスターのフロントエンドで 1 台の UMRS サーバーが動作し、すべての R4 クライアントにとって単一の信頼されたゲートウェイとして機能します。</p>
+<table>
+<thead>
+<tr>
+<th>責務</th>
+<th>設計</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>アカウント管理</td>
+<td>アイデンティティー、認可、ユーザー／プロジェクトごとのクォータ。プラットフォームユーザーをクラスターアカウントへマッピング</td>
+</tr>
+<tr>
+<td>データ転送のセキュリティ</td>
+<td>2 系統の転送で、どちらも UMRS で終端（ADR-059）。CurveZMQ 暗号化と ZAP 認証を備えた ZeroMQ データプレーン。UMRS のエッジプロセス（NGINX + auth sidecar）を通じた HTTPS コントロールプレーン。平文チャネルは使用しない</td>
+</tr>
+<tr>
+<td>ワークフロージョブのスケジューリング</td>
+<td>R4 からワークフローを受け取り、接続されたスケジューラー（Slurm、Kubernetes、Podman）へサンドボックス化されたジョブとして投入</td>
+</tr>
+<tr>
+<td>リモートエージェントセッションのスケジューリング</td>
+<td>エージェントセッション（CPU のみ）をフロントエンドまたは専用 CPU サーバーに配置。ライフサイクル、アタッチ／デタッチ、リソース使用状況を追跡</td>
+</tr>
+<tr>
+<td>モデルの自己デプロイ</td>
+<td>GPU ノード上の mini-rivault サンドボックス内に、必要に応じて LLM、Vision、VLM サーバーを起動。エージェントは内部ネットワーク経由で呼び出す</td>
+</tr>
+<tr>
+<td>mini-rivault</td>
+<td>すべてのジョブとモデルを包む、ファイアウォールで保護された Podman サンドボックス。ingress/egress を制御し、データはマウントされたものだけに限定。許可範囲を超えるアクセスは不可</td>
+</tr>
+<tr>
+<td>生データ → ベクトル変換</td>
+<td>UMRS はプラットフォームのモデルを使って入力生データをチャンク分割・埋め込みし、ベクトルを Postgres + pgvector に書き込む。これにより、カタログのベクトル DB は UMRS の管理サービスとなる</td>
+</tr>
+<tr>
+<td>ストレージ管理</td>
+<td>生データとすべての処理済み出力を S3 バケット内のオブジェクトとして保存。ベクトル埋め込みは Postgres + pgvector に保存。どちらもプロジェクト単位でアドレス指定</td>
+</tr>
+<tr>
+<td>MCP レジストリー</td>
+<td>利用可能なカスタム MCP サーバーを一覧表示。ユーザーはそれらをローカルに取得するか、フロントエンドまたは専用サーバー上で起動できる</td>
+</tr>
+</tbody>
+</table>
+<p><strong>プロセスモデル。</strong> フロントエンド上の UMRS サーバープロセスは、自身が起動するすべてのものの親です。ワークフローでは対象スケジューラーを通じて mini-rivault コンテナを起動し、エージェントセッションではフロントエンドまたは CPU 専用サーバー上で mini-rivault を起動します。各サンドボックスは UMRS に報告を返し、UMRS が所有する R4 セッションへステータスを中継します。</p>
+<p><strong>モデルを自己デプロイする理由。</strong> 研究データは機密性が高いことも、サイズが大きいことも、その両方も少なくありません。LLM/Vision/VLM を機関内で実行すれば、データを構内に保持でき、HPC 規模でのトークン単位の費用を回避でき、モデルを処理対象の GPU とデータの近くに配置できます。</p>
+<h2 id="ja-scientific-catalog-the-domain-knowledge-foundation">Scientific Catalog：領域知識の基盤</h2>
+<p>Scientific Catalog は、プラットフォームがある科学領域またはプロジェクトについて知っていることをすべて束ねた、完全でポータブルなバンドルです。R4 + UMRS における知識の単位であり、エージェントはこれを読み込んで領域に精通し、研究ループはここに書き戻し、研究グループは他者と共有するためにこれをエクスポートします。</p>
+<table>
+<thead>
+<tr>
+<th>コンポーネント</th>
+<th>内容</th>
+<th>エージェントによる使用方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>元資料</td>
+<td>論文、ノート、プロトコル、データセット、画像、動画、コード</td>
+<td>根拠となる原本。カタログ再構築時に再索引化</td>
+</tr>
+<tr>
+<td>RAG インデックスとベクトル DB</td>
+<td>UMRS がチャンク分割・埋め込みし、Postgres + pgvector に保存した資料</td>
+<td>関連箇所を検索してコンテキストへ取り込む</td>
+</tr>
+<tr>
+<td>ナレッジグラフ</td>
+<td>エンティティ、関係、手順、結果、およびその来歴</td>
+<td>構造化された推論、概念間の移動、確立済みまたは試行済みの事項の追跡</td>
+</tr>
+<tr>
+<td>スキル</td>
+<td>この領域向けに書かれた実行可能な手順</td>
+<td>標準的なタスクを正しく実行するために必要に応じて読み込む</td>
+</tr>
+<tr>
+<td>MCP サーバー定義</td>
+<td>この領域に属するカスタムツールと、その起動方法</td>
+<td>領域の測定器とコードをエージェントに提供</td>
+</tr>
+<tr>
+<td>メタデータ</td>
+<td>領域、プロジェクト、貢献者、バージョン、来歴、ライセンス</td>
+<td>発見、バージョン管理、安全な共有</td>
+</tr>
+</tbody>
+</table>
+<p><strong>カタログが拡張する 2 つの経路。</strong></p>
+<ol>
+<li><em>明示的な投入。</em> 科学者は R4 で資料を指定します。R4 は資料を UMRS に渡し、UMRS は資料を S3 に配置して、最小限の設定で投入パイプライン（チャンク分割、Postgres + pgvector への埋め込み、エンティティと関係の抽出、スキル scaffold の作成）を実行します。これが迅速な導入経路です。</li>
+<li><em>作業からの半自動的な拡張。</em> 自律的研究ループの各サイクルは、新しい事実、関係、手順、結果を生み出します。R4 は、エージェントの作業と科学者とのやり取りからこれらを抽出し、ナレッジグラフとスキルに追加します。判断が必要な場合は、通知せずに確定するのではなく提案します。時間の経過とともに、カタログは読み込んだ内容だけでなく、そのグループが学んだことの記録になります。</li>
+</ol>
+<p><strong>エクスポートと共有。</strong> カタログは自己完結型バンドルとしてエクスポートし、別の R4 + UMRS インストール環境へインポートできます。これにより、獲得した科学知識があるグループからそのコミュニティーへ広がり、新しいグループもゼロからではなく専門家のカタログから開始できます。メタデータレイヤーは来歴とライセンスを保持し、共有バンドルでも帰属を維持します。</p>
+<h2 id="ja-autonomous-research-loop-and-the-self-educating-knowledge-graph">自律的研究ループと自己学習するナレッジグラフ</h2>
+<p>研究ループは、日々の作業を蓄積された知識へ、そして最終的には自律的研究へ変えるエンジンです。R4 がループを反復し、UMRS が高負荷なステップを実行し、Scientific Catalog はループの入力にも出力にもなります。</p>
+<pre><code class="language-mermaid">flowchart TD
+    P[Plan next step&lt;br/&gt;from goal + catalog] --&gt; E[Execute&lt;br/&gt;jobs · MCP tools · analysis]
+    E --&gt; O[Observe results]
+    O --&gt; K[Update catalog&lt;br/&gt;KG · skills · results]
+    K --&gt; D{Scientist's&lt;br/&gt;judgement needed?}
+    D -- yes --&gt; A[Ask scientist&lt;br/&gt;opinion / direction]
+    A --&gt; P
+    D -- no --&gt; G{Goal reached?}
+    G -- no --&gt; P
+    G -- yes --&gt; W[Write paper /&lt;br/&gt;deliver product]
+</code></pre>
+<p>各サイクルは現在のカタログに基づいて計画し、UMRS と MCP ツールを通じて実行し、観測して、学んだことをナレッジグラフとスキルに書き戻した後、継続、質問、完了のいずれかを判断します。</p>
+<p><strong>LLM が自己学習する仕組み。</strong> ベースモデルはデフォルトではファインチューニングされません。カタログの拡張によってモデルの能力が高まります。各サイクルで、エンティティ、関係、検証済み手順、否定的結果、未解決の問題がナレッジグラフに追加され、信頼できる手順はスキルへ昇格します。次のサイクルでは、検索とコンテキスト制御がこの蓄積された知識をモデルに提示します。科学者がループの質問に答えた内容も同様に取り込まれるため、暗黙のノウハウが通常の会話を通じてグラフに入ります。</p>
+<p><strong>設計上のヒューマン・イン・ザ・ループ。</strong> ステップのコストが高い場合（大規模なクラスター時間、物理的なロボット動作）、曖昧な場合（競合する仮説）、影響が大きい場合（研究方向の変更）に、ループは科学者の判断を求めて一時停止します。一時停止の頻度はプロジェクトごとの設定であり、カタログの成熟に伴って自然に低下するはずです。</p>
+<table>
+<thead>
+<tr>
+<th>成熟段階</th>
+<th>カタログの状態</th>
+<th>エージェントの振る舞い</th>
+<th>科学者の役割</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bootstrapped</td>
+<td>明示的な投入のみ</td>
+<td>単一タスクを支援</td>
+<td>すべてのステップを指示</td>
+</tr>
+<tr>
+<td>Learning</td>
+<td>ループサイクルから KG が拡張</td>
+<td>複数ステップのタスクを実行し、頻繁に質問</td>
+<td>結果をレビューし、質問に回答</td>
+</tr>
+<tr>
+<td>Competent</td>
+<td>高密度な KG と検証済みスキル</td>
+<td>実験をエンドツーエンドで実行し、判断点で質問</td>
+<td>監督し、方向性を設定</td>
+</tr>
+<tr>
+<td>Autonomous</td>
+<td>カタログが領域を網羅</td>
+<td>自律的に進め、論文またはプロダクトの草案を作成</td>
+<td>検証、レビュー、共著</td>
+</tr>
+</tbody>
+</table>
+<p>プロジェクトの最終状態は、主にループが作成した科学論文または実用的な科学プロダクトであり、科学者はレビュアーかつ記名著者となります。また、他者が同じ水準から開始できるように、エクスポート可能なカタログも得られます。</p>
+<h2 id="ja-custom-mcp-servers-via-hatch-hatchling">Hatch/Hatchling によるカスタム MCP サーバー</h2>
+<p>カスタム MCP サーバーによって、研究グループの専用ツールをエージェントから呼び出せるようになります。ロボット制御装置、測定器 API、独自のシミュレーションコード、HPC ジョブテンプレートの集まりを一度 MCP サーバーとしてラップすれば、その後はどのプロジェクトの R4 エージェントでも標準の Model Context Protocol を通じて利用できます。</p>
+<p><strong>Hatch と Hatchling</strong> がこの機能を実現します。Hatch は MCP サーバーの構築、パッケージ化、公開のためのフレームワークです。Hatchling は、ユーザーが選んだ場所でそれらを検出し、取得して起動するランタイムです。両者は組み合わさって、MCP レイヤーにパッケージマネージャーと同様の取得・実行体験をもたらします。</p>
+<table>
+<thead>
+<tr>
+<th>側面</th>
+<th>設計</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>レジストリー</td>
+<td>フロントエンド上の UMRS が、機関で利用可能な MCP サーバーを、バージョン、所有者、必要な配置場所とともに一覧表示</td>
+</tr>
+<tr>
+<td>配置の選択肢</td>
+<td>科学者のマシンに取得してローカルで実行、フロントエンドサーバー上で起動、接続された専用の信頼されたサーバー（例：ロボットや測定器に接続されたホスト）上で起動</td>
+</tr>
+<tr>
+<td>信頼境界</td>
+<td>物理ハードウェアや機密システムに接するサーバーは、指定された信頼されたホスト上でのみ実行。エージェントは UMRS を通じて到達し、サンドボックスから直接到達することは決してない</td>
+</tr>
+<tr>
+<td>カタログとの関連付け</td>
+<td>Scientific Catalog は、その領域が依存する MCP サーバーを指定するため、カタログのインポートは Hatchling が取得すべきものも示す</td>
+</tr>
+<tr>
+<td>ライフサイクル</td>
+<td>Hatchling はサーバーを起動し、ヘルスチェック、再起動、停止を行う。UMRS は他のセッションと同様にそれらを管理対象として扱う</td>
+</tr>
+</tbody>
+</table>
+<p>意図する効果は、ツール統合を一度行えば共有可能な作業とすることです。ある研究室が顕微鏡をラップし、サーバーをレジストリーへ公開して、その定義をカタログに束ねれば、その後はすべての共同研究者のエージェントが同じ種類の顕微鏡を操作できるようになります。</p>
+<h2 id="ja-deployment-topology">デプロイメントトポロジー</h2>
+<p>機関のフロントエンド上の 1 台の UMRS サーバーがハブであり、他のすべてのホストにはこれを通じて到達します。GPU 処理はクラスターへ、CPU のみのエージェントセッションはフロントエンドまたは専用 CPU サーバーへ割り振り、ハードウェアに結び付いた MCP サーバーはそれぞれの信頼されたホストに保持します。</p>
+<pre><code class="language-mermaid">flowchart LR
+    subgraph C[Scientist's workstation]
+        R4[R4 client · TUI]
+        LM[Local MCP servers]
+    end
+    subgraph FE[Front-end server]
+        U[UMRS server]
+        AS[Agent sessions&lt;br/&gt;mini-rivault]
+        FM[MCP servers · registry]
+    end
+    subgraph HPC[HPC / GPU clusters]
+        SCH[Slurm · k8s · podman]
+        WJ[Workflow jobs&lt;br/&gt;mini-rivault]
+        MS[LLM · Vision · VLM servers]
+    end
+    CPU[CPU-only servers&lt;br/&gt;agent sessions]
+    TS[Trusted server&lt;br/&gt;robot / instrument MCP]
+    S3[(S3 buckets&lt;br/&gt;raw + processed data)]
+    PG[(Postgres + pgvector&lt;br/&gt;embeddings)]
+    R4 -- &quot;ZeroMQ (data) + HTTPS (control)&lt;br/&gt;Curve · ZAP&quot; --&gt; U
+    U --&gt; AS
+    U --&gt; SCH --&gt; WJ --&gt; MS
+    U --&gt; CPU
+    U --&gt; TS
+    U --&gt; S3
+    U --&gt; PG
+</code></pre>
+<p>クライアントには R4 と、ユーザーがローカルに取得した MCP サーバーだけを配置します。スケジューリング、モデルホスティング、ストレージはすべてフロントエンドの背後に置かれます。</p>
+<table>
+<thead>
+<tr>
+<th>ホスト</th>
+<th>実行するもの</th>
+<th>プロファイル</th>
+<th>注記</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>科学者のワークステーション</td>
+<td>R4 クライアント、任意のローカル MCP サーバー、ローカルエージェントセッション</td>
+<td>ラップトップ / デスクトップ</td>
+<td>外部への接続は、ZeroMQ データチャネルと UMRS のエッジへの HTTPS のみ（ADR-059）。<em>2026-10-30（ADR-101）:</em> ローカルセッションが起動するプロセス（シェル、Python、コードツール、言語サーバー、ローカル MCP サーバー）は、オプトインのローカルツールサンドボックス内で実行できる。その egress プロキシーはループバックのみにバインドするため、この行の記述は引き続き成り立つ</td>
+</tr>
+<tr>
+<td>フロントエンドサーバー</td>
+<td>UMRS サーバー + エッジプロセス、MCP レジストリー、フロントエンド MCP サーバー、mini-rivault 内の CPU エージェントセッション</td>
+<td>CPU、ネットワークに面する</td>
+<td>単一の信頼されたゲートウェイ（エッジ + サーバーを合わせたもの、ADR-059）。起動するすべてのサンドボックスの親プロセス</td>
+</tr>
+<tr>
+<td>HPC / GPU クラスター</td>
+<td>ワークフロージョブと自己デプロイ型 LLM / Vision / VLM サーバー。それぞれ Slurm、Kubernetes、または Podman 経由の mini-rivault 内で実行</td>
+<td>GPU + 大容量メモリーノード</td>
+<td>複数のクラスターを 1 つの UMRS に接続できる</td>
+</tr>
+<tr>
+<td>CPU 専用サーバー</td>
+<td>フロントエンドが飽和した場合のリモートエージェントセッション</td>
+<td>CPU</td>
+<td>エージェントに GPU は不要。モデルはネットワーク経由で呼び出す</td>
+</tr>
+<tr>
+<td>信頼された専用サーバー</td>
+<td>ロボット、測定器、制限されたシステムに結び付いた MCP サーバー</td>
+<td>構成はさまざま</td>
+<td>ハードウェアアクセスはこのホストから出ない</td>
+</tr>
+<tr>
+<td>ストレージ</td>
+<td>生データおよび処理済みデータ用の S3 バケット。ベクトル埋め込み用の Postgres + pgvector</td>
+<td>オブジェクト + リレーショナル／ベクトル</td>
+<td>プロジェクト単位でアドレス指定。UMRS を通じてのみ書き込み</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-data-flow-and-security-model">データフローとセキュリティモデル</h2>
+<p>デフォルトでは、データは科学者側から UMRS が制御するストレージへ、次にサンドボックス化されたコンピュート環境へと一方向に移動し、結果がストレージに書き戻されてカタログに要約されます。認証なしに境界を越えるものはなく、サンドボックス外で実行されるものもありません。</p>
+<p><em>2026-10-30（ADR-101）:</em> 「サンドボックス外で実行されるものはない」は、UMRS が起動するすべてのもの（ジョブ、モデルサーバー、リモートエージェントセッション。CONSTITUTION §2.1、ギャップ D-12）について成り立ちます。科学者のワークステーションでは、プロセスサンドボックスはオプトインです。ローカルセッションのシェル、Python、コードツール、言語サーバー、ローカル MCP サーバーは、ユーザーが有効にした場合にのみローカルツールサンドボックス内で実行されます（デフォルトはオフ。セッションを開くたびに通知。ギャップ D-65）。</p>
+<pre><code class="language-mermaid">sequenceDiagram
+    participant S as Scientist / R4
+    participant U as UMRS
+    participant O as S3 (raw + processed)
+    participant P as Postgres + pgvector
+    participant J as mini-rivault job
+    participant K as Catalog
+    S-&gt;&gt;U: Upload raw data (ZeroMQ · Curve · ZAP)
+    U-&gt;&gt;O: Store raw objects by project
+    U-&gt;&gt;P: Convert raw data to vectors, store embeddings
+    S-&gt;&gt;U: Submit workflow
+    U-&gt;&gt;J: Launch sandbox on scheduler, mount inputs
+    O--&gt;&gt;J: Read raw inputs
+    J-&gt;&gt;O: Write processed data
+    J--&gt;&gt;U: Status and logs
+    U--&gt;&gt;S: Progress, results summary
+    U--&gt;&gt;P: Similarity search for agent retrieval
+    S-&gt;&gt;K: Loop extracts facts, procedures, results
+</code></pre>
+<p>生データは S3 に配置され、UMRS がベクトル化して Postgres + pgvector に保存します。ジョブは mini-rivault 内でのみデータを処理し、出力を S3 に書き戻します。その後、研究ループがそれらの出力を蒸留してカタログに取り込みます。</p>
+<table>
+<thead>
+<tr>
+<th>レイヤー</th>
+<th>仕組み</th>
+<th>保証</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>転送</td>
+<td>2 系統。CurveZMQ（Curve25519）暗号化を使用する ZeroMQ データプレーンと、UMRS のエッジプロセスで終端する HTTPS コントロールプレーン（ADR-059）</td>
+<td>すべてのクライアント・サーバー間メッセージの機密性と完全性</td>
+</tr>
+<tr>
+<td>認証</td>
+<td>データプレーンでは、UMRS アカウントが管理するユーザーごとの鍵を使用する ZAP（ZeroMQ Authentication Protocol）。コントロールプレーンでは、UMRS のエッジで JWT を検証</td>
+<td>登録済みのユーザーとホストだけが接続でき、すべてのメッセージを発信者に帰属させられる</td>
+</tr>
+<tr>
+<td>実行分離</td>
+<td>mini-rivault：ジョブ、セッション、モデルサーバーごとの、ファイアウォールで保護された Podman サンドボックス</td>
+<td>ジョブからはマウントされたデータと許可されたエンドポイントだけが見え、横方向への移動はできない</td>
+</tr>
+<tr>
+<td>実行分離、ワークステーション（<em>2026-10-30、ADR-101</em>）</td>
+<td>オプトインのローカルツールサンドボックス。ローカルセッションが起動するプロセスを bubblewrap（Linux）または Seatbelt（macOS）で包む。ネットワークは R4 のループバックプロキシーのみを通じ、セッションの Web アクセス設定に従う（ローカル MCP サーバーはサーバーごとの個別エントリーで、デフォルトは許可なし。hatch ランタイムはホストネットワークを維持）</td>
+<td>有効時、対象プロセス（R4 自身のファイルツールは除く）では、書き込みをワークスペース内に限定し、列挙された認証情報ストアとシークレット環境変数名を読み取り不能とし、Web アクセスをセッションの選択に限定する。デフォルトはオフで、その旨を通知。mini-rivault ではない</td>
+</tr>
+<tr>
+<td>ストレージアクセス</td>
+<td>S3 と Postgres には UMRS と UMRS が起動したサンドボックスからのみ、プロジェクトをスコープとして到達可能</td>
+<td>データがクライアントやクラスター全体に直接公開されることはない</td>
+</tr>
+<tr>
+<td>モデルの地域性</td>
+<td>機関内に自己デプロイした LLM / Vision / VLM。プロジェクトごとのデータ区分フラグ（ADR-062）</td>
+<td>推論のために研究データがサイト外へ出ることはない。パブリックプロバイダーの使用は非機密と指定されたプロジェクトのみ</td>
+</tr>
+<tr>
+<td>ツールアクセス</td>
+<td>ハードウェア用 MCP サーバーは信頼されたホスト上で実行され、UMRS を通じて到達する</td>
+<td>エージェントはゲートウェイを迂回して測定器にアクセスできない</td>
+</tr>
+<tr>
+<td>共有</td>
+<td>カタログのエクスポートは、メタデータを伴う明示的なバンドル</td>
+<td>来歴とライセンスを付与した上で、意図的に知識を共有する</td>
+</tr>
+</tbody>
+</table>
+<p>機関のセキュリティチームがこのプラットフォームを、1 つのゲートウェイ（UMRS：サーバー + エッジプロセス、ADR-059）、1 つのサンドボックスタイプ（mini-rivault）、認証された 1 対の転送（ZeroMQ/Curve/ZAP データプレーン + HTTPS コントロールプレーン）、2 つのストア（S3、Postgres + pgvector）として検討できるようにすることを意図しています。<em>2026-10-30（ADR-101）:</em> ここでいうのはサーバー側の 1 つのサンドボックスタイプです。ワークステーションにはオプトインのローカルツールサンドボックスが追加されますが、これはクライアント側で R4 が親となるもので、mini-rivault でも ADR-061 の 6 番目のプロファイルでもありません。</p>
+<h2 id="ja-end-to-end-scenario-a-research-project-lifecycle">エンドツーエンドのシナリオ：研究プロジェクトのライフサイクル</h2>
+<p>材料科学研究グループが顕微鏡動画の欠陥分析を自動化し、最終的に新しい種類の欠陥について論文を発表したいとします。初日から論文作成まで、プロジェクトがプラットフォーム内をどのように進むかを示します。</p>
+<ol>
+<li><strong>登録とセットアップ。</strong> 研究代表者が UMRS アカウントを取得します。フロントエンドには、mini-rivault にデプロイ可能な LLM と VLM がすでに用意されています。R4 でプロジェクトを作成し、新しい Scientific Catalog を開始します。</li>
+<li><strong>投入。</strong> グループの論文、プロトコル、過去の分析ノートブック、ラベル付き動画のサンプルを R4 で指定します。R4 はそれらを UMRS に渡し、UMRS は S3 に配置し、Postgres + pgvector のベクトル埋め込みへ変換して、グループの標準的な分析ステップに対応する最初のナレッジグラフとスキル scaffold を構築します。</li>
+<li><strong>ツールの接続。</strong> Hatchling が UMRS レジストリーからグループの画像処理 MCP サーバーをフロントエンドに取得し、顕微鏡制御 MCP サーバーを信頼された研究室ホスト上で起動します。</li>
+<li><strong>最初の支援タスク。</strong> 科学者は TUI を通じて、新しい映像に対して既知の分析を再実行するようエージェントに依頼します。R4 はそれをワークフローとしてパッケージ化します。UMRS は生動画を S3 にアップロードし、VLM とともに GPU クラスター上で mini-rivault ジョブを起動して、セグメンテーション済み動画と検出レコードを S3 に書き戻します。科学者が出力を確認し、修正内容はカタログに追加されます。</li>
+<li><strong>ループの開始。</strong> カタログがグループの手法をカバーするようになった時点で、科学者は現在の分類器が見逃す欠陥を特徴付けるという研究目標を設定します。マルチエージェントチーム（計画者、実験者、分析者、レビュアー）が自律ループを実行し、ジョブのバッチを投入し、結果ごとにナレッジグラフを更新します。新しい欠陥カテゴリーやコストの高い取得実行を提案するときには、科学者へ確認するために一時停止します。</li>
+<li><strong>カタログの成熟。</strong> 多数のサイクルの後、ナレッジグラフには欠陥分類体系、パラメーター感度、失敗した仮説、検証済み手順が保持されます。ループが質問する頻度は下がり、科学者はすべてのステップではなく週次の要約をレビューします。</li>
+<li><strong>出力。</strong> ループはカタログから論文の草案を作成します。手法はスキルから、結果と図は S3 内の処理済みデータから、関連研究は RAG インデックスから得ます。科学者が編集、検証、投稿を行います。</li>
+<li><strong>共有。</strong> グループはカタログをバンドルとしてエクスポートします。共同研究の研究室がそれをインポートすると、そのエージェントはゼロからではなく Competent 段階から開始できます。</li>
+</ol>
+<p>同じライフサイクルはロボティクスや HPC シミュレーションのプロジェクトにも当てはまります。変わるのは、MCP サーバー、モデルの種類、データ形式だけです。</p>
+<h2 id="ja-glossary">用語集</h2>
+<table>
+<thead>
+<tr>
+<th>用語</th>
+<th>本プロジェクトにおける意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R4</td>
+<td>研究者向けレイヤー。TUI、エージェントハーネス、スキル、コンテキスト制御、マルチエージェントチーム、セッション制御、プロジェクト／ワークフロー管理、自律的研究ループ</td>
+</tr>
+<tr>
+<td>UMRS</td>
+<td>バックボーン。アカウント、セキュアな転送、ジョブおよびセッションのスケジューリング、自己デプロイ型モデル、サンドボックス化、ストレージ、MCP レジストリー</td>
+</tr>
+<tr>
+<td>Scientific Catalog</td>
+<td>領域またはプロジェクトの知識をまとめたポータブルなバンドル。資料、RAG／ベクトルインデックス、ナレッジグラフ、スキル、MCP 定義、メタデータ</td>
+</tr>
+<tr>
+<td>Knowledge graph (KG)</td>
+<td>カタログ内で、エンティティ、関係、手順、結果、来歴を構造化して保持するストア。研究ループから半自動的に拡張</td>
+</tr>
+<tr>
+<td>RAG / vector DB</td>
+<td>埋め込まれた資料を対象とする検索拡張生成。モデルのコンテキストに関連箇所を供給</td>
+</tr>
+<tr>
+<td>Skill</td>
+<td>標準的なタスクを正しく実行するためにエージェントが読み込む、再利用可能でバージョン管理された手順</td>
+</tr>
+<tr>
+<td>MCP / custom MCP server</td>
+<td>Model Context Protocol。カスタムサーバーは、研究グループ固有のツールをラップし、エージェントから呼び出せるようにする</td>
+</tr>
+<tr>
+<td>Hatch / Hatchling</td>
+<td>MCP サーバーを構築・公開するフレームワーク（Hatch）と、それらを検出、取得、実行するランタイム（Hatchling）</td>
+</tr>
+<tr>
+<td>mini-rivault</td>
+<td>UMRS がすべてのジョブ、エージェントセッション、モデルサーバーを実行する、ファイアウォールで保護された Podman サンドボックス。正規の表記（2026-09-22 決定、ギャップ行 D-53）は <strong>R4</strong>、<strong>UMRS</strong>、<strong>mini-RiVault</strong>。識別子形式は <code>mini-rivault</code>。展開形は未確定であり、これらの名称自体が名称。5 つの名前付きプロファイル：gpu-job、cpu-agent、model-server、embedding-job、mcp-trusted（ADR-061）。<em>2026-10-30（ADR-101）:</em> 「すべてのエージェントセッション」とは UMRS が実行するすべてのセッションを指す。ローカルセッションのプロセスは、有効時には後述のローカルツールサンドボックスを使用する</td>
+</tr>
+<tr>
+<td>Local tool sandbox</td>
+<td><em>2026-10-30 追加（ADR-101、ギャップ行 D-65）。</em> 科学者のワークステーション上で、ローカルエージェントセッションが起動するプロセス（シェル、Python、コードおよびテストツール、言語サーバー、ローカル stdio MCP サーバー、hatch ランタイム）を包む、R4 のオプトイン OS ラッパー（Linux では bubblewrap、macOS では Seatbelt）。デフォルトはオフで、セッションを開くたびに通知。<code>/sandbox on</code> または <code>r4 --sandbox on</code> で有効化。クライアント側で R4 が親であり、mini-rivault でも ADR-061 のプロファイルでもない</td>
+</tr>
+<tr>
+<td>Autonomous research / engineering loop</td>
+<td>R4 による計画 → 実行 → 観測 → カタログ更新のサイクル。科学者の判断を求めて一時停止し、論文またはプロダクトの作成で完了</td>
+</tr>
+<tr>
+<td>Multi-agent team-up</td>
+<td>R4 が 1 つのタスクで連携させるために編成する、複数の役割特化型エージェント</td>
+</tr>
+<tr>
+<td>Context control</td>
+<td>モデルのコンテキストに入れる内容に関する R4 の管理。検索、履歴、プロジェクト状態、予算を対象とする</td>
+</tr>
+<tr>
+<td>Remote agent session</td>
+<td>UMRS がフロントエンドまたは CPU 専用サーバーにスケジュールする R4 エージェントセッション。TUI からアタッチ可能</td>
+</tr>
+<tr>
+<td>Workflow</td>
+<td>R4 で定義され、UMRS によってクラスター上で実行される、複数ステップから成るスケジュール可能な作業単位</td>
+</tr>
+<tr>
+<td>ZeroMQ / Curve / ZAP</td>
+<td>メッセージングライブラリー、その Curve25519 ベースの暗号化、およびその認証プロトコル。プラットフォームのクライアント・サーバー間データプレーン（コントロールプレーンは UMRS のエッジプロセスへの HTTPS を通過 — ADR-059）</td>
+</tr>
+<tr>
+<td>S3 buckets / Postgres + pgvector</td>
+<td>生データおよび処理済みデータ用のオブジェクトストレージ。pgvector 拡張を備えた Postgres は、UMRS が生データから生成するベクトル埋め込みを保持し、UMRS を通じてのみ書き込まれる</td>
+</tr>
+<tr>
+<td>Front-end server</td>
+<td>UMRS サーバーが実行されるクラスターのログイン／ゲートウェイホスト</td>
+</tr>
+<tr>
+<td>Trusted dedicated server</td>
+<td>ロボット、測定器、制限されたシステムに結び付いた MCP サーバーの実行を許可されたホスト</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ja-open-design-questions">未解決の設計課題</h2>
+<p>上記の説明は一貫していますが、この整理の機会に、未解決のまま残っている事項を決定します。以下の各項目は機能ではなく決定事項です。</p>
+<ul>
+<li>[ ] <strong>カタログ形式とバージョニング。</strong> バンドルのレイアウト、ナレッジグラフのスキーマ（プロパティーグラフか RDF か）、旧バージョンからインポートしたカタログのアップグレード方法を定義します。</li>
+<li>[ ] <strong>半自動的な KG 拡張のガバナンス。</strong> ループが独自にカタログへ確定してよい内容、レビューのために提案すべき内容、否定的結果と撤回された事実の記録方法、誤った知識のロールバック方法を決定します。</li>
+<li>[ ] <strong>科学者への質問ポリシー。</strong> 一時停止のトリガー（クラスターコスト、物理的动作、競合する仮説、方向性の変更）と、閾値をプロジェクト、ユーザー、カタログの成熟段階のどれごとに設定するかを規定します。</li>
+<li>[x] <strong>ナレッジグラフの配置場所。</strong> 2026-09-22 に決定（ADR-063）：Postgres のリレーショナルテーブル + レジストリー + オントロジー CTE closure。グラフ DB は使用しません。残課題：リモートエージェントセッションがグラフとベクトルに到達する方法（ギャップ行 D-42）。</li>
+<li>[ ] <strong>埋め込みパイプライン。</strong> 生データ → ベクトル変換で UMRS がテキスト、画像、動画に使用する埋め込みモデル、データ種別ごとのチャンク分割規則、モデル変更時の再埋め込みポリシーを決定します。</li>
+<li>[ ] <strong>大規模運用時の pgvector。</strong> インデックスタイプ（HNSW か IVFFlat か）、プロジェクトごとの想定ベクトル数、プロジェクトまたはカタログによるパーティショニング、1 つの Postgres インスタンスでは不足となる時点を決定します。</li>
+<li>[x] <strong>メタデータの配置場所。</strong> 2026-09-22 に決定（ADR-063）：ジョブ、アカウント（JSON から移行）、カタログメタデータ、来歴には Postgres、blob には S3 を使用します。S3 オブジェクトを記述する行には URI + チェックサムを保持します。</li>
+<li>[ ] <strong>モデル戦略。</strong> サービングスタック、同時実行する LLM / Vision / VLM サーバーの GPU 割り当てポリシー、ファインチューニングを許可するか、能力はカタログのみから得るかを決定します。</li>
+<li>[ ] <strong>内部推論 API。</strong> エージェントが実行中のバックエンドに依存しないよう、すべての LLM / Vision / VLM / embedding サーバーで単一のモデルサービングコントラクトを定め、モデルバージョンをカタログに記録します。</li>
+<li>[ ] <strong>ワークフロー定義の所有権。</strong> ワークフロー / DAG 形式をどちら側が所有するか（R4 が作成し、UMRS が実行）、MCP サーバーからのジョブテンプレートの組み込み方法を確定します。</li>
+<li>[x] <strong>アイデンティティーマッピング。</strong> 2026-09-22 に決定（ADR-063）：対象ごとに、Slurm ではユーザーごとのアカウントと任意の SSH 委任、S3 では attempt スコープの STS、k8s ではサービスアカウントを使用します。</li>
+<li>[x] <strong>セッションの永続性。</strong> 2026-09-22 に決定（ADR-063）：Postgres のセッションジャーナルが権威であり、SQLite は再構築可能な読み取りモデルです。チャットターンの権威は ADR-057 の下で完成させ、リモートセッションはターンごとにチェックポイントを記録します。</li>
+<li>[ ] <strong>自律ループの予算。</strong> プロジェクトごとの GPU 時間と実時間の上限、強制停止、実行が上限に達した場合の通知先を決定します。</li>
+<li>[ ] <strong>カタログ品質の測定。</strong> ナレッジグラフが改善しているかをどう判定するか。領域ベンチマーク、スキルの回帰テスト、ループの提案の採用率を検討します。</li>
+<li>[ ] <strong>可観測性。</strong> ループの 1 回の実行全体を再生・監査できるよう、エージェントの決定とツール呼び出しをトレースします。</li>
+<li>[ ] <strong>MCP の信頼区分。</strong> MCP サーバーの区分（local-safe、front-end、trusted-host-only）、レジストリーへの公開を許可する対象、カタログが各サーバーに必要な区分を宣言する方法を定義します。</li>
+<li>[ ] <strong>機関間の共有。</strong> 共有をバンドルのエクスポート／インポートだけに限定するのか、UMRS サーバー間のライブフェデレーション（アカウント、カタログ、レジストリー）も範囲に含めるのかを確認します。</li>
+<li>[ ] <strong>エクスポート時のリダクション。</strong> カタログのどの部分（未公開の結果、公開禁止期間中のデータまたは個人データ）を決してサイト外へ出してはならないか、およびエクスポートがそれをどう強制するかを決定します。</li>
+<li>[ ] <strong>論文およびプロダクト出力の来歴。</strong> 生成された論文のすべての主張をジョブ ID、S3 オブジェクト、カタログエントリーへさかのぼって関連付けることを必須とし、その追跡情報の保存方法を決定します。</li>
+<li>[x] <strong>命名。</strong> 2026-09-22 に決定（ギャップ行 D-53）：正規の表記は <strong>R4</strong>、<strong>UMRS</strong>、<strong>mini-RiVault</strong>（識別子は <code>mini-rivault</code>）。展開形は未確定であり、'R4' と 'UMRS' がそのまま名称です。</li>
+</ul>
+<h2 id="ja-design-suggestions">設計上の提案</h2>
+<p>以下は決定ではなく推奨事項です。それぞれ、新機能ではなく単一の仕組みによって上記の未解決事項の 1 つを解消することを意図しています。</p>
+<ol>
+<li><strong>カタログを再現性の単位とする。</strong> 変更履歴を持つ不変のカタログバージョンとし、すべてのジョブ、結果、論文の主張をカタログバージョン + モデルバージョン + MCP サーバーバージョン + ジョブ ID に固定します。これにより、エクスポート、ロールバック、来歴管理が 1 つの仕組みから得られます。</li>
+<li><strong>KG 内の 2 層の知識。</strong> ループが生成した事実は、信頼度スコアとエビデンスリンクを持つ <em>proposed（提案）</em> として登録し、科学者の承認または独立した反復確認の後にのみ <em>established（確立）</em> とします。ポリシー文ではなく構造によってガバナンスに答えます。</li>
+<li><strong>メタデータのシステムオブレコードとしての Postgres。</strong> pgvector のために Postgres はすでにデプロイされているため、ジョブレコード、アカウントデータ、カタログメタデータ、来歴にも使用し、S3 オブジェクトを記述するすべての行に URI とチェックサムを保持させます。オブジェクトは S3 に残し、存在するもののインデックスは検索可能な 1 か所に保持します。</li>
+<li><strong>すべての埋め込みをモデルごとにバージョン管理する。</strong> 各ベクトル行に埋め込みモデル ID とバージョンを保持します。カタログのエクスポートにもその ID を含め、インポート側がベクトルを再利用するか自分のモデルで再埋め込みするかを選べるようにし、モデルのアップグレードを通知されない破壊的変更ではなく追跡される再埋め込みジョブにします。</li>
+<li><strong>バージョン管理された R4–UMRS プロトコル。</strong> ZeroMQ メッセージスキーマを公開されたバージョン管理付き API として扱います。これにより、R4 と UMRS を独立に進化させられ、後から他のクライアント（Web UI、ノートブック）も利用可能になります。</li>
+<li><strong>mini-rivault のサンドボックスプロファイル。</strong> 少数の名前付きプロファイル（gpu-job、cpu-agent、model-server、embedding-job、mcp-trusted）を用意し、それぞれに宣言された egress 許可リストとマウントを持たせます。これにより、MCP の信頼区分をプロファイルへ直接対応付けられます。<strong>2026-09-22 に ADR-061 として採用。</strong></li>
+<li><strong>スケジューラーに依存しない宣言的ワークフロー。</strong> R4 が作成し、UMRS がスケジューラーごとに変換する DAG 形式とします。既存の Snakemake/Nextflow/CWL 形式のパイプラインをインポート可能とし、グループが現在のジョブを維持できるようにします。</li>
+<li><strong>テスト済みコードとしてのスキル。</strong> スキルは、手順 + 任意のスクリプト + テストで構成します。ループはスキル編集を提案できますが、テストに合格した場合にのみマージします。</li>
+<li><strong>科学者への非同期の質問。</strong> ループからの質問をキューに入れる受信ボックスを TUI に設け、ループは回答に依存しない分岐の作業を継続します。</li>
+<li><strong>独立したレビュアーエージェント。</strong> ループ内の自己確認を減らすため、レビュアーの役割には別のモデルまたはホールドアウトデータを使用します。</li>
+<li><strong>引用可能な識別子を持つカタログレジストリー。</strong> 共有カタログのために MCP レジストリーをミラーリングし、DOI 様の ID を付けて、論文がその根拠となった正確なカタログバージョンを引用できるようにします。</li>
+</ol>
+</article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
+      <a href="../concepts/index.html"><span>← Previous</span><strong>Concepts &amp; architecture</strong></a>
+      <a class="next" href="../concepts/architecture.html"><span>Next →</span><strong>R4 + UMRS — Architecture</strong></a>
+    </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
+      <a href="../concepts/index.html"><span>← 前のページ</span><strong>概念・アーキテクチャ</strong></a>
+      <a class="next" href="../concepts/architecture.html"><span>次のページ →</span><strong>R4 + UMRS — アーキテクチャ</strong></a>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#vision-and-purpose">Vision and purpose</a><a class="toc-h2" href="#principal-objectives">Principal objectives</a><a class="toc-h2" href="#why-a-general-llm-is-not-enough">Why a general LLM is not enough</a><a class="toc-h2" href="#system-architecture-at-a-glance">System architecture at a glance</a><a class="toc-h2" href="#r4-the-researcher-facing-agent-environment">R4: the researcher-facing agent environment</a><a class="toc-h2" href="#umrs-the-infrastructure-backbone">UMRS: the infrastructure backbone</a><a class="toc-h2" href="#scientific-catalog-the-domain-knowledge-foundation">Scientific Catalog: the domain knowledge foundation</a><a class="toc-h2" href="#autonomous-research-loop-and-the-self-educating-knowledge-graph">Autonomous research loop and the self-educating knowledge graph</a><a class="toc-h2" href="#custom-mcp-servers-via-hatch-hatchling">Custom MCP servers via Hatch/Hatchling</a><a class="toc-h2" href="#deployment-topology">Deployment topology</a><a class="toc-h2" href="#data-flow-and-security-model">Data flow and security model</a><a class="toc-h2" href="#end-to-end-scenario-a-research-project-lifecycle">End-to-end scenario: a research project lifecycle</a><a class="toc-h2" href="#glossary">Glossary</a><a class="toc-h2" href="#open-design-questions">Open design questions</a><a class="toc-h2" href="#design-suggestions">Design suggestions</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-vision-and-purpose">ビジョンと目的</a><a class="toc-h2" href="#ja-principal-objectives">主要目標</a><a class="toc-h2" href="#ja-why-a-general-llm-is-not-enough">汎用 LLM だけでは不十分な理由</a><a class="toc-h2" href="#ja-system-architecture-at-a-glance">システムアーキテクチャの概要</a><a class="toc-h2" href="#ja-r4-the-researcher-facing-agent-environment">R4：研究者向けエージェント環境</a><a class="toc-h2" href="#ja-umrs-the-infrastructure-backbone">UMRS：インフラストラクチャのバックボーン</a><a class="toc-h2" href="#ja-scientific-catalog-the-domain-knowledge-foundation">Scientific Catalog：領域知識の基盤</a><a class="toc-h2" href="#ja-autonomous-research-loop-and-the-self-educating-knowledge-graph">自律的研究ループと自己学習するナレッジグラフ</a><a class="toc-h2" href="#ja-custom-mcp-servers-via-hatch-hatchling">Hatch/Hatchling によるカスタム MCP サーバー</a><a class="toc-h2" href="#ja-deployment-topology">デプロイメントトポロジー</a><a class="toc-h2" href="#ja-data-flow-and-security-model">データフローとセキュリティモデル</a><a class="toc-h2" href="#ja-end-to-end-scenario-a-research-project-lifecycle">エンドツーエンドのシナリオ：研究プロジェクトのライフサイクル</a><a class="toc-h2" href="#ja-glossary">用語集</a><a class="toc-h2" href="#ja-open-design-questions">未解決の設計課題</a><a class="toc-h2" href="#ja-design-suggestions">設計上の提案</a></aside></div>
+<footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="concepts">Concepts &amp; architecture</span></footer></body></html>

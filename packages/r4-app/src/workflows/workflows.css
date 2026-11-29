@@ -1,0 +1,232 @@
+.r4-workflow-workbench {
+  box-sizing: border-box;
+  width: min(100%, 78rem);
+  margin: 0 auto;
+  padding: clamp(0.75rem, 2vw, 1.5rem);
+  color: var(--r4-text-primary, CanvasText);
+  background: var(--r4-surface-base, Canvas);
+  font-family: var(--r4-font-sans, system-ui, sans-serif);
+}
+
+.r4-workflow-workbench *,
+.r4-workflow-workbench *::before,
+.r4-workflow-workbench *::after {
+  box-sizing: border-box;
+}
+
+.r4-workflow-workbench section,
+.r4-workflow-workbench fieldset {
+  min-width: 0;
+  margin-block: 0.8rem;
+  padding: 0.8rem;
+  border: 1px solid var(--r4-surface-border, color-mix(in srgb, currentColor 24%, transparent));
+  border-radius: 0.45rem;
+}
+
+.r4-workflow-workbench h1,
+.r4-workflow-workbench h2,
+.r4-workflow-workbench h3,
+.r4-workflow-workbench p {
+  overflow-wrap: anywhere;
+}
+
+.r4-workflow-workbench label,
+.r4-workflow-workbench legend {
+  display: block;
+  margin-block: 0.55rem 0.25rem;
+  font-weight: 600;
+}
+
+.r4-workflow-workbench input,
+.r4-workflow-workbench select,
+.r4-workflow-workbench textarea,
+.r4-workflow-workbench button {
+  max-width: 100%;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--r4-surface-border, color-mix(in srgb, currentColor 35%, transparent));
+  border-radius: 0.3rem;
+  color: inherit;
+  background: var(--r4-surface-raised, Canvas);
+  font: inherit;
+}
+
+.r4-workflow-workbench textarea,
+.r4-workflow-workbench pre,
+.r4-workflow-workbench code {
+  font-family: var(--r4-font-mono, ui-monospace, monospace);
+}
+
+.r4-workflow-workbench input,
+.r4-workflow-workbench select,
+.r4-workflow-workbench textarea {
+  width: 100%;
+}
+
+.r4-workflow-workbench textarea {
+  resize: vertical;
+}
+
+.r4-workflow-workbench button {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.r4-workflow-workbench button:disabled,
+.r4-workflow-workbench input:disabled,
+.r4-workflow-workbench select:disabled,
+.r4-workflow-workbench textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.r4-workflow-workbench :focus-visible {
+  outline: 3px solid var(--r4-focus, Highlight);
+  outline-offset: 2px;
+}
+
+.r4-workflow-workbench .r4-workflow-inline-form {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.r4-workflow-workbench .r4-workflow-inline-form input {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.r4-workflow-workbench .r4-workflow-inline-form button {
+  flex: 0 1 auto;
+}
+
+.r4-workflow-workbench .r4-workflow-session-binding,
+.r4-workflow-workbench .r4-workflow-review-grid,
+.r4-workflow-workbench .r4-workflow-execution-fields,
+.r4-workflow-workbench .r4-workflow-provenance {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.55rem;
+}
+
+.r4-workflow-workbench dl > div {
+  min-width: 0;
+}
+
+.r4-workflow-workbench dt {
+  font-weight: 650;
+}
+
+.r4-workflow-workbench dd {
+  margin: 0.2rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.r4-workflow-workbench pre {
+  max-width: 100%;
+  margin-block: 0.45rem;
+  padding: 0.65rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  background: var(--r4-surface-raised, color-mix(in srgb, CanvasText 5%, Canvas));
+}
+
+.r4-workflow-workbench .r4-workflow-output-artifact pre {
+  max-width: 100%;
+  max-height: min(60vh, 32rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.r4-workflow-workbench .r4-workflow-output-metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.55rem;
+}
+
+.r4-workflow-workbench .r4-workflow-output-error {
+  padding: 0.65rem;
+  border-inline-start: 0.25rem solid var(--r4-error, #b42318);
+  overflow-wrap: anywhere;
+}
+
+.r4-workflow-workbench .r4-workflow-output-direct-download {
+  overflow-wrap: anywhere;
+}
+
+.r4-workflow-workbench .r4-workflow-error {
+  border-color: var(--r4-error, #b42318);
+}
+
+.r4-workflow-workbench .r4-workflow-error-detail {
+  max-height: none;
+  overflow: visible;
+  color: var(--r4-error, #b42318);
+}
+
+.r4-workflow-workbench .r4-workflow-error-code,
+.r4-workflow-workbench .r4-workflow-error-action {
+  font-family: var(--r4-font-mono, ui-monospace, monospace);
+}
+
+.r4-workflow-workbench .r4-workflow-capability[data-capability="degraded"] {
+  border-color: var(--r4-warning, #9a6700);
+}
+
+.r4-workflow-workbench .r4-workflow-plan-actions,
+.r4-workflow-workbench .r4-workflow-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.r4-workflow-workbench .r4-workflow-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.r4-workflow-workbench table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.r4-workflow-workbench th,
+.r4-workflow-workbench td {
+  padding: 0.4rem;
+  border-bottom: 1px solid var(--r4-surface-border, color-mix(in srgb, currentColor 20%, transparent));
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.r4-workflow-workbench small {
+  display: block;
+  margin-block: 0.25rem;
+  color: var(--r4-text-secondary, color-mix(in srgb, currentColor 70%, transparent));
+}
+
+@media (max-width: 44rem) {
+  .r4-workflow-workbench {
+    padding: 0.55rem;
+  }
+
+  .r4-workflow-workbench .r4-workflow-inline-form {
+    flex-direction: column;
+  }
+
+  .r4-workflow-workbench .r4-workflow-inline-form button,
+  .r4-workflow-workbench button {
+    width: 100%;
+  }
+
+  .r4-workflow-workbench section,
+  .r4-workflow-workbench fieldset {
+    padding: 0.6rem;
+  }
+}

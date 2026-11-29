@@ -12,14 +12,17 @@
  *     <aside class="r4-app-panel">   Activity (when open)
  */
 
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AccountBar } from "./components/AccountBar";
 import { Sidebar } from "./components/Sidebar";
 import { ThreadPane } from "./components/ThreadPane";
 import type { AppEnv } from "./env";
-import { useAuth, useColumns, useComposer, useExpand, useNow, useRoute, useSessionList, useStore } from "./hooks";
+import { ModelServicesPage } from "./models/ModelServicesPage";
+import { WorkflowWorkbenchPage } from "./workflows/WorkflowWorkbenchPage";
+import { useAuth, useColumns, useComposer, useExpand, useNow, useRoute, useScopedEnv, useSessionList, useStore } from "./hooks";
 import { composerAction, createOutcome, documentTitle, taskAction } from "./lib/effects";
+import { sessionIdentity } from "./lib/auth";
 import { routeSid } from "./lib/route";
 import { sidebarGroups } from "./lib/sidebar";
 import { threadParts } from "./lib/thread";
@@ -42,19 +45,35 @@ export interface AppProps {
 }
 
 export function App({ env }: AppProps): ReactElement {
-  const { status, signOut } = useAuth(env);
-  if (status.kind === "signed-in") return <Console env={env} session={status.session} onSignOut={signOut} />;
+  const { status, signOut, selectProject } = useAuth(env);
+  if (status.kind === "signed-in") {
+    return (
+      <Console
+        key={sessionIdentity(status.session)}
+        env={env}
+        session={status.session}
+        onSignOut={signOut}
+        onProject={selectProject}
+      />
+    );
+  }
   return <Gate env={env} status={status.kind} message={status.kind === "error" ? status.message : undefined} />;
 }
 
-function Gate(props: { env: AppEnv; status: "loading" | "signed-out" | "error"; message?: string }): ReactElement {
+function Gate(props: {
+  env: AppEnv;
+  status: "loading" | "signing-out" | "signed-out" | "error";
+  message?: string;
+}): ReactElement {
   const signIn = () => props.env.assign(AUTH_LOGIN_PATH);
+  const pending = props.status === "loading" || props.status === "signing-out";
   return (
     <main className="r4-app-gate" data-status={props.status}>
-      <h1>R4</h1>
+      <h1>R4 Workspace</h1>
       {props.status === "loading" ? <p>Loading…</p> : null}
+      {props.status === "signing-out" ? <p role="status">Signing out…</p> : null}
       {props.status === "error" ? <p role="alert">{props.message}</p> : null}
-      {props.status === "loading" ? null : (
+      {pending ? null : (
         <button type="button" className="r4-app-signin" onClick={signIn}>
           Sign in
         </button>
@@ -67,9 +86,11 @@ interface ConsoleProps {
   env: AppEnv;
   session: AuthSession;
   onSignOut: () => void;
+  onProject: (project: string) => void;
 }
 
-function Console({ env, session, onSignOut }: ConsoleProps): ReactElement {
+function Console({ env: rootEnv, session, onSignOut, onProject }: ConsoleProps): ReactElement {
+  const env = useScopedEnv(rootEnv, session.project);
   const store = useStore(env, session);
   const [route, navigate] = useRoute(env);
   const sid = routeSid(route);
@@ -89,30 +110,52 @@ function Console({ env, session, onSignOut }: ConsoleProps): ReactElement {
     if (route.page === "task") setPanel(true);
   }, [route]);
   const groups = sidebarGroups(state.view, list.sessions, { currentSid: sid, filter });
-  const open = (next: string) => {
+  const go = (next: Route) => {
     setDrawer(false);
-    navigate({ page: "session", sid: next });
+    navigate(next);
+  };
+  const open = (next: string) => go({ page: "session", sid: next });
+  const newChat = () => {
+    setDrawer(false);
+    create.run();
   };
   return (
     <div className="r4-app" data-drawer={drawer ? "open" : "closed"} data-panel={panel && sid ? "open" : "closed"}>
-      <AccountBar session={session} now={now} drawerOpen={drawer} onMenu={() => setDrawer(!drawer)} onLogout={onSignOut} />
+      <AccountBar
+        session={session}
+        now={now}
+        drawerOpen={drawer}
+        onMenu={() => setDrawer(!drawer)}
+        onLogout={onSignOut}
+        onProject={onProject}
+      />
       <Sidebar
         groups={groups}
         filter={filter}
+        route={route}
         onFilter={setFilter}
         onOpen={open}
-        onNew={create.run}
+        onNavigate={go}
+        onNew={newChat}
         open={drawer}
         onClose={() => setDrawer(false)}
         error={list.error ?? create.error}
       />
-      <main className="r4-app-centre">
-        {sid === undefined ? (
-          <Home route={route} onNew={create.run} />
-        ) : (
-          <Conversation state={state} sid={sid} now={now} send={send} navigate={navigate} panel={panel} onPanel={setPanel} />
-        )}
-      </main>
+      <WorkspaceCentre route={route}>
+        <WorkspaceContent
+          route={route}
+          env={env}
+          session={session}
+          state={state}
+          sid={sid}
+          now={now}
+          send={send}
+          navigate={navigate}
+          panel={panel}
+          onPanel={setPanel}
+          onNew={create.run}
+        />
+      </WorkspaceCentre>
       {panel && sid !== undefined ? <Activity state={state} sid={sid} route={route} now={now} send={send} perform={perform} navigate={navigate} /> : null}
     </div>
   );
@@ -123,6 +166,39 @@ function performAction(action: AppAction, navigate: (route: Route) => void, send
   else if (action.kind === "send") send(action.command);
 }
 
+function WorkspaceCentre({ route, children }: { route: Route; children: ReactNode }): ReactElement {
+  if (route.page === "workflows" || route.page === "workflow") return <div className="r4-app-centre">{children}</div>;
+  return <main className="r4-app-centre">{children}</main>;
+}
+
+interface WorkspaceContentProps extends Omit<ConversationProps, "sid"> {
+  route: Route;
+  env: AppEnv;
+  session: AuthSession;
+  sid?: string;
+  onNew: () => void;
+}
+
+function WorkspaceContent(props: WorkspaceContentProps): ReactElement {
+  if (props.route.page === "models") return <ModelServicesPage env={props.env} session={props.session} />;
+  if (props.route.page === "workflows") return <WorkflowWorkbenchPage env={props.env} session={props.session} />;
+  if (props.route.page === "workflow") {
+    return <WorkflowWorkbenchPage env={props.env} session={props.session} executionId={props.route.executionId} />;
+  }
+  if (props.sid === undefined) return <Home route={props.route} onNew={props.onNew} />;
+  return (
+    <Conversation
+      state={props.state}
+      sid={props.sid}
+      now={props.now}
+      send={props.send}
+      navigate={props.navigate}
+      panel={props.panel}
+      onPanel={props.onPanel}
+    />
+  );
+}
+
 /** New chat: create on the server, open it, start its venue. */
 function useCreate(
   store: ConsoleStore,
@@ -130,8 +206,16 @@ function useCreate(
   refresh: () => void,
 ): { run: () => void; error?: string } {
   const [error, setError] = useState<string | undefined>(undefined);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const run = useCallback(() => {
     void store.send({ kind: "session.create" }).then((result) => {
+      if (!active.current) return;
       const outcome = createOutcome(result);
       if (!outcome.ok) {
         setError(outcome.error);

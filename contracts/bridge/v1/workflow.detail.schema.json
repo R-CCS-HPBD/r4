@@ -107,6 +107,12 @@
             "$ref": "#/$defs/WorkflowStepProgress"
           }
         },
+        "steps_done": {
+          "type": "integer"
+        },
+        "steps_total": {
+          "type": "integer"
+        },
         "artifacts": {
           "type": "array"
         },

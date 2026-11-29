@@ -51,6 +51,10 @@ class AsyncAgentRecord:
     # S2: live execution inputs and the recorder view; the pool remains only
     # execution authority, never the transcript/store authority.
     execution: Any = None
+    # The logical child still owns one root-budget slot; constructor failures release it.
+    reservation_owned: bool = False
+    # Only a slot reacquired by this resume may be rolled back by its replacement.
+    reservation_recovery: bool = False
     tools: list[dict[str, Any]] | None = None
     model: str | None = None
     on_start_error: Callable[[BaseException], None] | None = None
@@ -142,7 +146,7 @@ class AsyncAgentPool:
     def _run(self, record: AsyncAgentRecord, runner: Callable[[AsyncAgentRecord], str]) -> None:
         try:
             result = runner(record)
-        except Exception as exc:  # noqa: BLE001 - surfaced as a failed record, never lost
+        except BaseException as exc:  # surfaced as a failed record, never lost
             from .cancellation import TurnCancelledError
 
             status = "cancelled" if isinstance(exc, TurnCancelledError) else "failed"
@@ -178,6 +182,7 @@ class AsyncAgentPool:
         runner: Callable[[AsyncAgentRecord], str],
         *,
         before_start: Callable[[AsyncAgentRecord], None] | None = None,
+        on_error: Callable[[], None] | None = None,
     ) -> dict[str, str] | AsyncAgentRecord:
         """Register a follow-up before its thread can produce another result."""
         with self._condition:
@@ -191,19 +196,23 @@ class AsyncAgentPool:
             try:
                 if before_start is not None:
                     before_start(record)
-            except Exception:
+            except BaseException:
                 record.started_at = previous_started
+                if on_error is not None:
+                    on_error()
                 raise
             record.status = "running"
             record.error = ""
             record.delivered = False
-            record.thread = self._thread(record, runner)
             try:
+                record.thread = self._thread(record, runner)
                 record.thread.start()
             except BaseException as exc:
                 record.status = "failed"
                 record.error = str(exc)
                 self._notify_start_error(record, exc)
+                if on_error is not None:
+                    on_error()
                 raise
             return record
 

@@ -31,7 +31,9 @@ DOCKERFILE = REPO_ROOT / "umrs/docker/Dockerfile.server"
 SERVER_IMAGE = REPO_ROOT / "umrs/docker/server-image"
 SMOKE_SCRIPT = REPO_ROOT / "scripts/deps/image-smoke.sh"
 SMOKE_NEEDED = REPO_ROOT / "scripts/deps/image-smoke-needed.sh"
+PYTHON_SMOKE = SERVER_IMAGE / "smoke.py"
 STANDALONE_IMAGE_FLOW = REPO_ROOT / ".github/workflows/standalone-image.yaml"
+LEAN_LOCK = SERVER_IMAGE / "requirements-cpu-lean.lock.txt"
 FRONTS = ("rccs", "ai4s", "bdrt", "octopus")
 DOCMODELS = "umrs-docmodels"
 # The servers run with network_mode: host, so they reach the service on the
@@ -177,6 +179,32 @@ def test_standalone_docmodels_reads_the_same_model_overrides_as_umrs():
 
 
 # ── start.sh and the converge ───────────────────────────────────────────────
+
+
+def test_the_lean_image_builder_has_no_ingest_weights_or_dependency_family():
+    text = DOCKERFILE.read_text()
+    assert "UMRS_LEAN=0" in text
+    assert LEAN_LOCK.name in text
+    assert '"${UMRS_LEAN}" != "1" ] && [ "${UMRS_BUNDLE_INGEST_MODELS}" = "1" ]' in text
+
+
+def test_the_image_smoke_skips_optional_ingest_only_for_the_minimal_profile():
+    text = PYTHON_SMOKE.read_text()
+    assert 'if os.environ.get("UMRS_LEAN") != "1":' in text
+    assert "LIBRARIES += INGEST_LIBRARIES" in text
+    assert '"docling"' in text and '"gliner"' in text
+    dockerfile = DOCKERFILE.read_text()
+    assert 'RUN UMRS_LEAN="${UMRS_LEAN}" python /opt/umrs/server-image-smoke.py' in dockerfile
+
+
+def test_the_standalone_image_workflow_has_a_distinct_lean_tag_and_build_arg():
+    flow = yaml.safe_load(STANDALONE_IMAGE_FLOW.read_text())
+    inputs = flow[True]["workflow_dispatch"]["inputs"]
+    assert inputs["profile"]["default"] == "full"
+    assert set(inputs["profile"]["options"]) == {"full", "minimal"}
+    steps = STANDALONE_IMAGE_FLOW.read_text()
+    assert 'image="${IMAGE}-minimal"' in steps
+    assert "UMRS_LEAN=1" in steps
 
 
 def test_start_recreates_docmodels_with_the_servers_and_never_fails_on_it():

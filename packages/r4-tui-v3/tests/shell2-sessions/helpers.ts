@@ -1,7 +1,7 @@
 /** Builders for the Sessions lane tests (UX-S5): entries, live sessions,
  * inbox rows, and a folded view from an op log. */
 
-import { type SessionView, applyOps, emptyViewState, sessionView } from "../../../r4-console-core/src/view/index";
+import { type SessionView, type ViewState, applyOps, emptyViewState, sessionView } from "../../../r4-console-core/src/view/index";
 import type { InboxRow, InboxState, LiveSession, SessionEntry } from "../../src/shell2/sessions/types";
 
 /** 2026-11-24T00:00:00Z. */
@@ -93,4 +93,20 @@ export class Log {
     if (!view) throw new Error(`no session ${this.sid}`);
     return view;
   }
+}
+
+/** Two sessions in one reducer frame. The first is left on screen: its
+ * sleeping root still runs, and its waiting child owns an open Ask. The
+ * current session is quiet, which reproduced the old `idle` header beside
+ * Tasks' `RUNNING (1)` and hid the retained session from Sessions. */
+export function retainedAttention(): { state: ViewState; current: SessionView } {
+  const retained = new Log("retained", { title: "paper review" })
+    .task({ id: "team", kind: "teamup", title: "paper review", state: "sleeping" })
+    .task({ id: "reviewer", kind: "role", title: "reviewer", parentId: "team", state: "waiting", askId: "question" })
+    .ask("question", T0 + SEC, "write results/fit.md?", "reviewer");
+  const current = new Log("current", { title: "mouse" });
+  const state = applyOps(applyOps(emptyViewState(), retained.ops), current.ops);
+  const view = sessionView(state, "current");
+  if (!view) throw new Error("no current session");
+  return { state, current: view };
 }

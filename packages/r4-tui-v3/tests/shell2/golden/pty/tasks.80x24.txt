@@ -1,4 +1,4 @@
- fixture session                                                            idle
+ fixture session                                                       1 running
  RUNNING (1)
  ▌ ▶ teamup fx-residual-t… ◦ 0/3 queued                 this session          #s
      ⤷ pm                  ◦ plan the residual study

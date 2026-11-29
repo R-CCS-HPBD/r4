@@ -10,7 +10,7 @@ export { type Placed, dockCap, fitThread, placeDock } from "./cap";
 export { dockFace, focusAsk, focusNext, syncDock } from "./focus";
 export { cardKey } from "./keys";
 export { noteKey, notePaste } from "./note";
-export { dockFaceRows, dockFooterKeys } from "./render";
+export { dockFaceRows, dockFooterKeys, dockPage, withDockScroll } from "./render";
 
 /** One key on the focused card, whatever its stage. */
 export function dockKey(state: DockState, ask: Ask, chord: string): KeyResult {

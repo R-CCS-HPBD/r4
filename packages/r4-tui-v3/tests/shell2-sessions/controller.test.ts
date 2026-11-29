@@ -5,10 +5,12 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { attention } from "../../../r4-console-core/src/tasks/index";
 import { SessionRuntime } from "../../src/shell2/state/runtime";
 import { NEW_NOT_YET, PROJECT_NOT_YET, SWITCHING, SessionsController } from "../../src/shell2/state/sessions";
-import { TITLE_IDLE, TITLE_WORKING } from "../../src/shell2/sessions/index";
+import { TITLE_IDLE, TITLE_NEEDS_YOU, TITLE_WORKING } from "../../src/shell2/sessions/index";
 import { FakeBridge, initResult, settle } from "../shell2/helpers";
+import { retainedAttention } from "./helpers";
 
 const T = Date.UTC(2026, 10, 27, 12, 0, 0);
 
@@ -28,6 +30,7 @@ async function rig(bridge: FakeBridge | null = new FakeBridge()): Promise<Rig> {
       request: (method, params, timeoutMs) => runtime.request(method, params, timeoutMs),
       sessionId: () => runtime.sessionId,
       view: () => runtime.view(),
+      viewState: () => runtime.viewState(),
       busy: () => runtime.busy(),
       queued: () => runtime.queued(),
     },
@@ -117,6 +120,34 @@ describe("SessionsController", () => {
     answer(bridge, "send_message", { response: "" });
     await settle();
     expect(sessions.title()).toBe(TITLE_IDLE);
+  });
+
+  it("reads both retained sessions from the same frame and propagates a child Ask", () => {
+    const { state, current } = retainedAttention();
+    const sessions = new SessionsController({
+      host: {
+        request: () => Promise.reject(new Error("unused")),
+        sessionId: () => current.session.id,
+        view: () => current,
+        viewState: () => state,
+        busy: () => false,
+        queued: () => [],
+      },
+      now: () => T,
+      onChange: () => undefined,
+      toast: () => undefined,
+    });
+    const counts = attention(state);
+    expect(sessions.live().map((one) => [one.id, one.running, one.needsYou])).toEqual([
+      ["current", 0, 0],
+      ["retained", counts.running, counts.needsYou],
+    ]);
+    expect(sessions.rows().find((row) => row.id === "retained")).toMatchObject({
+      group: "needsYou",
+      counts: "1 running · 1 needs you",
+      question: "reviewer › write results/fit.md?",
+    });
+    expect(sessions.title()).toBe(TITLE_NEEDS_YOU);
   });
 
   it("review: a rename of the session on screen shows in its inbox row", async () => {

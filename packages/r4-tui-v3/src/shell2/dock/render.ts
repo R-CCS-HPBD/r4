@@ -14,14 +14,17 @@ import {
   queuedRows,
   rowText,
 } from "../../../../r4-console-core/src/render/index";
+import { askCardScroll } from "../../../../r4-console-core/src/render/dock";
 import {
   type Ask,
   type DockFace,
+  type DockScrollPosition,
   ANSWER_LEAD,
   CARET,
   CONFIRM_DISMISS,
   CONFIRM_KEYS,
   CONFIRM_REJECT,
+  CONFIRM_REVISE,
   NOTE_KEYS,
   NOTE_LEAD,
   noteAllowed,
@@ -69,6 +72,36 @@ export function dockFaceRows(face: DockFace, ctx: RenderCtx, maxRows: number): R
   return cardRows(face, ask, ctx, room);
 }
 
+/** Apply local scroll only to the same focused card in its choose stage. */
+export function withDockScroll(face: DockFace, position: DockScrollPosition | undefined): DockFace {
+  if (!position || face.mode !== "card" || face.stage !== "choose" || face.ask?.id !== position.askId) return face;
+  return { ...face, scroll: position.offset };
+}
+
+/** PgUp/PgDn on the evidence of the focused card; no answer effect exists. */
+export function dockPage(
+  face: DockFace,
+  ctx: RenderCtx,
+  maxRows: number,
+  position: DockScrollPosition | undefined,
+  chord: string,
+): DockScrollPosition | undefined {
+  const ask = face.ask;
+  if (face.mode !== "card" || face.stage !== "choose" || !ask) return undefined;
+  if (chord !== "pageup" && chord !== "pagedown") return undefined;
+  const room = Math.max(0, maxRows);
+  const queued = queuedRows(ctx, room - Math.min(room, CARD_MIN_ROWS));
+  const cardRoom = room - queued.length;
+  if (cardRoom < CARD_MIN_ROWS) return { askId: ask.id, offset: 0 };
+  const cardCtx = { ...ctx, ui: { ...ctx.ui, askSelected: face.selected } };
+  const range = askCardScroll(shownAsk(face, ask, cardCtx, cardRoom), cardCtx, cardRoom);
+  const current = position?.askId === ask.id ? position.offset : 0;
+  const bounded = Math.min(range.maxOffset, Math.max(0, Math.floor(current)));
+  const delta = chord === "pageup" ? -range.page : range.page;
+  const offset = Math.min(range.maxOffset, Math.max(0, bounded + delta));
+  return { askId: ask.id, offset };
+}
+
 /** The one row, never a card: no `answering`, and a composer that is not
  * empty (the core draws a card for an empty composer of the same Thread). */
 function rowContext(ctx: RenderCtx): RenderCtx {
@@ -86,7 +119,7 @@ function cardRows(face: DockFace, ask: Ask, ctx: RenderCtx, room: number): Row[]
   }
   const cardCtx = { ...ctx, ui: { ...ctx.ui, askSelected: face.selected } };
   const shown = shownAsk(face, ask, cardCtx, cardRoom);
-  return [...askCard(shown, cardCtx, cardRoom), ...queued];
+  return [...askCard(shown, cardCtx, cardRoom, face.scroll ?? 0), ...queued];
 }
 
 /** The Ask as the stage draws it: title and origin stay, the body changes. */
@@ -140,15 +173,10 @@ function noteReason(face: DockFace, ask: Ask): string {
   return option === undefined ? NOTE_KEYS : `for "${option.label}" · ${NOTE_KEYS}`;
 }
 
-/** The confirm stage: "reject?" ("dismiss?" for a question), no options. */
+/** The action named by Esc is the action entering this stage will request. */
 function confirmAsk(ask: Ask): Ask {
-  return {
-    ...ask,
-    options: [],
-    allowNote: false,
-    preview: ask.kind === "question" ? CONFIRM_DISMISS : CONFIRM_REJECT,
-    reason: CONFIRM_KEYS,
-  };
+  const preview = ask.kind === "plan" ? CONFIRM_REVISE : ask.kind === "question" ? CONFIRM_DISMISS : CONFIRM_REJECT;
+  return { ...ask, options: [], allowNote: false, preview, reason: CONFIRM_KEYS };
 }
 
 /**
@@ -158,7 +186,8 @@ function confirmAsk(ask: Ask): Ask {
  * - `row`: `["^G answer"]`
  * - `card`, stage `choose`: `["1-<n> or ↑↓ enter", "esc reject"]` where
  *   `<n>` is the number of options, at most 9 (`1-3 or ↑↓ enter`);
- *   `["1 or enter", "esc reject"]` for a single option
+ *   `["1 or enter", "esc reject"]` for a single option; the choose stage
+ *   also names `"Pg↑↓ card"` to distinguish evidence from Thread scrolling
  * - `card`, stage `note`: `["enter send", "esc back"]`
  * - `card`, stage `confirm`: `["enter confirm", "esc back"]`
  */
@@ -167,7 +196,8 @@ export function dockFooterKeys(face: DockFace): string[] | undefined {
   if (face.mode === "row") return ["^G answer"];
   const keys = Object.hasOwn(STAGE_KEYS, face.stage) ? STAGE_KEYS[face.stage] : undefined;
   if (keys !== undefined) return [...keys];
-  return [choiceKeys(face.ask?.options.length ?? 0), "esc reject"];
+  const escape = face.ask?.kind === "plan" ? "esc revise" : "esc reject";
+  return [choiceKeys(face.ask?.options.length ?? 0), "Pg↑↓ card", escape];
 }
 
 /** Only 1 to 9 answer by digit (`keys.ts`): a card of 12 options says

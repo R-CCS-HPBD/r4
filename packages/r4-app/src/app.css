@@ -54,6 +54,21 @@ body {
   color: var(--r4-text-secondary);
 }
 
+select.r4-app-project {
+  max-width: 16rem;
+  border: 1px solid var(--r4-surface-border);
+  border-radius: 0.25rem;
+  padding: 0.2rem 0.35rem;
+  background: var(--r4-surface-base);
+  color: var(--r4-text-primary);
+  font: inherit;
+}
+
+.r4-app-membership {
+  color: var(--r4-text-muted);
+  font-size: 0.75rem;
+}
+
 .r4-app-spacer {
   flex: 1;
 }
@@ -71,6 +86,31 @@ body {
   overflow-y: auto;
   border-right: 1px solid var(--r4-surface-border);
   padding: 0.5rem;
+}
+
+.r4-app-services {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--r4-surface-border);
+}
+
+.r4-app-service {
+  border: 0;
+  border-left: 2px solid transparent;
+  padding: 0.4rem 0.45rem;
+  background: transparent;
+  color: var(--r4-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.r4-app-service.r4-current {
+  border-left-color: var(--r4-accent, currentColor);
+  background: var(--r4-surface-base);
+  font-weight: 600;
 }
 
 .r4-app-sidebar-head {
@@ -171,6 +211,14 @@ body {
 
   .r4-app-menu {
     display: inline-block;
+  }
+
+  .r4-app-bar {
+    flex-wrap: wrap;
+  }
+
+  .r4-app-spacer {
+    min-width: 1rem;
   }
 
   .r4-app-sidebar {

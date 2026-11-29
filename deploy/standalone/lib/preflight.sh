@@ -32,13 +32,16 @@ cmd_preflight() {
   [[ "${PREFLIGHT_PASSED:-0}" == 1 ]] && return 0
   detect_engine
   ok "engine: ${COMPOSE[*]}"
+  # Nothing that grows or resizes a VM may run before the host disk floor, and
+  # no new secrets may be generated for a volume whose originals are missing.
+  preflight_disk
+  preflight_store_secrets
   preflight_tools
   case "$(uname -s)" in
     Linux) preflight_linux ;;
     Darwin) preflight_macos ;;
     *) die "unsupported host OS '$(uname -s)'. Linux, macOS and WSL2 are supported; native Windows is not (no win32 console binary)." ;;
   esac
-  preflight_disk
   preflight_ports
   preflight_hpc_site
   preflight_profile
@@ -355,6 +358,16 @@ preflight_disk() {
   else
     ok "disk ${free_gb} GB free"
   fi
+}
+
+# A newly cloned checkout can see an older stack's volume but not its gitignored
+# secrets. Refuse before cmd_bootstrap writes a replacement that cannot rekey it.
+preflight_store_secrets() {
+  [[ -f "$SECRETS" ]] && return 0
+  local vol info; vol="$(stack_project)_pg_data"
+  info="$("$ENGINE_BIN" volume inspect "$vol" 2>/dev/null)" || return 0
+  [[ -n "$info" ]] || return 0
+  store_credentials_die "$vol"
 }
 
 # ── ports ─────────────────────────────────────────────────────────────────

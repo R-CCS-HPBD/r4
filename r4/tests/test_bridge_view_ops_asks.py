@@ -4,10 +4,12 @@ task v1-02). Reference: packages/r4-console-core/src/project/asks.ts.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 
+from r4.companion.ui import view_ops
 from r4.companion.ui import view_ops_asks as asks
 from r4.companion.ui.view_ops_state import AskTrack, OpenTool, Projection, create_projection
 from r4.companion.ui.view_ops_turn import open_turn
@@ -37,6 +39,17 @@ def _open_tool(p: Projection, name: str, call_id: str, shown: bool = True) -> Op
     tool = OpenTool(block_id=block, call_id=call_id, name=name, primary_arg="", shown=shown)
     p.main.tools.append(tool)
     return tool
+
+
+def _emitted_ops(rows: list[tuple[str, dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Real JSON wire rows through the production emitter and projection."""
+    lines: list[str] = []
+    emitter = view_ops.ViewOpEmitter(lines.append, clock=lambda: T)
+    emitter.projection.sid = SID
+    for direction, line in rows:
+        emitter.observe(direction, json.dumps(line))
+    assert emitter.errors == 0
+    return [json.loads(line)["view_op"] for line in lines]
 
 
 NEEDS_YOU = {"op": "session.patch", "patch": {"state": "needs_you"}}
@@ -168,6 +181,91 @@ def test_the_preview_comes_from_the_envelope_arguments(arguments: dict, want: st
     p = _p()
     asks.approval_envelope(p, {"request_id": 1, "arguments": arguments})
     asks.approval_request(p, T, {"id": 1, "tool": "shell_exec"})
+    assert _ops(p)[0]["ask"]["preview"] == want
+
+
+def test_the_legacy_server_diff_beats_the_canonical_file_edit_path() -> None:
+    diff = "\n".join(
+        [
+            "--- a/src/fit-policy.ts",
+            "+++ b/src/fit-policy.ts",
+            "@@ -1 +1 @@",
+            '-let gate = "old";',
+            '+let gate = "new"; // DIFF-TAIL-91c2',
+        ]
+    )
+    arguments = {
+        "path": "src/fit-policy.ts",
+        "old_text": 'let gate = "old";',
+        "new_text": 'let gate = "new"; // DIFF-TAIL-91c2',
+    }
+    fenced = {
+        "description": "Apply the reviewed change?",
+        "fence_reason": "protected path: per-call policy approval required",
+        "options": ["once", "reject"],
+    }
+    ops = _emitted_ops(
+        [
+            (
+                "out",
+                {
+                    "type": "approval_request",
+                    "payload": {"request_id": 9, "arguments": arguments},
+                },
+            ),
+            (
+                "out",
+                {
+                    "approval_request": {
+                        "id": 9,
+                        "tool": "file_edit",
+                        "path": arguments["path"],
+                        "diff": diff,
+                        **fenced,
+                    }
+                },
+            ),
+            ("in", {"approval_response": {"id": 9, "decision": "once"}}),
+            ("in", {"approval_response": {"id": 9, "decision": "reject"}}),
+        ]
+    )
+    opened = [op["ask"] for op in ops if op["op"] == "ask.open"]
+    assert opened == [
+        {
+            "id": "approval:9",
+            "kind": "approval",
+            "prompt": "Apply the reviewed change?",
+            "options": [
+                {"id": "once", "label": "Yes, once"},
+                {"id": "reject", "label": "No"},
+            ],
+            "allowNote": False,
+            "preview": diff,
+            "reason": fenced["fence_reason"],
+        }
+    ]
+    assert "src/fit-policy.ts" in opened[0]["preview"]
+    assert opened[0]["preview"].splitlines()[-1].endswith("DIFF-TAIL-91c2")
+    answers = [(op["askId"], op["answer"]) for op in ops if op["op"] == "ask.resolve"]
+    assert answers == [("approval:9", "once")]
+
+
+@pytest.mark.parametrize(
+    ("server_diff", "want"),
+    [
+        ("", "python fit.py"),
+        (None, "python fit.py"),
+        (7, "python fit.py"),
+        (" \n", " \n"),
+    ],
+    ids=["empty", "null", "non-string", "non-empty-whitespace"],
+)
+def test_only_a_non_empty_string_diff_overrides_the_command_preview(
+    server_diff: object, want: str
+) -> None:
+    p = _p()
+    asks.approval_envelope(p, {"request_id": 1, "arguments": {"command": "python fit.py"}})
+    asks.approval_request(p, T, {"id": 1, "tool": "shell_exec", "diff": server_diff})
     assert _ops(p)[0]["ask"]["preview"] == want
 
 

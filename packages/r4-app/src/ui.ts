@@ -8,3 +8,6 @@
 
 export * from "../../r4-console-ui/src/index";
 export * from "../../r4-console-ui/src/core";
+
+// Development-only proof data is exposed through the same package fence.
+export { default as rw1RichStateFixture } from "../../r4-console-core/tests/project/golden/fx-rich.state.json";

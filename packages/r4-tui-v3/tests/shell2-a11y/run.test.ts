@@ -1,8 +1,8 @@
 /**
  * Lane UX-S7: plain mode end to end over a fake bridge. The recording of
  * lane UX-F1 is played through the session runtime; plain mode prints each
- * finished turn's rows once, the Asks as they open, and nothing a terminal
- * would execute. Uses every plain module (tasks ux-s7-02, -03, -04, -06).
+ * turn's rows and settled parts once, the Asks as they open, and nothing a
+ * terminal would execute. Uses every plain module (tasks ux-s7-02, -03, -04, -06).
  */
 
 import { describe, expect, test } from "bun:test";
@@ -10,7 +10,7 @@ import { PassThrough } from "node:stream";
 import { openAsks } from "../../../r4-console-core/src/view/index";
 import { Log } from "../../../r4-console-core/tests/render/fixtures";
 import { NOTHING_TO_STOP, OUTCOME_NOTES, PlainSession, asksOpen, bridgeDownUnsent, runPlain } from "../../src/shell2/plain/run";
-import { plainTurns } from "../../src/shell2/plain/transcript";
+
 import { DEFAULT_A11Y } from "../../src/shell2/settings/types";
 import { SessionRuntime } from "../../src/shell2/state/runtime";
 import { FakeBridge, T0, clock, initResult, playRecording, recording, settle } from "../shell2/helpers";
@@ -33,18 +33,28 @@ describe("plain mode (ux-s7-02, -03, -04, -06 together)", () => {
     h.session.flush();
     const text = h.text();
     expect(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(text)).toBe(false);
-    const turns = plainTurns(h.runtime.view(), 80, { now: h.time.now() });
-    expect(turns.length).toBeGreaterThan(0);
-    // A turn's user lines go out when it starts, its blocks when it ends
-    // (the Asks it opened are printed in between).
-    const blocks = turns.flatMap((turn) => [turn.lines.slice(0, turn.userCount), turn.lines.slice(turn.userCount)]);
+    // Settled milestones go out once and chronologically. A settled context's
+    // folded detail may be elaborated later, and an Ask may separate the parts.
+    const milestones = [
+      "fx rich",
+      "· context:",
+      "∴ thought",
+      "✓ file_read data/picks.csv",
+      "✓ grep_search residual",
+      "✗ python_exec import fit",
+      "? Run shell command: python src/fit.py --station all",
+      "✓ shell_exec python src/fit.py --station all (approved)",
+      "? Which velocity model? → 1-D ak135",
+      "⤷ check the fit residuals",
+      "✓ file_write fit_out/report.md",
+      "RICH-TURN-DONE",
+    ];
     let from = 0;
-    for (const lines of blocks) {
-      const block = lines.join("\n");
-      const at = text.indexOf(block, from);
+    for (const milestone of milestones) {
+      const at = text.indexOf(milestone, from);
       expect(at).toBeGreaterThanOrEqual(from);
-      from = at + block.length;
-      expect(text.indexOf(block, from)).toBe(-1);
+      from = at + milestone.length;
+      expect(text.indexOf(milestone, from)).toBe(-1);
     }
   });
 

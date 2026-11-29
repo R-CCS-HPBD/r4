@@ -19,7 +19,7 @@ import type { ViewOp } from "../view/types";
 import { approvalEnvelope, approvalRequest, approvalResponse, askUserRequest, askUserResponse } from "./asks";
 import { EVENT_HANDLERS } from "./events";
 import { type LineKind, dispositionOf, lineKind } from "./lines";
-import { costEnvelope, patchFromReply, sessionReply, turnDone, turnFailed, turnRequest } from "./session";
+import { confirmPlanRequest, costEnvelope, patchFromReply, sessionReply, turnDone, turnFailed, turnRequest } from "./session";
 import { type Projection, type WireEntry, own, patchSession, rec, text, wireId } from "./state";
 import { subagentLog } from "./subagent";
 import { toolStart } from "./tools";
@@ -77,6 +77,7 @@ function okOnly(run: Handler): Handler {
 }
 
 const turnRequested: Handler = (p, _at, line) => turnRequest(p, rec(line.params));
+const planRequested: Handler = (p, at, line) => confirmPlanRequest(p, at, rec(line.params));
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
   "envelope:thinking_delta": thinkingDelta,
@@ -98,7 +99,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   "reply:inspect_subagent": okOnly(subagentLog),
   "reply:*": okOnly(patchFromReply),
   "request:send_message": turnRequested,
-  "request:confirm_plan": turnRequested,
+  "request:confirm_plan": planRequested,
   "request:dispatch_slash_command": turnRequested,
 };
 

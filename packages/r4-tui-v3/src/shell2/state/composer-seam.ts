@@ -24,9 +24,11 @@
  *   the composer with `showQueued={false}`.
  * - The shell owns the view keys. Ctrl+T, Ctrl+K, Ctrl+G, Ctrl+O, Ctrl+P
  *   and F1 reach it as `onGlobalKey(chord)` (`ctrl+o`, `f1`); PgUp and
- *   PgDn it reads itself, and the composer leaves them alone. Every Enter
- *   is the composer's: on a draft with no text it calls `onEnterEmpty`,
- *   and the shell restarts a dead bridge on it.
+ *   PgDn it reads itself, and the composer leaves them alone. Tab on an
+ *   empty composer calls `onFocusThread`; the shell focuses its last
+ *   semantic Thread object and gives the composer focus back on Tab or Esc.
+ *   Every Enter is the composer's: on a draft with no text it calls
+ *   `onEnterEmpty`, and the shell restarts a dead bridge on it.
  * - Slash lines go to the composer's `SlashPort`. The shell passes its own
  *   until the command lane (UX-S6c) lands.
  * - The composer sizes itself (one row, growing to the core's

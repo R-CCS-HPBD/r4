@@ -93,6 +93,8 @@ export interface SideController {
   globalKey(chord: string): boolean;
   /** Esc that no composer layer used; false when the session's own Thread is on screen. */
   escape(): boolean;
+  /** A Thread object's open_task: the existing enterSide + apply route. */
+  openTask(sid: string, taskId: string): void;
   /** `ThreadUi.taskId`: the child Thread on screen. */
   taskId(): string | undefined;
   readOnly(): string | null;
@@ -201,6 +203,7 @@ export function createSideController(host: SideHost): SideController {
       if (up) setSide(up);
       return up !== undefined;
     },
+    openTask: (sid, id) => apply(enterSide(side(), place(), sid, id)),
     taskId,
     readOnly: () => readOnlyLabel(rt.view(), path()) ?? (taskId() === undefined ? null : STEER_NOT_WIRED),
     ui: () => {

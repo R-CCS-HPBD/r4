@@ -4,6 +4,7 @@
 #   ./r4-local up [--yes] [--model NAME]   set up and start everything, then prove it
 #                                          works (deploy/standalone/standalone.sh quickstart)
 #   ./r4-local down                        stop; your data is kept
+#   ./r4-local uninstall --yes             DESTROY all containers and platform data
 #   ./r4-local status                      the stack's containers
 #   ./r4-local doctor                      health probes
 #   ./r4-local check --tutorial            is this machine ready for the tutorial?
@@ -18,7 +19,16 @@
 # checkout into .venv, registers the stack as an r4 source without changing
 # your active one, and runs a smoke test: one chat, one document ingested and
 # one question answered from it. Run it again at any time: on a working
-# stack it only checks. It never deletes data.
+# stack it only checks. Ordinary commands never delete data; uninstall is the
+# explicit exception and requires --yes.
+#
+# Host disk floor, checked before any VM changes: 15 GB free to run the full
+# image, 10 GB with STANDALONE_MINIMAL=1.
+# 30 GB free only for STANDALONE_BUILD=1. Chat-model space is additional. A pre-existing
+# Postgres volume also needs its original env/.env.secrets.
+# For the smaller tutorial image: STANDALONE_MINIMAL=1 ./r4-local up
+# (Docling PDF layout and GLiNER pre-tagging off; the full image stays default).
+# For the smallest local model too, add: --model llama3.2:3b
 #
 # Everything else: deploy/standalone/standalone.sh --help and
 # docs/user-manual/29-standalone-deployment.md.
@@ -40,6 +50,7 @@ need_umrs() {
 
 case "${1:-}" in
   up) shift; need_umrs; exec "$STANDALONE" quickstart "$@" ;;
+  uninstall) shift; exec "$STANDALONE" reset "$@" ;;
   down|status|doctor|check|logs|register) cmd="$1"; shift; exec "$STANDALONE" "$cmd" "$@" ;;
   ""|-h|--help|help) usage ;;
   *) usage >&2; printf '\nr4-local: unknown command %s\n' "$1" >&2; exit 2 ;;

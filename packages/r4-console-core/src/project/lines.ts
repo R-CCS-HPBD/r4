@@ -87,7 +87,7 @@ export const BRIDGE_LINES: Readonly<Record<string, Disposition>> = {
   "reply:confirm_plan": { ops: "as send_message" },
   "reply:dispatch_slash_command": { ops: "as send_message, when the command ran a turn; session.snapshot when it cleared the conversation" },
   "reply:inspect_subagent": { ops: "task.upsert, turn.open / turn.close with taskId, the child's blocks" },
-  "reply:*": { ops: "session.patch (title, model, mode) when the result carries this session; else none: inventory and Task rows are read by pages and by src/tasks" },
+  "reply:*": { ops: "session.patch (title, model, mode) and ask.open / ask.resolve for explicit pending-plan facts when the result carries this session; else none: inventory and Task rows are read by pages and by src/tasks" },
 };
 
 export const TURN_METHODS: readonly string[] = ["send_message", "confirm_plan", "dispatch_slash_command"];

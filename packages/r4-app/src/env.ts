@@ -4,14 +4,20 @@
  * doubles; `browserEnv()` is the real one (main.tsx). Written by the lane.
  */
 
+import { projectHeaders } from "./lib/auth";
 import type { EventSourceFactory, EventSourceLike, FetchLike } from "./ui";
 import type { ApiFetch } from "./types";
+
+type CommandInit = Parameters<FetchLike>[1] & { signal?: AbortSignal };
+
+/** Compatible extension of the shared transport's POST fetch. */
+export type CommandFetch = (url: string, init: CommandInit) => ReturnType<FetchLike>;
 
 export interface AppEnv {
   /** The app's non-stream calls (lib/api.ts). */
   fetch: ApiFetch;
-  /** The Transport's POSTs (console-ui `SseOptions.fetch`). */
-  commandFetch: FetchLike;
+  /** The Transport's POSTs (console-ui `SseOptions.fetch`), plus cancellation. */
+  commandFetch: CommandFetch;
   eventSource: EventSourceFactory;
   /** Where the app is served (`appBase` of the build's BASE_URL). */
   base: string;
@@ -24,6 +30,38 @@ export interface AppEnv {
   setTitle(title: string): void;
   /** Leave the app for a server page (sign-in). */
   assign(url: string): void;
+}
+
+function requestSignal(scope: AbortSignal, requested: AbortSignal | undefined): AbortSignal {
+  if (requested === undefined || requested === scope) return scope;
+  return AbortSignal.any([scope, requested]);
+}
+
+/** The selected project wins over every caller header, including old casing. */
+function boundHeaders(current: Record<string, string>, project: string): Record<string, string> {
+  const headers = { ...current };
+  for (const name of Object.keys(headers)) {
+    if (name.toLowerCase() === "x-project-id") delete headers[name];
+  }
+  return { ...headers, ...projectHeaders({ project }) };
+}
+
+function scopedInit<T extends { headers: Record<string, string>; signal?: AbortSignal }>(
+  init: T,
+  project: string,
+  signal: AbortSignal,
+): T {
+  return { ...init, headers: boundHeaders(init.headers, project), signal: requestSignal(signal, init.signal) };
+}
+
+/** Per-identity facade: no shared state, and unmount aborts every unscoped
+ * page fetch/poll/command while retaining a caller's own cancellation. */
+export function scopedAppEnv(env: AppEnv, project: string, signal: AbortSignal): AppEnv {
+  return {
+    ...env,
+    fetch: (url, init) => env.fetch(url, scopedInit(init, project, signal)),
+    commandFetch: (url, init) => env.commandFetch(url, scopedInit(init, project, signal)),
+  };
 }
 
 export function browserEnv(base: string): AppEnv {

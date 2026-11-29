@@ -80,9 +80,11 @@ STEPLANE_OFF_OVERLAY="${HERE}/compose.steplane-off.yaml"
 # The step image on P1 only (P2's site.hpc.yaml names the cluster's).
 # shellcheck disable=SC2034  # read by lib/steplane.sh
 STEPLANE_IMAGE_OVERLAY="${HERE}/compose.steplane-image.yaml"
-# The published UMRS image (linux/amd64 + linux/arm64, CPU), pinned by digest;
-# the same default as compose.yaml. UMRS_IMAGE overrides it.
+# Published UMRS images (linux/amd64 + linux/arm64, CPU), pinned by digest.
+# Full stays the default; STANDALONE_MINIMAL=1 selects the tutorial package.
+# UMRS_IMAGE overrides either default. compose.yaml carries the full fallback.
 UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:257766764b1f51b1f9d31c1657dec58ab9459cd49a35a52b4f78586f70c63b52"
+UMRS_MINIMAL_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal@sha256:7a9c964e52a56fb1e5f2cb76b8ec330f9142a69f27de1176bf074644e95e417d"
 
 for _lib in common state host model preflight client quickstart tutorial_check steplane; do
   # shellcheck source=/dev/null
@@ -303,6 +305,11 @@ load_env() {
     FILE_ARGS+=(-f "$HPC_OVERLAY")
   fi
   engine_overlays
+  if minimal_wanted; then
+    [[ -n "$(cfg_get UMRS_IMAGE)" ]] || export UMRS_IMAGE="$UMRS_MINIMAL_IMAGE_DEFAULT"
+    [[ -n "$(cfg_get UMRS_KNOWLEDGE_DOC_PARSER)" ]] || export UMRS_KNOWLEDGE_DOC_PARSER=pypdf
+    [[ -n "$(cfg_get UMRS_KNOWLEDGE_GLINER_MODEL)" ]] || export UMRS_KNOWLEDGE_GLINER_MODEL=off
+  fi
   step_lane_env
 }
 
@@ -313,10 +320,20 @@ hpc_wanted() { [[ "$(cfg_get STANDALONE_HPC)" == 1 ]]; }
 # STANDALONE_BUILD=1 (exported or in env/local.env): build the UMRS image
 # from this checkout (compose.build.yaml) instead of pulling the published one.
 build_wanted() { [[ "$(cfg_get STANDALONE_BUILD)" == 1 ]]; }
+minimal_wanted() { [[ "$(cfg_get STANDALONE_MINIMAL)" == 1 ]]; }
+# The minimal UMRS image saves ~1.71 GB and disables its 6 GB docmodels
+# service. Keep build headroom and any chat-model download separate: those are
+# not made smaller by STANDALONE_MINIMAL. An explicit operator floor wins.
+if minimal_wanted && [[ -z "${STANDALONE_MIN_DISK_GB:-}" ]]; then
+  # shellcheck disable=SC2034  # overrides the full default above for lib/*.sh
+  MIN_DISK_GB=10
+fi
 
 umrs_image_ref() {
-  local ref; ref="$(cfg_get UMRS_IMAGE)"
-  printf '%s' "${ref:-$UMRS_IMAGE_DEFAULT}"
+  local ref default; ref="$(cfg_get UMRS_IMAGE)"
+  default="$UMRS_IMAGE_DEFAULT"
+  minimal_wanted && default="$UMRS_MINIMAL_IMAGE_DEFAULT"
+  printf '%s' "${ref:-$default}"
 }
 
 # The published image is pulled here, with the engine's own CLI, before any
@@ -359,11 +376,26 @@ dev_banner() {
   printf '%s┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛%s\n' "$RED" "$OFF" >&2
 }
 
+# Docker refuses a container quota above the daemon's CPU count (a 2-core
+# GitHub runner failed migrations before UMRS boot). Larger hosts keep 4;
+# STANDALONE_UMRS_CPUS is an explicit override and the same value caps threads.
+docker_umrs_cpu_cap() {
+  local configured actual
+  configured="$(cfg_get STANDALONE_UMRS_CPUS)"
+  [[ -n "$configured" ]] && { printf '%s' "$configured"; return 0; }
+  actual="$(docker info --format '{{.NCPU}}' 2>/dev/null || true)"
+  if [[ "$actual" =~ ^[1-3]$ ]]; then printf '%s' "$actual"; else printf '4'; fi
+}
+
 # compose.docker.yaml when the engine is Docker (STANDALONE_HOST_GATEWAY=
 # auto|on|off, exported or in env/local.env, overrides), and the container
 # ollama's GPU overlay.
 engine_overlays() {
   local hg; hg="$(cfg_get STANDALONE_HOST_GATEWAY)"
+  if [[ "${ENGINE:-}" == docker ]]; then
+    STANDALONE_UMRS_CPUS="$(docker_umrs_cpu_cap)"
+    export STANDALONE_UMRS_CPUS
+  fi
   if host_gateway_overlay_wanted "${ENGINE:-}" "${hg:-auto}"; then
     FILE_ARGS+=(-f "$DOCKER_OVERLAY")
   fi
@@ -434,6 +466,10 @@ profile_args() {
 # env/local.env), for example on a small machine: then umrs runs the models
 # itself, so its URL is set to off unless env/local.env names one.
 docmodels_profile() {
+  if minimal_wanted; then
+    [[ -n "$(cfg_get UMRS_KNOWLEDGE_DOCMODELS_URL)" ]] || export UMRS_KNOWLEDGE_DOCMODELS_URL=off
+    return 0
+  fi
   if [[ "$(cfg_get STANDALONE_DOCMODELS)" != 0 ]]; then
     PROFILE_ARGS+=(--profile docmodels)
   elif [[ -z "$(cfg_get UMRS_KNOWLEDGE_DOCMODELS_URL)" ]]; then
@@ -487,6 +523,28 @@ compose() {
 
 # ── preflight: lib/preflight.sh (cmd_preflight) ───────────────────────────
 
+# Secrets never appear in these diagnostics: only their file path. The original
+# role password cannot be derived from (or reset by) a newly generated file.
+store_credentials_die() {
+  local vol="${1:-$(stack_project)_pg_data}"
+  die "${vol} already has its original Postgres role password, and ${SECRETS} cannot authenticate it.
+   POSTGRES_PASSWORD is used only when a volume is initialised; a newly generated secrets file cannot rekey that volume.
+   Reuse the original file, without printing its contents:
+     STANDALONE_SECRETS_FILE=/absolute/path/to/original/deploy/standalone/env/.env.secrets ./r4-local up
+   If nothing in the old stand-alone stack is needed, reset every local volume (DESTROYS data and models):
+     ./deploy/standalone/standalone.sh reset --yes && ./r4-local up
+   Otherwise use the ORIGINAL stack to back up first."
+}
+
+# Check the existing role, not just TCP health. psql reads PGPASSWORD inside the
+# postgres container, so the secret never reaches the host's process list.
+verify_postgres_credentials() {
+  # shellcheck disable=SC2016  # these expand only inside the postgres container
+  compose exec -T postgres sh -c \
+    'PGPASSWORD="$POSTGRES_PASSWORD" psql -w "host=postgres port=5432 user=$POSTGRES_USER dbname=$POSTGRES_DB connect_timeout=3" -Atqc "SELECT 1"' \
+    >/dev/null 2>&1 || store_credentials_die
+}
+
 # ── bootstrap ─────────────────────────────────────────────────────────────
 gen_secret() { LC_ALL=C tr -dc 'a-f0-9' </dev/urandom | head -c 64; }
 
@@ -522,6 +580,34 @@ write_secrets() {
     # export is refused unless the caller opts out (allow_unsigned).
     echo "UMRS_SECRET_KEY=$(gen_secret)"
   } >"$SECRETS"
+}
+
+# Session/CURVE auth needs the same persisted identity as the managed fronts.
+# Generate it inside the image, in the existing state volume (no new disk owner).
+ensure_curve_server_keys() {
+  local auth; auth="$(cfg_get UMRS_ZMQ_AUTH_TYPE)"
+  auth="${auth:-$(kv_get "${ENV_DIR}/profile.${ACTIVE_PROFILE:-hardened}.env" UMRS_ZMQ_AUTH_TYPE)}"
+  case "$auth" in
+    curve|session)
+      compose run --rm --no-deps -T --entrypoint python umrs -c '
+from pathlib import Path
+import zmq
+
+key_dir = Path("/var/lib/umrs/curve-keys")
+key_dir.mkdir(parents=True, exist_ok=True)
+key_dir.chmod(0o700)
+public_path = key_dir / "server.key"
+secret_path = key_dir / "server.key_secret"
+if not public_path.exists() or not secret_path.exists():
+    public_key, secret_key = zmq.curve_keypair()
+    public_path.write_text(public_key.decode("ascii") + "\n", encoding="utf-8")
+    secret_path.write_text(secret_key.decode("ascii") + "\n", encoding="utf-8")
+public_path.chmod(0o600)
+secret_path.chmod(0o600)
+print("server CURVE keypair ready at /var/lib/umrs/curve-keys (0600)")
+'
+      ;;
+  esac
 }
 
 cmd_bootstrap() {
@@ -560,6 +646,7 @@ cmd_bootstrap() {
   compose up -d --wait postgres seaweedfs || die "stores did not become healthy"
   # The volumes now live under this engine; later verbs follow it.
   state_set engine "$ENGINE"
+  ensure_curve_server_keys
   info "applying migrations"
   run_migrations
   info "creating bucket $(cfg_get S3_BUCKET)"
@@ -1008,6 +1095,7 @@ cmd_migrate() {
 # rebuilt first: an old local build would miss a migration `git pull` brought,
 # and the `up` that follows would start the new code on the old schema.
 run_migrations() {
+  verify_postgres_credentials
   ensure_umrs_image
   # --status only reads the schema version: no rebuild for a read.
   [[ " $* " == *" --status "* ]] || build_umrs_image

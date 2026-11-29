@@ -32,12 +32,12 @@ Open `http://127.0.0.1:8000/website/`. Do not open `index.html` through `file://
 
 The build:
 
-1. prunes routes removed from the publication whitelist;
-2. regenerates `catalogue.json` from the shared slide/function records;
-3. converts the whitelisted Markdown chapters;
-4. rewrites manual links and preserves non-Page source links appropriately;
-5. generates the search index and Next.js-friendly manifest;
-6. runs `validate_manual.py`, failing on duplicate IDs, broken local links/assets, missing whitelisted pages or inconsistent search/manifest data.
+1. loads and validates every English/Japanese chapter pair before writing output, failing closed on missing, conflicting, stale or structurally divergent translations;
+2. prunes routes removed from the publication whitelist;
+3. regenerates canonical `catalogue.json` and validated, merged `catalogue.ja.json` from the shared function records and Japanese locale JSON;
+4. renders both language bodies at the same chapter URL and rewrites both sets of links from the canonical English source location;
+5. generates bilingual search fields and a Next.js-friendly manifest with translation provenance;
+6. runs `validate_manual.py`, failing on incomplete locale coverage, duplicate IDs, broken local links/assets, missing whitelisted pages or locale sources, retired fallback claims, invalid language boundaries, or inconsistent search/manifest data.
 
 Run validation independently with:
 
@@ -87,7 +87,8 @@ With unchanged sources, source-tree commits and date, the generated HTML/JSON an
     ├── start/ … developers/ … status/
     ├── slides/  (PPTX, PDF and generator files)
     ├── app.js, manual.js, i18n.js, styles.css, manual.css
-    └── catalogue.json, manual-manifest.json, search-index.json
+    ├── locales/ja/  (public documentation translation sources)
+    └── catalogue.json, catalogue.ja.json, manual-manifest.json, search-index.json
 ```
 
 Every build validates local links, generated-page counts, source provenance and deck content. The job also rebuilds the PDF and refreshes date/commit metadata from Git. `R4_MANUAL_EXTERNAL_SOURCES=1` makes source fallbacks point to public raw GitHub files during CI publication without uploading the development tree. Local preview builds keep their hermetic relative links by default.
@@ -137,12 +138,27 @@ Generated HTML and JSON should be regenerated rather than hand-edited. Change th
 
 Every page has an **EN / 日本語** switch in its header. The selection is persisted in `localStorage` under `r4-manual-language`. Direct links can also force a view:
 
-- `?lang=en` — English interface and English home;
-- `?lang=ja` — Japanese interface, fully Japanese home and Japanese controls.
+- `?lang=en` — English interface, home, chapter bodies and catalogue records;
+- `?lang=ja` — Japanese interface, home, chapter bodies and catalogue records.
 
-The homepage, navigation, search controls, section labels, status badges, function filters and mobile chapter controls are translated. Japanese section keywords are included in `search-index.json` for manual search.
+All 45 chapter URLs contain independent English and Japanese `<article>` bodies. Breadcrumbs, source notes, sidebar titles, on-page TOCs, previous/next links and section-guide cards switch with the body. Japanese headings use language-specific DOM IDs so English/Japanese markup has unique IDs; same-page links and direct fragments are aligned when the language changes. Printing includes only the selected language.
 
-Where no reviewed Japanese source chapter exists, the page shows an explicit Japanese notice and preserves the English source text. Function records also remain in English so implementation boundaries and rollout status are not altered by unreviewed automatic translation. This is intentional: the button does not misrepresent an untranslated chapter as a reviewed Japanese manual. Add reviewed Japanese sources before extending the content boundary to full per-chapter Japanese routes.
+### Chapter translation contract
+
+For route `research/hpc-accounts.html`, provide either:
+
+- `locales/ja/chapters/research/hpc-accounts.md`; or
+- numerically named `*.md` fragments under `locales/ja/chapters/research/hpc-accounts/`, concatenated in lexicographic filename order.
+
+The two forms are mutually exclusive. The first content must begin with `<!-- r4-source-sha256: HEX -->`, where `HEX` is SHA256 of the exact canonical English source bytes. The builder strips this comment before rendering. Translation freshness and structure are release gates: headings, paragraphs, lists and tables must match; fenced and inline code, link destinations, image sources and HTML are checked. Link titles and image alt prose may be translated. A source `Status:` HTML comment has a narrow text-translation exception with its comment shape, line count and backtick spans checked; other HTML must remain exact.
+
+Source notes link both the English original and every Japanese source file. They state that Japanese is a translation, English wins on conflicts, and build gating does **not** claim independent human translation review. Dated and rollout notices have explicit Japanese text as well.
+
+### Function translation contract
+
+`locales/ja/functions/<section-key>.json` supplies each section's translated `title`, `subtitle`, and a `functions` object keyed by stable ID. Every record supplies `title`, `summary`, `now`, `next`, `flow` and `qualifier` (qualifier may be empty). All 112 IDs and all canonical section keys are required. Array lengths must match English, while IDs, statuses, owners, surfaces and ranges remain canonical. `build.js` validates all inputs before writing either catalogue, then merges the Japanese prose into `catalogue.ja.json`; `app.js` fetches both files and never falls back to an English-only record.
+
+The slide deck remains English, so its downloads are explicitly labeled in both languages. Translation coverage, array shapes and stable identifiers are build-gated, but this does not claim independent human translation review.
 
 ## Next.js migration
 
@@ -150,9 +166,11 @@ Keep Markdown and the shared slide/function data as editing sources. The build e
 
 | File | Purpose |
 |------|---------|
-| `manual-manifest.json` | Route manifest (`schemaVersion: 1.0`) with section, title, source, description and dated/rollout notice |
-| `search-index.json` | Full-manual search tokens, titles, sections, URLs and previews |
-| `catalogue.json` | All 112 function entries with owner, status, summary, Current, Target, flow, surface and qualifier fields |
+| `manual-manifest.json` | Route manifest (`schemaVersion: 1.0`) with English/Japanese titles, source, descriptions, dated/rollout notices and per-chapter translation source/SHA provenance |
+| `search-index.json` | Full-manual English/Japanese search fields, titles, sections, URLs and previews |
+| `catalogue.json` | Canonical 112 English function entries with owner, status, summary, Current, Target, flow, surface and qualifier fields |
+| `catalogue.ja.json` | All 112 merged Japanese records, preserving canonical stable fields and carrying translation provenance |
+| `locales/ja/` | Public documentation sources for chapter and function translations; included in the static artifact |
 | `manual_routes.py` | Curated source-to-route whitelist and section order |
 
 A Next.js data layer can use the manifest to generate static paths, reuse section navigation, render Markdown/MDX content, and build a server-side search API. Preserve the route URLs to avoid breaking existing links. The static frontend has no runtime dependencies, analytics, hosted fonts, credentials or application secrets; catalogue values are rendered as text rather than injected as HTML.

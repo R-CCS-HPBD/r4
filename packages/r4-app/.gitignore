@@ -1,0 +1,4 @@
+# Playwright's screenshots, traces and generated reports are evidence, not source.
+test-results/
+playwright-report/
+blob-report/

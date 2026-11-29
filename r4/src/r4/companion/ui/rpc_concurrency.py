@@ -116,6 +116,7 @@ READ_RPCS: frozenset[str] = frozenset(
         "workflow_describe",
         "workflow.package",
         "workflow.list",
+        "workflow.executions.list",
         "workflow.status",
         "workflow.results",
         "workflow.detail",
@@ -126,6 +127,7 @@ READ_RPCS: frozenset[str] = frozenset(
         # whole download (review fix 2026-11-07).
         "workflow.export",
         "list_jobs",
+        "jobs.durable.list",
         "get_job",
         "get_job_log",
         "assets.snapshot",
