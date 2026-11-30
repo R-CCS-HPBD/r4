@@ -206,10 +206,12 @@ window × 0.90 − 4,096 = **25,395 tokens** on 32k
 - A 50 MB CSV does not fit: ask the agent to compute, not to read it all.
 - The window is also exactly what an external AI service would see.
 
-`/context` in the console prints the window, the budget and what the last
+`/context` in the console shows the window, the budget and what the turn-initial
 request was made of — system prompt, instruction files, skills, tool
 schemas, history kept, retrieval, reply reserve — before the session
-totals (2026-11-23). On a window of 32k or less the tool schemas are the
+totals (2026-11-23). The OpenTUI console presents these as a graphical
+popup, which can also open while the model or a tool is running
+(2026-11-29). On a window of 32k or less the tool schemas are the
 biggest part, so R4 then sends only the tool families the message names
 (`tool_selection.resolve_strategy`; `R4_TOOL_SELECTION_STRATEGY` overrides
 it): with all ~125 schemas (~19k tokens) no conversation history fitted in

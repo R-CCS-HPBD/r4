@@ -90,6 +90,44 @@ def test_ci_double_build_is_read_only_and_has_no_release_capability(tmp_path):
         assert forbidden not in runs
 
 
+def test_ci_double_build_uses_the_runner_pool_and_fork_guard():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/gate-release-integrity.yaml").read_text())
+    job = workflow["jobs"]["double-build"]
+    assert job["runs-on"] == "${{ fromJSON(vars.CI_RUNS_ON || '[\"ubuntu-latest\"]') }}"
+    assert job["if"] == (
+        "github.event_name != 'pull_request' || "
+        "github.event.pull_request.head.repo.full_name == github.repository"
+    )
+
+
+def test_ci_double_build_preserves_authenticated_https_checkouts():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/gate-release-integrity.yaml").read_text())
+    umrs = "https://github.com/UMRS-org/umrs.git"
+    parent = "https://github.com/mnagaso/r4"
+    expected = {
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": f"url.{umrs}.insteadOf",
+        "GIT_CONFIG_VALUE_0": umrs,
+        "GIT_CONFIG_KEY_1": f"url.{parent}.insteadOf",
+        "GIT_CONFIG_VALUE_1": parent,
+    }
+    assert {name: str(workflow["env"][name]) for name in expected} == expected
+
+
+def test_ci_double_build_uses_the_self_hosted_python_setup():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/gate-release-integrity.yaml").read_text())
+    steps = workflow["jobs"]["double-build"]["steps"]
+    preparer = next(
+        step
+        for step in steps
+        if step.get("name") == "Select managed Python 3.11 (self-hosted only)"
+    )
+    assert preparer["if"] == "vars.CI_RUNS_ON != ''"
+    assert "PIP_BREAK_SYSTEM_PACKAGES=1" in preparer["run"]
+    setup = next(step for step in steps if step.get("uses") == "actions/setup-python@v5")
+    assert setup["if"] == "vars.CI_RUNS_ON == ''"
+
+
 def test_ci_double_build_checks_out_umrs_protocol_before_building():
     """U2.0b: the gate wheel is built from umrs/protocol, which actions/checkout
     leaves empty (a submodule); the pin composite must fill it first."""

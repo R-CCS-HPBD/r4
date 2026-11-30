@@ -12,8 +12,8 @@ COMMENTS = {
     "# pre-work — Docker, bun and uv installed; already done at home": (
         "# 事前準備：Docker・bun・uv を導入し、自宅で実施済み"
     ),
-    "# 10 GB free + 2 GB model; public image, no registry login": (
-        "# 空き 10 GB＋モデル 2 GB。公開イメージのためレジストリログイン不要"
+    "# 10+2+1.13+5 GB: stack/chat/multilingual/labs; public image, no login": (
+        "# スタック 10＋チャット 2＋多言語 1.13＋演習 5 GB。公開イメージのためログイン不要"
     ),
     "# today — the 5-minute check, in a terminal (repository folder)": (
         "# 当日：ターミナル（リポジトリのフォルダ）で 5 分チェック"

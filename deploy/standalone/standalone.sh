@@ -83,8 +83,8 @@ STEPLANE_IMAGE_OVERLAY="${HERE}/compose.steplane-image.yaml"
 # Published UMRS images (linux/amd64 + linux/arm64, CPU), pinned by digest.
 # Full stays the default; STANDALONE_MINIMAL=1 selects the tutorial package.
 # UMRS_IMAGE overrides either default. compose.yaml carries the full fallback.
-UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:257766764b1f51b1f9d31c1657dec58ab9459cd49a35a52b4f78586f70c63b52"
-UMRS_MINIMAL_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal@sha256:7a9c964e52a56fb1e5f2cb76b8ec330f9142a69f27de1176bf074644e95e417d"
+UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:79e412fd4913611c79aeaccf879d84de9256facf894cc0441ef748ecf124b788"
+UMRS_MINIMAL_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal@sha256:ecde8cc5d0a9e338393af8f6a7d69c4e87769e11210ba12f37ad0487af59d0ec"
 
 for _lib in common state host model preflight client quickstart tutorial_check steplane; do
   # shellcheck source=/dev/null
@@ -310,6 +310,10 @@ load_env() {
     [[ -n "$(cfg_get UMRS_KNOWLEDGE_DOC_PARSER)" ]] || export UMRS_KNOWLEDGE_DOC_PARSER=pypdf
     [[ -n "$(cfg_get UMRS_KNOWLEDGE_GLINER_MODEL)" ]] || export UMRS_KNOWLEDGE_GLINER_MODEL=off
   fi
+  if multilingual_wanted && [[ -z "$(cfg_get UMRS_KNOWLEDGE_EMBED_MODEL)" ]]; then
+    UMRS_KNOWLEDGE_EMBED_MODEL="$MULTILINGUAL_MODEL"
+    export UMRS_KNOWLEDGE_EMBED_MODEL
+  fi
   step_lane_env
 }
 
@@ -321,9 +325,14 @@ hpc_wanted() { [[ "$(cfg_get STANDALONE_HPC)" == 1 ]]; }
 # from this checkout (compose.build.yaml) instead of pulling the published one.
 build_wanted() { [[ "$(cfg_get STANDALONE_BUILD)" == 1 ]]; }
 minimal_wanted() { [[ "$(cfg_get STANDALONE_MINIMAL)" == 1 ]]; }
-# The minimal UMRS image saves ~1.71 GB and disables its 6 GB docmodels
-# service. Keep build headroom and any chat-model download separate: those are
-# not made smaller by STANDALONE_MINIMAL. An explicit operator floor wins.
+# Optional Japanese/multilingual RAG. Distinct vector space, so switching back
+# to the e5 default restores the old vectors instead of deleting or rewriting them.
+MULTILINGUAL_REPO="intfloat/multilingual-e5-base"
+MULTILINGUAL_MODEL="/models/me5b"
+multilingual_wanted() { [[ "$(cfg_get STANDALONE_MULTILINGUAL)" == 1 ]]; }
+# The minimal UMRS image disables its 6 GB docmodels service. Keep build
+# headroom and model downloads separate: STANDALONE_MINIMAL does not reduce
+# those. An explicit operator disk floor wins.
 if minimal_wanted && [[ -z "${STANDALONE_MIN_DISK_GB:-}" ]]; then
   # shellcheck disable=SC2034  # overrides the full default above for lib/*.sh
   MIN_DISK_GB=10
@@ -346,9 +355,8 @@ ensure_umrs_image() {
   info "pulling the UMRS image (about 1 GB, once): ${ref}"
   "$ENGINE_BIN" pull "$ref" && return 0
   die "could not pull ${ref}.
-  While the image is private, log in once with a GitHub token that has read:packages:
-     ${ENGINE_BIN} login ghcr.io -u <github-user>
-  or build it from this checkout instead (needs ${MIN_BUILD_DISK_GB} GB free):
+  Both published packages support anonymous pulls. Check the registry/network and any
+  organization proxy policy, or build from this checkout (needs ${MIN_BUILD_DISK_GB} GB free):
      STANDALONE_BUILD=1 ./standalone.sh up"
 }
 
@@ -610,6 +618,27 @@ print("server CURVE keypair ready at /var/lib/umrs/curve-keys (0600)")
   esac
 }
 
+# Default: bundled e5-base-v2. Opt-in multilingual setup: stage its model over
+# the network before boot, then keep all subsequent loads offline. Any custom
+# UMRS_KNOWLEDGE_EMBED_MODEL keeps its previous staged-model contract.
+ensure_embedding_model() {
+  local emb; emb="$(cfg_get UMRS_KNOWLEDGE_EMBED_MODEL)"
+  multilingual_wanted && emb="${emb:-$MULTILINGUAL_MODEL}"
+  if [[ -z "$emb" ]]; then
+    ok "text embedder: the bundled e5-base-v2"
+    return 0
+  fi
+  if multilingual_wanted && [[ "$emb" == "$MULTILINGUAL_MODEL" ]] \
+    && ! embedder_is_staged "$(basename "$MULTILINGUAL_MODEL")"; then
+    # STANDALONE_BUILD=1 stages through the image it has not built yet.
+    build_wanted && build_umrs_image
+    cmd_embedder pull "$MULTILINGUAL_REPO" "$(basename "$MULTILINGUAL_MODEL")"
+  fi
+  embedder_is_staged "$(basename "$emb")" \
+    || die "UMRS_KNOWLEDGE_EMBED_MODEL=${emb} is not staged: ./standalone.sh embedder pull <hf-repo> $(basename "$emb")"
+  ok "text embedder ${emb} staged"
+}
+
 cmd_bootstrap() {
   cmd_preflight
   if [[ -f "$SECRETS" ]]; then
@@ -628,20 +657,13 @@ cmd_bootstrap() {
   # them), and JWT_SECRET mints admin tokens for the stack.
   ( render_secret_files )
 
-  # Text embedder: bundled in the umrs image (e5-base-v2). A model chosen in
-  # env/local.env must already be staged — the runtime has no network.
-  local emb; emb="$(cfg_get UMRS_KNOWLEDGE_EMBED_MODEL)"
-  if [[ -z "$emb" ]]; then
-    ok "text embedder: the bundled e5-base-v2"
-  elif embedder_is_staged "$(basename "$emb")"; then
-    ok "text embedder ${emb} staged"
-  else
-    die "UMRS_KNOWLEDGE_EMBED_MODEL=${emb} is not staged: ./standalone.sh embedder pull <hf-repo> $(basename "$emb")"
-  fi
+  # Model preparation can build the image, so compose needs its overlays and
+  # env files before that early build (hosted multilingual E2E, 2026-11-30).
+  detect_engine; load_env; profile_args
+  ensure_embedding_model
 
   # Stores first, then schema, then the bucket — umrs must never boot healthy
   # against an empty schema (plan §3e).
-  detect_engine; load_env; profile_args
   info "starting postgres + seaweedfs"
   compose up -d --wait postgres seaweedfs || die "stores did not become healthy"
   # The volumes now live under this engine; later verbs follow it.
@@ -732,7 +754,10 @@ cmd_up() {
   build_umrs_image
   docmodels_image_check
   extensions_image_check
-  compose up -d --wait --remove-orphans || die "stack did not become healthy. See: ./standalone.sh logs umrs"
+  # P1 includes a locally built immutable Workspace. Rebuild it on every up so
+  # a later checkout cannot keep serving an older static dist (layer cache keeps
+  # unchanged builds short; no development source mount is introduced).
+  compose up -d --wait --build --remove-orphans || die "stack did not become healthy. See: ./standalone.sh logs umrs"
   # Later verbs (down, status, logs, doctor, register) read these.
   state_set profile "$ACTIVE_PROFILE"
   state_set engine "$ENGINE"
@@ -976,6 +1001,29 @@ model_dir_is_staged() {
     sh -c 'test -f "$1/config.json" && test -f "$1/model.safetensors"' sh "/models/$1" >/dev/null 2>&1
 }
 embedder_is_staged() { model_dir_is_staged "$1"; }
+# Use the model the image already ships before trying the network. Copy into
+# the existing models volume because query/ingest honor the same /models path
+# on old and new images; do nothing else to that volume or any other.
+_stage_multilingual_model() {
+  local repo="$1" name="$2"
+  [[ "$name" != */* && "$name" != .* ]] || die "embedder dir-name '${name}' must be a plain directory name under /models"
+  _staging_image_ready
+  info "seeding multilingual-e5 into /models/${name} (image first, network fallback)"
+  # shellcheck disable=SC2016  # $1 is the repo argument passed to the container's sh
+  "${ENGINE_BIN}" run --rm -v "$(_ollama_vol):/models" -e HF_HOME=/tmp/hf \
+    --entrypoint sh "$(_umrs_image)" -c '
+set -eu
+rm -rf /models/me5b.staging
+if [ -f /opt/umrs/models/me5b/model.safetensors ]; then
+  cp -a /opt/umrs/models/me5b /models/me5b.staging
+else
+  python -m umrs.knowledge.text_embedder stage --repo "$1" --dest /models/me5b.staging
+fi
+rm -rf /models/me5b
+mv /models/me5b.staging /models/me5b
+chmod -R a+rX /models/me5b
+' sh "$repo" || die "embedder pull failed"
+}
 _stage_hf_model() {
   local repo="$1" name="$2" what="$3"
   [[ "$name" != */* && "$name" != .* ]] || die "${what} dir-name '${name}' must be a plain directory name under /models"
@@ -991,8 +1039,16 @@ cmd_embedder() {
     pull)
       local repo="${2:-}" name="${3:-}"
       [[ -n "$repo" && -n "$name" ]] || die "usage: standalone.sh embedder pull <hf-repo> <dir-name> (e5-base-v2 is already bundled)"
-      _stage_hf_model "$repo" "$name" embedder
-      ok "embedder staged: /models/${name} — set UMRS_KNOWLEDGE_EMBED_MODEL=/models/${name} in env/local.env"
+      if embedder_is_staged "$name"; then
+        ok "embedder already staged: /models/${name}"
+      else
+        if [[ "$repo" == "$MULTILINGUAL_REPO" && "$name" == "$(basename "$MULTILINGUAL_MODEL")" ]]; then
+          _stage_multilingual_model "$repo" "$name"
+        else
+          _stage_hf_model "$repo" "$name" embedder
+        fi
+        ok "embedder staged: /models/${name} — set UMRS_KNOWLEDGE_EMBED_MODEL=/models/${name} in env/local.env"
+      fi
       ;;
     *) die "usage: standalone.sh embedder pull <hf-repo> <dir-name>" ;;
   esac

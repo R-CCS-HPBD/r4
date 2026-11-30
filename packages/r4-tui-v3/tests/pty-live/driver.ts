@@ -30,6 +30,11 @@ export const KEYS = {
   up: "\x1b[A",
   home: "\x1b[H",
   end: "\x1b[F",
+  left: "\x1b[D",
+  right: "\x1b[C",
+  pageUp: "\x1b[5~",
+  pageDown: "\x1b[6~",
+  tab: "\t",
 } as const;
 
 export interface SpawnOptions {

@@ -335,7 +335,7 @@ class TestResultParsing:
         findings = verifier._extract_findings(result, verifier.name)
         assert findings == []
 
-    def test_parse_structured_json_array(self) -> None:
+    def test_parse_structured_json_array(self, tmp_path: Path) -> None:
         """_parse_structured parses JSON array."""
         content = json.dumps(
             [
@@ -343,23 +343,23 @@ class TestResultParsing:
                 {"rule": "test", "message": "msg2"},
             ]
         )
-        _make_config(Path("/tmp"))  # needs valid path for MCPVerifierConfig
-        config = MCPVerifierConfig(tool_name="t", config_path=Path("/tmp"))
+        _make_config(tmp_path)
+        config = MCPVerifierConfig(tool_name="t", config_path=tmp_path)
         verifier = MCPVerifier(config=config)
         parsed = verifier._parse_structured(content)
         assert len(parsed) == 2
 
-    def test_parse_structured_findings_key(self) -> None:
+    def test_parse_structured_findings_key(self, tmp_path: Path) -> None:
         """_parse_structured parses dict with 'findings' key."""
         content = json.dumps({"findings": [{"rule": "test"}]})
-        config = MCPVerifierConfig(tool_name="t", config_path=Path("/tmp"))
+        config = MCPVerifierConfig(tool_name="t", config_path=tmp_path)
         verifier = MCPVerifier(config=config)
         parsed = verifier._parse_structured(content)
         assert len(parsed) == 1
 
-    def test_parse_structured_fallback_empty(self) -> None:
+    def test_parse_structured_fallback_empty(self, tmp_path: Path) -> None:
         """_parse_structured returns [] for non-parseable text."""
-        config = MCPVerifierConfig(tool_name="t", config_path=Path("/tmp"))
+        config = MCPVerifierConfig(tool_name="t", config_path=tmp_path)
         verifier = MCPVerifier(config=config)
         parsed = verifier._parse_structured("this is not json")
         assert parsed == []

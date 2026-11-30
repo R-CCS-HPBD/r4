@@ -201,6 +201,43 @@ export type ConfirmPlanResult = {
   cancelled?: boolean;
 };
 
+/** Turn-initial request composition; later tool rounds are not re-measured. */
+export type ContextRequest = {
+  system_tokens: number;
+  instruction_tokens: number;
+  instruction_cap_chars: number;
+  skill_body_tokens: number;
+  history_tokens: number;
+  history_kept: number;
+  history_total: number;
+  tool_schemas: number;
+  tool_callable: number;
+  tool_tokens: number;
+  turn_context_tokens: number;
+  retrieval_tokens: number;
+  message_tokens: number;
+  reserve_tokens: number;
+  total_tokens: number;
+  instruction_files: Array<Record<string, unknown>>;
+  window: number | null;
+  window_basis: string | null;
+  budget: number;
+};
+
+/** Current window metadata and composition, beside cumulative session usage. */
+export type ContextStatus = {
+  window: number | null;
+  window_basis: string;
+  budget: number;
+  compaction_threshold: number | null;
+  last_request: ContextRequest | null;
+  turns: number;
+  messages: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+};
+
 /** A slash command's rendered output, follow-ups and the fresh snapshot. */
 export type DispatchSlashResult = {
   handled: boolean;
@@ -402,6 +439,11 @@ export type GetBackendDashboardResult = {
 /** get_code_context: the snapshot under one key. */
 export type GetCodeContextResult = {
   code_context: CodeContext;
+};
+
+/** get_context: a read-only snapshot for the graphical /context popup. */
+export type GetContextResult = {
+  context: ContextStatus;
 };
 
 /** get_event_log: newest events, oldest-to-newest. */
@@ -2382,6 +2424,7 @@ export interface RpcResultMap {
   "get_artifacts": GetArtifactsResult;
   "get_backend_dashboard": GetBackendDashboardResult;
   "get_code_context": GetCodeContextResult;
+  "get_context": GetContextResult;
   "get_event_log": GetEventLogResult;
   "get_governance_overview": GetGovernanceOverviewResult;
   "get_job": GetJobResult;

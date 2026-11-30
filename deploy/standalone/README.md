@@ -58,6 +58,12 @@ The model must be named: r4's built-in default is a cluster model that does
 not exist here. Loopback is deliberately exempt from the `https://` upgrade
 (`r4/src/r4/config.py`).
 
+## Native Workspace static package (RA-1A, 2026-11-29)
+
+The stand-alone `gateway-nginx` image now builds the native R4 Workspace from the committed `packages/r4-app/bun.lock`, verifies its strict distribution CSP, and bakes the resulting static `dist` into the runtime image. It serves that exact artifact at **`/app/next/`**, behind the existing cookie-auth edge and with SPA deep-link fallback and response CSP. There is no Node/Bun runtime, browser backend, development asset mount, or `/app/umrs-src` overlay in the package. The legacy `/app/` routing is not changed by this fragment, and no default flip is implied. The served tree is root-owned and non-writable by the NGINX worker; `standalone.sh up` rebuilds the gateway from current sources (using layer cache), so a later checkout cannot silently serve an older Workspace.
+
+Build tools and registry/model downloads belong to the build/bootstrap stages, not browser execution. This packaging does not by itself claim offline fresh-install acceptance, complete workflow/chat/model journeys, a published GHCR digest, or production rollout; see the dated release-acceptance plan for the evidence boundary.
+
 ## One command
 
 *(Added 2026-10-15; onboarding decisions D-5, D-6, D-7.)*
@@ -197,9 +203,17 @@ Part 2 bundle). It installs nothing and exits 1 on any FAIL.
 | OS | Linux (Docker Engine or rootless podman), macOS (podman machine or Docker Desktop), Windows **via WSL2 only** |
 | Engine | Docker Compose v2, or `podman compose` (podman ≥ 4.7) with Docker Compose v2 as its provider. The Python `podman-compose` is refused by name. With both installed: `STANDALONE_ENGINE`, else the engine recorded in `env/.state`, else docker when its daemon answers, else podman. A `docker` that is podman underneath (the podman-docker shim) counts as podman. On macOS with Docker Desktop installed (its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) but not running, podman counts only if its machine exists; otherwise the run stops and names both choices. (`STANDALONE_DESKTOP_APP` moves where the bundle is looked for.) An exported or recorded engine must answer, or the run stops naming it. Under Docker, `compose.docker.yaml` maps `host.containers.internal` to the host (podman does that itself). |
 | RAM | Linux and WSL2: 16 GB (compared in MiB, 10 % tolerance; WSL2: the VM's `.wslconfig` limit). macOS: the podman VM needs 16 GB if it also runs the model, **~8 GB with `STANDALONE_MODEL_HOST=native`** — on a 16 GB Mac use native, or the VM starves macOS and ollama. `preflight` checks the right number and prints the resize line with it. |
-| Disk | **15 GB to run full, 10 GB with `STANDALONE_MINIMAL=1`**: the UMRS image is pulled for linux/amd64 and linux/arm64; chat-model space is additional. **30 GB to build** it yourself with `STANDALONE_BUILD=1` (~16 GB transient, never returned by a macOS podman VM). `STANDALONE_MIN_DISK_GB` overrides the run floor intentionally. |
+| Disk | **15 GB to run full, 10 GB with `STANDALONE_MINIMAL=1`**: the UMRS image is pulled for linux/amd64 and linux/arm64; chat-model space is additional. `STANDALONE_MULTILINGUAL=1` additionally stages the measured **1.13 GB** multilingual-e5-base model. **30 GB to build** it yourself with `STANDALONE_BUILD=1` (~16 GB transient, never returned by a macOS podman VM). `STANDALONE_MIN_DISK_GB` overrides the run floor intentionally. |
 | GPU | optional. CPU-only works. On Linux the container ollama gets the GPU when `nvidia-smi` works: `compose.gpu-nvidia.yaml` under Docker with the NVIDIA runtime registered or `nvidia-container-runtime-hook` on PATH; `compose.gpu-cdi.yaml` with a CDI spec under podman, or under Docker whose daemon has CDI enabled (`docker info --format '{{json .CDISpecDirs}}'` is not `[]`). A broken NVML is a CPU host. `STANDALONE_GPU=auto\|off\|nvidia\|cdi`, exported or in `env/local.env`, overrides. Not yet run live. |
 | Network | **Internet required for now** (image pulls, `model pull`). The runtime model network has no egress. Fully offline/air-gapped is a later milestone — ADR-090 D-9. |
+
+No engine installed yet, or a recorded engine daemon stopped? The tutorial prework
+[§1A](../../docs/tutorial/en/00-prework.md#1a-install-a-container-engine-docker-or-podman)
+has step-by-step Podman/Compose setup for Linux, macOS and Windows/WSL2,
+including the engine checks and selection environment variables ([日本語](../../docs/tutorial/ja/00-prework.md#1a-コンテナエンジンdocker-または-podmanを用意する)).
+Native Windows remains unsupported. Run `doctor` only after `up` succeeds; after
+a failed `up`, its container-health errors describe the missing stack, not a
+second installation problem.
 
 The run/build disk floor is checked before creating, starting or resizing a VM.
 An existing `*_pg_data` volume keeps its original role password:
@@ -253,15 +267,16 @@ not built on your machine; only the two small gateway images (`gateway-sidecar`,
   It retains the e5 embedder, CPU torch, pypdf, python-pptx, chat and knowledge
   extraction, but omits Docling's layout-aware PDF handling and GLiNER
   pre-tagging (and their model bundles). Markdown RAG, ordinary embedded-text
-  PDF/PPTX parsing, embeddings and semantic search remain. A local amd64
-  comparison measured **2.93 GB minimal vs 4.64 GB full**, about **1.71 GB (37%)**
-  less image storage. The full package above stays the default; set
+  PDF/PPTX parsing, embeddings and semantic search remain. The published
+  multilingual minimal package measures **4.05 GB on amd64 / 3.90 GB on arm64**
+  (actual 2026-11-30 pulls; the earlier 2.93 GB package did not carry me5b).
+  The full package above stays the default; set
   `STANDALONE_MINIMAL=0` or unset it to return. Its run floor is 10 GB; full
   remains 15 GB and local builds remain 30 GB, with chat-model space additional.
-- **While the image is private**, log in once with a GitHub token that has
-  `read:packages`: `podman login ghcr.io -u <github-user>` (or
-  `docker login ghcr.io -u <github-user>`). Without it the pull stops with
-  that same hint.
+- **Anonymous public pulls** of both packages were verified on 2026-11-29
+  (linux/amd64 + linux/arm64 manifests plus actual pulls). A GHCR login is
+  needed only if your organization/network imposes its own credentials or
+  limits; do not add one just to use these public packages.
 - **Another image:** set `UMRS_IMAGE` in `env/local.env`.
 - **Build from your checkout** (UMRS developers): `STANDALONE_BUILD=1`
   (exported or in `env/local.env`) selects `compose.build.yaml`, which builds
@@ -589,6 +604,42 @@ created by `POST /umrs/endpoints` then `PUT .../status ready` — stand-alone
 
 The **embedder is a separate knob** and defaults to local-CPU under all three, so
 switching chat backend never invalidates a catalog (ADR-090 D-4).
+
+### Japanese / multilingual embeddings
+
+Fresh and existing stacks can opt into `intfloat/multilingual-e5-base`:
+
+```bash
+# Docker
+STANDALONE_ENGINE=docker STANDALONE_MULTILINGUAL=1 ./r4-local up
+
+# Podman
+STANDALONE_ENGINE=podman STANDALONE_MULTILINGUAL=1 ./r4-local up
+```
+
+Select the engine inline as shown, even when Docker or Podman was already
+installed; no separate `export STANDALONE_ENGINE=...` is needed.
+
+The quickstart stages `/models/me5b` once (measured **1,129,291,521 bytes** on
+2026-11-30), selects it for both ingest and query encoding, and subsequently
+loads it offline. New standalone images bundle the same pinned model, so the
+usual path is a local copy from the image; the network fallback exists for
+older images. `site.yaml` declares the separate **me5b** space (768
+cosine-distance dimensions); the original e5-base-v2 space and every volume are
+left intact. On a healthy rerun the model is prepared even though the initial
+bootstrap is skipped. An explicit `UMRS_KNOWLEDGE_EMBED_MODEL` still wins.
+
+After changing an existing stack, **re-ingest or re-embed the documents you
+need in me5b**: old e5 vectors are not translated into multilingual ones.
+Ingest only tutorial material on a first migration and check a Japanese query
+before migrating other knowledge. Remove the flag and any custom
+`UMRS_KNOWLEDGE_EMBED_MODEL` on a later `up` to keep using the original e5
+space instead. No reset is required for either direction.
+
+For a custom different model, retain the lower-level
+`./standalone.sh embedder pull <hf-repo> <directory>` command instead; it must
+be staged and registered in its own embedding space rather than mixed with e5
+or me5b vectors.
 
 ## Ports
 

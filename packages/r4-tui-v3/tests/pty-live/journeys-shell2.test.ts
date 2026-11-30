@@ -21,6 +21,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { displayWidth } from "../../../r4-console-core/src/lib/markdown-wrap";
 import { goldenText } from "../shell2/golden-file";
 import { KEYS, spawnTui, type TuiProcess } from "./driver";
 
@@ -37,6 +38,7 @@ const SIZES: ReadonlyArray<[number, number]> = [
 
 const CTRL_O = "\x0f";
 const CTRL_C = "\x03";
+const CTRL_G = "\x07";
 const SPINNER = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/gu;
 /** `0.2s`, `3s`, `1m40s`: a duration's digits, kept at their width. */
 const DURATION = /\d+(?:\.\d+)?(?=s\b)|\d+(?=m\d)/gu;
@@ -391,6 +393,8 @@ interface Recorded {
   replies: (method: string) => Record<string, unknown>[];
   /** Legacy events of one type, as their `{event}` body. */
   events: (type: string) => Record<string, unknown>[];
+  /** Both directions in arrival order for exact request/reply sequencing. */
+  sequence: () => Array<{ dir: string; line: Record<string, unknown> }>;
 }
 
 /** shell2 on the fixture bridge, which records every wire line to a file. */
@@ -404,6 +408,7 @@ async function spawnRecorded(cols = 80, rows = 24, env: Record<string, string> =
     requests: (method) => requestsIn(file, method),
     replies: (method) => repliesIn(file, method),
     events: (type) => eventsIn(file, type),
+    sequence: () => wireIn(file),
   };
 }
 
@@ -776,6 +781,210 @@ d("shell2 dock journeys (fixture bridge)", () => {
   );
 });
 
+// ── semantic Thread objects (lane UX-S8, A.7.2a) ─────────────────────────────
+
+async function expectFocus(tui: TuiProcess, text: string, timeoutMs = 8_000): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  let frame = tui.screen.dump();
+  while (Date.now() <= deadline) {
+    if (rowsOf(frame).some((row) => row.startsWith("▌") && row.includes(text))) return frame;
+    await tui.pump(100);
+    frame = tui.screen.dump();
+  }
+  expect(rowsOf(frame).filter((row) => row.startsWith("▌")).join("\n")).toContain(text);
+  return frame;
+}
+
+async function focusUntil(tui: TuiProcess, text: string, maxMoves = 10): Promise<void> {
+  for (let move = 0; move < maxMoves; move += 1) {
+    if (rowsOf(tui.screen.dump()).some((row) => row.startsWith("▌") && row.includes(text))) return;
+    tui.send(KEYS.up);
+    await tui.pump(120);
+  }
+  await expectFocus(tui, text);
+}
+
+function expectSize(frame: string, cols: number, rows: number): void {
+  const lines = rowsOf(frame);
+  expect(lines).toHaveLength(rows);
+  expect(lines.every((line) => displayWidth(line) <= cols)).toBe(true);
+}
+
+d("shell2 Thread-object journeys (existing fixture events, A.7.2)", () => {
+  for (const [cols, rows] of [[80, 24], [120, 40], [180, 50]] as const) {
+    it(
+      `tool focus survives appended events and disclosure levels at ${cols}x${rows}`,
+      async () => {
+        const { tui, requests } = await spawnRecorded(cols, rows);
+        try {
+          await idle(tui);
+          await send(tui, "fx objects");
+          await expectScreen(tui, "✓ list_dir data");
+          tui.send(KEYS.tab);
+          await expectFocus(tui, "file_read data/picks.csv");
+          tui.send(KEYS.up);
+          await expectFocus(tui, "list_dir data");
+          await expectScreen(tui, "STREAM-TURN-DONE");
+          expectSize(await expectFocus(tui, "list_dir data"), cols, rows);
+
+          tui.send(KEYS.down);
+          await expectFocus(tui, "file_read data/picks.csv");
+          tui.send(KEYS.enter);
+          expectSize(await expectScreen(tui, "station,phase,residual_s"), cols, rows);
+          await expectFocus(tui, "file_read data/picks.csv");
+          tui.send(KEYS.enter);
+          await expectFocus(tui, "file_read data/picks.csv");
+          tui.send(KEYS.end);
+          expectSize(await expectScreen(tui, "ST39"), cols, rows);
+
+          tui.send(KEYS.up);
+          tui.send(KEYS.up);
+          await expectFocus(tui, "file_read data/picks.csv");
+          tui.send(KEYS.enter);
+          await expectGone(tui, "station,phase,residual_s");
+          tui.send(KEYS.tab);
+          await expectGone(tui, "▌");
+          tui.send("draft after objects");
+          const draft = await expectScreen(tui, "draft after objects");
+          expect(rowsOf(draft).some((line) => line.startsWith("▌"))).toBe(false);
+          expect(requests("send_message").map((line) => (line.params as Record<string, unknown>).text)).toEqual(["fx objects"]);
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+
+    it(
+      `a sub-agent Task opens its real child Thread and returns at ${cols}x${rows}`,
+      async () => {
+        const { tui, requests, answers } = await spawnRecorded(cols, rows);
+        try {
+          await idle(tui);
+          await send(tui, "fx rich");
+          await expectScreen(tui, "Run shell command");
+          tui.send("1");
+          await expectScreen(tui, "Which velocity model?");
+          tui.send("1");
+          await expectScreen(tui, "RICH-TURN-DONE");
+          tui.send(KEYS.tab);
+          await expectFocus(tui, "");
+          await focusUntil(tui, "check the fit residuals");
+          tui.send(cols === 120 ? KEYS.right : KEYS.enter);
+          await expectScreen(tui, "read-only child · esc back");
+          expectSize(await expectScreen(tui, "fit_out/residuals.csv"), cols, rows);
+          tui.send(CTRL_O);
+          await expectScreen(tui, "station,residual_s");
+          expect(requests("inspect_subagent").map((line) => line.params)).toEqual([
+            { session_id: "fx-child-0001", after_id: 0, limit: 200 },
+          ]);
+          expect(requests("load_session")).toEqual([]);
+          tui.send(KEYS.left);
+          await expectGone(tui, "read-only child · esc back");
+          tui.send("back in parent");
+          await expectScreen(tui, "back in parent");
+          expect(requests("send_message").map((line) => (line.params as Record<string, unknown>).text)).toEqual(["fx rich"]);
+          expect(answers()).toEqual([
+            { approval_response: { id: "1", decision: "once" } },
+            { ask_user_response: { id: "1", answer: "1-D ak135" } },
+          ]);
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+
+    it(
+      `a semantic Ask opens before answering and answers once at ${cols}x${rows}`,
+      async () => {
+        const { tui, answers, requests } = await spawnRecorded(cols, rows);
+        try {
+          await idle(tui);
+          await send(tui, "fx ask");
+          await expectScreen(tui, "Which velocity model?");
+          tui.send(CTRL_G);
+          await expectScreen(tui, "^G to answer");
+          expect(answers()).toEqual([]);
+          tui.send(KEYS.tab);
+          await expectFocus(tui, "Which velocity model?");
+          tui.send(KEYS.enter);
+          expectSize(await expectScreen(tui, "1-D ak135"), cols, rows);
+          expect(answers()).toEqual([]);
+          tui.send("1");
+          await expectScreen(tui, "ASK-TURN-END");
+          expect(answers()).toEqual([{ ask_user_response: { id: "1", answer: "1-D ak135" } }]);
+          tui.send("after ask object");
+          await expectScreen(tui, "after ask object");
+          expect(requests("send_message").map((line) => (line.params as Record<string, unknown>).text)).toEqual(["fx ask"]);
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+
+    it(
+      `a citation Artifact opens its exact passage and placement at ${cols}x${rows}`,
+      async () => {
+        const { tui, requests, replies } = await spawnRecorded(cols, rows);
+        try {
+          await idle(tui);
+          await send(tui, "fx rich");
+          await expectScreen(tui, "Run shell command");
+          tui.send("1");
+          await expectScreen(tui, "Which velocity model?");
+          tui.send("1");
+          await expectScreen(tui, "ak135 travel-time tables");
+          expect(requests("citation.open")).toEqual([]);
+          tui.send(KEYS.tab);
+          await focusUntil(tui, "ak135 travel-time tables");
+          tui.send(KEYS.enter);
+          const passage = await expectScreen(tui, "AK135-CITATION-BODY");
+          expectSize(passage, cols, rows);
+          expect(passage).toContain("source fx-source-ak135");
+          if (cols === 80) expect(passage).toContain("chunks 4, 5");
+          const marker = rowsOf(passage).find((row) => row.includes("AK135-CITATION-BODY"));
+          const border = cols < 120 ? marker?.indexOf("│") : marker?.indexOf("│", borderColumn(cols));
+          expect(border ?? -1).toBe(cols < 120 ? -1 : borderColumn(cols));
+          if (cols === 180) {
+            const rows = rowsOf(passage);
+            const tasksRow = rows.findIndex((row) => row.slice(borderColumn(cols)).startsWith("│ Tasks"));
+            expect(tasksRow).toBeGreaterThanOrEqual(0);
+            expect(rows.findIndex((row) => row.includes("AK135-CITATION-BODY"))).toBeGreaterThan(tasksRow);
+          }
+          if (cols < 120) expect(passage).toContain("viewer · esc back");
+          else expect(passage).toContain("esc close");
+          expect(requests("citation.open").map((line) => line.params)).toEqual([{ sid: "S1" }]);
+          expect(replies("citation.open").map((line) => line.result)).toEqual([
+            {
+              sid: "S1",
+              title: "ak135 travel-time tables",
+              artifact_id: "fx-artifact-ak135",
+              source_id: "fx-source-ak135",
+              text: "AK135-CITATION-BODY\nThe ak135 model supplies the reference travel times.\n",
+              window: 1,
+              chunks: [4, 5],
+            },
+          ]);
+
+          tui.send(KEYS.esc);
+          await expectGone(tui, "AK135-CITATION-BODY");
+          await expectScreen(tui, "ak135 travel-time tables");
+          tui.send("after citation viewer");
+          const draft = await expectScreen(tui, "after citation viewer");
+          expect(rowsOf(draft).some((line) => line.startsWith("▌"))).toBe(false);
+          expect(requests("citation.open")).toHaveLength(1);
+          expect(requests("send_message").map((line) => (line.params as Record<string, unknown>).text)).toEqual(["fx rich"]);
+        } finally {
+          await tui.kill();
+        }
+      },
+      JOURNEY_MS,
+    );
+  }
+});
+
 // ── lane UX-S4: Tasks (plan section 2.2, mockups [80-D], [120-D]) ──────────
 
 const CTRL_T = "\x14";
@@ -807,6 +1016,102 @@ async function tasksShown(tui: TuiProcess, cols: number): Promise<string> {
 function borderColumn(cols: number): number {
   return cols - (cols < 160 ? 40 : 44);
 }
+
+async function waitCount<T>(tui: TuiProcess, read: () => T[], count: number, timeoutMs = 15_000): Promise<T[]> {
+  const deadline = Date.now() + timeoutMs;
+  let found = read();
+  while (found.length < count && Date.now() <= deadline) {
+    await tui.pump(100);
+    found = read();
+  }
+  expect(found.length).toBeGreaterThanOrEqual(count);
+  return found;
+}
+
+function replyIndex(sequence: Array<{ dir: string; line: Record<string, unknown> }>, id: unknown): number {
+  return sequence.findIndex((entry) => entry.dir === "out" && entry.line.id === id);
+}
+
+d("shell2 cold-start inventory journey (A.7.2a)", () => {
+  it(
+    "both 50-row pages publish before details, B rejects late A, and a later terminal page retires B",
+    async () => {
+      const { tui, requests, replies, sequence } = await spawnRecorded(80, 24, {
+        R4_PTY_FIXTURE_INVENTORY: "1",
+        R4_PTY_FIXTURE_PAGES: "1",
+      });
+      try {
+        await idle(tui);
+        tui.send(CTRL_T);
+        const initial = await expectScreen(tui, "alpha_durable_fit");
+        expect(initial).toContain("fx-alpha-residuals");
+        expect(initial).toContain("alpha-fit");
+        expect(initial).toContain("fx-alpha-job");
+        expect(initial).toContain("RUNNING (1)");
+        expect(initial).toContain("DONE (198)");
+        const workPages = await waitCount(tui, () => requests("workflow.executions.list"), 2);
+        const jobPages = await waitCount(tui, () => requests("jobs.durable.list"), 2);
+        expect(workPages.map((line) => line.params)).toEqual([{ limit: 50 }, { limit: 50, cursor: "fx-alpha-workflows-2" }]);
+        expect(jobPages.map((line) => line.params)).toEqual([{ limit: 50 }, { limit: 50, cursor: "fx-alpha-jobs-2" }]);
+        expect(replies("workflow.executions.list")[0]).toMatchObject({ result: { count: 50, next_cursor: "fx-alpha-workflows-2" } });
+        expect(replies("jobs.durable.list")[0]).toMatchObject({ result: { total: 50, next_cursor: "fx-alpha-jobs-2" } });
+        const durablePage = replies("jobs.durable.list")[0]?.result as { jobs: Record<string, unknown>[] };
+        expect(durablePage.jobs[0]).toMatchObject({
+          created_at: "2025-10-20T00:00:00.000Z",
+          updated_at: "2025-10-20T00:00:01.000Z",
+          last_state_change_at: "2025-10-20T00:00:01.000Z",
+        });
+        const alphaRuns = (replies("workflow.executions.list")[0]?.result as { executions: Record<string, unknown>[] }).executions;
+        expect(alphaRuns[0]).toMatchObject({ submitted_at: 1_760_000_100, steps_done: 0 });
+        const all = sequence();
+        expect(replyIndex(all, jobPages[1]?.id)).toBeLessThan(replyIndex(all, requests("workflow.detail")[0]?.id));
+        expect(replyIndex(all, jobPages[1]?.id)).toBeLessThan(replyIndex(all, requests("get_job")[0]?.id));
+        expect(replies("workflow.detail")[0]).toMatchObject({ result: { execution: { progress: 0.5, steps: [{ name: "alpha-fit" }, { name: "alpha-report" }] } } });
+        expect(replies("get_job")[0]).toMatchObject({ result: { job: { job_id: "fx-alpha-job", attempts: [{ attempt_no: 1, status: "running", started_at: "2025-10-20T00:00:02Z" }] } } });
+
+        await waitCount(tui, () => requests("workflow.executions.list"), 4);
+        const heldId = requests("workflow.executions.list")[3]?.id;
+        expect(replies("workflow.executions.list").some((line) => line.id === heldId)).toBe(false);
+        tui.send(KEYS.esc);
+        await expectGone(tui, "type to filter");
+        await send(tui, "/projects");
+        await expectScreen(tui, "esc back");
+        tui.send("fixture-beta");
+        await expectScreen(tui, "PROJECTS (1)");
+        tui.send(KEYS.enter);
+        await waitCount(tui, () => replies("load_session"), 1);
+        const loadId = requests("load_session")[0]?.id;
+        expect(sequence().find((entry) => entry.dir === "out" && entry.line.id === loadId)).toMatchObject({
+          line: { result: { config: { project_id: "fixture-beta" } } },
+        });
+
+        await send(tui, "/settings");
+        await expectScreen(tui, "Settings");
+        await waitCount(tui, () => replies("workflow.executions.list").filter((line) => line.id === heldId), 1);
+        expect(replyIndex(sequence(), loadId)).toBeLessThan(replyIndex(sequence(), heldId));
+        tui.send(KEYS.esc);
+        await expectGone(tui, "Settings");
+        tui.send(CTRL_T);
+        const beta = await expectScreen(tui, "beta_durable_fit");
+        expect(beta).toContain("beta-fit");
+        expect(beta).toContain("fx-beta-job");
+        expect(beta).not.toContain("fx-alpha-residuals");
+        expect(beta).not.toContain("fx-alpha-job");
+        expect(requests("workflow.detail").map((line) => line.id)).toHaveLength(2);
+        expect(requests("get_job").map((line) => line.id)).toHaveLength(2);
+
+        await expectScreen(tui, "no longer listed by the server", 20_000);
+        const retired = tui.screen.dump();
+        expect(retired).not.toContain("fx-alpha-residuals");
+        expect(requests("workflow.detail")).toHaveLength(2);
+        expect(requests("get_job")).toHaveLength(2);
+      } finally {
+        await tui.kill();
+      }
+    },
+    90_000,
+  );
+});
 
 d("shell2 Tasks golden screens (fixture bridge, background work)", () => {
   for (const [cols, rows] of TASK_SIZES) {
@@ -900,8 +1205,6 @@ d("shell2 Tasks journeys (fixture bridge)", () => {
 });
 
 // ── the dock and Tasks together (the join of UX-S3 and UX-S4) ───────────────
-
-const CTRL_G = "\x07";
 
 d("shell2 dock and Tasks journeys (fixture bridge)", () => {
   it(
@@ -1069,6 +1372,7 @@ async function spawnPlain(env: Record<string, string> = {}): Promise<Recorded> {
     requests: (method) => requestsIn(file, method),
     replies: (method) => repliesIn(file, method),
     events: (type) => eventsIn(file, type),
+    sequence: () => wireIn(file),
   };
 }
 

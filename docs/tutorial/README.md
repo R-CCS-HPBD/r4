@@ -1,7 +1,9 @@
 # R4 + UMRS tutorial — materials
 
 Dated 2026-10-27 (deck rows updated 2026-11-29; EN handbook and Part 2
-bundle revised 2026-11-23; slide 7 minimal Docker installation revised 2026-11-29).
+bundle revised 2026-11-23; slide 7 minimal Docker installation revised 2026-11-29
+with Japanese-first multilingual-e5 embeddings added 2026-11-30; EN/JA prework
+container-engine setup for Linux, macOS and WSL2 added 2026-11-30).
 Both GHCR image variants passed anonymous manifest and pull checks on 2026-11-29.
 Plan: the maintainers'
 internal tutorial plan, ../development/tutorial-plan-2026-10-08.md
@@ -13,7 +15,7 @@ Japanese earthquake, a 1-D model search); it replaced the typhoon thread on
 
 | Path | What |
 |---|---|
-| `slides/tutorial-r4-umrs.en.pptx`, `slides/tutorial-r4-umrs.ja.pptx` | The deck, 55 slides each (concept block generalized and slide 7 installation updated 2026-11-29): Opening; Part 1 with three deployment patterns (slide 10), a general harness map (slide 11) and implementation-neutral "under the hood" essentials (slides 12–31) covering models, context, tool calls, loops, permission policy, skills/MCP and RAG. Slide 7 uses the public minimal Docker image and `llama3.2:3b`; its notes keep the 15 GB + model full-image alternative. R4-specific limits, environment variables, internal names and code paths stay out of that concept block and remain with the practical labs. Part 2, Part 3 outline, one optional external-services slide and the 1.5 h lecture cut follow. Timing and talk track are in the speaker notes |
+| `slides/tutorial-r4-umrs.en.pptx`, `slides/tutorial-r4-umrs.ja.pptx` | The deck, 55 slides each (concept block generalized and slide 7 installation updated 2026-11-29): Opening; Part 1 with three deployment patterns (slide 10), a general harness map (slide 11) and implementation-neutral "under the hood" essentials (slides 12–31) covering models, context, tool calls, loops, permission policy, skills/MCP and RAG. Slide 7 uses the public minimal Docker image, `llama3.2:3b` and the separately registered `me5b` multilingual-e5 space for Japanese retrieval; its notes keep the 15 GB + model full-image alternative and the 5 GB lab-output allowance. R4-specific limits, environment variables, internal names and code paths stay out of that concept block and remain with the practical labs. Part 2, Part 3 outline, one optional external-services slide and the 1.5 h lecture cut follow. Timing and talk track are in the speaker notes |
 | `slides/build_tutorial_deck.py` + `deck_kit.py`, `slides_*.py`, `code_comments_ja.py`, `kii_story_data.py` | The deck's source (python-pptx); `kii_story_data.py` loads the Kii Channel picks (the real ISC event for slide 6, the synthetic fallback) and the arrival bins shared with the figure script `render_kii_map.py`. Rebuild: `.venv/bin/python docs/tutorial/slides/build_tutorial_deck.py` |
 | `slides/render_kii_map.py`, `slides/assets/kii-station-map.{en,ja}.png` | The station map on ETOPO1 relief (cartopy, kept out of the deck build). Station map: `uv run --script docs/tutorial/slides/render_kii_map.py --lang both`; the PNGs are committed in `slides/assets/` |
 | `background/` | The measured numbers behind the "under the hood" slides: `next_token_probe.py` (tokens, next-token probabilities on a local Qwen2.5 model) and `embedding_probe.py` (retrieval scores with the stack's embedder), with their JSON output |

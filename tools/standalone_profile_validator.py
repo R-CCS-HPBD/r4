@@ -42,9 +42,9 @@ profile's shape and its security posture, not the user's cluster.
 
 Stdlib only: ``standalone.sh preflight`` runs it with the host's python3,
 which need not have PyYAML. The site reader therefore understands the subset
-the site files use (nested mappings of scalars; lists and block scalars are
-skipped), and tests/test_standalone_profile_validator.py pins it against
-``yaml.safe_load`` on every shipped file.
+the site files use (nested mappings and sequences of scalars; block scalar
+bodies are skipped), and tests/test_standalone_profile_validator.py pins it
+against ``yaml.safe_load`` on every shipped file.
 
 Usage:
     python3 tools/standalone_profile_validator.py            # shipped files
@@ -105,6 +105,7 @@ _REF = re.compile(
 #: key. Refused by name instead of skipped (review 2026-11-24).
 _UNREADABLE_HEAD = frozenset("'\"?{&*!")
 _YAML_KEY = re.compile(r"^(\s*)([^\s#'\"-][^:]*?):(?:\s+(.*))?$")
+_YAML_LIST_ITEM = re.compile(r"^\s*-\s*(.*)$")
 
 
 @dataclass(frozen=True)
@@ -201,11 +202,26 @@ def _in_block(block_indent: int, indent: int, stripped: str) -> bool:
     return block_indent >= 0 and (indent > block_indent or not stripped)
 
 
-def _yaml_lines(text: str) -> Iterator[tuple[int, str, str]]:
-    """(indent, key, raw value) per mapping line; block scalars skipped."""
+def _yaml_list_item(line: str) -> tuple[str, str, bool] | None:
+    """A block sequence item's inline mapping key/value, or scalar value."""
+    item = _YAML_LIST_ITEM.match(line)
+    if not item:
+        return None
+    raw = item.group(1).strip()
+    nested = _YAML_KEY.match(raw)
+    if nested:
+        return nested.group(2), (nested.group(3) or "").strip(), True
+    return "", raw, True
+
+
+def _yaml_lines(text: str) -> Iterator[tuple[int, str, str, bool]]:
+    """(indent, key, raw value, sequence-item) per plain YAML content line."""
     for _, line, match, raw in _content_lines(text):
+        indent = len(line) - len(line.lstrip())
         if match:
-            yield len(line) - len(line.lstrip()), match.group(2), raw
+            yield indent, match.group(2), raw, False
+        elif (item := _yaml_list_item(line)) is not None:
+            yield indent, *item
 
 
 def unreadable_lines(text: str) -> list[int]:
@@ -234,18 +250,48 @@ def _scalar(raw: str) -> str | None:
     return None
 
 
+def _read_mapping_line(
+    flat: dict[str, str], stack: list[tuple[int, str]], indent: int, key: str, raw: str
+) -> None:
+    value = _scalar(raw)
+    if value is not None:
+        flat[".".join([k for _, k in stack] + [key])] = value
+    elif not raw or raw.startswith("#"):
+        stack.append((indent, key))
+
+
+def _read_sequence_line(
+    flat: dict[str, str],
+    stack: list[tuple[int, str]],
+    indexes: dict[tuple[str, int], int],
+    indent: int,
+    key: str,
+    raw: str,
+) -> None:
+    position = (".".join(k for _, k in stack), indent)
+    index = indexes.get(position, -1) + 1
+    indexes[position] = index
+    stack.append((indent, str(index)))
+    value = _scalar(raw)
+    if value is not None:
+        path = [k for _, k in stack] + ([key] if key else [])
+        flat[".".join(path)] = value
+    elif key:
+        stack.append((indent + 2, key))
+
+
 def read_site_flat(text: str) -> dict[str, str]:
-    """Scalar leaves as dotted keys (``scheduler.kind``); lists are skipped."""
+    """Scalar leaves as dotted keys; sequence indexes are numeric path parts."""
     flat: dict[str, str] = {}
     stack: list[tuple[int, str]] = []
-    for indent, key, raw in _yaml_lines(text):
+    indexes: dict[tuple[str, int], int] = {}
+    for indent, key, raw, list_item in _yaml_lines(text):
         while stack and stack[-1][0] >= indent:
             stack.pop()
-        value = _scalar(raw)
-        if value is not None:
-            flat[".".join([k for _, k in stack] + [key])] = value
-        elif not raw or raw.startswith("#"):
-            stack.append((indent, key))
+        if list_item:
+            _read_sequence_line(flat, stack, indexes, indent, key, raw)
+        else:
+            _read_mapping_line(flat, stack, indent, key, raw)
     return flat
 
 

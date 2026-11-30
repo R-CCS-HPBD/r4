@@ -7,7 +7,7 @@ the TUI binaries. Gap rows `D-nn` refer to
 [docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md](docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md);
 the per-wave detail is kept in the maintainers' development records.
 
-## [Unreleased]
+## [v0.3.0] — 2026-11-30
 
 - **One local session store** (SH-L1, decision SH-D2; 2026-11-24):
   `r4.chat_core.session_store` (`SessionStore`, its own `sessions` schema in

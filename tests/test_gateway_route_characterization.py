@@ -526,6 +526,7 @@ def _upstream_reach(body: str) -> tuple[str, ...]:
 APP_D_INCLUDE = "include /etc/nginx/app.d/*.conf;"
 APP_D_SOURCES: dict[str, Path] = {
     "r4-web.conf": ROOT / "deploy" / "ansible" / "roles" / "r4_web" / "templates" / "app.conf.j2",
+    "workspace.conf": ROOT / "deploy" / "standalone" / "workspace.nginx.conf",
 }
 _JINJA = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
 

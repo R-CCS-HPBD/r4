@@ -285,7 +285,10 @@ class TestCombinedReport:
     def test_render(self, lanes) -> None:
         text = report.render(list(lanes))
         assert "## Paired: r4 vs terminus-2" in text
-        assert "| all tasks | 5 | 1 | 2 | 1 | 1.000 | no detectable difference |" in text
+        assert (
+            "| all observed pairs | 5 | 1 | 2 | 1 | 1.000 | interim pairs; no full-suite verdict |"
+            in text
+        )
         assert "| ks-solver-cpp | 1 | solved | 0 | model | epoch-fp |" in text
         assert "| AA Coding Agents — OpenCode | 40.00 |" in text
         assert "No `run-meta.json`" in text
@@ -320,7 +323,145 @@ class TestCombinedReport:
         (_job(run / "r4", finished=False) / "aa__x").mkdir()
         lane = report.load_lane("live", [run])
         assert (lane.trials, lane.running) == ({}, {"aa"})
-        assert "| live | – (0) | 0.0% (0/63; 0.0–5.7)" in report.render([lane])
+        assert "| live | – (0) | – (0/63; interim, no outcome yet)" in report.render([lane])
+        assert "no detectable difference" not in report.render([lane])
+
+
+def _complete_lane(label: str, wins: int = 0) -> report.Lane:
+    """63 kept outcomes: 61 verifier-backed plus two real exception failures."""
+    trials = {}
+    for index in range(63):
+        backed = index < 61
+        reward = float(backed and index < wins)
+        trials[f"task-{index}"] = {
+            "verifier_result": {"rewards": {"reward": reward}} if backed else None,
+            "exception_info": None if backed else {"exception_type": "AgentTimeoutError"},
+        }
+    return report.Lane(label, trials=trials)
+
+
+class TestPartialRunSemantics:
+    def test_same_root_resumes_keep_first_real_attempt_and_its_trial_dir(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "same-root"
+        root = run / "job-root"
+        first_job = _job(root, finished=True)
+        first = _trial(first_job, "t1", 0.0)
+        cancelled = _trial(first_job, "t2", 0.0)
+        hidden = _trial(first_job, "t3", 0.0)
+        (first / "agent" / "driver-result.json").write_text(json.dumps({"status": "success"}))
+        (cancelled / "agent" / "driver-result.json").write_text(json.dumps({"status": "success"}))
+        (hidden / "agent" / "driver-result.json").write_text(json.dumps({"status": "success"}))
+        first_job.rename(root / "2026-10-24__00-58-25")
+        second_job = _job(root, finished=True)
+        _trial(second_job, "t1", 1.0, finished_at="2026-10-24T09:00:00Z")
+        _trial(
+            second_job,
+            "t2",
+            None,
+            finished_at="2026-10-24T09:00:00Z",
+            exception_info={"exception_type": "CancelledError"},
+        )
+        _trial(second_job, "t3", None, finished_at="2026-10-24T09:00:00Z", **_infra_kill())
+        lane = report.load_lane("r4", [run])
+        assert set(lane.trials) == {"t1", "t2", "t3"}
+        assert not any(report.solved(trial) for trial in lane.trials.values())
+        assert all(report._driver_status(lane.dirs[task]) == "success" for task in lane.trials)
+
+    def test_gpu_success_is_observed_but_outside_fixed_scores_and_pairs(self) -> None:
+        trial = {"verifier_result": {"rewards": {"reward": 1.0}}}
+        a = report.Lane("a", trials={"fp8-rmsnorm-gemm": trial})
+        b = report.Lane("b", trials={"fp8-rmsnorm-gemm": trial})
+        assert report.score_rows(a) == [
+            ("finished trials", 1, 1),
+            ("/63 runnable", 0, 63),
+            ("/66 (3 GPU tasks = 0)", 0, 66),
+            ("finished, unflagged", 1, 1),
+            ("/35 runnable unflagged", 0, 35),
+            ("/36 unflagged", 0, 36),
+        ]
+        assert report.paired_counts(a, b) == (0, 0, 0, 0)
+        assert "| fp8-rmsnorm-gemm |" not in "\n".join(report.paired_section(a, b))
+
+    def test_partial_accuracy_is_descriptive_without_fixed_suite_ci(self, lanes) -> None:
+        text = "\n".join(report.accuracy_section([lanes[0]]))
+        assert "3/63; interim, no Wilson CI" in text
+        assert "2/35; interim, no Wilson CI" in text
+        assert "3/66; interim, no Wilson CI" in text
+        assert "Interim fixed-suite cells are descriptive" in text
+
+    def test_small_partial_pair_p_value_is_not_a_suite_verdict(self) -> None:
+        wins = {f"task-{i}": {"verifier_result": {"rewards": {"reward": 1.0}}} for i in range(6)}
+        losses = {f"task-{i}": {"verifier_result": {"rewards": {"reward": 0.0}}} for i in range(6)}
+        line = report._paired_line(
+            report.Lane("a", trials=wins), report.Lane("b", trials=losses), False
+        )
+        assert "0.031" in line
+        assert "interim pairs; no full-suite verdict" in line
+        assert "significant" not in line
+
+    def test_no_eligible_pairs_is_not_estimable(self) -> None:
+        line = report._paired_line(report.Lane("a"), report.Lane("b"), False)
+        assert line == "| all observed pairs | 0 | 0 | 0 | 0 | – | no eligible pairs |"
+
+    def test_missing_task_name_uses_trial_directory_identity(self, tmp_path: Path) -> None:
+        run = tmp_path / "missing-task-name"
+        root = run / "job-root"
+        first_job = _job(root, finished=True)
+        first = _trial(first_job, "t1", 0.0)
+        (first / "result.json").write_text(
+            json.dumps(
+                {
+                    **json.loads((first / "result.json").read_text()),
+                    "task_name": None,
+                    "trial_name": "t1__earlier",
+                }
+            )
+        )
+        first_job.rename(root / "2026-10-24__00-58-25")
+        first = root / "2026-10-24__00-58-25" / first.name
+        second = _trial(_job(root, finished=True), "t1", 1.0, finished_at="2026-10-24T09:00:00Z")
+        (second / "result.json").write_text(
+            json.dumps({**json.loads((second / "result.json").read_text()), "task_name": None})
+        )
+        lane = report.load_lane("r4", [run])
+        assert set(lane.trials) == {"t1"}
+        assert not report.solved(lane.trials["t1"])
+        assert lane.dirs["t1"] == first
+
+    def test_missing_pair_counts_one_sided_progress_as_missing(self) -> None:
+        trial = {"verifier_result": {"rewards": {"reward": 1.0}}}
+        text = report._paired_exclusions(report.Lane("a", trials={"aa": trial}), report.Lane("b"))
+        assert "Missing from paired scope: 63 task(s)" in text
+
+    def test_no_outcome_is_scoped_to_each_fixed_cell(self) -> None:
+        trial = {"verifier_result": {"rewards": {"reward": 1.0}}}
+        gpu = report.Lane("gpu", trials={"fp8-rmsnorm-gemm": trial})
+        for label in ("/63 runnable", "/66 (3 GPU tasks = 0)", "/35 runnable unflagged"):
+            assert (
+                report._accuracy_cell(gpu, label, 0, 63, False)
+                == "– (0/63; interim, no outcome yet)"
+            )
+        flagged = report.Lane("flagged", trials={"ks-solver-cpp": trial})
+        assert (
+            report._accuracy_cell(flagged, "/63 runnable", 1, 63, False)
+            == "1.6% (1/63; interim, no Wilson CI)"
+        )
+        assert (
+            report._accuracy_cell(flagged, "/35 runnable unflagged", 0, 35, False)
+            == "– (0/35; interim, no outcome yet)"
+        )
+
+    def test_complete_pair_keeps_fixed_suite_reading(self) -> None:
+        a, b = _complete_lane("a", 13), _complete_lane("b", 14)
+        accuracy = "\n".join(report.accuracy_section([a, b]))
+        assert "interim" not in accuracy.lower()
+        assert "20.6% (13/63;" in accuracy
+        assert "22.2% (14/63;" in accuracy
+        paired = "\n".join(report.paired_section(a, b))
+        assert "| all tasks | 63 | 13 | 0 | 1 | 1.000 | no detectable difference |" in paired
+        assert "one paired 63-task run detects about 15–20 pp" in paired
 
 
 # ── review 2026-10-24: infra pairs, attempts, unmeasured rows, clipped commands ──

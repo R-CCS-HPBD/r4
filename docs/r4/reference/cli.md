@@ -63,7 +63,7 @@ Inside any companion UI, type `/` to see available commands:
 | `/models` | `/model` | Show/switch provisioned model (picker on bare `/models`) |
 | `/skills` | `/skill` | Manage skill bundles |
 | `/usage` | | Billing usage view: calls, tokens, node-hours |
-| `/context` | | Context footprint: turns, messages, token totals |
+| `/context` | | Graphical context-window popup: turn-initial request usage and composition plus session totals. It works mid-turn; `r` refreshes and `Esc`/`q` closes without interrupting the turn |
 | `/export [path.md]` | | Preview export or save transcript markdown |
 | `/save path.md` | | Save transcript markdown to file |
 | `/sessions` | `/resume` | Session management helpers |
@@ -79,7 +79,7 @@ Planned (not yet implemented in companion slash dispatcher): `/remember`,
 
 `/retry` exists, but transcript presentation semantics are still under review.
 
-For the full TUI reference including mode cycling, session persistence, and JS companion features, see [TUI Reference](TUI_REFERENCE.md).
+For the full TUI reference including mode cycling, session persistence, and JS companion features, see [TUI Reference](../TUI_REFERENCE.md).
 
 ## Common `r4` Groups
 

@@ -11,6 +11,7 @@ import {
   type Projection,
   type SentSession,
   MAIN_KEY,
+  blockId,
   count,
   emit,
   firstLine,
@@ -359,6 +360,8 @@ function addCitations(p: Projection, at: number, turnId: string, citations: Rec[
     const id = `cite:${text(cite.artifact_id) || sid}`;
     const artifact = { id, kind: "citation", title: text(cite.title) || sid, ref: sid, producedBy: { turnId } };
     emit(p, at, "artifact.add", { artifact });
+    const block = { id: blockId(p.main, "cite"), turnId, kind: "artifact", state: "ok", summary: artifact.title, ref: { artifactId: id } };
+    emit(p, at, "block.add", { block });
   }
 }
 

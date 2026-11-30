@@ -69,6 +69,7 @@ from ..web_access import (
 from ..workflow_policy import load_workflow_policy, policy_denied_error
 from .citation_bridge import CitationBridgeMixin
 from .command_bridge import command_specs, dispatch_shared_command
+from .context_status import context_status
 from .project_bridge import ProjectBridgeMixin
 from .rpc_concurrency import (
     ReadPool,
@@ -3398,6 +3399,14 @@ class CompanionBridgeServer(
     def get_usage(self, _params: dict[str, Any]) -> dict[str, Any]:
         return {"usage": self.session.usage_report()}
 
+    def get_context(self, _params: dict[str, Any]) -> dict[str, Any]:
+        """Read the current context record without refreshing or saving anything."""
+        # The public session property lazily initializes (and saves) on first
+        # access; a READ RPC must never take that path before initialize.
+        if self._session is None:
+            raise ValueError("companion session is not initialized")
+        return {"context": context_status(self._session)}
+
     def get_event_log(self, params: dict[str, Any]) -> dict[str, Any]:
         """Return persisted events for timeline display and replay."""
         session_id = str(params.get("session_id") or self.session.session_id)
@@ -5415,6 +5424,7 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "set_knowledge_acquisition": server.set_knowledge_acquisition,
         "set_workflow_armed": server.set_workflow_armed,
         "get_usage": server.get_usage,
+        "get_context": server.get_context,
         "get_event_log": server.get_event_log,
         "inspect_subagent": server.inspect_subagent,
         "list_jobs": server.list_jobs,
@@ -5536,6 +5546,7 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "get_artifacts",
         "get_backend_dashboard",
         "get_code_context",
+        "get_context",
         "get_event_log",
         "get_job",
         "get_job_log",

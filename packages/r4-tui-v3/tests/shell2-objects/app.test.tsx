@@ -162,8 +162,11 @@ describe("Thread objects mounted in Shell2App", () => {
       expect(rows.join("\n")).toContain("line 1");
       expect(rows.join("\n")).not.toContain("line 25");
       app.setup.mockInput.pressEnter();
+      app.setup.mockInput.pressKey("END");
       rows = await app.frame();
       expect(rows.join("\n")).toContain("line 25");
+      app.setup.mockInput.pressArrow("up");
+      app.setup.mockInput.pressArrow("up");
       app.setup.mockInput.pressEnter();
       rows = await app.frame();
       expect(rows.join("\n")).not.toContain("line 1");

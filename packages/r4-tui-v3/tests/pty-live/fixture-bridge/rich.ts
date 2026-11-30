@@ -185,7 +185,7 @@ export const STREAM_HOLD_MS = 20_000;
 /** `fx stream` (lane UX-S1, 2026-11-26): the streaming screen of plan
  * mockup 80-B, held still. Retrieval and tool selection, a thought, a line
  * of prose, one tool that finishes and one that keeps running. */
-export function streamingTurn(): TurnScript {
+export function streamingTurn(holdMs = STREAM_HOLD_MS): TurnScript {
   return {
     preamble: [{ context: { n: 3, status: "sufficient" } }, { selection: RICH_SELECTION }],
     steps: [
@@ -195,7 +195,7 @@ export function streamingTurn(): TurnScript {
       { chunk: "I will look at the data files first. " },
       { usage: { prompt: 3900, completion: 200, usd: 0.0021 } },
       { tool: { id: "call_fs_01", name: "list_dir", args: { path: "data" }, result: "picks.csv\nstations.csv", ms: 200 } },
-      { tool: { id: "call_fs_02", name: "file_read", args: { path: "data/picks.csv" }, result: PICKS_CSV, ms: STREAM_HOLD_MS } },
+      { tool: { id: "call_fs_02", name: "file_read", args: { path: "data/picks.csv" }, result: PICKS_CSV, ms: holdMs } },
     ],
     reply: "STREAM-TURN-DONE",
   };

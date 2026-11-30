@@ -231,6 +231,7 @@ EXPECTED_BRIDGE_METHODS = {
     "get_status",
     "get_task",
     "get_usage",
+    "get_context",
     "get_welcome",
     "initialize",
     # D-70 S3: read-only durable child inspection (2026-11-10).

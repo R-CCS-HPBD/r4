@@ -111,6 +111,7 @@ const SCRIPTS: Array<[string, () => TurnScript]> = [
   ["fx rich", richTurn],
   ["fx fail", failingTurn],
   ["fx quota", quotaTurn],
+  ["fx objects", () => streamingTurn(4_000)],
   ["fx stream", streamingTurn],
   ["fx slow", () => ({ steps: slowSteps(), reply: "SLOW-TURN-DONE" })],
   [

@@ -27,6 +27,7 @@
 import { workspace, actions, activeTab } from "../stores";
 import { keyToBytes } from "./keys";
 import { termSession } from "./pty-session";
+import { contextPopupOpen } from "../lib/context-popup";
 
 interface KeyEventLike {
   name: string;
@@ -70,6 +71,7 @@ export function terminalKeysBlocked(): boolean {
     workspace.startResearch != null,
     workspace.btw.open,
     workspace.citationPreview != null,
+    contextPopupOpen(),
     workspace.venuePickerOpen,
     workspace.remoteSourcePickerOpen,
     workspace.webAccessPrompt != null,

@@ -74,11 +74,21 @@ function eventLog(): Json {
   };
 }
 
+export interface PageScenarioHooks {
+  currentProject?: () => string;
+  switchProject?: (project: string) => void;
+  afterGetState?: () => void;
+}
+
 /** The handlers this module adds when `PAGES` is on. */
-export function pageHandlers(snapshot: () => unknown): Record<string, (params: Json) => unknown> {
+export function pageHandlers(snapshot: () => unknown, hooks: PageScenarioHooks = {}): Record<string, (params: Json) => unknown> {
   if (!PAGES) return {};
   return {
-    get_state: () => snapshot(),
+    get_state: () => {
+      const result = snapshot();
+      if (hooks.afterGetState) setTimeout(hooks.afterGetState, 0);
+      return result;
+    },
     get_status: () => ({ readiness: { status: "ready", mode: "fixture" }, state: snapshot() }),
     get_event_log: eventLog,
     "workflow.list": workflowList,
@@ -90,19 +100,27 @@ export function pageHandlers(snapshot: () => unknown): Record<string, (params: J
     list_skills: () => ({ skills: [{ name: "code", description: "run and edit code", active: true, source: "builtin", tools: ["a", "b"] }] }),
     list_jobs: () => ({ jobs: [{ id: "job-1", task_description: "train the picker", status: "running" }] }),
     list_stoppable_endpoints: () => ({ endpoints: [] }),
-    project_list: () => ({
-      projects: [
+    project_list: () => {
+      const alpha = hooks.currentProject?.() ?? "";
+      const projects = [
         { project_id: "alpha", name: "Alpha", model: "" },
         { project_id: "beta", name: "Beta", model: "" },
-      ],
-      current: "",
-    }),
-    project_switch: (params: Json) => ({
-      ok: true,
-      project_id: String(params.project_id ?? ""),
-      selected: true,
-      config_changed: false,
-      note: "fixture: nothing saved",
-    }),
+      ];
+      return {
+        projects: alpha ? projects.map((row) => ({ ...row, project_id: `fixture-${row.project_id}` })) : projects,
+        current: hooks.currentProject?.() ?? "",
+      };
+    },
+    project_switch: (params: Json) => {
+      const project_id = String(params.project_id ?? "");
+      hooks.switchProject?.(project_id);
+      return {
+        ok: true,
+        project_id,
+        selected: true,
+        config_changed: hooks.switchProject !== undefined,
+        note: "fixture: selection only",
+      };
+    },
   };
 }

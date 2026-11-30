@@ -101,6 +101,17 @@ step_executor:
   # uploaded code is refused by name.
   uploaded_code_lane: podman
 
+# Optional Japanese/multilingual text embedding space (ADR-083). Declared
+# beside, never instead of, the bundled e5-base-v2 space so migration is additive.
+knowledge:
+  embedding_spaces:
+    - space_id: me5b
+      model_name: /models/me5b
+      dimension: 768
+      model_ref: intfloat/multilingual-e5-base
+      query_prefix: "query: "
+      document_prefix: "passage: "
+
 database:
   host: postgres
   port: 5432

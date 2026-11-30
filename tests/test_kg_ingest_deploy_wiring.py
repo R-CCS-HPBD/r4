@@ -340,6 +340,24 @@ def test_the_runtime_copies_the_bundle_before_the_source_and_keeps_e5():
     assert "ingest_models" not in runtime.split("COPY --from=ingest-models")[0]
 
 
+def test_the_runtime_bundles_pinned_multilingual_e5_too():
+    text = DOCKERFILE.read_text()
+    assert "--repo intfloat/multilingual-e5-base" in text
+    assert "ARG MULTILINGUAL_E5_REVISION=d128750597153bb5987e10b1c3493a34e5a4502a" in text
+    assert '--revision "${MULTILINGUAL_E5_REVISION}"' in text
+    assert "NOTICE-multilingual-e5.txt" in text
+    assert text.index("ARG UMRS_BUNDLE_TEXT_EMBEDDER=1") < text.index(
+        "--repo intfloat/multilingual-e5-base"
+    )
+
+
+def test_the_image_smoke_checks_real_japanese_retrieval_when_bundled():
+    script = PYTHON_SMOKE.read_text()
+    assert "紀伊水道の下のモホ面の深さは?" in script
+    assert 'SentenceTransformer("/opt/umrs/models/me5b")' in script
+    assert "/opt/umrs/models/me5b/model.safetensors" in script and ".is_file()" in script
+
+
 def test_the_bundled_paths_match_the_runtime_contract():
     for name, path in (
         ("BUNDLED_DOCLING_DIR", BUNDLED_DOCLING),

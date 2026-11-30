@@ -308,7 +308,13 @@ def test_the_cli_refuses_with_rule_names_and_exit_1(tmp_path):
 
 
 def _yaml_leaves(node, prefix: str = "") -> dict:
-    """Dotted scalar leaves of a parsed mapping."""
+    """Dotted scalar leaves of parsed YAML; sequences carry numeric parts."""
+    if isinstance(node, list):
+        return {
+            key: leaf
+            for index, value in enumerate(node)
+            for key, leaf in _yaml_leaves(value, f"{prefix}.{index}").items()
+        }
     if not isinstance(node, dict):
         return {prefix: node}
     out: dict = {}
@@ -346,6 +352,15 @@ def test_the_site_reader_agrees_with_yaml(path):
     wrong = {k: (v, leaves.get(k)) for k, v in flat.items() if not _same(v, leaves.get(k))}
     assert wrong == {}
     assert "scheduler.kind" in flat and "name" in flat
+
+
+def test_the_site_reader_indexes_embedding_space_entries():
+    flat = read_site_flat((STANDALONE / "site.yaml").read_text())
+    prefix = "knowledge.embedding_spaces.0"
+    assert flat[f"{prefix}.space_id"] == "me5b"
+    assert flat[f"{prefix}.model_name"] == "/models/me5b"
+    assert flat[f"{prefix}.dimension"] == "768"
+    assert flat[f"{prefix}.query_prefix"] == "query: "
 
 
 def test_load_site_follows_extends():

@@ -131,6 +131,14 @@ def test_a_manual_lane_can_select_docker_and_the_minimal_image(wf):
     assert env["STANDALONE_MINIMAL"] == "${{ inputs.image_profile == 'minimal' && '1' || '0' }}"
 
 
+def test_a_manual_lane_can_opt_into_multilingual_retrieval(wf):
+    inputs = wf[True]["workflow_dispatch"]["inputs"]
+    env = wf["jobs"]["e2e"]["env"]
+    assert inputs["multilingual"]["type"] == "boolean"
+    assert inputs["multilingual"]["default"] is False
+    assert env["STANDALONE_MULTILINGUAL"] == "${{ inputs.multilingual && '1' || '0' }}"
+
+
 def test_the_image_is_built_from_the_checkout(wf, steps):
     """The run tests the commit, not a published image."""
     assert wf["jobs"]["e2e"]["env"]["STANDALONE_BUILD"] == "1"

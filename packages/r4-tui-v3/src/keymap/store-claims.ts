@@ -19,6 +19,7 @@
 
 import { actions, setWorkspace, workspace, activeTab } from "../stores";
 import { closeCitationPreview } from "../lib/citation-preview";
+import { closeContextPopup, contextPopupOpen } from "../lib/context-popup";
 import { CLAIM_RANK, claimKeys, type ClaimKey } from "./key-claims";
 import { respondToolApproval } from "../bridge/approval-bridge";
 
@@ -87,6 +88,14 @@ const TRANSIENT_LAYERS: StoreLayer[] = [
     keys: ["escape"],
     rank: CLAIM_RANK.transient,
     onEscape: closeWith(() => actions.closeBtw()),
+  },
+  {
+    // /context owns r/q too; neither its read nor its close touches the turn.
+    owner: "context-popup",
+    open: contextPopupOpen,
+    keys: ["escape", "letters", "tab"],
+    rank: CLAIM_RANK.transient,
+    onEscape: closeWith(closeContextPopup),
   },
   {
     // K1.4: a citation chip's passage preview; like /btw it never touches

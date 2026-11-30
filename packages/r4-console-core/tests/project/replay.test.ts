@@ -96,6 +96,7 @@ describe("fx-rich: the canonical turn", () => {
       "task ok check the fit residuals",
       "tool ok file_write fit_out/report.md",
       "text ok",
+      "artifact ok ak135 travel-time tables",
     ]);
   });
 
@@ -108,7 +109,7 @@ describe("fx-rich: the canonical turn", () => {
   test("thinking and text stream into one block each", () => {
     expect(blocks[1]?.body).toBe("The picks come first; then one fit per station. ");
     expect(blocks[2]?.body).toBe("I will read the picks, then fit per station. ");
-    expect(blocks.at(-1)?.body).toStartWith("RICH-TURN-DONE\n\n## Residual fit");
+    expect(blocks.filter((block) => block.kind === "text").at(-1)?.body).toStartWith("RICH-TURN-DONE\n\n## Residual fit");
   });
 
   test("a call pairs with its result by call id: argument from the event, size from the result", () => {
@@ -195,6 +196,21 @@ describe("fx-rich: the canonical turn", () => {
     expect(view.artifacts.order).toEqual(["file:fit_out/report.md", "cite:fx-artifact-ak135"]);
     expect(view.artifacts.byId["file:fit_out/report.md"]).toMatchObject({ kind: "file", ref: "fit_out/report.md", producedBy: { turnId: "t1" } });
     expect(view.artifacts.byId["cite:fx-artifact-ak135"]).toMatchObject({ kind: "citation", title: "ak135 travel-time tables", ref: "S1" });
+    expect(blocks.find((block) => block.kind === "artifact")).toMatchObject({
+      id: "t1:cite8",
+      turnId: "t1",
+      state: "ok",
+      summary: "ak135 travel-time tables",
+      ref: { artifactId: "cite:fx-artifact-ak135" },
+    });
+    const registered = ops.findIndex((op) => op.op === "artifact.add" && op.artifact.id === "cite:fx-artifact-ak135");
+    expect(ops[registered + 1]).toMatchObject({
+      seq: (ops[registered]?.seq ?? 0) + 1,
+      op: "block.add",
+      block: { id: "t1:cite8", kind: "artifact", state: "ok", ref: { artifactId: "cite:fx-artifact-ak135" } },
+    });
+    expect(ops[registered + 2]?.op).toBe("turn.close");
+    expect(ops.filter((op) => op.op === "block.add" && op.block.id === "t1:cite8")).toHaveLength(1);
   });
 
   test("no block is left running or waiting", () => {

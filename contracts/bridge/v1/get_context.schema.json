@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/bridge/v1/get_context.schema.json",
+  "title": "get_context",
+  "description": "get_context: a read-only snapshot for the graphical /context popup.",
+  "x-bridge-protocol": 1,
+  "$ref": "#/$defs/GetContextResult",
+  "$defs": {
+    "ContextRequest": {
+      "type": "object",
+      "description": "Turn-initial request composition; later tool rounds are not re-measured.",
+      "properties": {
+        "system_tokens": {
+          "type": "integer"
+        },
+        "instruction_tokens": {
+          "type": "integer"
+        },
+        "instruction_cap_chars": {
+          "type": "integer"
+        },
+        "skill_body_tokens": {
+          "type": "integer"
+        },
+        "history_tokens": {
+          "type": "integer"
+        },
+        "history_kept": {
+          "type": "integer"
+        },
+        "history_total": {
+          "type": "integer"
+        },
+        "tool_schemas": {
+          "type": "integer"
+        },
+        "tool_callable": {
+          "type": "integer"
+        },
+        "tool_tokens": {
+          "type": "integer"
+        },
+        "turn_context_tokens": {
+          "type": "integer"
+        },
+        "retrieval_tokens": {
+          "type": "integer"
+        },
+        "message_tokens": {
+          "type": "integer"
+        },
+        "reserve_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        },
+        "instruction_files": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "window": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "window_basis": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "budget": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "system_tokens",
+        "instruction_tokens",
+        "instruction_cap_chars",
+        "skill_body_tokens",
+        "history_tokens",
+        "history_kept",
+        "history_total",
+        "tool_schemas",
+        "tool_callable",
+        "tool_tokens",
+        "turn_context_tokens",
+        "retrieval_tokens",
+        "message_tokens",
+        "reserve_tokens",
+        "total_tokens",
+        "instruction_files",
+        "window",
+        "window_basis",
+        "budget"
+      ],
+      "additionalProperties": true
+    },
+    "ContextStatus": {
+      "type": "object",
+      "description": "Current window metadata and composition, beside cumulative session usage.",
+      "properties": {
+        "window": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "window_basis": {
+          "type": "string"
+        },
+        "budget": {
+          "type": "integer"
+        },
+        "compaction_threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "turns": {
+          "type": "integer"
+        },
+        "messages": {
+          "type": "integer"
+        },
+        "prompt_tokens": {
+          "type": "integer"
+        },
+        "completion_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window",
+        "window_basis",
+        "budget",
+        "compaction_threshold",
+        "last_request",
+        "turns",
+        "messages",
+        "prompt_tokens",
+        "completion_tokens",
+        "total_tokens"
+      ],
+      "additionalProperties": true
+    },
+    "GetContextResult": {
+      "type": "object",
+      "description": "get_context: a read-only snapshot for the graphical /context popup.",
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/ContextStatus"
+        }
+      },
+      "required": [
+        "context"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

@@ -651,12 +651,13 @@ exist today.
 | `/sandbox [on \| off \| status \| default on\|off]` | The local tool sandbox for this session (see §7; 2026-10-30, ADR-101): `on`/`off` apply from the agent's next command and are refused while an answer streams (wait for it, or stop it, then run `/sandbox` again); `status` shows backend, write roots and network; `default on\|off` also saves it as the profile default (same as `r4 config sandbox on\|off`). A frontend session answers that it already runs in the server's sandbox |
 | `/project <list \| current \| create \| switch \| import \| init \| verify \| readiness \| plan \| run \| cancel \| status \| findings \| ingest \| session>` | Project lifecycle via typed `project_*` RPCs |
 | `/workflow` | Bare: opens Work; `graph [id\|latest]` opens the live execution DAG overlay (2026-10-24; local, see Work above); `list \| trigger \| upload \| delete \| status \| cancel` ride the bridge (`delete`, 2026-10-19: the typed name is the confirmation; owner/admin server-side) |
+| `/context` | Graphical context-window popup: the turn-initial request's estimated window gauge and token composition, then cumulative session totals (later tool rounds are not re-measured). The read-only snapshot also answers while the model or a tool is running; `r` refreshes and `Esc`/`q` closes only the popup (2026-11-29) |
 
 **Companion registry verbs** (dispatched over the bridge; a representative
 set — `F12` lists them all): `/trust` (`/yolo`, = `/mode autopilot`),
 `/plan`, `/new`, `/export [path.md]`, `/save path.md` (a file;
 `/save [n] [mine] [--vouch]` keeps a turn in project knowledge, K1.6),
-`/share`, `/context`, `/cost`, `/history`, `/retry`, `/system`, `/config`,
+`/share`, `/cost`, `/history`, `/retry`, `/system`, `/config`,
 `/tools`, `/research list|status|start|stop|session`,
 `/rag query|upload|docs` (`/rag upload <file>` uploads into the project; `/rag docs delete <id> --yes` deletes a document, and without `--yes` says what it would delete; K1.3), `/dashboard` (`/status`, `/refresh`), `/probe`,
 `/template`, `/lessons`, `/progress`, `/decision-model on [model]|off|status`

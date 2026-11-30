@@ -15,10 +15,13 @@ never makes a lane best-of-n. A cancelled trial counts as not run. The first two
 lanes are paired; a task whose kept trial is an infrastructure failure in either
 lane is left out of the paired test and counted.
 
-Partial runs work: scores are given over the finished trials and over 63 / 66
-tasks (unfinished = 0), each with and without the tasks Epoch's review flags
-(``tb4_trial_diagnostics.EPOCH_FLAGGED``). Efficiency counts the whole proxy log,
-running trials included. Read-only: it writes only ``--out``.
+Partial runs retain the fixed 63 / 66 denominators only as descriptive interim
+cells: unfinished = 0, with no Wilson CI or full-suite verdict until every
+runnable task has a kept real outcome. Zero eligible pairs show no p-value.
+GPU-excluded tasks never enter those fixed scores or the paired scope. Observed
+finished-trial rows retain their measured denominators and intervals. Efficiency
+counts the whole proxy log, running trials included. Read-only: it writes only
+``--out``; no report or benchmark is run by this module itself.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from benchmarks.harness.terminal.compare import _exception, _reward, _seconds, load_arm
+from benchmarks.harness.terminal.compare import _exception, _reward, _seconds
 from benchmarks.harness.terminal.tb4_public_compare import public_section, wilson
 from benchmarks.harness.terminal.tb4_trial_diagnostics import (
     _INFRA_KILL,
@@ -149,18 +152,29 @@ def _preferred(new: dict[str, Any], current: dict[str, Any] | None) -> bool:
     return new["finished_at"] < current["finished_at"]
 
 
+def _keep_result(lane: Lane, task: str, trial: dict[str, Any], trial_dir: Path) -> None:
+    if _exception(trial) == "CancelledError":  # stopped by the operator: not run
+        lane.cancelled.add(task)
+        return
+    if _preferred(trial, lane.trials.get(task)):
+        lane.trials[task] = trial
+        lane.dirs[task] = trial_dir
+
+
 def _add_root(lane: Lane, root: Path) -> None:
     dirs: dict[str, Path] = {}
     for job in (d for d in root.iterdir() if d.is_dir()):
         _scan_job(lane, job, dirs)
-    for name, trial in load_arm(root).items():
-        task = _bare(name)
-        if _exception(trial) == "CancelledError":  # stopped by the operator: not run
-            lane.cancelled.add(task)
+    # A resumed root may hold several jobs. Apply first-real semantics to every
+    # finished result, not to load_arm()'s latest-result-per-task preselection.
+    for result_path in sorted(root.glob("*/*/result.json")):
+        trial = _read_json(result_path)
+        if not trial.get("finished_at"):
             continue
-        if _preferred(trial, lane.trials.get(task)):
-            lane.trials[task] = trial
-            lane.dirs[task] = dirs.get(trial.get("trial_name"), root)
+        trial_dir = result_path.parent
+        task_name = trial.get("task_name")
+        task = _bare(task_name) if task_name else _task_of(trial_dir)
+        _keep_result(lane, task, trial, trial_dir)
 
 
 def load_lane(label: str, paths: list[Path]) -> Lane:
@@ -211,25 +225,33 @@ def valid_tasks(lane: Lane) -> set[str]:
     return {t for t, trial in lane.trials.items() if not is_infra_trial(trial)}
 
 
+def _suite_complete(lane: Lane) -> bool:
+    """All 63 runnable tasks have kept real outcomes and none remains unresolved."""
+    unresolved = (lane.running | lane.abandoned | lane.cancelled) - GPU_EXCLUDED
+    return len(valid_tasks(lane) - GPU_EXCLUDED) == N_RUNNABLE and not unresolved
+
+
 def score_rows(lane: Lane) -> list[tuple[str, int, int]]:
-    """(denominator label, solved, n): all tasks, then without the Epoch-flagged ones.
-    The finished columns count real attempts only: an infrastructure failure is no
-    verdict on the agent (it still counts 0 in the fixed /63 and /66 columns)."""
+    """Observed outcomes, then fixed runnable-suite scores, each unflagged too.
+    GPU-excluded work stays in observed progress but never enters fixed scores."""
     wins = {t for t, trial in lane.trials.items() if solved(trial)}
-    clean = wins - set(EPOCH_FLAGGED)
     valid = valid_tasks(lane)
-    finished_clean = len(valid - set(EPOCH_FLAGGED))
+    fixed_wins = wins - GPU_EXCLUDED
     return [
         ("finished trials", len(wins), len(valid)),
-        (f"/{N_RUNNABLE} runnable", len(wins), N_RUNNABLE),
-        (f"/{N_ALL} (3 GPU tasks = 0)", len(wins), N_ALL),
-        ("finished, unflagged", len(clean), finished_clean),
+        (f"/{N_RUNNABLE} runnable", len(fixed_wins), N_RUNNABLE),
+        (f"/{N_ALL} (3 GPU tasks = 0)", len(fixed_wins), N_ALL),
+        ("finished, unflagged", len(wins - set(EPOCH_FLAGGED)), len(valid - set(EPOCH_FLAGGED))),
         (
             f"/{N_RUNNABLE - FLAGGED_RUNNABLE} runnable unflagged",
-            len(clean),
+            len(fixed_wins - set(EPOCH_FLAGGED)),
             N_RUNNABLE - FLAGGED_RUNNABLE,
         ),
-        (f"/{N_ALL - FLAGGED_ALL} unflagged", len(clean), N_ALL - FLAGGED_ALL),
+        (
+            f"/{N_ALL - FLAGGED_ALL} unflagged",
+            len(fixed_wins - set(EPOCH_FLAGGED)),
+            N_ALL - FLAGGED_ALL,
+        ),
     ]
 
 
@@ -244,7 +266,7 @@ def paired_counts(a: Lane, b: Lane, unflagged: bool = False) -> tuple[int, int, 
 
     Paired = both lanes finished the task and neither trial is an
     infrastructure failure (:func:`infra_in_either` counts those)."""
-    common = set(a.trials) & set(b.trials)
+    common = (set(a.trials) & set(b.trials)) - GPU_EXCLUDED
     common -= infra_in_either(a, b)
     if unflagged:
         common -= set(EPOCH_FLAGGED)
@@ -527,25 +549,44 @@ def progress_section(lanes: list[Lane]) -> list[str]:
         "Running = a trial dir with no result while its job's result.json has no "
         "`finished_at`; a job killed without finishing also reads as running. Cancelled "
         "trials (operator stops) count as not run. Finished = a real attempt; an "
-        "infrastructure failure (host kill, environment error, host out of space, no "
-        "verifier result) is listed apart, and one whose re-run is still going counts "
+        "infrastructure failure (host kill, environment error, host out of space, or no "
+        "exception and no verifier result) is listed apart, and one whose re-run is still going counts "
         "as running.",
     ]
     return lines
+
+
+def _accuracy_cell(lane: Lane, label: str, k: int, n: int, complete: bool) -> str:
+    observed = label in {"finished trials", "finished, unflagged"}
+    if observed or complete:
+        return _pct(k, n)
+    valid = valid_tasks(lane) - GPU_EXCLUDED
+    if "unflagged" in label:
+        valid -= set(EPOCH_FLAGGED)
+    if not valid:
+        return f"– (0/{n}; interim, no outcome yet)"
+    return f"{100 * k / n:.1f}% ({k}/{n}; interim, no Wilson CI)"
 
 
 def accuracy_section(lanes: list[Lane]) -> list[str]:
     labels = [label for label, _, _ in score_rows(Lane(""))]
     lines = ["| Lane | " + " | ".join(labels) + " |", "|---|" + "---|" * len(labels)]
     for lane in lanes:
-        cells = [_pct(k, n) for _, k, n in score_rows(lane)]
+        complete = _suite_complete(lane)
+        cells = [_accuracy_cell(lane, label, k, n, complete) for label, k, n in score_rows(lane)]
         lines.append(f"| {lane.label} | " + " | ".join(cells) + " |")
     lines += [
         "",
-        "Cells: pass@1 (solved/n; Wilson 95 % CI). Unfinished tasks count 0 in the /63 and /66 "
-        f"columns. Unflagged = without the {FLAGGED_ALL} tasks Epoch flags "
+        "Cells: pass@1 (solved/n; Wilson 95% CI on observed rows and complete fixed-suite rows). "
+        "Unfinished tasks count 0 in the fixed /63 and /66 columns. "
+        f"Unflagged = without the {FLAGGED_ALL} tasks Epoch flags "
         f"({FLAGGED_RUNNABLE} of them runnable here); source: {EPOCH_SOURCE}.",
     ]
+    if not all(_suite_complete(lane) for lane in lanes):
+        lines.append(
+            "Interim fixed-suite cells are descriptive and not comparable with completed public scores; "
+            "they show no Wilson CI, and no outcome yet is not a measured zero."
+        )
     return lines
 
 
@@ -555,9 +596,14 @@ def _verdict(p: float) -> str:
 
 def _paired_line(a: Lane, b: Lane, unflagged: bool) -> str:
     n, both, only_a, only_b = paired_counts(a, b, unflagged)
+    observed_scope = "unflagged observed pairs" if unflagged else "all observed pairs"
+    if n == 0:
+        return f"| {observed_scope} | 0 | 0 | 0 | 0 | – | no eligible pairs |"
+    complete = _suite_complete(a) and _suite_complete(b)
+    scope = ("unflagged tasks" if unflagged else "all tasks") if complete else observed_scope
     p = mcnemar_exact(only_a, only_b)
-    scope = "unflagged tasks" if unflagged else "all tasks"
-    return f"| {scope} | {n} | {both} | {only_a} | {only_b} | {p:.3f} | {_verdict(p)} |"
+    reading = _verdict(p) if complete else "interim pairs; no full-suite verdict"
+    return f"| {scope} | {n} | {both} | {only_a} | {only_b} | {p:.3f} | {reading} |"
 
 
 def _task_row(task: str, a: Lane, b: Lane) -> str:
@@ -569,6 +615,31 @@ def _task_row(task: str, a: Lane, b: Lane) -> str:
     return f"| {task} | " + " | ".join(cells) + f" | {', '.join(task_tags(task)) or '–'} |"
 
 
+def _paired_method(a: Lane, b: Lane) -> str:
+    if not (_suite_complete(a) and _suite_complete(b)):
+        return (
+            "Observed-pair p-values are descriptive while either lane is incomplete: "
+            "no full-suite power, parity, or difference verdict is implied."
+        )
+    return (
+        "Pre-registered rule (plan §5): exact two-sided McNemar on the discordant tasks, "
+        "α = 0.05; one paired 63-task run detects about 15–20 pp, so a smaller gap reads as "
+        "no detectable difference, not parity."
+    )
+
+
+def _paired_exclusions(a: Lane, b: Lane) -> str:
+    paired_tasks = (set(a.trials) & set(b.trials)) - GPU_EXCLUDED
+    missing = max(0, N_RUNNABLE - len(paired_tasks))
+    infra = len(infra_in_either(a, b) - GPU_EXCLUDED)
+    return (
+        f"Left out of the test: {infra} task(s) both lanes finished whose kept trial is an "
+        "infrastructure failure in either lane (host kill, environment error, or no exception "
+        f"and no verifier result). Missing from paired scope: {missing} task(s) without a kept "
+        "result in both lanes."
+    )
+
+
 def paired_section(a: Lane, b: Lane) -> list[str]:
     lines = [
         f"| Scope | Both finished | Both solved | Only {a.label} | Only {b.label} "
@@ -577,18 +648,13 @@ def paired_section(a: Lane, b: Lane) -> list[str]:
         _paired_line(a, b, False),
         _paired_line(a, b, True),
         "",
-        "Pre-registered rule (plan §5): exact two-sided McNemar on the discordant tasks, "
-        "α = 0.05; one paired 63-task run detects about 15–20 pp, so a smaller gap reads as "
-        "no detectable difference, not parity. "
-        f"Left out of the test: {len(infra_in_either(a, b))} task(s) both lanes finished "
-        "whose kept trial is an infrastructure failure in either lane (host kill, "
-        "environment error or no verifier result).",
+        _paired_method(a, b) + " " + _paired_exclusions(a, b),
         "",
         f"| Task | {a.label} reward | {a.label} category | {b.label} reward "
         f"| {b.label} category | Tags |",
         "|---|---|---|---|---|---|",
     ]
-    common = sorted(set(a.trials) & set(b.trials))
+    common = sorted((set(a.trials) & set(b.trials)) - GPU_EXCLUDED)
     lines += [_task_row(task, a, b) for task in common] or ["| (no task finished in both) |"]
     return lines
 
@@ -687,8 +753,8 @@ def failure_section(lanes: list[Lane]) -> list[str]:
         lines.append(f"| {lane.label} | " + " | ".join(str(counts[k]) for k in kinds) + " |")
     lines += [
         "",
-        "Heuristic: infra = host kill (exit −9), environment error or no verifier "
-        "result; timeout = agent timeout; verifier-timeout = the verifier ran past its limit "
+        "Heuristic: infra = host kill (exit −9), environment error, or no exception and no "
+        "verifier result; timeout = agent timeout; verifier-timeout = the verifier ran past its limit "
         "(a failure, as on AA's board: a slow solution or a process left running can cause "
         "it); harness = any other agent exception or a driver status other than success; "
         "flagged-task = a verifier failure on a task Epoch lists as a false negative (a "

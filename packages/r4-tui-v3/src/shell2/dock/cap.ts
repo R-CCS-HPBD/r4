@@ -28,10 +28,16 @@ export function dockCap(height: number, fixed: number): number {
  * The Thread in exactly `room` rows: the LAST `room` rows of `whole` when
  * it is longer; when it is shorter, all of `whole` followed by blank rows
  * (`{ region: "thread", spans: [] }`, a new object for each). `room` of 0
- * or less: `[]`. Returns a new array; `whole` is not changed.
+ * or less: `[]`. When `focus` identifies a row, it stays inside the crop.
+ * Returns a new array; `whole` is not changed.
  */
-export function fitThread(whole: readonly Row[], room: number): Row[] {
+export function fitThread(whole: readonly Row[], room: number, focus?: string): Row[] {
   if (room <= 0) return [];
+  const selected = focus === undefined ? -1 : whole.findIndex((row) => row.id === focus);
+  if (selected >= 0 && whole.length > room) {
+    const start = Math.min(selected, whole.length - room);
+    return whole.slice(start, start + room);
+  }
   if (whole.length >= room) return whole.slice(whole.length - room);
   const blanks = Array.from({ length: room - whole.length }, (): Row => ({ region: "thread", spans: [] }));
   return [...whole, ...blanks];
@@ -49,14 +55,14 @@ export interface Placed {
  *
  * - `dock`: the rows of the new dock; when there are more than `total`,
  *   only its LAST `total` rows.
- * - `thread`: `fitThread(whole, total - dock.length)`, where `whole` is
+ * - `thread`: `fitThread(whole, total - dock.length, focus)`, where `whole` is
  *   every row of the Thread, not cut to the screen.
  *
  * So `thread.length + dock.length === total` always. New arrays; no
  * argument is changed.
  */
-export function placeDock(current: Placed, whole: readonly Row[], dock: readonly Row[]): Placed {
+export function placeDock(current: Placed, whole: readonly Row[], dock: readonly Row[], focus?: string): Placed {
   const total = current.thread.length + current.dock.length;
   const nextDock = dock.length > total ? dock.slice(dock.length - total) : [...dock];
-  return { thread: fitThread(whole, total - nextDock.length), dock: nextDock };
+  return { thread: fitThread(whole, total - nextDock.length, focus), dock: nextDock };
 }

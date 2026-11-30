@@ -298,10 +298,28 @@ def test_citations_become_artifacts_before_the_turn_closes() -> None:
         "ref": "S2",
         "producedBy": {"turnId": "t1"},
     }
+    first_block = {
+        "id": "t1:cite2",
+        "turnId": "t1",
+        "kind": "artifact",
+        "state": "ok",
+        "summary": "travel-time tables",
+        "ref": {"artifactId": "cite:art-1"},
+    }
+    second_block = {
+        "id": "t1:cite3",
+        "turnId": "t1",
+        "kind": "artifact",
+        "state": "ok",
+        "summary": "S2",
+        "ref": {"artifactId": "cite:S2"},
+    }
     usage = {"tokIn": 500, "tokOut": 0, "cited": 2}
     assert _ops(p) == [
         {"op": "artifact.add", "artifact": first},
+        {"op": "block.add", "block": first_block},
         {"op": "artifact.add", "artifact": second},
+        {"op": "block.add", "block": second_block},
         {"op": "turn.close", "turnId": "t1", "status": "done", "usage": usage},
         IDLE,
     ]

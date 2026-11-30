@@ -169,7 +169,7 @@ function withDock(input: ScreenInput, face: DockFace, screen: Screen, thread: Ro
   const ui = threadUi(input);
   const fixed = screen.header.length + screen.live.length + screen.composer.length + screen.footer.length;
   const rows = dockFaceRows(face, makeCtx(input.view, width(input), ui), dockCap(ui.height ?? MIN_HEIGHT, fixed));
-  const placed = placeDock({ thread: screen.thread, dock: screen.dock }, thread, rows);
+  const placed = placeDock({ thread: screen.thread, dock: screen.dock }, thread, rows, ui.focus);
   screen.thread = placed.thread;
   screen.dock = placed.dock;
 }

@@ -280,6 +280,8 @@ export interface WorkspaceState {
   };
   /** K1.4: the citation chip's passage preview (lib/citation-preview.ts). */
   citationPreview: import("../types").CitationPreviewState | null;
+  /** /context: owner-tab-scoped graphical snapshot (lib/context-popup.ts). */
+  contextPopup: import("../lib/context-popup").ContextPopupState | null;
   notificationCenterOpen: boolean;
   helpOpen: boolean;
   quitPending: boolean;
@@ -611,6 +613,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     verboseTranscript: false,
     btw: { open: false, index: 0, exchanges: [] },
     citationPreview: null,
+    contextPopup: null,
     backgroundTasks: [],
     backgroundTurnTaskId: null,
     pendingChatDraft: null,
@@ -2164,6 +2167,7 @@ export const actions = {
   },
 
   closeAllOverlays() {
+    setWorkspace("contextPopup", null);
     if (workspace.chatStreaming) {
       actions.interruptChat();
     }

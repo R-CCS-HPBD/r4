@@ -325,6 +325,16 @@ describe("renderLines", () => {
     expect(rows[9]).toContain("in 21.4k tok · out 1.6k tok");
   });
 
+  test("a focused expanded tool stays visible when its body exceeds the viewport", () => {
+    const body = Array.from({ length: 25 }, (_, index) => `line ${index + 1}`).join("\n");
+    const view = new Log().turn(0, "t1", "go").add(0, "t1/long", "tool", { tool: { name: "read_file", primaryArg: "data/picks.csv" }, body }).view();
+    const rows = text(renderLines(view, 80, { height: 12, now: T0, focus: "t1/long", expand: { "t1/long": 2 } }));
+    expect(rows).toHaveLength(12);
+    expect(rows[1]).toContain("▌");
+    expect(rows[1]).toContain("read_file data/picks.csv");
+    expect(rows[2]).toContain("line 1");
+  });
+
   test("the dock is capped so the Thread keeps at least 12 rows at 80x24", () => {
     const preview = Array.from({ length: 40 }, (_, index) => `+ line ${index}`).join("\n");
     const view = new Log()

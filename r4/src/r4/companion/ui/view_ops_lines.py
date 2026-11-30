@@ -115,7 +115,10 @@ BRIDGE_LINES: dict[str, Disposition] = {
     "reply:initialize": {"ops": "session.snapshot"},
     "reply:load_session": {"ops": "session.snapshot"},
     "reply:send_message": {
-        "ops": "artifact.add (citations), block.add (error), turn.close with usage, session.patch"
+        "ops": (
+            "artifact.add + block.add (citations), block.add (error), "
+            "turn.close with usage, session.patch"
+        )
     },
     "reply:confirm_plan": {"ops": "as send_message"},
     "reply:dispatch_slash_command": {

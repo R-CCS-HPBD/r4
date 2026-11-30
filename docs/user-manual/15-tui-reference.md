@@ -58,7 +58,7 @@ r4 --mode autopilot
 | `/skills` | `/skill` | Manage skill bundles |
 | `/decision-model on [model]\|off\|status` | `/decision` | The decision model (`decision_evaluate`: fast choice / score / yes-no judgments; `Bespoke-Nimble-9B`). **On by default since 2026-10-03** wherever the platform serves it (rccs, and every front that routes to it); `off` is saved in your profile and applies from the next message. While on, the session also uses it to read unclear replies to a plan, to ask before an auto-approved risky tool call that looks off-task, and to drop false lessons. It only ever adds caution (2026-10-02) |
 | `/usage` | | Billing usage view: calls, tokens, node-hours |
-| `/context` | | Context footprint: turns, messages, token totals |
+| `/context` | | Graphical context-window popup: turn-initial request usage and composition plus session totals. It also works while the model or a tool is running; `r` refreshes and `Esc`/`q` closes without interrupting the turn |
 | `/export [path.md]` | | Preview export or save transcript markdown |
 | `/save path.md` | | Save transcript markdown to file |
 | `/sessions` | `/resume` | Session management helpers |

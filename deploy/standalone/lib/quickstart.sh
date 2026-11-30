@@ -261,6 +261,9 @@ qs_bootstrap() {
     ok "bootstrap: done before (secrets present, umrs answers in its container); skipped"
     info "schema: applying pending migrations, if any"
     cmd_migrate
+    # A running e5 stack may opt into multilingual RAG on a rerun; initial
+    # bootstrap is skipped, but the new model must still exist before `up`.
+    ensure_embedding_model
     return 0
   fi
   [[ -f "$SECRETS" ]] || state_set profile "$STANDALONE_PROFILE"

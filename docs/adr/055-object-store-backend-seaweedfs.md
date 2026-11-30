@@ -272,9 +272,11 @@ ask was "stop using minio (while keeping support) anywhere".
 
 **Deliberately unchanged (support lane and cousins):**
 
-- CI `ci-minio` service in `.github/workflows/ci.yaml` — it is the
-  **adapter support lane** (the minio backend adapter's only exercised
-  coverage); seaweedfs adapter conformance already has its own suite.
+- The former CI `ci-minio` service was removed on **2026-11-30**: MinIO is
+  omitted from project CI, so no replacement MinIO server or third-party image
+  is introduced. The required live-storage conformance coverage is the
+  SeaweedFS suite in the main UMRS test lane; the support code below is not a
+  reason to provision a MinIO service.
 - `backends/minio.py`, `S3_BACKEND=minio`, `mc` client installs,
   `umrs_front_backup_mc_image`, `MINIO_ENDPOINT` mirrors in step-worker
   env, `VISION_S3_PRESIGN_ENDPOINT=http://minio-host:19000` default

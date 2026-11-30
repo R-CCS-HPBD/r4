@@ -64,17 +64,27 @@ pytestmark = [
 ]
 
 NONCE = uuid.uuid4().hex[:8]
-NOTE_NAME = f"t2-zeolite-{NONCE}.md"
+MULTILINGUAL = os.environ.get("STANDALONE_MULTILINGUAL") == "1"
+NOTE_NAME = f"t2-{'krso' if MULTILINGUAL else 'zeolite'}-{NONCE}.md"
 # New bytes every run. Identical bytes dedupe to the artifact the project
 # already holds, so every run after the first would pass the knowledge plane
 # without extracting anything.
-NOTE = (
-    "# Zeolite adsorption note\n\n"
-    "ZSM-5 zeolite adsorbs carbon dioxide at room temperature. Ion exchange with\n"
-    "sodium raises its CO2 uptake. A group at Hokkaido University reported 2.1 mmol/g.\n"
-    f"Sample batch {NONCE} was measured twice.\n"
-)
-QUESTION = "Does sodium exchange raise ZSM-5 CO2 uptake?"
+if MULTILINGUAL:
+    NOTE = (
+        "# 私たちの観測所の参照モデル\n\n"
+        "KRSO-1D v2 は紀伊水道の下のモホ面を 28 km に固定する。"
+        "その下のマントル速度は 7.9 km/s である。読み取り値の残差の絶対値が"
+        f"2.5 秒を超える場合は棄却する。サンプル {NONCE}。\n"
+    )
+    QUESTION = "紀伊水道の下のモホ面の深さは?"
+else:
+    NOTE = (
+        "# Zeolite adsorption note\n\n"
+        "ZSM-5 zeolite adsorbs carbon dioxide at room temperature. Ion exchange with\n"
+        "sodium raises its CO2 uptake. A group at Hokkaido University reported 2.1 mmol/g.\n"
+        f"Sample batch {NONCE} was measured twice.\n"
+    )
+    QUESTION = "Does sodium exchange raise ZSM-5 CO2 uptake?"
 
 
 # ── the stack and the client ────────────────────────────────────────────────
@@ -174,10 +184,11 @@ def note(r4, tmp_path_factory) -> dict[str, str]:
 
 
 def _vectors(artifact: str) -> int:
+    model = "/models/me5b" if MULTILINGUAL else "/opt/umrs/models/e5-base-v2"
     return _count(
         "SELECT count(*) FROM knowledge_node_embeddings e "
         "JOIN knowledge_nodes n ON n.node_id = e.node_id "
-        f"WHERE n.content->>'artifact_id' = '{artifact}' AND e.model_name LIKE '%/e5-base-v2'"
+        f"WHERE n.content->>'artifact_id' = '{artifact}' AND e.model_name = '{model}'"
     )
 
 
@@ -191,15 +202,27 @@ def test_the_note_has_a_semantic_graph(note):
     assert mentions >= 1
 
 
-def test_the_note_is_embedded_in_the_bundled_space(note):
+def test_the_note_is_embedded_in_the_selected_space(note):
     assert _vectors(note["artifact"]) >= 1
+    if MULTILINGUAL:
+        rows = _sql("SELECT space_id FROM knowledge_embedding_spaces WHERE status = 'active'")
+        assert {"e5_base_v2", "me5b"} <= {row[0] for row in rows}
 
 
 def test_a_question_is_answered_from_the_note(r4, note):
-    out = r4("knowledge", "query", QUESTION, "--project", PROJECT)
+    args = ["knowledge", "query", QUESTION, "--project", PROJECT]
+    if MULTILINGUAL:
+        # One Japanese note cannot populate the 30-vector null calibration.
+        # The no-null fallback's English lexical coverage is not a Japanese
+        # relevance test, so use the supported absolute dense cut instead.
+        args += ["--threshold", "0.80"]
+    out = r4(*args)
     sources = out.split("--- Sources ---", 1)
     assert len(sources) == 2, out
-    assert re.search(r"\[1\][^\n]*zeolite", sources[1]), sources[1][:600]
+    expected = "krso" if MULTILINGUAL else "zeolite"
+    assert re.search(rf"\[1\][^\n]*{expected}", sources[1]), sources[1][:600]
+    if MULTILINGUAL:
+        assert "28" in out and "7.9" in out
 
 
 # ── artifacts: provenance and the A2L ledger ────────────────────────────────

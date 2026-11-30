@@ -106,6 +106,16 @@ state where it will look:
   imports uncommitted code. `r4 doctor` row `install_source` warns when the
   running `r4` package is a checkout with uncommitted changes (2026-10-18);
   daily use runs a pinned install ([developer.md](developer.md) §1).
+- **Full Python gates need this worktree's environment** (2026-11-30). An
+  ambient editable install can import the main checkout's older first-party
+  SPI or lack companion extras. Build the linked worktree's isolated
+  environment with `uv sync --all-packages --all-extras --frozen`, export its
+  `.venv/bin` on `PATH`, its `.venv` as `VIRTUAL_ENV`, and the current tree's
+  first-party source roots on `PYTHONPATH`; `--frozen` leaves the lock
+  untouched. Run one full R4 gate at a time under a named scratch `TMPDIR`:
+  concurrent gates collide, while `/tmp` inode exhaustion appears as mass
+  `OSError`s, not a product defect. Clean only your own completed scratch
+  directories; never repair these environment findings by weakening a test.
 - **Two catalogs**: the data catalog (`/umrs/catalog`, `r4 data assets`) is
   not the Scientific Catalog (`/umrs/scientific-catalogs`, `r4 catalog`;
   gap D-39, Partial).

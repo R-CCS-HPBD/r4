@@ -7,7 +7,7 @@ packages implement TeamEngine.
 
 from __future__ import annotations
 
-__version__ = "0.2.0rc4"
+__version__ = "0.3.0"
 
 from .context import (
     AgentBroker,

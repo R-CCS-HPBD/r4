@@ -15,6 +15,7 @@ import re
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_side_question import _FakeSession, _wait_for_reply, mid_turn_server  # noqa: F401
@@ -172,6 +173,37 @@ def test_mid_turn_reads_answer_before_the_turn_ends(gated):
     session.release.set()
     thread.join(5)
     assert result["response"]["result"]["response"] == "final answer"
+
+
+def test_mid_turn_context_status_uses_the_read_pool(gated):
+    server, session, events, emitted = gated
+    session.context = SimpleNamespace(
+        model_context_window=10_000,
+        context_window_basis="endpoint",
+        max_context_tokens=8_000,
+        compaction_threshold=0.8,
+        last_request=None,
+    )
+    session.usage_summary = SimpleNamespace(prompt_tokens=120, completion_tokens=30)
+    thread, _result = _start_turn(server, session)
+
+    server._stdin_mux._route(_line(10, "get_context"))
+    reply = _wait_for_reply(emitted, 10)
+
+    assert reply["result"]["context"]["window"] == 10_000
+    assert reply["result"]["context"]["total_tokens"] == 150
+    assert "turn_end" not in events
+    session.release.set()
+    thread.join(5)
+
+
+def test_get_context_refuses_uninitialized_without_opening_a_session():
+    server = bs.CompanionBridgeServer.__new__(bs.CompanionBridgeServer)
+    server._session = None
+    server.initialize = lambda _params: pytest.fail("get_context opened a session")
+
+    with pytest.raises(ValueError, match="not initialized"):
+        server.get_context({})
 
 
 def test_mid_turn_child_inspection_uses_the_read_pool(gated):

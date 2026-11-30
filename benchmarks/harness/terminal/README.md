@@ -131,12 +131,16 @@ PYTHONPATH=$PWD .venv/bin/python benchmarks/harness/terminal/tb4_run_diff.py \
     --base benchmarks/results/terminal-bench/tb40-20261004/baseline_trials.jsonl \
     --new <date>_trials.jsonl --base-label "before" --new-label "after"
 # one report for R4, terminus-2 and the public rows (since 2026-10-24, R2): progress,
-# Wilson CIs on /63 and /66 with and without Epoch-flagged tasks, paired McNemar,
-# tokens (B1 cut estimates included), shell segments, cut minutes, decode speed;
-# read-only, writes only --out; works on a run that is still going. Per task a
-# real attempt beats an infra failure (exit -9 re-runs in r4-rerun / terminus-rerun
-# replace the kill) and the first real attempt counts; a task that is infra in
-# either lane is left out of the paired test and counted (review 2026-10-24)
+# Wilson CIs on observed rows and complete fixed-suite rows, paired McNemar, tokens
+# (B1 cut estimates included), shell segments, cut minutes, decode speed; read-only,
+# writes only --out; works on a run that is still going. Per task a real attempt beats
+# an infra failure (re-runs replace the kill), and the first real attempt counts across
+# every job and timestamped resume in one root. Fixed-suite cells on partial runs are
+# descriptive, not public-score comparisons: no Wilson CI or full-suite verdict appears
+# until all 63 runnable tasks have kept real outcomes, and zero eligible pairs show "–"
+# rather than "no detectable difference". GPU-excluded tasks stay in observed progress
+# but never enter fixed scores or the paired scope. Infra in either lane is excluded and
+# counted, alongside tasks without a kept result in both lanes (2026-11-30).
 PYTHONPATH=$PWD .venv/bin/python benchmarks/harness/terminal/tb4_combined_report.py \
     --lane r4=benchmarks/results/terminal-bench/tb40-full-<date> \
     --lane terminus-2=benchmarks/results/terminal-bench/tb40-terminus-full-<date> \

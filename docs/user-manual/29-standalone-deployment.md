@@ -107,6 +107,12 @@ fresh token, and repeats the smoke test without uploading the sample twice
 (unless an earlier upload never got its vectors; then it is uploaded again).
 It never deletes data.
 
+### Native Workspace static package (RA-1A, 2026-11-29)
+
+The stand-alone `gateway-nginx` image builds the native R4 Workspace from the committed `packages/r4-app/bun.lock`, checks the strict distribution CSP, and bakes the resulting static `dist` into its runtime image. It serves that exact artifact at **`/app/next/`**, with the existing cookie-auth edge, SPA deep-link fallback and response CSP. The runtime has no Node/Bun, browser backend, development asset mount or `/app/umrs-src` overlay. The Workspace fragment does not change the legacy `/app/` routes or select a new default. The served tree is root-owned and non-writable by the NGINX worker; `standalone.sh up` rebuilds the gateway from current sources (using layer cache), so a later checkout cannot silently serve an older Workspace.
+
+Build-time tool, registry and model downloads stay outside browser execution. Packaging alone does not establish offline fresh-install acceptance, complete workflow/chat/model journeys, published GHCR provenance or production rollout.
+
 ### Prerequisites per OS
 
 | OS | Container engine | Memory and disk | ollama | Also | Run live |

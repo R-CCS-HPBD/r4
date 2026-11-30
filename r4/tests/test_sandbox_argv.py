@@ -212,23 +212,27 @@ def test_install_paths_cover_the_umrs_protocol_import_root():
 def test_bwrap_chdir_refuses_an_invisible_cwd(home, tmp_path, monkeypatch):
     """COR-3: a hidden or masked cwd is refused, never silently swapped for the root."""
     backend = _bwrap(monkeypatch)
-    elsewhere = tmp_path / "elsewhere"  # under /tmp, outside every root: hidden
-    elsewhere.mkdir()
-    for index, cwd in enumerate((home / "home" / ".ssh", elsewhere, tmp_path / "missing")):
-        policy = _policy(home, tmp_path / f"p{index}")
-        with pytest.raises(SandboxError) as info:
-            backend.build_argv(["true"], policy, str(cwd))
-        assert info.value.code == "sandbox.refused"
+    # TMPDIR can be anywhere, so tmp_path itself is not necessarily hidden by
+    # the /tmp replacement. Pin the hidden cwd to a unique host-/tmp directory.
+    with tempfile.TemporaryDirectory(prefix="r4-hidden-cwd-", dir="/tmp") as hidden:
+        elsewhere = Path(hidden) / "elsewhere"
+        elsewhere.mkdir()
+        for index, cwd in enumerate((home / "home" / ".ssh", elsewhere, tmp_path / "missing")):
+            policy = _policy(home, tmp_path / f"p{index}")
+            with pytest.raises(SandboxError) as info:
+                backend.build_argv(["true"], policy, str(cwd))
+            assert info.value.code == "sandbox.refused"
 
 
 def test_bwrap_chdir_tmp_is_the_sandbox_tmp_and_none_falls_back(home, tmp_path, monkeypatch):
     backend = _bwrap(monkeypatch)
     argv = backend.build_argv(["true"], _policy(home, tmp_path), "/tmp")
     assert argv[argv.index("--chdir") + 1] == "/tmp"
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    monkeypatch.chdir(elsewhere)
-    argv = backend.build_argv(["true"], _policy(home, tmp_path / "n"), None)
+    with tempfile.TemporaryDirectory(prefix="r4-hidden-cwd-", dir="/tmp") as hidden:
+        elsewhere = Path(hidden) / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+        argv = backend.build_argv(["true"], _policy(home, tmp_path / "n"), None)
     assert argv[argv.index("--chdir") + 1] == str(home)
 
 

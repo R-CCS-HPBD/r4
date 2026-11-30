@@ -914,6 +914,17 @@ def test_a_healthy_rerun_applies_pending_migrations(tmp_path):
     assert "skipped" in out and "MIGRATE" in out and "BOOTSTRAP" not in out
 
 
+def test_a_healthy_rerun_prepares_a_newly_selected_embedding_model(tmp_path):
+    (tmp_path / "secrets").write_text("x=1\n")
+    code = f'SECRETS="{tmp_path / "secrets"}"; ' + _GATEWAY_STATIC_HEALTH
+    out = _out(
+        tmp_path,
+        code
+        + "ensure_embedding_model() { printf PREPARED; }; umrs_answers() { return 0; }; qs_bootstrap",
+    )
+    assert "skipped" in out and "MIGRATE" in out and "PREPARED" in out
+
+
 def test_bootstrap_never_exports_the_secrets(tmp_path):
     """JWT_SECRET mints admin tokens; uv, make and r4 run after bootstrap in
     the quickstart's shell (C1-C-R13)."""
@@ -2953,6 +2964,74 @@ def test_the_local_build_overlay_supports_the_lean_image_variant():
     assert overlay["umrs"]["build"]["args"]["UMRS_LEAN"] == "${STANDALONE_MINIMAL:-0}"
 
 
+def test_the_optional_multilingual_setup_declares_its_own_embedding_space():
+    spaces = _compose("site.yaml")["knowledge"]["embedding_spaces"]
+    (space,) = [space for space in spaces if space["space_id"] == "me5b"]
+    assert space == {
+        "space_id": "me5b",
+        "model_name": "/models/me5b",
+        "dimension": 768,
+        "model_ref": "intfloat/multilingual-e5-base",
+        "query_prefix": "query: ",
+        "document_prefix": "passage: ",
+    }
+
+
+def test_multilingual_mode_selects_me5b_but_preserves_existing_defaults(tmp_path):
+    code = (
+        "ENGINE=podman; ENGINE_BIN=podman; engine_overlays() { :; }; load_env; "
+        'printf %s "${UMRS_KNOWLEDGE_EMBED_MODEL:-}"'
+    )
+    assert _out(tmp_path, code) == ""
+    assert _out(tmp_path, code, STANDALONE_MULTILINGUAL="1") == "/models/me5b"
+    assert (
+        _out(
+            tmp_path,
+            code,
+            STANDALONE_MULTILINGUAL="1",
+            UMRS_KNOWLEDGE_EMBED_MODEL="/models/custom",
+        )
+        == "/models/custom"
+    )
+
+
+def test_multilingual_staging_prefers_the_image_bundle_and_is_idempotent():
+    helper = _function(SCRIPT.read_text(), "_stage_multilingual_model")
+    assert "/opt/umrs/models/me5b/model.safetensors" in helper
+    assert helper.index("/opt/umrs/models/me5b/model.safetensors") < helper.index(
+        "-m umrs.knowledge.text_embedder stage"
+    )
+    assert "cp -a /opt/umrs/models/me5b" in helper
+    cmd = _function(SCRIPT.read_text(), "cmd_embedder")
+    assert 'embedder_is_staged "$name"' in cmd
+
+
+def test_multilingual_mode_stages_its_model_before_the_schema(tmp_path):
+    code = (
+        "calls=0; embedder_is_staged() { calls=$((calls + 1)); (( calls > 1 )); }; "
+        'cmd_embedder() { printf "%s" "$*"; }; ensure_embedding_model'
+    )
+    output = _out(tmp_path, code, STANDALONE_MULTILINGUAL="1")
+    assert "pull intfloat/multilingual-e5-base me5b" in output
+    assert "text embedder /models/me5b staged" in output
+    built = _out(
+        tmp_path,
+        "build_umrs_image() { printf BUILD; }; build_wanted() { return 0; }; " + code,
+        STANDALONE_MULTILINGUAL="1",
+        STANDALONE_BUILD="1",
+    )
+    assert built.index("BUILD") < built.index("pull intfloat/multilingual-e5-base me5b")
+    bootstrap = _function(SCRIPT.read_text(), "cmd_bootstrap")
+    assert bootstrap.index("ensure_embedding_model") < bootstrap.index("run_migrations")
+
+
+def test_multilingual_bootstrap_initializes_compose_before_its_early_build():
+    bootstrap = _function(SCRIPT.read_text(), "cmd_bootstrap")
+    initialized = bootstrap.index("detect_engine; load_env; profile_args")
+    assert initialized < bootstrap.index("ensure_embedding_model")
+    assert bootstrap.index("ensure_embedding_model") < bootstrap.index("run_migrations")
+
+
 def test_an_existing_postgres_volume_without_its_secrets_is_refused(tmp_path):
     _stub(tmp_path, "podman", 'case "$1 $2" in "volume inspect") echo "{}" ;; esac\n')
     proc = _bash(
@@ -3018,12 +3097,13 @@ def test_a_missing_image_is_pulled_with_the_engine_cli(tmp_path):
     assert calls == [f"image inspect {_script_image_default()}", f"pull {_script_image_default()}"]
 
 
-def test_a_failed_pull_names_the_login_and_the_build_fallback(tmp_path):
+def test_a_failed_pull_explains_the_public_registry_and_build_fallback(tmp_path):
     _stub(tmp_path, "podman", _RECORDING_ENGINE)
     proc = _bash(tmp_path, "ENGINE_BIN=podman; ensure_umrs_image", PULL_RC="1")
     assert proc.returncode != 0
-    assert "podman login ghcr.io -u <github-user>" in proc.stderr + proc.stdout
-    assert "STANDALONE_BUILD=1 ./standalone.sh up" in proc.stderr + proc.stdout
+    output = proc.stderr + proc.stdout
+    assert "Both published packages support anonymous pulls" in output
+    assert "STANDALONE_BUILD=1 ./standalone.sh up" in output
 
 
 def test_a_build_or_an_override_never_pulls_the_default(tmp_path):
@@ -3081,7 +3161,7 @@ _ACCEPTING_ENGINE = 'echo "$*" >> "$(dirname "$0")/calls"\nexit 0\n'
 def _staging_runs(tmp_path: Path, verb: str, **env: str) -> list[str]:
     """The engine `run` calls of a staging VERB under a recording podman."""
     _stub(tmp_path, "podman", _ACCEPTING_ENGINE)
-    code = "detect_engine() { ENGINE_BIN=podman; }; " + verb
+    code = "detect_engine() { ENGINE_BIN=podman; }; embedder_is_staged() { return 1; }; " + verb
     _out(tmp_path, code, **env)
     calls = (tmp_path / "bin" / "calls").read_text().splitlines()
     return [c for c in calls if c.startswith("run ")]

@@ -95,17 +95,19 @@ def check_comments() -> list[str]:
 
 
 def check_minimal_install() -> list[str]:
-    """Slide 7 carries the verified Docker/minimal tutorial installation."""
+    """Slide 7 keeps every installation choice inline with ``up``."""
     import slides_opening
 
     body = slides_opening.ENV_CHECK[0]
     required = (
-        "STANDALONE_ENGINE=docker",
-        "STANDALONE_MINIMAL=1",
-        "./r4-local up --model llama3.2:3b",
-        "# 10 GB free + 2 GB model; public image, no registry login",
+        "STANDALONE_ENGINE=docker STANDALONE_MULTILINGUAL=1",
+        "  STANDALONE_MINIMAL=1 ./r4-local up --model llama3.2:3b",
+        "# 10+2+1.13+5 GB: stack/chat/multilingual/labs; public image, no login",
     )
-    return [f"minimal installation missing: {text!r}" for text in required if text not in body]
+    errors = [f"minimal installation missing: {text!r}" for text in required if text not in body]
+    if "export STANDALONE_" in body:
+        errors.append("minimal installation uses a separate export")
+    return errors
 
 
 def check_punct() -> list[str]:

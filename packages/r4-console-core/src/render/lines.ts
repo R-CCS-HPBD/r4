@@ -25,10 +25,15 @@ export function threadRows(ctx: RenderCtx): Row[] {
 }
 
 /** The Thread in `room` rows: its tail when it is longer, blank rows after
- * it when it is shorter. */
-function fitThread(rows: Row[], room: number | undefined): Row[] {
+ * it when it is shorter. A valid focused row remains inside the viewport. */
+function fitThread(rows: Row[], room: number | undefined, focus: string | undefined): Row[] {
   if (room === undefined) return rows;
   const size = Math.max(0, room);
+  const selected = focus === undefined ? -1 : rows.findIndex((row) => row.id === focus);
+  if (selected >= 0 && rows.length > size) {
+    const start = Math.min(selected, rows.length - size);
+    return rows.slice(start, start + size);
+  }
   if (rows.length >= size) return rows.slice(rows.length - size);
   const blanks = Array.from({ length: size - rows.length }, (): Row => ({ region: "thread", spans: [] }));
   return [...rows, ...blanks];
@@ -57,7 +62,7 @@ export function renderLines(view: SessionView, width: number, ui: ThreadUi = {})
   const ask = dockAsk(ctx);
   const card = ask && showsCard(ask, ctx) ? ask : undefined;
   const room = ui.height === undefined ? undefined : ui.height - fixed - dock.length;
-  const rows = [headerRow(ctx), ...fitThread(threadRows(ctx), room), ...live, ...dock, ...composer, pageFooterRow(ctx, card)];
+  const rows = [headerRow(ctx), ...fitThread(threadRows(ctx), room, ctx.ui.focus), ...live, ...dock, ...composer, pageFooterRow(ctx, card)];
   return fitScreen(rows, ui.height);
 }
 

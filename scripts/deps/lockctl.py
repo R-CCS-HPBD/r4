@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import re
 import shlex
 import shutil
@@ -243,7 +244,7 @@ def torch_pins(text: str) -> str:
 def _export(*args: str, cwd: Path = ROOT) -> str:
     return _run(
         [
-            "uv",
+            os.environ.get("R4_UV", "uv"),
             "export",
             "--frozen",
             "--no-hashes",
@@ -461,7 +462,7 @@ def cmd_allow_new(args: argparse.Namespace) -> int:
 def umrs_constraints() -> list[str]:
     body = _run(
         [
-            "uv",
+            os.environ.get("R4_UV", "uv"),
             "export",
             "--frozen",
             "--no-hashes",

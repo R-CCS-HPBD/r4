@@ -411,13 +411,15 @@ the list describes `project()`, not the contract, and stands.
 - **Approval option ids are the wire's** (`once`, `always`, `reject`); a
   question's option id is its label.
 - **Ids.** Blocks are `<turn>:tool:<call id>`, `<turn>:task:<agent id>`,
-  `<turn>:b<n>`; Asks `approval:<id>`, `question:<id>`; artifacts
+  `<turn>:b<n>`, `<turn>:ask<n>`, `<turn>:cite<n>` (`b`/`ask`/`cite` share
+  one counter); Asks `approval:<id>`, `question:<id>`; artifacts
   `file:<path>`, `cite:<artifact id>`. Native emission must produce the
   same ids for the contract test (plan section 3.4) to compare states.
 - **Artifacts.** A successful `file_write` / `file_edit` / `apply_patch`
-  registers a `file` (or `figure`, by extension) artifact and each citation
-  a `citation`; no `artifact` *block* is added, because the tool row already
-  shows the write. Files a shell command wrote are not detectable.
+  registers a `file` (or `figure`, by extension) artifact; its existing tool
+  row is enough, so it adds no second block. Each citation registers a
+  `citation` artifact and immediately adds one semantic `artifact` block,
+  linked by `ref.artifactId`. Files a shell command wrote are not detectable.
 - **Session state** (`working`, `needs_you`, `error`, `idle`) is derived
   here from the open turn and the open Asks of the session's own thread.
 - **Remote sessions.** A session whose `venue` is not `local` gets

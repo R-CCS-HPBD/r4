@@ -3,8 +3,8 @@
  * the classic components, unchanged (`classic-overlays.tsx`); this host
  * mounts the ones whose flag is set, absolutely positioned over the shell,
  * and tells the shell whether one is open: while one is, the composer is
- * not focused and the overlay's own input has the keys (Esc is the shell's:
- * the classic modal sweep, as in the classic keymap).
+ * not focused and the overlay's own input has the keys. Esc invokes the
+ * entry's single-layer close when present, else the classic modal sweep.
  */
 
 import { type Component, For, Show } from "solid-js";
@@ -13,6 +13,8 @@ export interface OverlayEntry {
   name: string;
   open: () => boolean;
   view: Component;
+  /** Optional single-layer Esc owner; the generic modal sweep is the default. */
+  close?: () => void;
 }
 
 /** The names of the open overlays, in table order. */

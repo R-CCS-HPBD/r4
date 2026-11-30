@@ -103,6 +103,39 @@ export function rowsToText(rows: readonly CaptureRow[]): string {
   return out;
 }
 
+function captureRow(source: CopyBufferSource, y: number): CaptureRow {
+  const line = source.getLine(y);
+  return { text: line?.translateToString(true) ?? "", wrapped: line?.isWrapped ?? false };
+}
+
+function lastContentRow(source: CopyBufferSource): number {
+  for (let end = source.length - 1; end >= 0; end--) {
+    if (captureRow(source, end).text.trim() !== "") return end;
+  }
+  return -1;
+}
+
+function tailStartRow(source: CopyBufferSource, end: number, maxLines: number): number {
+  let start = end;
+  let remaining = Math.max(1, Math.floor(maxLines) || 1);
+  while (start > 0 && remaining > 0) {
+    while (start > 0 && captureRow(source, start).wrapped) start--;
+    remaining--;
+    if (remaining > 0) start--;
+  }
+  return start;
+}
+
+/** Capture the last maxLines logical lines, including every continuation row. */
+export function captureTailText(source: CopyBufferSource, maxLines: number): string {
+  const end = lastContentRow(source);
+  if (end < 0) return "";
+  const rows: CaptureRow[] = [];
+  const start = tailStartRow(source, end, maxLines);
+  for (let y = start; y <= end; y++) rows.push(captureRow(source, y));
+  return rowsToText(rows);
+}
+
 /** The slice of one row the selection covers (columns: start inclusive, end exclusive). */
 function selectionPiece(line: CopyBufferLine | undefined, sel: PaneSelection, row: number): string {
   if (!line) return "";

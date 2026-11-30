@@ -371,6 +371,7 @@ CASES: list[Case] = [
     ("get_code_context", "repo", plain({"path": "."})),
     ("get_welcome", "banner", plain({})),
     ("get_usage", "empty", plain({})),
+    ("get_context", "snapshot", plain({})),
     ("get_event_log", "empty", plain({})),
     ("get_event_log", "one", _one_event),
     ("get_governance_overview", "sections_error", _governance_error),
@@ -410,6 +411,85 @@ def test_handler_output_matches_schema(
 ) -> None:
     _ = label
     assert schema_errors(harness, method, setup) == []
+
+
+def test_get_context_preserves_request_composition_and_detaches_files(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from r4.companion.ui.command_bridge import CompanionCommandApp
+
+    with_history(harness, turns=3)
+    request = {
+        "system_tokens": 400,
+        "instruction_tokens": 600,
+        "instruction_cap_chars": 8_000,
+        "skill_body_tokens": 100,
+        "history_tokens": 2_000,
+        "history_kept": 6,
+        "history_total": 8,
+        "tool_schemas": 12,
+        "tool_callable": 10,
+        "tool_tokens": 500,
+        "turn_context_tokens": 200,
+        "retrieval_tokens": 100,
+        "message_tokens": 200,
+        "reserve_tokens": 2_000,
+        "total_tokens": 4_000,
+        "instruction_files": [{"name": "R4.md", "chars": 17, "tokens": 5}],
+        "window": 10_000,
+        "window_basis": "endpoint",
+        "budget": 8_000,
+    }
+    context = harness.session.context
+    context.model_context_window = 20_000
+    context.context_window_basis = "current-endpoint"
+    context.max_context_tokens = 16_000
+    context.last_request = request
+    harness.session.usage_summary.prompt_tokens = 12_000
+    harness.session.usage_summary.completion_tokens = 3_000
+    harness.session.usage_summary.total_tokens = 15_000
+    side_effects: list[str] = []
+    monkeypatch.setattr(
+        CompanionCommandApp,
+        "refresh_context_budget",
+        lambda _self: side_effects.append("refresh"),
+    )
+    monkeypatch.setattr(harness.store, "save", lambda _session: side_effects.append("save"))
+
+    result = run_verb(harness, "get_context", plain({}))
+    status = result["context"]
+
+    assert rpc_schema.validate_result("get_context", result) == []
+    assert (status["window"], status["window_basis"], status["budget"]) == (
+        20_000,
+        "current-endpoint",
+        16_000,
+    )
+    assert status["last_request"] == request
+    assert {
+        "turns": status["turns"],
+        "messages": status["messages"],
+        "prompt_tokens": status["prompt_tokens"],
+        "completion_tokens": status["completion_tokens"],
+        "total_tokens": status["total_tokens"],
+        "last_request_tokens": status["last_request"]["total_tokens"],
+    } == {
+        "turns": 3,
+        "messages": 6,
+        "prompt_tokens": 12_000,
+        "completion_tokens": 3_000,
+        "total_tokens": 15_000,
+        "last_request_tokens": 4_000,
+    }
+    files = status["last_request"]["instruction_files"]
+    assert (
+        files is not request["instruction_files"],
+        files[0] is not request["instruction_files"][0],
+    ) == (True, True)
+    files[0]["chars"] = 0
+    files.append({"name": "OTHER.md"})
+    assert request["instruction_files"] == [{"name": "R4.md", "chars": 17, "tokens": 5}]
+    assert side_effects == []
 
 
 def test_every_core_verb_has_a_case_and_every_covered_verb_is_served() -> None:

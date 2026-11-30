@@ -72,11 +72,22 @@
    用意し、続けてコンソールの実行に使う [`bun`](https://bun.sh) 1.3.14 以降を
    インストールします。
 2. リポジトリをサブモジュールごと取得します（コマンドはページに記載）。
-3. リポジトリのフォルダで **`STANDALONE_MINIMAL=1 ./r4-local up`** を実行します。
-   チュートリアル用の小さいイメージ（Docling と GLiNER は省略、Markdown RAG と
-   埋め込みは維持）を選び、マシンの確認、モデルのダウンロード、ローカル環境の
-   起動、`r4` クライアントのインストールまでを自動で行います。時間がかかるのは
-   この手順です。
+3. リポジトリのフォルダで、使うエンジンに合う完全なコマンドを**どちらか 1 つ**
+   実行します。
+
+   ```bash
+   # Docker
+   STANDALONE_ENGINE=docker STANDALONE_MULTILINGUAL=1 STANDALONE_MINIMAL=1 ./r4-local up
+
+   # Podman
+   STANDALONE_ENGINE=podman STANDALONE_MULTILINGUAL=1 STANDALONE_MINIMAL=1 ./r4-local up
+   ```
+
+   エンジン、多言語、minimal の指定を同じ行に置くため、別の `export` を
+   見落とす心配はありません。チュートリアル用の小さいイメージ（Docling と
+   GLiNER は省略、Markdown RAG と埋め込みは維持）を選び、マシンの確認、
+   モデルのダウンロード、ローカル環境の起動、`r4` クライアントの
+   インストールまでを自動で行います。時間がかかるのはこの手順です。
 4. コンソールを開き（`source .venv/bin/activate` のあと `r4`）、`/source` で
    `standalone` を選んでから `/health` を実行し、短いメッセージを 1 つ
    送ってみます。
@@ -104,7 +115,8 @@ ISC Bulletin に接続できなかった。後者の場合、演習では合成�
 使います）。
 
 確認が済んだら、当日まで `./r4-local down` で停止しておいてください
-（データは残ります）。**`STANDALONE_MINIMAL=1 ./r4-local up`** で再び起動できます。
+（データは残ります）。再起動するときは、手順 2 と同じ Docker または Podman の
+完全なコマンドを使い、エンジンと 2 つのパッケージ指定もその行に残してください。
 
 ### 4. うまくいかない場合
 

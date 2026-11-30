@@ -86,6 +86,13 @@ describe("fitThread", () => {
     expect(fitted).not.toBe(whole);
   });
 
+  it("a valid focus id stays inside the dock-aware crop", () => {
+    const whole = rows("thread", 5);
+    whole[2] = { ...whole[2], id: "focus-tool" } as Row;
+    const fitted = fitThread(whole, 2, "focus-tool");
+    expect(fitted).toEqual([whole[2], whole[3]]);
+  });
+
   it("no room: no row", () => {
     expect(fitThread(rows("thread", 4), 0)).toEqual([]);
     expect(fitThread(rows("thread", 4), -2)).toEqual([]);

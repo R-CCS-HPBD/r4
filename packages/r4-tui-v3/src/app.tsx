@@ -38,6 +38,8 @@ import { StartActionsMenuOverlay } from "./components/start-actions-menu";
 import { RewindOverlay } from "./components/rewind-overlay";
 import { BtwOverlay } from "./components/btw-overlay";
 import { CitationPreviewOverlay } from "./components/citation-preview-overlay";
+import { ContextPopupOverlay } from "./components/context-popup-overlay";
+import { contextPopupOpen } from "./lib/context-popup";
 import { TourWizardOverlay } from "./components/tour-wizard";
 import { HelpOverlay } from "./components/help-overlay";
 import { TeamDetailOverlay } from "./components/team-detail-overlay";
@@ -250,6 +252,9 @@ export function App(props: {
             </Show>
             <Show when={workspace.citationPreview}>
               <CitationPreviewOverlay />
+            </Show>
+            <Show when={contextPopupOpen()}>
+              <ContextPopupOverlay />
             </Show>
             <Show when={workspace.tourOpen}>
               <TourWizardOverlay />

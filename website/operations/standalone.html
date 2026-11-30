@@ -59,6 +59,9 @@ guard, the knowledge spine — is the same process reading a different YAML file
 <p>The model must be named: r4's built-in default is a cluster model that does
 not exist here. Loopback is deliberately exempt from the <code>https://</code> upgrade
 (<code>r4/src/r4/config.py</code>).</p>
+<h2 id="native-workspace-static-package-ra-1a-2026-11-29">Native Workspace static package (RA-1A, 2026-11-29)</h2>
+<p>The stand-alone <code>gateway-nginx</code> image now builds the native R4 Workspace from the committed <code>packages/r4-app/bun.lock</code>, verifies its strict distribution CSP, and bakes the resulting static <code>dist</code> into the runtime image. It serves that exact artifact at <strong><code>/app/next/</code></strong>, behind the existing cookie-auth edge and with SPA deep-link fallback and response CSP. There is no Node/Bun runtime, browser backend, development asset mount, or <code>/app/umrs-src</code> overlay in the package. The legacy <code>/app/</code> routing is not changed by this fragment, and no default flip is implied. The served tree is root-owned and non-writable by the NGINX worker; <code>standalone.sh up</code> rebuilds the gateway from current sources (using layer cache), so a later checkout cannot silently serve an older Workspace.</p>
+<p>Build tools and registry/model downloads belong to the build/bootstrap stages, not browser execution. This packaging does not by itself claim offline fresh-install acceptance, complete workflow/chat/model journeys, a published GHCR digest, or production rollout; see the dated release-acceptance plan for the evidence boundary.</p>
 <h2 id="one-command">One command</h2>
 <p><em>(Added 2026-10-15; onboarding decisions D-5, D-6, D-7.)</em>
 From the repository root:</p>
@@ -240,7 +243,7 @@ Part 2 bundle). It installs nothing and exits 1 on any FAIL.</p>
 </tr>
 <tr>
 <td>Disk</td>
-<td><strong>15 GB to run</strong>: the UMRS image is pulled, published for linux/amd64 and linux/arm64 (about 1 GB compressed; since 2026-11-06). <strong>30 GB to build</strong> it yourself with <code>STANDALONE_BUILD=1</code> (~16 GB transient, never returned by a macOS podman VM). Measured, not guessed.</td>
+<td><strong>15 GB to run full, 10 GB with <code>STANDALONE_MINIMAL=1</code></strong>: the UMRS image is pulled for linux/amd64 and linux/arm64; chat-model space is additional. <strong>30 GB to build</strong> it yourself with <code>STANDALONE_BUILD=1</code> (~16 GB transient, never returned by a macOS podman VM). <code>STANDALONE_MIN_DISK_GB</code> overrides the run floor intentionally.</td>
 </tr>
 <tr>
 <td>GPU</td>
@@ -287,6 +290,17 @@ Intel Macs and Linux; linux/arm64 for Apple-silicon Macs), pinned by digest in
 not built on your machine; only the two small gateway images (<code>gateway-sidecar</code>,
 <code>gateway-nginx</code>) are.</p>
 <ul>
+<li><strong>Smaller tutorial image:</strong> <code>STANDALONE_MINIMAL=1 ./r4-local up</code> selects the
+separately published <code>ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal</code> package;
+<code>--model llama3.2:3b</code> also chooses the smallest supported local chat model.
+It retains the e5 embedder, CPU torch, pypdf, python-pptx, chat and knowledge
+extraction, but omits Docling's layout-aware PDF handling and GLiNER
+pre-tagging (and their model bundles). Markdown RAG, ordinary embedded-text
+PDF/PPTX parsing, embeddings and semantic search remain. A local amd64
+comparison measured <strong>2.93 GB minimal vs 4.64 GB full</strong>, about <strong>1.71 GB (37%)</strong>
+less image storage. The full package above stays the default; set
+<code>STANDALONE_MINIMAL=0</code> or unset it to return. Its run floor is 10 GB; full
+remains 15 GB and local builds remain 30 GB, with chat-model space additional.</li>
 <li><strong>While the image is private</strong>, log in once with a GitHub token that has
 <code>read:packages</code>: <code>podman login ghcr.io -u &lt;github-user&gt;</code> (or
 <code>docker login ghcr.io -u &lt;github-user&gt;</code>). Without it the pull stops with
@@ -347,6 +361,24 @@ the old build).</li>
 ./standalone.sh down                   # stop, keep data
 ./standalone.sh reset --yes            # DESTROY all volumes
 </code></pre>
+<h2 id="uninstall-completely">Uninstall completely</h2>
+<p>Run this from the repository root. Without <code>--yes</code> it refuses before touching the
+engine; with it, the command removes this checkout's compose containers and
+<strong>all of this stack's volumes</strong>, including projects, knowledge, vectors,
+artifacts, S3 objects and downloaded models:</p>
+<pre><code class="language-bash">./r4-local uninstall --yes
+</code></pre>
+<p>If you have used both engines, their volumes are separate: repeat the command
+once with <code>STANDALONE_ENGINE=docker</code> and once with <code>STANDALONE_ENGINE=podman</code>,
+but only for the engines you actually used.</p>
+<p>This is the guarded <code>./deploy/standalone/standalone.sh reset --yes</code> path; your
+existing-volume data is not removed by <code>down</code>, <code>status</code>, <code>doctor</code>, or an ordinary
+<code>up</code>. To finish removing the installation afterward, delete
+<code>deploy/standalone/env/.env.secrets</code> and <code>.venv</code> if you do not need them, and
+remove the repository checkout from outside it. The command deliberately does
+<strong>not</strong> delete <code>$HOME/.config/r4/**</code>: it can contain sources, tokens and companion
+stores for other R4 deployments. Review that directory and remove it yourself
+only when none of that data is needed elsewhere.</p>
 <p><code>env/local.env</code> (gitignored) holds this machine's own settings — it is layered
 after the profile, and anything exported in your shell still wins. Never edit the
 tracked <code>env/*.env</code> files for a host-specific choice. Quickstart writes its own
@@ -845,6 +877,9 @@ scheduler:
 </ul>
 <p>モデルは明示する必要があります。r4 の組み込みデフォルトは、ここには存在しないクラスターモデルだからです。ループバックは意図的に <code>https://</code> へのアップグレード対象から除外されています
 （<code>r4/src/r4/config.py</code>）。</p>
+<h2 id="ja-native-workspace-static-package-ra-1a-2026-11-29">ネイティブ Workspace の静的パッケージ（RA-1A、2026-11-29）</h2>
+<p>スタンドアロンの <code>gateway-nginx</code> イメージは、コミット済みの <code>packages/r4-app/bun.lock</code> からネイティブ R4 Workspace をビルドし、厳格な配布 CSP を検査して、生成された静的 <code>dist</code> を実行時イメージに組み込みます。その正確なアーティファクトを <strong><code>/app/next/</code></strong> で提供し、既存の Cookie 認証エッジ、SPA のディープリンクへのフォールバック、レスポンス CSP を適用します。実行時環境には Node/Bun、ブラウザーバックエンド、開発用アセットマウント、<code>/app/umrs-src</code> オーバーレイは含まれません。この Workspace フラグメントは、既存の <code>/app/</code> ルートを変更せず、新しいデフォルトも選択しません。提供ツリーは root 所有で、NGINX ワーカーから書き込みできません。<code>standalone.sh up</code> はレイヤーキャッシュを使って現在のソースからゲートウェイを再ビルドするため、後のチェックアウトが古い Workspace を知らないうちに提供し続けることはありません。</p>
+<p>ビルド時のツール、レジストリー、モデルのダウンロードは、ブラウザー実行の外に限定されます。パッケージ化だけでは、オフラインの新規インストール受け入れ、ワークフロー／チャット／モデルの全ジャーニー、GHCR で公開された出所、本番ロールアウトは確立されません。証拠の境界については、日付付きのリリース受け入れ計画を参照してください。</p>
 <h2 id="ja-one-command">ワンコマンド</h2>
 <p><em>（2026-10-15 追加。オンボーディングの決定 D-5、D-6、D-7。）</em>
 リポジトリールートから:</p>
@@ -1025,7 +1060,7 @@ Part 2 バンドル）です。何もインストールせず、FAIL が 1 つ�
 </tr>
 <tr>
 <td>ディスク</td>
-<td><strong>実行には 15 GB</strong>: UMRS イメージが pull されます。linux/amd64 と linux/arm64 向けに公開されており、圧縮時で約 1 GB です（2026-11-06 以降）。<strong>自分でビルドする場合は 30 GB</strong>。<code>STANDALONE_BUILD=1</code> を指定します（一時的に約 16 GB。macOS podman VM では返却されません）。推測ではなく実測値です。</td>
+<td><strong>フル実行には 15 GB、<code>STANDALONE_MINIMAL=1</code> では 10 GB</strong>: UMRS イメージが linux/amd64 と linux/arm64 向けに pull されます。チャットモデルの容量は別途必要です。<strong>自分でビルドする場合は 30 GB</strong>。<code>STANDALONE_BUILD=1</code> を指定します（一時的に約 16 GB。macOS podman VM では返却されません）。<code>STANDALONE_MIN_DISK_GB</code> で実行時の下限を意図的に上書きできます。</td>
 </tr>
 <tr>
 <td>GPU</td>
@@ -1072,6 +1107,16 @@ Intel Mac、Linux 向けの linux/amd64 と、Apple silicon Mac 向けの linux/
 利用者のマシンではビルドされず、2 つの小さなゲートウェイイメージ（<code>gateway-sidecar</code>、
 <code>gateway-nginx</code>）だけがビルドされます。</p>
 <ul>
+<li><strong>小さなチュートリアル用イメージ:</strong> <code>STANDALONE_MINIMAL=1 ./r4-local up</code> は、
+別途公開された <code>ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal</code> パッケージを選択します。
+<code>--model llama3.2:3b</code> を指定すると、サポートされる最小のローカルチャットモデルも選択できます。
+e5 embedder、CPU torch、pypdf、python-pptx、chat、ナレッジ抽出は保持しますが、
+Docling のレイアウト対応 PDF 処理と GLiNER の事前タグ付け（およびそのモデルバンドル）は省略します。
+Markdown RAG、通常の埋め込みテキスト PDF/PPTX 解析、embeddings、セマンティック検索は維持されます。
+ローカル amd64 の比較実測では <strong>minimal 2.93 GB、フル 4.64 GB</strong> で、イメージ容量は約
+<strong>1.71 GB（37%）</strong> 削減されました。上記のフルパッケージがデフォルトのままです。
+<code>STANDALONE_MINIMAL=0</code> を設定するか未設定にするとフルに戻ります。実行時下限は minimal が
+10 GB、フルが 15 GB、ローカルビルドが 30 GB で、チャットモデルの容量は別途必要です。</li>
 <li><strong>イメージがプライベートな間</strong>は、<code>read:packages</code> 権限を持つ GitHub トークンで一度だけ
 ログインします: <code>podman login ghcr.io -u &lt;github-user&gt;</code>（または
 <code>docker login ghcr.io -u &lt;github-user&gt;</code>）。ログインしない場合、pull が停止して同じ案内が表示されます。</li>
@@ -1130,6 +1175,23 @@ Intel Mac、Linux 向けの linux/amd64 と、Apple silicon Mac 向けの linux/
 ./standalone.sh down                   # stop, keep data
 ./standalone.sh reset --yes            # DESTROY all volumes
 </code></pre>
+<h2 id="ja-uninstall-completely">完全にアンインストールする</h2>
+<p>リポジトリのルートで実行します。<code>--yes</code> がなければエンジンに触れる前に拒否されます。
+指定すると、このチェックアウトの compose コンテナーと、このスタックの<strong>全ボリューム</strong>
+（プロジェクト、ナレッジ、ベクトル、アーティファクト、S3 オブジェクト、
+ダウンロード済みモデル）を削除します:</p>
+<pre><code class="language-bash">./r4-local uninstall --yes
+</code></pre>
+<p>両方のエンジンを使った場合、ボリュームはエンジンごとに分かれています。実際に使った
+エンジンに限り、<code>STANDALONE_ENGINE=docker</code> と <code>STANDALONE_ENGINE=podman</code> をそれぞれ
+1 回ずつ設定してコマンドを繰り返してください。</p>
+<p>これは保護された <code>./deploy/standalone/standalone.sh reset --yes</code> の経路です。
+<code>down</code>、<code>status</code>、<code>doctor</code>、通常の <code>up</code> が既存ボリュームのデータを削除することはありません。
+その後インストールを完全に片付けるには、不要なら <code>deploy/standalone/env/.env.secrets</code> と
+<code>.venv</code> を削除し、リポジトリのチェックアウトを外側から削除してください。このコマンドは意図的に
+<strong>削除せず</strong>、<code>$HOME/.config/r4/**</code> は保持します。他の R4 デプロイのソース、トークン、
+companion ストアが含まれる可能性があるためです。そのディレクトリーを確認し、
+他で必要なデータがない場合に限り、利用者自身が削除してください。</p>
 <p><code>env/local.env</code>（git 無視対象）には、このマシン固有の設定を保持します。プロファイルの後に
 重ねられ、シェルでエクスポートした値は引き続き優先されます。ホスト固有の選択のために、
 追跡対象の <code>env/*.env</code> ファイルを編集してはいけません。quickstart は独自に選択した値
@@ -1581,5 +1643,5 @@ PUT レジストリー経路を使用）。<code>STANDALONE_PROFILES=core</code>
     </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
       <a href="../operations/index.html"><span>← 前のページ</span><strong>運用・デプロイ</strong></a>
       <a class="next" href="../operations/standalone-manual.html"><span>次のページ →</span><strong>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</strong></a>
-    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#what-this-is">What this is</a><a class="toc-h2" href="#one-command">One command</a><a class="toc-h2" href="#requirements">Requirements</a><a class="toc-h2" href="#by-hand-developing-on-a-mac">By hand — developing on a Mac</a><a class="toc-h3" href="#the-umrs-image">The UMRS image</a><a class="toc-h2" href="#commands">Commands</a><a class="toc-h2" href="#profiles">Profiles</a><a class="toc-h3" href="#uploaded-workflow-steps-the-staged-podman-lane-adr-091">Uploaded workflow steps: the staged podman lane (ADR-091)</a><a class="toc-h2" href="#profile-p2-your-own-slurm-cluster">Profile P2 — your own Slurm cluster</a><a class="toc-h2" href="#model-backends">Model backends</a><a class="toc-h2" href="#ports">Ports</a><a class="toc-h2" href="#mcp">MCP</a><a class="toc-h2" href="#knowledge-and-rag">Knowledge and RAG</a><a class="toc-h2" href="#the-retrieval-eval-loop-adr-093">The retrieval eval loop (ADR-093)</a><a class="toc-h2" href="#known-missing">Known-missing</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-what-this-is">これは何か</a><a class="toc-h2" href="#ja-one-command">ワンコマンド</a><a class="toc-h2" href="#ja-requirements">要件</a><a class="toc-h2" href="#ja-by-hand-developing-on-a-mac">手動手順 — Mac での開発</a><a class="toc-h3" href="#ja-the-umrs-image">UMRS イメージ</a><a class="toc-h2" href="#ja-commands">コマンド</a><a class="toc-h2" href="#ja-profiles">プロファイル</a><a class="toc-h3" href="#ja-uploaded-workflow-steps-the-staged-podman-lane-adr-091">アップロードされたワークフローステップ: ステージ済み podman レーン（ADR-091）</a><a class="toc-h2" href="#ja-profile-p2-your-own-slurm-cluster">プロファイル P2 — 独自の Slurm クラスター</a><a class="toc-h2" href="#ja-model-backends">モデルバックエンド</a><a class="toc-h2" href="#ja-ports">ポート</a><a class="toc-h2" href="#ja-mcp">MCP</a><a class="toc-h2" href="#ja-knowledge-and-rag">ナレッジと RAG</a><a class="toc-h2" href="#ja-the-retrieval-eval-loop-adr-093">検索評価ループ（ADR-093）</a><a class="toc-h2" href="#ja-known-missing">既知の未実装項目</a></aside></div>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#what-this-is">What this is</a><a class="toc-h2" href="#native-workspace-static-package-ra-1a-2026-11-29">Native Workspace static package (RA-1A, 2026-11-29)</a><a class="toc-h2" href="#one-command">One command</a><a class="toc-h2" href="#requirements">Requirements</a><a class="toc-h2" href="#by-hand-developing-on-a-mac">By hand — developing on a Mac</a><a class="toc-h3" href="#the-umrs-image">The UMRS image</a><a class="toc-h2" href="#commands">Commands</a><a class="toc-h2" href="#uninstall-completely">Uninstall completely</a><a class="toc-h2" href="#profiles">Profiles</a><a class="toc-h3" href="#uploaded-workflow-steps-the-staged-podman-lane-adr-091">Uploaded workflow steps: the staged podman lane (ADR-091)</a><a class="toc-h2" href="#profile-p2-your-own-slurm-cluster">Profile P2 — your own Slurm cluster</a><a class="toc-h2" href="#model-backends">Model backends</a><a class="toc-h2" href="#ports">Ports</a><a class="toc-h2" href="#mcp">MCP</a><a class="toc-h2" href="#knowledge-and-rag">Knowledge and RAG</a><a class="toc-h2" href="#the-retrieval-eval-loop-adr-093">The retrieval eval loop (ADR-093)</a><a class="toc-h2" href="#known-missing">Known-missing</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-what-this-is">これは何か</a><a class="toc-h2" href="#ja-native-workspace-static-package-ra-1a-2026-11-29">ネイティブ Workspace の静的パッケージ（RA-1A、2026-11-29）</a><a class="toc-h2" href="#ja-one-command">ワンコマンド</a><a class="toc-h2" href="#ja-requirements">要件</a><a class="toc-h2" href="#ja-by-hand-developing-on-a-mac">手動手順 — Mac での開発</a><a class="toc-h3" href="#ja-the-umrs-image">UMRS イメージ</a><a class="toc-h2" href="#ja-commands">コマンド</a><a class="toc-h2" href="#ja-uninstall-completely">完全にアンインストールする</a><a class="toc-h2" href="#ja-profiles">プロファイル</a><a class="toc-h3" href="#ja-uploaded-workflow-steps-the-staged-podman-lane-adr-091">アップロードされたワークフローステップ: ステージ済み podman レーン（ADR-091）</a><a class="toc-h2" href="#ja-profile-p2-your-own-slurm-cluster">プロファイル P2 — 独自の Slurm クラスター</a><a class="toc-h2" href="#ja-model-backends">モデルバックエンド</a><a class="toc-h2" href="#ja-ports">ポート</a><a class="toc-h2" href="#ja-mcp">MCP</a><a class="toc-h2" href="#ja-knowledge-and-rag">ナレッジと RAG</a><a class="toc-h2" href="#ja-the-retrieval-eval-loop-adr-093">検索評価ループ（ADR-093）</a><a class="toc-h2" href="#ja-known-missing">既知の未実装項目</a></aside></div>
 <footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="operations">Operations &amp; deployment</span></footer></body></html>

@@ -487,3 +487,23 @@ class TestAllowLazyMetadata:
         assert entry.import_target == "r4/src"
         assert entry.expires == "2099-12"
         assert entry.reason
+
+    def test_live_lazy_rules_are_reviewed_and_current(self):
+        from tools.exemption_governance_validator import audit_exemptions
+
+        report = audit_exemptions(Path(__file__).resolve().parents[1])
+        for finding in report.findings:
+            assert finding.check != "expired_exemption"
+        assert report.summary["allow_lazy"] == 1
+        knowledge = _knowledge_allow_lazy_rule(report)
+        assert knowledge.expires == "2027-03"
+        assert "last_reviewed=2026-12-01" in knowledge.raw_comment
+
+
+def _knowledge_allow_lazy_rule(report):
+    for entry in report.exemptions:
+        if entry.kind != "allow_lazy":
+            continue
+        if entry.import_target == "umrs/src/umrs/knowledge":
+            return entry
+    raise AssertionError("knowledge allow_lazy exemption is missing")

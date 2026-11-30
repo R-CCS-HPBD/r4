@@ -117,6 +117,55 @@ def test_every_tutorial_onboarding_path_selects_the_minimal_package(page):
     assert "STANDALONE_MINIMAL=1 ./r4-local up" in (ROOT / page).read_text()
 
 
+@pytest.mark.parametrize(
+    "page",
+    ["docs/tutorial/en/00-prework.md", "docs/tutorial/ja/00-prework.md"],
+)
+def test_container_engine_setup_covers_linux_macos_and_wsl2(page):
+    text = (ROOT / page).read_text()
+    commands = (
+        "apt-get install -y podman docker-compose-v2 uidmap dbus-user-session",
+        "dnf install -y podman docker-compose",
+        "brew install podman docker-compose",
+        "podman machine init --memory 8192 --disk-size 30",
+        "wsl --install -d Ubuntu",
+        "printf '[boot]\\nsystemd=true\\n' | sudo tee /etc/wsl.conf",
+        "systemctl --user enable --now podman.socket",
+        "podman compose version",
+        "docker compose version",
+        "STANDALONE_MODEL_HOST=native",
+    )
+    for command in commands:
+        assert command in text, command
+
+
+@pytest.mark.parametrize(
+    "page, occurrences",
+    [
+        ("docs/tutorial/en/00-prework.md", 2),
+        ("docs/tutorial/ja/00-prework.md", 2),
+        ("docs/tutorial/kit/prework-email.en.md", 1),
+        ("docs/tutorial/kit/prework-email.ja.md", 1),
+    ],
+)
+def test_engine_multilingual_and_minimal_choices_stay_inline_with_up(page, occurrences):
+    text = (ROOT / page).read_text()
+    assert "export STANDALONE_ENGINE=" not in text
+    for engine in ("docker", "podman"):
+        command = (
+            f"STANDALONE_ENGINE={engine} STANDALONE_MULTILINGUAL=1 "
+            "STANDALONE_MINIMAL=1 ./r4-local up"
+        )
+        assert text.count(command) >= occurrences, (page, command)
+
+
+def test_prework_warns_that_doctor_follows_a_successful_up():
+    for language in ("en", "ja"):
+        text = (ROOT / "docs" / "tutorial" / language / "00-prework.md").read_text()
+        assert text.index("## 1A.") < text.index("## 3.")
+        assert "after a failed `up`" in text or "`up` が失敗したあと" in text
+
+
 def test_python_packages_are_the_preworks():
     prework = (ROOT / "docs" / "tutorial" / "en" / "00-prework.md").read_text()
     line = re.search(r'import (numpy[^;"]*);', prework).group(1)

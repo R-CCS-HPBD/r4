@@ -35,10 +35,20 @@
 !r4/docker/requirements.lock.txt
 !packages/r4-teamengine-spi/
 !science/
+# ... and the stand-alone gateway's immutable native Workspace package.
+!packages/r4-app/
+!packages/r4-console-core/
+!packages/r4-console-ui/
+!packages/r4-design/
+!gateway/nginx/
+!deploy/standalone/Dockerfile.gateway-workspace
+!deploy/standalone/workspace.nginx.conf
 
-# Exclude caches within allowed dirs
+# Exclude caches and local build output within allowed dirs.
 **/__pycache__
 **/*.pyc
 **/.mypy_cache
 **/.pytest_cache
 **/*.egg-info
+**/node_modules
+**/dist

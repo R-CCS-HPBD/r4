@@ -144,6 +144,8 @@ The seam has one definition: `composer/types.ts` declares `ComposerProps`, `Comp
 
 `host.mode()` is the session's mode from the view; `host.readOnly()` is the child Thread's label (lane UX-S4), and `onEscape` goes up one Task level. `onHelp` opens the help page (lane UX-S6c). `onModeCycle` sends `set_interaction_mode` to the owner and changes only from its canonical reply, including the plan card's explicit pending facts; `onShell` still answers with its unavailable toast. An empty-composer Tab calls `onFocusThread`, which moves focus to the last semantic Thread object. `onNotice` keeps the autopilot warning in the footer until the next key, with an untruncated mode label. While the Tasks list or its verb menu has the keys the shell passes `focused={false}` and reads the keyboard itself (`chordOf`).
 
+Thread-object focus uses the core's semantic row id: both the initial viewport crop and shell2's second dock-placement crop retain it. The existing PTYs prove tool disclosure and stable ids through later blocks, child-Task, local-Ask and citation-Artifact activation at 80/120/180, and return to the composer. Cold-start Tasks independently prove two 50-row inventories, real workflow/durable-attempt detail, nested jobs, project-bound late replies and retirement on a terminal list.
+
 ## What is not here yet
 
 | Missing | Lane |
@@ -157,7 +159,7 @@ The seam has one definition: `composer/types.ts` declares `ComposerProps`, `Comp
 | Accessibility (UX-S7, landed 2026-11-27: [settings/](settings/README.md), [plain/](plain/README.md)): a saved `mouse: off`; no colour in the composer, the frame background and the command layer's setup overlays (classic components on the theme palette); the classic shell ignores the switches. Plain mode is the line printer: it has no pages, viewers or help page (it refuses those verbs) | UX-S6a, UX-RM |
 | `N new ↓` when scrolled up | not assigned: the plan lists it under UX-S1 |
 | Viewers: opening an artifact by command (`viewers.openArtifact`; `/workflow graph <id>` is wired since the wave-4 join) | not assigned |
-| Viewers: a traces viewer and a PTY golden of a viewer. Artifact blocks now open the exact existing viewer via the Thread object; bridge-backed inventory has bounded tests, not a live production-inventory acceptance receipt | traces lane + owner acceptance |
+| Viewers: a traces viewer and a PTY golden of a viewer. Citation Artifacts now have live-label projection/opening PTYs at 80/120/180 with the exact `{sid}` owner call; other Artifact kinds and evicted/reconstructed citation labels stay unproved. Bridge-backed inventory has its cold-start PTY, not a live production-inventory acceptance receipt | traces/viewer and other Artifact/citation-history owner decisions |
 
 ## Known limits
 

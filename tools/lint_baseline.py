@@ -32,7 +32,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -41,15 +40,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 BASELINE_FILE = Path("tools/lint_baseline_umrs.json")
-
-
-def _ruff() -> str:
-    repo_root = Path(__file__).resolve().parent.parent
-    candidate = repo_root / ".venv" / "bin" / "ruff"
-    if candidate.exists():
-        return str(candidate)
-    found = shutil.which("ruff")
-    return found or "ruff"
 
 
 @dataclass(frozen=True)
@@ -112,7 +102,9 @@ def _finding_from_row(row: dict, cache: dict[str, str], repo_root: Path) -> Lint
 
 
 def _collect(paths: list[Path], repo_root: Path) -> list[LintFinding]:
-    cmd = [_ruff(), "check", "--output-format", "json"] + [str(p) for p in paths]
+    cmd = [sys.executable, "-m", "ruff", "check", "--output-format", "json"] + [
+        str(p) for p in paths
+    ]
     proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True)
     payload = json.loads(proc.stdout or "[]")
     findings: list[LintFinding] = []

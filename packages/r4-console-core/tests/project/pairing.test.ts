@@ -144,6 +144,27 @@ describe("turns", () => {
     expect(turnsOf(view)[0]?.blocks.map((block) => `${block.kind} ${block.body}`)).toEqual(["text Hi."]);
   });
 
+  test("each citation pairs its registry Artifact with one semantic block", () => {
+    const w = wire();
+    w.init();
+    w.ok(w.turn("go"), {
+      response: "answer [S1] [S2]",
+      citations: [
+        { sid: "S1", artifact_id: "art-1", title: "travel-time tables" },
+        { sid: "S2", title: "residual notes" },
+      ],
+    });
+    const { view, ops } = replay(w.entries);
+    expect(blocksOf(view, "t1").map((block) => ({ id: block.id, kind: block.kind, state: block.state, ref: block.ref }))).toEqual([
+      { id: "t1:b1", kind: "text", state: "ok", ref: undefined },
+      { id: "t1:cite2", kind: "artifact", state: "ok", ref: { artifactId: "cite:art-1" } },
+      { id: "t1:cite3", kind: "artifact", state: "ok", ref: { artifactId: "cite:S2" } },
+    ]);
+    const names = ops.filter((op) => op.op === "artifact.add" || op.op === "block.add").map((op) => op.op);
+    expect(names).toEqual(["block.add", "artifact.add", "block.add", "artifact.add", "block.add"]);
+    expect(blocksOf(view, "t1").filter((block) => block.kind === "artifact")).toHaveLength(2);
+  });
+
   test("a slash command that ran no turn opens none", () => {
     const w = wire();
     w.init();

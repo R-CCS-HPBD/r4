@@ -318,7 +318,7 @@
             "website/locales/ja/chapters/status/gap-analysis/01.md",
             "website/locales/ja/chapters/status/gap-analysis/02.md"
           ],
-          "englishSourceSha256": "a571cbcb6aad310ba391f1457fb064093e77ecf5e50f04381bbae13a0ac56201",
+          "englishSourceSha256": "52a56e45d16213fb98fd70c00bac58d122e6a1187a93844a33dc93979b9ad90d",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -572,7 +572,7 @@
             "website/locales/ja/chapters/operations/standalone-manual/03.md",
             "website/locales/ja/chapters/operations/standalone-manual/04.md"
           ],
-          "englishSourceSha256": "5cdd7f610baf1b84648ced79e3b92970567eceaacea6b3b8e7fae90f38836c7a",
+          "englishSourceSha256": "12c1dc7a413de566e3baad3cec17b3e2560e3fbdfe0a885b0fe7843970f070f3",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -666,7 +666,7 @@
             "website/locales/ja/chapters/operations/standalone/04.md",
             "website/locales/ja/chapters/operations/standalone/05.md"
           ],
-          "englishSourceSha256": "572406c783c6d731f5c80bf0ac2509a1ccd9f63b9da12aa7f9286ff22cb6d7db",
+          "englishSourceSha256": "187f68fe3494f4103548cf8d92bd3552b9cf507ff49eb199daf56b1437e0790c",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }

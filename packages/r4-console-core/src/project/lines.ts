@@ -83,7 +83,7 @@ export const BRIDGE_LINES: Readonly<Record<string, Disposition>> = {
   // ── Replies ──
   "reply:initialize": { ops: "session.snapshot" },
   "reply:load_session": { ops: "session.snapshot" },
-  "reply:send_message": { ops: "artifact.add (citations), block.add (error), turn.close with usage (stopped when cancelled), session.patch" },
+  "reply:send_message": { ops: "artifact.add + block.add (citations), block.add (error), turn.close with usage (stopped when cancelled), session.patch" },
   "reply:confirm_plan": { ops: "as send_message" },
   "reply:dispatch_slash_command": { ops: "as send_message, when the command ran a turn; session.snapshot when it cleared the conversation" },
   "reply:inspect_subagent": { ops: "task.upsert, turn.open / turn.close with taskId, the child's blocks" },

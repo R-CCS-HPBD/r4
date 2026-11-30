@@ -17,11 +17,10 @@ import { Terminal as XtermTerminal } from "@xterm/headless";
 import { snapshotRows, type BufferSnapshotSource } from "./snapshot";
 import { wrapBracketedPaste } from "./keys";
 import {
+  captureTailText,
   extractWrapAware,
   normalizeSpan,
   paneSelection,
-  rowsToText,
-  type CaptureRow,
   type CopyBufferSource,
   type PaneRect,
   type ScreenPoint,
@@ -101,29 +100,19 @@ export class TerminalSession {
 
   /**
    * Plain-text capture of the tail of the buffer for `/term share` — the
-   * last `maxLines` rows with trailing blanks trimmed (interior blanks
-   * stay; the capture must be honest). Soft-wrapped rows rejoin into ONE
-   * logical line (IBufferLine.isWrapped), so a wrapped URL/token in the
-   * tail survives intact. Returns null when there is no session/buffer at
-   * all — the caller must never relay an empty frame.
+   * last `maxLines` logical lines with trailing blanks trimmed (interior
+   * blanks stay; the capture must be honest). Soft-wrapped rows rejoin into
+   * ONE logical line (IBufferLine.isWrapped) and count only once toward the
+   * cap, so a wrapped URL/token in the tail survives intact. Returns null
+   * when there is no session/buffer at all — the caller must never relay an
+   * empty frame.
    */
   captureText(maxLines: number): string | null {
     const buf = this.xterm?.buffer.active;
     if (!buf) return null;
-    // Anchor at the LAST non-empty line (viewport rows below the prompt are
-    // blank runtime cells, not content), then collect maxLines above it.
-    let end = buf.length - 1;
-    while (end >= 0 && (buf.getLine(end)?.translateToString(true) ?? "").trim() === "") end--;
-    const rows: CaptureRow[] = [];
-    for (let y = end; y >= 0 && rows.length < maxLines; y--) {
-      const line = buf.getLine(y);
-      rows.unshift({
-        text: line?.translateToString(true) ?? "",
-        wrapped: line?.isWrapped ?? false,
-      });
-    }
-    termDebug("capture", { lines: rows.length });
-    return rowsToText(rows);
+    const text = captureTailText(buf, maxLines);
+    termDebug("capture", { lines: text === "" ? 0 : text.split("\n").length });
+    return text;
   }
 
   /** Register the pane's rows-area rect (screen cells); null clears it. */

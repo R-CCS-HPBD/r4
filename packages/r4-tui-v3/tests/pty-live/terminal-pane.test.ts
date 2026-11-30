@@ -20,7 +20,12 @@ const LIVE = process.env.R4_PTY_LIVE === "1";
 const suite = LIVE ? describe : describe.skip;
 
 async function boot(): Promise<TuiProcess> {
-  const tui = await spawnTui({ live: LIVE && process.env.R4_TUI_BACKEND !== "offline" });
+  const tui = await spawnTui({
+    live: LIVE && process.env.R4_TUI_BACKEND !== "offline",
+    // An 8-logical-line relay can include more physical rows after unwrapping.
+    // Keep the complete relay frame visible even with a deeply nested cwd.
+    rows: 56,
+  });
   const first = await tui.waitFor("esc to skip", 20_000);
   if (first.includes("esc to skip")) {
     tui.send(KEYS.esc);

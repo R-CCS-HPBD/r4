@@ -87,10 +87,24 @@ the K3 query facade and future K1-style migrations untestable in isolation.
 
 ### Negative / costs
 
-- One tolerated lazy composition import (`knowledge/ingest.py` meta-store
-  fallback) — documented; eliminate only by moving the factory, which is a
-  separate composition refactor.
+- Function-scoped lazy composition imports (including the ingest meta-store
+  and workflow-port factories) — documented; eliminate only by composition
+  refactor, not by hiding the findings behind an unchecked exemption.
 - Validator rule additions are review-required changes (mutation policy).
+
+### 2026-12-01 recurring exemption review
+
+The `expires=2026-12` annotations reached their honest boundary at month
+rollover. With lazy imports disallowed in the strict review probe, the full
+`umrs/jobs` root reports **zero** violations, so its stale lazy exemption is
+removed rather than renewed: module composition remains function-local and no
+rule relaxation is needed. `umrs/knowledge` reports **seven** lazy composition
+imports (`events_sse.py`, `ingest.py` and `umrs_workflow_port.py`), which remain
+required under rule 2 above. The one retained knowledge exemption therefore
+uses `last_reviewed=2026-12-01 expires=2027-03`, keeping a quarterly review
+cadence rather than an open-ended or multi-year extension. This changes no
+runtime imports or production behavior and does not renew the other expired
+rule.
 
 ### Validation
 

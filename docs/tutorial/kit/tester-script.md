@@ -42,9 +42,10 @@ hit something else, that is a finding.
   its compose provider (`brew install podman docker-compose`), or Docker
   Desktop (Compose v2 included; it must be running). If Docker Desktop is
   installed but not running and no podman machine exists, `./r4-local up`
-  stops and asks you to start Docker Desktop or to set
-  `STANDALONE_ENGINE=podman`. Please record which engine you used; if you
-  can, run once with each (a second user account keeps them apart).
+  stops and asks you to start Docker Desktop or to select
+  `STANDALONE_ENGINE=podman` inline in the complete `up` command from prework
+  step 3. Please record which engine you used; if you can, run once with each
+  (a second user account keeps them apart).
 - **The podman machine** is created, started or resized by `./r4-local up`
   only with your yes (or `--yes`); otherwise it prints the exact command
   (`podman machine stop && podman machine set --memory … --cpus … && podman

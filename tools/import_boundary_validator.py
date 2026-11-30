@@ -172,7 +172,6 @@ UMRS_INTERNAL_BOUNDARY_RULES: tuple[ImportBoundaryRule, ...] = (
         root="umrs/src/umrs/jobs",
         description="jobs is a foundation module and must not import from api/ or server/",
         forbidden_subpackages=("umrs.api", "umrs.server"),
-        allow_lazy=True,  # reason=lazy composition (jobs/adapters import-sites) owner=agent-debug added=2026-09-05 expires=2026-12
     ),
     ImportBoundaryRule(
         root="umrs/src/umrs/skills",
@@ -209,7 +208,7 @@ UMRS_INTERNAL_BOUNDARY_RULES: tuple[ImportBoundaryRule, ...] = (
         root="umrs/src/umrs/knowledge",
         description="knowledge is the composition layer (ADR-024) and must not import api/ or server/ (lazy composition imports tolerated)",
         forbidden_subpackages=("umrs.api", "umrs.server"),
-        allow_lazy=True,  # reason=composition-site lazy imports (ingest meta-store fallback) owner=agent-debug added=2026-09-05 expires=2026-12
+        allow_lazy=True,  # reason=composition-site lazy imports (ingest meta-store and workflow-port factories) owner=agent-debug added=2026-09-05 last_reviewed=2026-12-01 expires=2027-03
     ),
 )
 

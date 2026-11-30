@@ -39,6 +39,7 @@
     { "name": "loops", "owner": "local", "aliases": [], "intercept": "owned" },
     { "name": "grants", "owner": "local", "aliases": [], "intercept": "catalog", "ignoresArgs": true },
     { "name": "usage", "owner": "local", "aliases": [], "intercept": "catalog", "ignoresArgs": true },
+    { "name": "context", "owner": "local", "aliases": [], "intercept": "catalog", "ignoresArgs": true, "companionRow": "ignore" },
     { "name": "circles", "owner": "local", "aliases": [], "intercept": "owned" },
     { "name": "files", "owner": "local", "aliases": [], "intercept": "builtin" },
     { "name": "bucket", "owner": "local", "aliases": [], "intercept": "builtin" },

@@ -1,6 +1,6 @@
 # 事前準備 — 当日までにノート PC を準備する
 
-2026-11-23 · R4 + UMRS チュートリアル · 日本語 ([English](../en/00-prework.md))
+2026-11-30 · R4 + UMRS チュートリアル · 日本語 ([English](../en/00-prework.md))
 
 **イベントの前に**必ず済ませてください。所要時間は 30〜60 分で、その大半は
 ダウンロードの待ち時間です。当日は 5 分間の確認だけを行います。うまくいかない
@@ -13,7 +13,7 @@
 |---|---|---|---|
 | OS | Linux x86_64 | macOS（Apple シリコンまたは Intel）、Windows 11 + WSL2 | WSL2 のない Windows |
 | メモリ | RAM 16 GB 以上 | — | 16 GB 未満 |
-| ディスク | 空き 15 GB ＋ モデル分（5〜19 GB、下記）。コンテナイメージを手元でビルドする場合は 30 GB ＋ モデル分 | — | それ未満 |
+| ディスク | full は 15 GB、minimal は 10 GB＋チャットモデル（下記）＋多言語埋め込み **1.13 GB**＋演習用 **5 GB**。コンテナイメージを手元でビルドする場合は 30 GB＋各モデル | — | それ未満 |
 | コンテナ | Docker + Compose v2、または Podman 4.7 以上（`podman compose`）で、その実行役（プロバイダ）に Docker Compose v2 を使うもの（macOS：`brew install podman docker-compose`。Linux：`docker-compose-plugin` パッケージまたは Compose v2 のバイナリ） | — | Python 版の `podman-compose` |
 | GPU | 不要 | NVIDIA の GPU があるとモデルが速くなる | — |
 
@@ -29,11 +29,121 @@ macOS は、コマンド 1 つの手順をまっさらな Mac で実際に通す
 | RAM 16〜48 GB で、GPU メモリ 12 GB 以上の GPU がない（Ollama アプリのない Apple シリコンも） | `qwen2.5:7b` | 4.7 GB |
 | GPU メモリ 12 GB 以上の NVIDIA GPU、または 24 GB 以上の Apple シリコン（ユニファイドメモリ：CPU と GPU が共有するメモリ）で **[Ollama アプリ](https://ollama.com/download) をインストール済み** | `qwen2.5:14b` | 9.0 GB |
 | RAM 48 GB 以上 | `qwen3:30b` | 18.6 GB |
-| 指定したときだけ：`STANDALONE_MINIMAL=1 ./r4-local up --model llama3.2:3b` | `llama3.2:3b` | 2.0 GB |
+| 指定したときだけ：`STANDALONE_ENGINE=docker STANDALONE_MULTILINGUAL=1 STANDALONE_MINIMAL=1 ./r4-local up --model llama3.2:3b` | `llama3.2:3b` | 2.0 GB |
 
-ネットワークが遅い場合は、`STANDALONE_MINIMAL=1 ./r4-local up --model qwen2.5:7b` とするとダウンロードを
-小さく抑えられます。ノート PC の CPU ではモデルの動作は遅いものの、使うことは
-できます。回答に数十秒かかることを見込んでおいてください。
+ネットワークが遅い場合は、手順 3 のどちらかの完全なコマンドに
+`--model qwen2.5:7b` を付けると、ダウンロードを小さく抑えられます。
+ノート PC の CPU ではモデルの動作は遅いものの、使うことはできます。
+回答に数十秒かかることを見込んでおいてください。
+
+## 1A. コンテナエンジン（Docker または Podman）を用意する
+
+`docker compose version && docker info`、または `podman compose version && podman info`
+がすでに動く場合は、この節を飛ばして構いません。動かない場合は、スタックを
+起動する前に、**どちらか一方**のエンジンを動く状態にしてください。事前確認の
+スクリプトは、システムパッケージを黙ってインストールしたり、シェルの PATH を
+書き換えたりしません。パッケージマネージャが設定したパスを使い、
+`/opt/podman/bin` などインストール方法に依存するディレクトリを手で PATH に
+追加しないでください。
+
+### Linux：ルートレス Podman（Docker Desktop 不要）
+
+Debian／Ubuntu：
+
+```bash
+sudo apt-get update
+sudo apt-get install -y podman docker-compose-v2 uidmap dbus-user-session
+sudo loginctl enable-linger "$USER"
+systemctl --user enable --now podman.socket
+```
+
+Fedora／Rocky／AlmaLinux：
+
+```bash
+sudo dnf install -y podman docker-compose
+sudo loginctl enable-linger "$USER"
+systemctl --user enable --now podman.socket
+```
+
+どちらの場合も、Compose とルートレスサービスを確認します。
+
+```bash
+podman --version
+podman compose version
+podman info
+```
+
+すでに Docker が動いている場合は、そのまま Docker を使えます。
+`docker compose version && docker info` を確認してください。手順 3 には
+各エンジンの完全なコマンドがあります。選択は `up` の行に直接書くため、
+別に `export` する必要はありません。
+
+### macOS：Homebrew で Podman を導入する
+
+```bash
+eval "$(brew shellenv)"
+brew install podman docker-compose
+hash -r
+
+podman machine init --memory 8192 --disk-size 30
+podman machine start
+podman compose version
+podman info
+```
+
+`podman compose` は、ここで Homebrew から入れた Compose v2 プラグインを使います。
+machine がすでにある場合は `podman machine start` だけを実行してください。
+macOS 上の [Ollama アプリ](https://ollama.com/download) にチャットモデルを任せる場合は、
+上の 8 GB の machine で十分です（`brew install --cask ollama`、`open -a Ollama` を行い、
+`up` に `STANDALONE_MODEL_HOST=native` を付けます）。チャットモデルもコンテナで
+動かす場合は、Mac の空きメモリに応じて、初期化時の指定を `--memory 16384` に
+変えてください。
+
+### Windows 11：Windows ネイティブではなく、必ず WSL2 を使う
+
+Windows ネイティブには対応していません。Ubuntu の WSL2 ディストリビューションを
+使い、その中で R4 のコマンドを実行します。エンジンは 2 通りから選べます。
+
+**A：Docker Desktop の WSL 連携。** Docker Desktop for Windows を入れ、使う
+Ubuntu ディストリビューションに対して WSL 連携を有効にします。Ubuntu で次を
+確認してください。
+
+```bash
+docker compose version
+docker info
+```
+
+手順 3 の Docker の完全なコマンドを使います。エンジンはその行で選択します。
+
+**B：Ubuntu 内でルートレス Podman を使う。** 必要なら Ubuntu を入れてから、
+systemd と Podman を有効にします。
+
+```bash
+# Ubuntu がまだない場合は、Windows PowerShell で：
+wsl --install -d Ubuntu
+
+# 次は Ubuntu の中で実行します：
+sudo apt-get update
+sudo apt-get install -y podman docker-compose-v2 uidmap dbus-user-session
+printf '[boot]\nsystemd=true\n' | sudo tee /etc/wsl.conf
+```
+
+WSL で開いている作業を保存し、Windows PowerShell で `wsl --shutdown` を実行して
+再起動します（開いていたセッションは閉じますが、ファイルもボリュームも消えません）。
+Ubuntu を開き直して、次を確認します。
+
+```bash
+sudo loginctl enable-linger "$USER"
+systemctl --user enable --now podman.socket
+podman --version
+podman compose version
+podman info
+```
+
+最初に `no supported container engine found` が出た場合は、お使いの OS の確認を
+すべて終えてから、もう一度 `up` を実行してください。`doctor` をインストールの
+確認に使わないでください。`up` が失敗したあとの `doctor` は、ゲートウェイ、UMRS、
+RAG のコンテナが起動していないことを表示するだけです。`up` が成功してから実行します。
 
 ## 2. チュートリアルのリポジトリを取得する
 
@@ -52,15 +162,28 @@ git submodule update --init umrs     # --recurse-submodules なしで clone し�
 ときだけです。bun をインストールできない場合は、この手順のあとに
 `r4 tui install` でリリース版のバイナリを取得します。
 
+手順 1A で確認したエンジンを選び、**どちらか 1 つ**の完全なコマンドを
+実行します。
+
 ```bash
-STANDALONE_MINIMAL=1 ./r4-local up
+# Docker
+STANDALONE_ENGINE=docker STANDALONE_MULTILINGUAL=1 STANDALONE_MINIMAL=1 ./r4-local up
+
+# Podman
+STANDALONE_ENGINE=podman STANDALONE_MULTILINGUAL=1 STANDALONE_MINIMAL=1 ./r4-local up
 ```
 
-この指定で、チュートリアル用の小さい UMRS パッケージを使います。Markdown の
-RAG、e5 埋め込み、通常の PDF/PPTX テキスト抽出、チャットはそのまま使え、
-Docling のレイアウト抽出と GLiNER の事前タグ付けだけを省きます。
-`up` を再実行するときも同じ指定を付けてください。指定がない場合は、
-引き続きフル版イメージが既定です。
+エンジン、多言語埋め込み、minimal パッケージの指定は、すべて `up` の行に
+直接書きます。コマンドをコピーするだけで 3 つの選択がそろい、別の
+`export` は不要です。`STANDALONE_MINIMAL=1` で小さいチュートリアル用
+UMRS パッケージを使います。Markdown RAG、通常の PDF/PPTX テキスト抽出、
+チャット、埋め込みはそのままで、Docling のレイアウト抽出と GLiNER の
+事前タグ付けを省きます。`STANDALONE_MULTILINGUAL=1` は、実測 **1.13 GB** の
+`intfloat/multilingual-e5-base` を専用の **me5b** 埋め込み空間に取得し、
+日本語の検索に使います。元の e5 空間とボリュームはそのまま残ります。
+`up` を再実行するときも、同じ完全なコマンドを使ってください。
+`STANDALONE_MINIMAL=1` を外すと full イメージ、
+`STANDALONE_MULTILINGUAL=1` を外すと e5-base-v2 が既定に戻ります。
 
 このコマンドは次のことを順に行います。
 
@@ -74,7 +197,8 @@ Docling のレイアウト抽出と GLiNER の事前タグ付けだけを省き�
 5. スタックを `r4` の接続先 `standalone` として登録
 6. 動作確認（チャット 1 回、文書のアップロード 1 回、検索 1 回）
 
-`STANDALONE_MINIMAL=1 ./r4-local up --yes` とすると、途中の質問にはすべて既定値で答えます。
+上のどちらかの完全なコマンドに `--yes` を付けると、途中の質問にはすべて
+既定値で答えます。
 
 bun をこの手順の*あと*に入れた場合や、あとで `git pull` した場合は、クライアントと
 コンソールを最新にしてください（`./r4-local up` を再実行しても、既存の
@@ -151,7 +275,16 @@ r4
 
 `/health` がすべて緑で、1 文の回答と `labs ok` が返り、FAIL の行がなければ、
 準備は完了です。当日までは `./r4-local down` でスタックを止めておいてください
-（データは残ります）。`STANDALONE_MINIMAL=1 ./r4-local up` で再び起動します。
+（データは残ります）。再起動するときは、使うエンジンの完全なコマンドを
+もう一度実行します。
+
+```bash
+# Docker
+STANDALONE_ENGINE=docker STANDALONE_MULTILINGUAL=1 STANDALONE_MINIMAL=1 ./r4-local up
+
+# Podman
+STANDALONE_ENGINE=podman STANDALONE_MULTILINGUAL=1 STANDALONE_MINIMAL=1 ./r4-local up
+```
 
 *コンソールの外で*（代わりの方法）：`r4 source use standalone`、`r4 doctor`、
 `r4 chat "…"` を使えば、普通のターミナルから同じ確認ができます。

@@ -22,6 +22,7 @@ const MUST_BE_VISIBLE = [
   "help",
   "code",
   "theme",
+  "context",
 ] as const;
 
 describe("slash command visibility", () => {

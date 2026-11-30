@@ -830,6 +830,54 @@ class GetUsageResult:
 
 
 @dataclass(frozen=True)
+class ContextRequest:
+    """Turn-initial request composition; later tool rounds are not re-measured."""
+
+    system_tokens: int = 0
+    instruction_tokens: int = 0
+    instruction_cap_chars: int = 0
+    skill_body_tokens: int = 0
+    history_tokens: int = 0
+    history_kept: int = 0
+    history_total: int = 0
+    tool_schemas: int = 0
+    tool_callable: int = 0
+    tool_tokens: int = 0
+    turn_context_tokens: int = 0
+    retrieval_tokens: int = 0
+    message_tokens: int = 0
+    reserve_tokens: int = 0
+    total_tokens: int = 0
+    instruction_files: List[Dict[str, Any]] = field(default_factory=list)
+    window: Optional[int] = None
+    window_basis: Optional[str] = None
+    budget: int = 0
+
+
+@dataclass(frozen=True)
+class ContextStatus:
+    """Current window metadata and composition, beside cumulative session usage."""
+
+    window: Optional[int] = None
+    window_basis: str = ""
+    budget: int = 0
+    compaction_threshold: Optional[float] = None
+    last_request: Optional[ContextRequest] = None
+    turns: int = 0
+    messages: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
+@dataclass(frozen=True)
+class GetContextResult:
+    """get_context: a read-only snapshot for the graphical /context popup."""
+
+    context: ContextStatus = field(default_factory=ContextStatus)
+
+
+@dataclass(frozen=True)
 class GetEventLogResult:
     """get_event_log: newest events, oldest-to-newest."""
 
@@ -1062,6 +1110,7 @@ CORE_RESULT_TYPES: Dict[str, type] = {
     "get_code_context": GetCodeContextResult,
     "get_welcome": GetWelcomeResult,
     "get_usage": GetUsageResult,
+    "get_context": GetContextResult,
     "get_event_log": GetEventLogResult,
     "get_governance_overview": GetGovernanceOverviewResult,
     "get_resources": GetResourcesResult,

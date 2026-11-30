@@ -20,6 +20,14 @@ import { scriptFor, slashReply, type SlashLine, type TurnScript, type TurnStep }
 import { emit, emitEvent, noteInbound, nowIso, SESSION_ID, sleep, WORKSPACE_ROOT } from "./wire-out";
 import { pageHandlers } from "./pages";
 import { richDetail, richPackage, WORK_HANDLERS } from "./work";
+import {
+  INVENTORY,
+  inventoryHandlers,
+  inventoryProject,
+  inventoryWorkflowDetail,
+  releaseInventoryAlpha,
+  selectInventoryProject,
+} from "./inventory";
 import type {
   RpcResult,
   SandboxState,
@@ -268,7 +276,7 @@ const EMPTY_USAGE: RpcResult<"get_state">["usage"] = {
 function snapshot(): RpcResult<"get_state"> {
   return {
     session: sessionBlock(),
-    config: { profile: "fixture", gateway_url: "", project_id: "", source_name: "fixture", username: "", credential: "none" },
+    config: { profile: "fixture", gateway_url: "", project_id: INVENTORY ? inventoryProject() : "", source_name: "fixture", username: "", credential: "none" },
     total_messages: session.messages.length,
     message_window: 200,
     messages: session.messages.map(messageRow),
@@ -409,6 +417,21 @@ async function playTurn(script: TurnScript): Promise<boolean> {
   if (finished && script.fail) throw new TurnFailure(script.fail);
   emitCost();
   return finished;
+}
+
+/** The live label opened from the rich turn's citation Artifact (K1.4). */
+function citationOpen(params: Json): RpcResult<"citation.open"> {
+  const sid = String(params.sid ?? "").trim();
+  if (sid !== "S1") throw new Error(`no passage labelled ${sid || "?"} in this session`);
+  return {
+    sid,
+    title: "ak135 travel-time tables",
+    artifact_id: "fx-artifact-ak135",
+    source_id: "fx-source-ak135",
+    text: "AK135-CITATION-BODY\nThe ak135 model supplies the reference travel times.\n",
+    window: 1,
+    chunks: [4, 5],
+  };
 }
 
 /** The closing reply of a turn that ran to its end. */
@@ -678,6 +701,7 @@ function listedSession(id: string): ParkedSession | undefined {
  * session that is neither parked nor listed is not found. */
 function loadSession(params: Json): RpcResult<"load_session"> {
   const id = String(params.session_id ?? "");
+  if (id === session.id) return { ...snapshot(), notice: null };
   const next = parked.get(id) ?? listedSession(id);
   if (!next) throw new Error(`session not found: ${id}`);
   parked.set(session.id, { name: session.name, messages: session.messages, mode: session.mode, permission: session.permission, plan: session.plan });
@@ -726,6 +750,8 @@ const FX_EXECUTION_ID = "fxwf-run-0001";
 const FX_WORKFLOW = "fx-pipeline";
 
 function workflowDetail(params: Json): RpcResult<"workflow.detail"> {
+  const inventory = INVENTORY ? inventoryWorkflowDetail(params) : null;
+  if (inventory) return inventory;
   const rich = richDetail(params);
   if (rich) return rich;
   const id = String(params.execution_id ?? "");
@@ -802,6 +828,7 @@ function venueAnswer(params: Json): RpcResult<"session.venue_answer"> {
 const HANDLERS: Record<string, (params: Json) => unknown> = {
   ...EMPTY_READS,
   ...WORK_HANDLERS,
+  ...inventoryHandlers(),
   initialize,
   "session.web_access_get": (): RpcResult<"session.web_access_get"> => ({
     web_access: { ...session.web },
@@ -819,6 +846,7 @@ const HANDLERS: Record<string, (params: Json) => unknown> = {
   load_session: loadSession,
   "session.rename": renameSession,
   confirm_plan: confirmPlan,
+  "citation.open": citationOpen,
   dispatch_slash_command: dispatchSlash,
   set_interaction_mode: setInteractionMode,
   "workflow.detail": workflowDetail,
@@ -836,7 +864,11 @@ const HANDLERS: Record<string, (params: Json) => unknown> = {
   "session.queue_clear": queueClear,
   set_model: () => snapshot(),
   // Lane UX-S6a: the pages' reads, only with R4_PTY_FIXTURE_PAGES=1.
-  ...pageHandlers(snapshot),
+  ...pageHandlers(snapshot, {
+    currentProject: INVENTORY ? inventoryProject : undefined,
+    switchProject: INVENTORY ? selectInventoryProject : undefined,
+    afterGetState: INVENTORY ? releaseInventoryAlpha : undefined,
+  }),
   shutdown: () => {
     setTimeout(() => process.exit(0), 20);
     return {};

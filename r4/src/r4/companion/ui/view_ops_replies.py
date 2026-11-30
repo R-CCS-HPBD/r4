@@ -17,6 +17,7 @@ from r4.companion.ui.view_ops_state import (
     Projection,
     Rec,
     UsageTrack,
+    block_id,
     count,
     emit,
     first_line,
@@ -158,7 +159,7 @@ def usage_of_turn(p: Projection, result: Rec, cited: int) -> Rec | None:
 
 
 def _add_citations(p: Projection, at: int, turn_id: str, citations: list[Rec]) -> None:
-    """Emit one citation artifact for each object in the reply."""
+    """Pair each citation's registry Artifact with its semantic Thread block."""
     for cite in citations:
         sid = text(cite.get("sid"))
         artifact: Rec = {
@@ -169,6 +170,15 @@ def _add_citations(p: Projection, at: int, turn_id: str, citations: list[Rec]) -
             "producedBy": {"turnId": turn_id},
         }
         emit(p, at, "artifact.add", {"artifact": artifact})
+        block = {
+            "id": block_id(p.main, "cite"),
+            "turnId": turn_id,
+            "kind": "artifact",
+            "state": "ok",
+            "summary": artifact["title"],
+            "ref": {"artifactId": artifact["id"]},
+        }
+        emit(p, at, "block.add", {"block": block})
 
 
 def _stop_confirmed(p: Projection, at: int, result: Rec) -> None:
@@ -206,7 +216,8 @@ def turn_done(p: Projection, at: int, result: Rec) -> None:
        ``result["response"]`` as text; one ``artifact.add`` per object of
        ``result["citations"]``: ``{"id": "cite:<artifact_id or sid>",
        "kind": "citation", "title": <title or sid>, "ref": <sid>,
-       "producedBy": {"turnId"}}``; close the turn as ``done`` with
+       "producedBy": {"turnId"}}``, immediately followed by its
+        ``block.add`` Artifact row; close the turn as ``done`` with
        ``usage_of_turn(p, result, <number of citations>)``; then
        ``patch_from_reply``.
     """

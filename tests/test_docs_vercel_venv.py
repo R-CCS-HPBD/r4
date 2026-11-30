@@ -72,6 +72,21 @@ def test_no_step_env_value_uses_runner_temp() -> None:
     assert 'export NODE_PATH="$RUNNER_TEMP/r4-slide-deps/node_modules"' in _text()
 
 
+def test_system_document_tools_are_preinstalled_on_self_hosted_runners() -> None:
+    workflow = yaml.safe_load(_text())
+    steps = workflow["jobs"]["build"]["steps"]
+    apt = next(step for step in steps if "sudo apt-get" in step.get("run", ""))
+    assert apt["if"] == "vars.CI_RUNS_ON == ''"
+    check = next(
+        step
+        for step in steps
+        if step.get("name") == "Check system document tools (self-hosted only)"
+    )
+    assert check["if"] == "vars.CI_RUNS_ON != ''"
+    assert "command -v soffice" in check["run"]
+    assert "command -v pdfinfo" in check["run"]
+
+
 def test_yaml_parses_and_conditions_do_not_read_secrets() -> None:
     document = yaml.safe_load(_text())
     jobs = document["jobs"].values()

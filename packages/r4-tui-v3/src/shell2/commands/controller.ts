@@ -5,7 +5,7 @@
  * app mounts at one place.
  *
  * Who has the keys while this layer is open: a setup overlay (its own
- * input; Esc is the classic modal sweep), else the text page (help or
+ * input; Esc uses its close hook or the classic modal sweep), else the text page (help or
  * output: scroll, Esc closes). Ctrl+K, Ctrl+T, Ctrl+G, Ctrl+O and Ctrl+P
  * close the page and do their job, so they reach every layer (plan 2.7).
  */
@@ -204,7 +204,9 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
     const chord = chordOf(key);
     if (overlayOpen()) {
       if (chord !== OVERLAY_ESCAPE) return "overlay";
-      classic?.closeOverlays();
+      const current = entries().filter((entry) => entry.open()).at(-1);
+      if (current?.close) current.close();
+      else classic?.closeOverlays();
       return "used";
     }
     const current = page();

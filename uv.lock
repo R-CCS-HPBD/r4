@@ -65,7 +65,7 @@ wheels = [
 
 [[package]]
 name = "ai-platform"
-version = "0.2.0rc4"
+version = "0.3.0"
 source = { virtual = "." }
 
 [package.optional-dependencies]
@@ -5163,7 +5163,7 @@ wheels = [
 
 [[package]]
 name = "r4"
-version = "0.2.0rc4"
+version = "0.3.0"
 source = { editable = "r4" }
 dependencies = [
     { name = "httpx", marker = "python_full_version >= '3.11.5'" },
@@ -5275,7 +5275,7 @@ provides-extras = ["companion-lite", "companion", "chat", "dev", "test", "mcp-us
 
 [[package]]
 name = "r4-contracts"
-version = "0.2.0rc4"
+version = "0.3.0"
 source = { editable = "r4-contracts" }
 dependencies = [
     { name = "umrs-protocol", marker = "python_full_version >= '3.11.5'" },
@@ -5327,7 +5327,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "r4-mcp"
-version = "0.2.0rc4"
+version = "0.3.0"
 source = { editable = "mcp-servers" }
 dependencies = [
     { name = "anyio", marker = "python_full_version >= '3.11.5'" },
@@ -5413,7 +5413,7 @@ provides-extras = ["dev", "test"]
 
 [[package]]
 name = "r4-teamengine-spi"
-version = "0.2.0rc4"
+version = "0.3.0"
 source = { editable = "packages/r4-teamengine-spi" }
 dependencies = [
     { name = "r4-contracts", marker = "python_full_version >= '3.11.5'" },
@@ -7143,7 +7143,7 @@ wheels = [
 
 [[package]]
 name = "umrs"
-version = "0.2.0rc4"
+version = "0.3.0"
 source = { editable = "umrs/src" }
 dependencies = [
     { name = "jsonschema", marker = "python_full_version >= '3.11.5'" },
@@ -7396,7 +7396,7 @@ provides-extras = ["client", "otel", "client-full", "server-core", "server", "se
 
 [[package]]
 name = "umrs-protocol"
-version = "0.2.0rc4"
+version = "0.3.0"
 source = { editable = "umrs/protocol" }
 
 [package.optional-dependencies]

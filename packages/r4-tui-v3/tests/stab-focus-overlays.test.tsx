@@ -37,6 +37,12 @@ const OPENERS: Record<string, () => void> = {
   "connect-wizard": () => actions.openConnectWizard("login"),
   "start-actions-menu": () => actions.openStartActionsMenu(),
   "rewind-menu": () => setWorkspace("rewindMenuOpen", true),
+  "context-popup": () => setWorkspace("contextPopup", {
+    ownerTabId: workspace.activeChatTabId,
+    loading: false,
+    error: "",
+    data: null,
+  }),
   "subagent-inspector": () => actions.openSubagentInspector({
     sessionId: "child-1",
     agentId: "agent-1",
@@ -139,6 +145,12 @@ describe("Esc on a modal closes that modal only (b)", () => {
     ["help", () => actions.openHelp()],
     ["command palette", () => actions.openCommandPalette()],
     ["slash picker (/theme)", () => actions.openSlashPicker({ title: "theme", items: [] } as never)],
+    ["context popup", () => setWorkspace("contextPopup", {
+      ownerTabId: workspace.activeChatTabId,
+      loading: false,
+      error: "",
+      data: null,
+    })],
   ] as const) {
     it(`${label} over a streaming turn and a docked pane`, async () => {
       const calls: string[] = [];

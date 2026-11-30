@@ -96,7 +96,7 @@ services:
     # podman VM never returns; repo-rename plan P4). standalone.sh pulls it
     # before compose runs. STANDALONE_BUILD=1 builds it from this checkout
     # instead (compose.build.yaml); UMRS_IMAGE overrides both.
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:257766764b1f51b1f9d31c1657dec58ab9459cd49a35a52b4f78586f70c63b52}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:79e412fd4913611c79aeaccf879d84de9256facf894cc0441ef748ecf124b788}
     networks: [standalone-net, standalone-models, standalone-docmodels]
     depends_on:
       postgres: {condition: service_healthy}
@@ -384,7 +384,7 @@ services:
     # healthcheck is liveness (/livez): a service whose models do not load
     # answers 503 at /readyz and umrs falls back, but `up --wait` does not
     # fail on it. Profile docmodels (see the header).
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:257766764b1f51b1f9d31c1657dec58ab9459cd49a35a52b4f78586f70c63b52}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:79e412fd4913611c79aeaccf879d84de9256facf894cc0441ef748ecf124b788}
     command: ["python", "-m", "umrs.knowledge.docmodels_server"]
     profiles: [docmodels]
     user: "65534:65534"
@@ -431,7 +431,7 @@ services:
     # image, config and stores as umrs; reads the endpoint registry, never
     # writes it (rag_service.main sets UMRS_REGISTRY_READ_ONLY).
     <<: *restart
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:257766764b1f51b1f9d31c1657dec58ab9459cd49a35a52b4f78586f70c63b52}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:79e412fd4913611c79aeaccf879d84de9256facf894cc0441ef748ecf124b788}
     pull_policy: missing
     command: ["python", "-m", "umrs.api.rag_service"]
     networks: [standalone-net]
@@ -559,8 +559,10 @@ services:
   gateway-nginx:
     <<: *restart
     build:
-      context: ../../gateway/nginx
-      dockerfile: Dockerfile
+      # Multi-stage P1 package: the build stage creates r4-app's static dist;
+      # the runtime image carries that dist, with no development source mount.
+      context: ../..
+      dockerfile: deploy/standalone/Dockerfile.gateway-workspace
     networks:
       standalone-net:
         aliases: [gateway]

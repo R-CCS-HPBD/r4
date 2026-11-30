@@ -35,6 +35,7 @@ import { trackSlashInFlight } from "../lib/slash-in-flight";
 import { longSlashNotice, slashRpcTimeoutMs } from "../lib/slash-timeout";
 import { rpc } from "../bridge/rpc";
 import { isChatPrompt } from "../lib/tui-parity";
+import { openContextPopup } from "../lib/context-popup";
 import {
   aliasCanon,
   applyManifestOwnership,
@@ -469,6 +470,13 @@ export function localSlashCommands(): SlashCommandEntry[] {
           );
         }
       },
+    },
+    {
+      name: "context",
+      help: "Graphical context-window usage and last-request breakdown (works mid-turn)",
+      category: "session",
+      takesArgs: false,
+      localRun: openContextPopup,
     },
     {
       name: "usage",

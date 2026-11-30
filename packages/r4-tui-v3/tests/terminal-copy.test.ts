@@ -9,6 +9,7 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  captureTailText,
   extractWrapAware,
   normalizeSpan,
   paneSelection,
@@ -136,5 +137,25 @@ describe("rowsToText (the /term share join)", () => {
     expect(
       rowsToText([{ text: "wraps-here", wrapped: false }, { text: "", wrapped: true }, { text: "next", wrapped: false }]),
     ).toBe("wraps-here\nnext");
+  });
+});
+
+describe("captureTailText (the /term share cap)", () => {
+  test("counts complete logical lines instead of physical wrapped rows", () => {
+    const source = sourceOf([
+      lineOf("older"),
+      lineOf("previous"),
+      lineOf("$ long-command"),
+      lineOf("-command-tail", true),
+      lineOf("long-result"),
+      lineOf("-result-tail", true),
+      lineOf("$ "),
+      lineOf(""),
+    ]);
+    const expected = "previous\n$ long-command-command-tail\nlong-result-result-tail\n$";
+    const captured = captureTailText(source, 4);
+    expect(captured).toBe(expected);
+    expect(captured.split("\n")).toHaveLength(4);
+    expect(captureTailText(source, 2)).toBe("long-result-result-tail\n$");
   });
 });

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from tools import lint_baseline as lb
 
@@ -28,6 +32,14 @@ def _write(root: Path, rel: str, text: str) -> Path:
     return target
 
 
+@pytest.fixture(autouse=True)
+def _temporary_ruff_contract(tmp_path):
+    # Temporary repos exercise the baseline vocabulary explicitly; production
+    # lint selection is unchanged, and the real-baseline case uses the repo's
+    # own configuration.
+    (tmp_path / "ruff.toml").write_text('[lint]\nselect = ["BLE001", "S110"]\n', encoding="utf-8")
+
+
 def _scan(tmp_path: Path, *rels: str) -> list[lb.LintFinding]:
     return lb._collect([tmp_path / rel for rel in rels], tmp_path)
 
@@ -42,6 +54,18 @@ def test_collect_flags_blind_except(tmp_path):
 def test_collect_clean_tree_is_empty(tmp_path):
     _write(tmp_path, "pkg/ok.py", CLEAN)
     assert _scan(tmp_path, "pkg") == []
+
+
+def test_collect_uses_the_running_interpreter(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **_kwargs):
+        seen["cmd"] = cmd
+        return SimpleNamespace(stdout="[]")
+
+    monkeypatch.setattr(lb.subprocess, "run", fake_run)
+    assert lb._collect([tmp_path], tmp_path) == []
+    assert seen["cmd"][:4] == [sys.executable, "-m", "ruff", "check"]
 
 
 def test_fingerprint_ignores_whitespace_changes(tmp_path):

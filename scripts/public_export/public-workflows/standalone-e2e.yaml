@@ -56,6 +56,10 @@ on:
         type: choice
         default: full
         options: [full, minimal]
+      multilingual:
+        description: "Use multilingual-e5-base (separate me5b embedding space)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -86,6 +90,7 @@ jobs:
       STANDALONE_PROFILE: ${{ matrix.profile }}
       STANDALONE_BUILD: "1"
       STANDALONE_MINIMAL: ${{ inputs.image_profile == 'minimal' && '1' || '0' }}
+      STANDALONE_MULTILINGUAL: ${{ inputs.multilingual && '1' || '0' }}
       STANDALONE_GPU: "off"
       MODEL_LANE: ${{ inputs.model || 'stub' }}
       # The floors are an interactive user's (a model beside the stack); a
