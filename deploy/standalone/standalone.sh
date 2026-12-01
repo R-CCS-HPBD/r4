@@ -1009,9 +1009,12 @@ _staging_image_ready() {
 # Staged = what the model loaders accept offline: config.json AND
 # model.safetensors (text_embedder.is_staged, rag.search.reranker_staged).
 model_dir_is_staged() {
+  # Reuse the selected UMRS image: an unrelated Alpine registry pull (or an
+  # architecture mismatch) must not turn a valid model into "not staged".
+  # :z also gives Podman/SELinux the shared label on this read-only mount.
   # shellcheck disable=SC2016  # $1 expands in the container's sh, by design
-  "${ENGINE_BIN}" run --rm -v "$(_ollama_vol):/models:ro" docker.io/library/alpine:latest \
-    sh -c 'test -f "$1/config.json" && test -f "$1/model.safetensors"' sh "/models/$1" >/dev/null 2>&1
+  "${ENGINE_BIN}" run --rm -v "$(_ollama_vol):/models:ro,z" --entrypoint sh "$(_umrs_image)" \
+    -c 'test -f "$1/config.json" && test -f "$1/model.safetensors"' sh "/models/$1" >/dev/null 2>&1
 }
 embedder_is_staged() { model_dir_is_staged "$1"; }
 # Use the model the image already ships before trying the network. Copy into

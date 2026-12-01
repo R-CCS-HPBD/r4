@@ -3172,6 +3172,22 @@ def _staging_runs(tmp_path: Path, verb: str, **env: str) -> list[str]:
     return [c for c in calls if c.startswith("run ")]
 
 
+def test_staged_probe_reuses_the_stack_image_instead_of_pulling_alpine(tmp_path):
+    """Mac/Podman reported a successful seed followed by ``me5b not staged``.
+    The unrelated Alpine registry dependency must not decide whether the
+    already-present model exists."""
+    _stub(tmp_path, "podman", _ACCEPTING_ENGINE)
+    _out(
+        tmp_path,
+        "detect_engine() { ENGINE_BIN=podman; }; cmd_embedder pull intfloat/multilingual-e5-base me5b",
+    )
+    body = _function(SCRIPT.read_text(), "model_dir_is_staged")
+    assert "/models:ro,z" in body, "the read-only probe needs its SELinux label"
+    runs = (tmp_path / "bin" / "calls").read_text().splitlines()
+    assert runs, "no engine run call for the staged-model probe"
+    assert all(f" {_script_image_default()} " in run for run in runs), runs
+
+
 @pytest.mark.parametrize(
     "verb", ["cmd_reranker pull", "cmd_embedder pull org/m m", "cmd_docling pull"]
 )
