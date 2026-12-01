@@ -243,6 +243,7 @@ r4 console
 | `./r4-local down` | stop it and keep your data |
 | `./r4-local status`, `doctor`, `logs` | inspect it |
 | `./r4-local register` | issue a fresh 30-day token |
+| `./r4-local uninstall --yes` | **destroy** the selected engine's stack volumes and service images; the checkout and client configuration stay |
 
 > The stand-alone stack is for development and evaluation: do not put
 > sensitive research data in it yet.

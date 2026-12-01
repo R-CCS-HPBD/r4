@@ -2601,16 +2601,17 @@ def test_r4_local_uninstall_requires_yes_before_touching_the_engine(tmp_path):
         check=False,
     )
     assert proc.returncode != 0
-    assert "reset DESTROYS all local platform data" in proc.stderr
+    assert "uninstall DESTROYS all local platform data and images" in proc.stderr
     assert "Re-run with --yes" in proc.stderr
 
 
-def test_r4_local_uninstall_removes_the_stack_and_its_volumes(tmp_path):
+@pytest.mark.parametrize("engine", ["docker", "podman"])
+def test_r4_local_uninstall_removes_the_stack_volumes_and_service_images(tmp_path, engine):
     log = tmp_path / "engine.log"
-    _stub(tmp_path, "docker", 'echo "$*" >> "$STUB_LOG"\n')
+    _stub(tmp_path, engine, 'echo "$*" >> "$STUB_LOG"\n')
     env = _isolated_env(
         tmp_path,
-        {"STANDALONE_ENGINE": "docker", "STUB_LOG": str(log)},
+        {"STANDALONE_ENGINE": engine, "STUB_LOG": str(log)},
     )
     proc = subprocess.run(
         [str(R4_LOCAL), "uninstall", "--yes"],
@@ -2622,8 +2623,12 @@ def test_r4_local_uninstall_removes_the_stack_and_its_volumes(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     calls = log.read_text().splitlines()
-    assert any(call.startswith("compose ") and call.endswith(" down -v") for call in calls)
-    assert "all volumes removed" in proc.stdout
+    assert any(
+        call.startswith("compose ")
+        and "--profile * down --volumes --rmi all --remove-orphans" in call
+        for call in calls
+    )
+    assert "stack volumes and service images removed" in proc.stdout
 
 
 # ── the docs say what the code does ─────────────────────────────────────────

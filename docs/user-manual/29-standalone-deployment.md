@@ -415,10 +415,18 @@ Remove the line to turn the model back on.
 | `'podman compose' finds no compose provider` | podman without Docker Compose v2 | the printed install line (`brew install docker-compose` on macOS) |
 | `up` refuses: model not staged | the configured `STANDALONE_CHAT_MODEL` is not pulled | `ollama pull <model>` (native) or `./standalone.sh model pull <model>` |
 
-## Stop, reset
+## Stop, reset, uninstall
 
 ```bash
 ./r4-local down                                  # stop; data kept
-deploy/standalone/standalone.sh reset --yes      # DESTROY all volumes (graphs, vectors, buckets, embedder choice)
+deploy/standalone/standalone.sh reset --yes      # DESTROY all volumes, keep service images
+./r4-local uninstall --yes                       # DESTROY all volumes and service images on the selected engine
 r4 source remove standalone                      # forget the source on the client
 ```
+
+`uninstall` uses the engine recorded in `env/.state`; `STANDALONE_ENGINE=docker`
+or `podman` overrides it. It removes containers, networks, volumes, and service
+images through Compose, including optional profiles not started by the last
+`up`. Images still used by another container are left to the engine's normal
+safety checks. The checkout, `env/.env.secrets`, `env/local.env`, and your r4
+client configuration are not removed.

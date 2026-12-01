@@ -315,27 +315,32 @@ The edit-run loop:
 ./standalone.sh migrate [--status]     # apply (or list) schema migrations against the running postgres
 ./standalone.sh orphan-repair [--apply] [--project P]...  # knowledge orphan repair; dry run unless --apply
 ./standalone.sh down                   # stop, keep data
-./standalone.sh reset --yes            # DESTROY all volumes
+./standalone.sh reset --yes            # DESTROY all volumes, keep service images
+./standalone.sh uninstall --yes        # DESTROY all volumes and service images
 ```
 
 ## Uninstall completely
 
 Run this from the repository root. Without `--yes` it refuses before touching the
-engine; with it, the command removes this checkout's compose containers and
+engine; with it, the command removes this checkout's compose containers,
 **all of this stack's volumes**, including projects, knowledge, vectors,
-artifacts, S3 objects and downloaded models:
+artifacts, S3 objects and downloaded models, and the service images used by
+**every Compose profile**, including profiles that were not started by the last
+`up`. Images still used by another container are left to the engine's normal
+safety checks:
 
 ```bash
 ./r4-local uninstall --yes
 ```
 
-If you have used both engines, their volumes are separate: repeat the command
-once with `STANDALONE_ENGINE=docker` and once with `STANDALONE_ENGINE=podman`,
-but only for the engines you actually used.
+If you have used both engines, their volumes and images are separate: repeat the
+command once with `STANDALONE_ENGINE=docker` and once with
+`STANDALONE_ENGINE=podman`, but only for the engines you actually used.
 
-This is the guarded `./deploy/standalone/standalone.sh reset --yes` path; your
-existing-volume data is not removed by `down`, `status`, `doctor`, or an ordinary
-`up`. To finish removing the installation afterward, delete
+`./deploy/standalone/standalone.sh reset --yes` remains the volumes-only path
+when you want to keep the cached images. Existing-volume data is not removed by
+`down`, `status`, `doctor`, or an ordinary `up`. To finish removing the
+installation afterward, delete
 `deploy/standalone/env/.env.secrets` and `.venv` if you do not need them, and
 remove the repository checkout from outside it. The command deliberately does
 **not** delete `$HOME/.config/r4/**`: it can contain sources, tokens and companion

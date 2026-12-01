@@ -4,7 +4,7 @@
 # One host, one scientist. This script is the ONLY supported entry point: it
 # picks the container engine, layers the env overlays in ADR-008 order, selects
 # the compose profiles, and refuses by name rather than failing obscurely.
-# The repository root's ./r4-local forwards up|down|status|doctor|check|logs|register
+# The repository root's ./r4-local forwards up|down|uninstall|status|doctor|check|logs|register
 # here (`./r4-local up` is `quickstart`).
 #
 #   ./standalone.sh quickstart [--yes] [--model NAME]  everything, in order, for
@@ -45,6 +45,7 @@
 #                                    model as `models` (STANDALONE_PROFILES=core),
 #                                    then `model register` adopts it
 #   ./standalone.sh reset --yes      DESTROY all volumes and start clean
+#   ./standalone.sh uninstall --yes  DESTROY all volumes and service images
 #
 # State: env/.state (gitignored) records the profile and engine `up` used, so
 # later verbs need no STANDALONE_PROFILE prefix; an exported one still wins.
@@ -83,8 +84,8 @@ STEPLANE_IMAGE_OVERLAY="${HERE}/compose.steplane-image.yaml"
 # Published UMRS images (linux/amd64 + linux/arm64, CPU), pinned by digest.
 # Full stays the default; STANDALONE_MINIMAL=1 selects the tutorial package.
 # UMRS_IMAGE overrides either default. compose.yaml carries the full fallback.
-UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:79e412fd4913611c79aeaccf879d84de9256facf894cc0441ef748ecf124b788"
-UMRS_MINIMAL_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal@sha256:ecde8cc5d0a9e338393af8f6a7d69c4e87769e11210ba12f37ad0487af59d0ec"
+UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:e8f2fb3825828c2fbeb14a2b35a386148f2309954a20c02f450a30f6c2eecc70"
+UMRS_MINIMAL_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal@sha256:9d69f2b39165098368a82bb2fb4e6a1d5c1adcf65fa15e9c7ba540c5abc4e6a6"
 
 for _lib in common state host model preflight client quickstart tutorial_check steplane; do
   # shellcheck source=/dev/null
@@ -827,6 +828,18 @@ cmd_reset() {
   info "To start completely clean, also remove those by hand."
 }
 
+cmd_uninstall() {
+  [[ "${1:-}" == "--yes" && $# -eq 1 ]] \
+    || die "uninstall DESTROYS all local platform data and images on the selected engine. Re-run with --yes if that is what you want."
+  detect_engine; load_env; profile_args
+  warn_other_checkout
+  # Every profile, not only those up last used: otherwise ci/agent volumes and
+  # images survive uninstall. --remove-orphans still covers deleted services.
+  compose --profile '*' down --volumes --rmi all --remove-orphans
+  ok "stack volumes and service images removed (${ENGINE})"
+  warn "NOT touched: this checkout, ${SECRETS}, ${LOCAL_ENV}, or your r4 client configuration."
+}
+
 # Weight staging. The models network is `internal: true`, so nothing can be
 # fetched at runtime — this is the one place that is allowed egress, and it is
 # an explicit operator action rather than a surprise at first chat.
@@ -1352,6 +1365,7 @@ main() {
     check)     shift; cmd_check "$@" ;;
     token)     shift; cmd_token "$@" ;;
     reset)     shift; cmd_reset "$@" ;;
+    uninstall) shift; cmd_uninstall "$@" ;;
     ""|-h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "${BASH_SOURCE[0]}" ;;
     *) die "unknown command '${1}'. Try: ./standalone.sh --help" ;;
   esac
