@@ -1,6 +1,6 @@
 # 事前準備 — 当日までにノート PC を準備する
 
-2026-11-30 · R4 + UMRS チュートリアル · 日本語 ([English](../en/00-prework.md))
+2026-12-01 · R4 + UMRS チュートリアル · 日本語 ([English](../en/00-prework.md))
 
 **イベントの前に**必ず済ませてください。所要時間は 30〜60 分で、その大半は
 ダウンロードの待ち時間です。当日は 5 分間の確認だけを行います。うまくいかない
@@ -35,6 +35,14 @@ macOS は、コマンド 1 つの手順をまっさらな Mac で実際に通す
 `--model qwen2.5:7b` を付けると、ダウンロードを小さく抑えられます。
 ノート PC の CPU ではモデルの動作は遅いものの、使うことはできます。
 回答に数十秒かかることを見込んでおいてください。
+
+**コンテナ VM のメモリ割り当ては、ノート PC 全体の RAM とは別です。** チュートリアルの
+軽量構成（`STANDALONE_MINIMAL=1` と macOS 上のネイティブ Ollama
+（`STANDALONE_MODEL_HOST=native`）の組み合わせ）では、Docker Desktop または
+Podman の VM を **8 GB** にします。full イメージ（`STANDALONE_MINIMAL=0`）や
+Ollama も VM 内で動かす構成では **16 GB** にしてください。大きいモデルには、
+上表のモデル用メモリも別途必要です。この VM の既定値を下げても、ノート PC
+全体の RAM 16 GB 要件や、Linux／WSL2 の共有メモリの確認は変わりません。
 
 ## 1A. コンテナエンジン（Docker または Podman）を用意する
 
@@ -93,11 +101,26 @@ podman info
 
 `podman compose` は、ここで Homebrew から入れた Compose v2 プラグインを使います。
 machine がすでにある場合は `podman machine start` だけを実行してください。
-macOS 上の [Ollama アプリ](https://ollama.com/download) にチャットモデルを任せる場合は、
-上の 8 GB の machine で十分です（`brew install --cask ollama`、`open -a Ollama` を行い、
-`up` に `STANDALONE_MODEL_HOST=native` を付けます）。チャットモデルもコンテナで
-動かす場合は、Mac の空きメモリに応じて、初期化時の指定を `--memory 16384` に
-変えてください。
+**上の 8 GB 割り当てが既定なのは、minimal サービスと macOS 上のネイティブ
+[Ollama アプリ](https://ollama.com/download) を使う構成だけです**（
+`brew install --cask ollama`、`open -a Ollama` を行い、`up` に
+`STANDALONE_MODEL_HOST=native` を付けます）。ネイティブ Ollama 自身は、VM の外で
+Mac のメモリを使用します。
+
+full イメージや Ollama も VM 内で動かす構成では、Mac の全メモリと空き容量に
+応じて **16 GB** にしてください。新規 machine では `--memory 8192` を
+`--memory 16384` に置き換えます。既存のスタックを停止してから、ボリュームを
+削除せずに machine のメモリだけを変更するには、次を実行します。
+
+```bash
+./r4-local down
+podman machine stop
+podman machine set --memory 16384  # 8192 は minimal＋ネイティブ Ollama の場合だけ
+podman machine start
+```
+
+Docker Desktop では、**Settings → Resources → Memory** で同じように変更します。
+minimal＋ネイティブ Ollama だけを 8 GB とし、full／コンテナ内 Ollama は 16 GB にします。
 
 ### Windows 11：Windows ネイティブではなく、必ず WSL2 を使う
 

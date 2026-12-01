@@ -1,6 +1,6 @@
 # Pre-work — set up your laptop before the day
 
-Dated 2026-11-30 · R4 + UMRS tutorial · EN ([日本語](../ja/00-prework.md))
+Dated 2026-12-01 · R4 + UMRS tutorial · EN ([日本語](../ja/00-prework.md))
 
 Please do this **before** the event: it takes 30–60 minutes, most of it
 downloads. On the day there is only a 5-minute check. If something fails,
@@ -34,6 +34,14 @@ download is the "plus the model" in the disk row:
 On a slow network, add `--model qwen2.5:7b` to either complete command in
 step 3 to keep the download small. On a laptop CPU the model is slow but
 works; plan for answers that take tens of seconds.
+
+**Container VM memory is different from total laptop RAM.** Start the Docker
+Desktop or Podman VM at **8 GB** for the tutorial's lightweight combination:
+`STANDALONE_MINIMAL=1` plus native Ollama on macOS
+(`STANDALONE_MODEL_HOST=native`). Use **16 GB** if you select the full image
+(`STANDALONE_MINIMAL=0`) or run Ollama inside the VM. Larger models also need
+the additional host/model memory shown above. This does not lower the 16 GB
+total-laptop requirement or change the shared-memory checks on Linux/WSL2.
 
 ## 1A. Install a container engine (Docker or Podman)
 
@@ -88,12 +96,26 @@ podman info
 ```
 
 `podman compose` uses the Compose v2 plugin just installed by Homebrew. If a
-machine already exists, run only `podman machine start`. With the native
-[Ollama app](https://ollama.com/download) serving the chat model, the 8 GB machine
-above is enough (`brew install --cask ollama`, `open -a Ollama`, and add
-`STANDALONE_MODEL_HOST=native` to `up`). To run the chat model in the container
-instead, use `--memory 16384` when initializing instead, subject to your Mac's
-available memory.
+machine already exists, run only `podman machine start`. The **8 GB allocation
+above is the default only for minimal services with the native
+[Ollama app](https://ollama.com/download)** (`brew install --cask ollama`,
+`open -a Ollama`, and add `STANDALONE_MODEL_HOST=native` to `up`). Native
+Ollama still uses Mac memory outside the VM.
+
+Use **16 GB instead** for the full image or to run Ollama inside the VM,
+subject to your Mac's total and available memory. For a new machine, replace
+`--memory 8192` with `--memory 16384`. To resize an existing stopped stack
+without deleting its volumes:
+
+```bash
+./r4-local down
+podman machine stop
+podman machine set --memory 16384  # use 8192 only for minimal + native Ollama
+podman machine start
+```
+
+Docker Desktop users make the same choice under **Settings → Resources →
+Memory**. Use 8 GB only for minimal + native Ollama, or 16 GB for full/model-in-container.
 
 ### Windows 11: use WSL2, never native Windows
 

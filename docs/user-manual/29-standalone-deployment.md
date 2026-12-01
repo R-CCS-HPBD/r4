@@ -48,8 +48,9 @@ cd r4
 1. **Preflight, with fixes.** It checks:
    - the host tools `python3`, `curl`, `nc` and `openssl`, and prints the
      exact install line for a missing one;
-   - memory (16 GB, compared in MiB with a 10 % tolerance; under Docker
-     Desktop, the memory of its VM);
+   - memory (16 GB total on Linux/WSL2, compared in MiB with a 10 % tolerance;
+     under Docker Desktop/Podman VMs: 8 GB only for minimal + native ollama,
+     16 GB for full or model-in-container);
    - disk;
    - ports 8080 and 5555–5563;
    - the per-OS items in the table below.
@@ -118,7 +119,7 @@ Build-time tool, registry and model downloads stay outside browser execution. Pa
 | OS | Container engine | Memory and disk | ollama | Also | Run live |
 |---|---|---|---|---|---|
 | **Linux** | Docker Engine with Compose v2 (`docker compose version`; Engine 20.10 or later for `host-gateway`), or podman ≥ 4.7 with `podman compose` backed by Docker Compose v2. The Python `podman-compose` is refused. | 16 GB RAM; 15 GB free disk to run, 30 GB to build the images. | Not needed: the stack runs its own. Your own ollama is used only when it listens beyond `127.0.0.1` and its `ollama` CLI is installed (see below). | `python3 curl nc openssl` (Fedora: `sudo dnf install -y python3 curl nmap-ncat openssl`; Debian/Ubuntu: `sudo apt-get install -y python3 curl netcat-openbsd openssl`). [uv](https://docs.astral.sh/uv/) for the client. Rootless podman: cgroup v2 delegation. | **ran live 2026-10-16** (Docker Engine on a Linux workstation) |
-| **macOS** | podman ≥ 4.7 with a podman machine and Docker Compose v2 as its compose provider (`brew install podman docker-compose`), or Docker Desktop (Compose v2 included). | 16 GB RAM. The podman machine needs 8 GB with the model on your ollama, 16 GB with it inside; the Mac keeps at least 4 GiB. Quickstart creates, starts or resizes the machine with your yes, using `podman machine init/set --memory … --cpus … --disk-size …`; a first run with the machine stopped or missing gets that offer too. Docker Desktop: Settings > Resources > Memory; it must be running. With both installed (Docker Desktop means its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) and Desktop not running, a first run uses podman only if its machine already exists (and says so); with no machine it stops and asks you to start Docker Desktop or set `STANDALONE_ENGINE=podman`. 15 GB free disk to run, 30 GB to build the images (the machine's disk is a sparse file on the Mac's). | The Ollama app (<https://ollama.com/download>), recommended for Metal. It must serve a 32768-token window: quickstart offers `launchctl setenv OLLAMA_CONTEXT_LENGTH 32768` and an Ollama restart. | `xcode-select --install` for the host tools; uv. | the manual path, by hand (podman machine, native ollama); the one-command path: not yet run live |
+| **macOS** | podman ≥ 4.7 with a podman machine and Docker Compose v2 as its compose provider (`brew install podman docker-compose`), or Docker Desktop (Compose v2 included). | 16 GB RAM. The podman machine defaults to 8 GB only for `STANDALONE_MINIMAL=1` with the model on your native ollama, and needs 16 GB for the full image or with the model inside; native ollama still needs host memory, and the Mac keeps at least 4 GiB. Quickstart creates, starts or resizes the machine with your yes, using `podman machine init/set --memory … --cpus … --disk-size …`; a first run with the machine stopped or missing gets that offer too. Docker Desktop: Settings > Resources > Memory; it must be running. With both installed (Docker Desktop means its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) and Desktop not running, a first run uses podman only if its machine already exists (and says so); with no machine it stops and asks you to start Docker Desktop or set `STANDALONE_ENGINE=podman`. 15 GB free disk to run, 30 GB to build the images (the machine's disk is a sparse file on the Mac's). | The Ollama app (<https://ollama.com/download>), recommended for Metal. It must serve a 32768-token window: quickstart offers `launchctl setenv OLLAMA_CONTEXT_LENGTH 32768` and an Ollama restart. | `xcode-select --install` for the host tools; uv. | the manual path, by hand (podman machine, native ollama); the one-command path: not yet run live |
 | **WSL2** (Windows) | Docker Desktop with WSL integration (Compose v2 included), or podman ≥ 4.7 inside the distribution with Docker Compose v2 as its provider (as on Linux). | `%UserProfile%\.wslconfig` with `[wsl2]` and `memory=16GB`, then `wsl --shutdown`. The check reads the WSL VM's limit (Docker Desktop: its VM's) and prints this fix. 15 GB free disk to run, 30 GB to build the images. Keep the checkout on the Linux file system, not `/mnt/c`. | Inside the stack by default. | `/etc/wsl.conf` with `[boot]` and `systemd=true`, then `wsl --shutdown`: required for podman, only a warning under Docker Desktop. The host tools and uv as on Linux. | not yet run live |
 
 On a Linux host where ollama is already installed as a service, it listens
@@ -351,9 +352,9 @@ image has no such service: `up` then starts the stack without it and says
 so (use a newer `UMRS_IMAGE`, or `STANDALONE_BUILD=1`).
 
 Memory: the container holds about 3.4 GB once both models are loaded (more
-while it parses a large PDF). On a podman machine of 8 GB with the chat
-model on your own ollama, that is tight next to the rest of the stack; this
-figure has not been measured on such a machine yet. On a small machine,
+while it parses a large PDF). The full image therefore keeps the 16 GB VM
+floor even with the chat model on native ollama. An older/custom 8 GB VM is
+tight next to the rest of the stack and is not the default. On a small machine,
 leave the service out with `STANDALONE_DOCMODELS=0` in `env/local.env`
 (`umrs` then runs the models itself, inside its own 6 GB), or switch the
 stages off as below.

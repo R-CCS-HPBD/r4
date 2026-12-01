@@ -208,7 +208,7 @@ preflight_ram() {
 # the host's memory.
 preflight_linux() {
   if [[ "$ENGINE" == docker ]] && docker_is_desktop; then
-    preflight_ram "$(docker_mem_mib)" "Docker Desktop VM" "$MIN_RAM_GB"
+    preflight_ram "$(docker_mem_mib)" "Docker Desktop VM" "$(vm_need_gb)"
   else
     preflight_ram "$(host_mem_mib)" "RAM" "$MIN_RAM_GB"
   fi
@@ -252,11 +252,14 @@ preflight_wsl() {
 }
 
 # ── macOS ─────────────────────────────────────────────────────────────────
-# The VM carries the platform services; with the model on the host's own
-# ollama it needs ~8 GB, with the model inside it MIN_RAM_GB.
+# The VM carries the platform services. Only minimal services plus the host's
+# own ollama use the 8 GB laptop VM; full docmodels or a second ollama inside
+# the VM retain MIN_RAM_GB. Linux rootless/WSL still use the host's full RAM.
 vm_need_gb() {
-  if [[ "$(model_host)" == native ]]; then printf '%s' "${STANDALONE_MIN_VM_GB_NATIVE:-8}"
-  else printf '%s' "$MIN_RAM_GB"
+  if [[ "$(model_host)" == native ]] && minimal_wanted; then
+    printf '%s' "${STANDALONE_MIN_VM_GB_NATIVE:-8}"
+  else
+    printf '%s' "$MIN_RAM_GB"
   fi
 }
 
@@ -286,7 +289,7 @@ podman_machine_create() {
   host="$(host_mem_mib)"
   size="$(podman_vm_size "$host" "$need" "$(cpu_count)" "$(free_disk_gb "$HERE")")" \
     || die "this Mac has $(mib_as_gib "$host") GiB: a ${need} GB podman machine would leave macOS under 4 GiB.
-   Install Ollama (https://ollama.com/download) so the model runs on the host; the machine then needs ${STANDALONE_MIN_VM_GB_NATIVE:-8} GB."
+   For 8 GB, select STANDALONE_MINIMAL=1 and native Ollama (https://ollama.com/download); full or model-in-container needs ${need} GB."
   read -r m c d <<<"$size"
   line="podman machine init --memory ${m} --cpus ${c} --disk-size ${d} && podman machine start"
   confirm "No podman machine yet. Create one with ${m} MiB, ${c} CPUs and a ${d} GB disk, and start it?" \
@@ -320,7 +323,7 @@ podman_machine_fit() {
   line="$(podman_vm_fix_line "$want" "$cpus")"
   if (( $(host_mem_mib) - want < 4096 )); then
     die "the podman machine has $(mib_as_gib "$mem") GiB (< ${need} GB), and this Mac cannot spare ${need} GB.
-   Install Ollama (https://ollama.com/download) so the model runs on the host; the machine then needs ${STANDALONE_MIN_VM_GB_NATIVE:-8} GB."
+   For 8 GB, select STANDALONE_MINIMAL=1 and native Ollama (https://ollama.com/download); full or model-in-container needs ${need} GB."
   fi
   confirm "The podman machine has $(mib_as_gib "$mem") GiB; the stack needs ${need} GB. Resize it to ${want} MiB (stop, set, start)?" \
     || die "the podman machine has $(mib_as_gib "$mem") GiB (< ${need} GB). Fix:  ${line}"

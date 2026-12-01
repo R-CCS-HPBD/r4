@@ -103,8 +103,8 @@ native_ollama_answers() { curl -sf -m 3 http://127.0.0.1:11434/api/version >/dev
 # Where the model should run on this host, and why ("host reason").
 # Args: os(Darwin|Linux|WSL) answers(0|1) scope(none|loopback|wide|unknown) cli(0|1).
 #
-# macOS: the host's ollama whenever one is installed (Metal, and the podman
-# VM then needs only ~8 GB).
+# macOS: the host's ollama whenever one is installed (Metal; the podman VM
+# then needs 8 GB with minimal services, 16 GB with full docmodels).
 # Linux: the host's ollama only when it listens beyond loopback AND it is a
 # host install (the `ollama` CLI is on PATH: it pulls the model, and the
 # systemd fixes printed for it apply). One bound to 127.0.0.1 (the systemd

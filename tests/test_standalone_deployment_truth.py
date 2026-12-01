@@ -1106,6 +1106,16 @@ def test_docker_desktop_on_linux_checks_its_vm_against_the_floor(tmp_path):
     assert "Docker Desktop VM 8.0 GiB < required 16 GB" in proc.stderr
 
 
+def test_docker_desktop_on_linux_allows_the_lightweight_eight_gb_vm(tmp_path):
+    """The VM and total-host floors differ: minimal services with the model
+    outside Docker Desktop need only the 8 GB lightweight VM."""
+    _stub(tmp_path, "docker", _DESKTOP_DOCKER.replace("@BYTES@", str(8 * 1024**3)))
+    code = "is_wsl() { return 1; }; model_host() { echo native; }; ENGINE=docker; preflight_linux"
+    proc = _bash(tmp_path, code, STANDALONE_MINIMAL="1")
+    assert proc.returncode == 0, proc.stderr
+    assert "Docker Desktop VM 8.0 GiB (floor 8 GB" in proc.stdout
+
+
 def test_apple_silicon_is_read_from_the_hardware_not_the_shell(tmp_path):
     """Under Rosetta `uname -m` says x86_64 on an M-series Mac (C0-C-PORT-08)."""
     code = (
@@ -1365,15 +1375,31 @@ def test_a_stopped_podman_machine_is_started_with_consent(tmp_path):
 
 
 def test_the_podman_machine_fix_names_the_size_actually_needed(tmp_path):
-    """With the model on the host the VM needs 8 GB, not the 16 GB floor."""
-    proc, calls = _macos(tmp_path, VM_MEM="4096")
+    """Minimal services with the model on the host need the 8 GB light VM."""
+    proc, calls = _macos(tmp_path, VM_MEM="4096", STANDALONE_MINIMAL="1")
     assert proc.returncode != 0
     assert "podman machine set --memory 8192 --cpus 4" in proc.stderr
     assert not any(c.startswith("machine set") for c in calls)
 
 
+@pytest.mark.parametrize(
+    "host, minimal, expected",
+    [
+        ("native", "1", "8"),
+        ("native", "0", "16"),
+        ("container", "1", "16"),
+        ("container", "0", "16"),
+    ],
+)
+def test_the_lightweight_eight_gb_vm_requires_minimal_and_native(tmp_path, host, minimal, expected):
+    """Full docmodels or a second Ollama inside the VM retain the 16 GB
+    floor; only minimal services plus native Ollama fit the laptop default."""
+    code = f"model_host() {{ echo {host}; }}; vm_need_gb"
+    assert _out(tmp_path, code, STANDALONE_MINIMAL=minimal) == expected
+
+
 def test_a_missing_podman_machine_is_created_from_host_ram_with_consent(tmp_path):
-    proc, calls = _macos(tmp_path, NO_MACHINE="1", ASSUME_YES="1")
+    proc, calls = _macos(tmp_path, NO_MACHINE="1", ASSUME_YES="1", STANDALONE_MINIMAL="1")
     init = [c for c in calls if c.startswith("machine init")]
     assert init and init[0].startswith("machine init --memory 8192 --cpus ")
     assert "machine start" in calls

@@ -80,12 +80,14 @@ It runs these steps, in this order (`lib/quickstart.sh`):
      exact `apt`/`dnf`/`pacman` line for a missing one;
    - memory in MiB with a 10 % tolerance, so a 16 GB host that reports
      15.3 GiB passes. Under WSL2 the limit is the WSL VM's, and the
-     `.wslconfig` fix is printed;
+     `.wslconfig` fix is printed. Docker Desktop uses the profile's VM floor:
+     8 GB only for minimal services with native ollama, 16 GB otherwise;
    - under WSL2, systemd: required for rootless podman, only a warning under
      Docker Desktop;
    - on macOS with podman, a podman machine that exists, is *running*
-     (`podman info`) and is big enough: 8 GB with the model on the host, 16 GB
-     with it inside. It is created, started or resized only with `--yes` or
+     (`podman info`) and is big enough: **8 GB by default for the lightweight
+     minimal + native-ollama setup**, 16 GB for the full image or the model
+     inside. It is created, started or resized only with `--yes` or
      your yes; otherwise the exact command is printed. On macOS podman counts
      as the engine as soon as it is installed, so a first run reaches this
      offer even with the machine stopped or missing — unless Docker Desktop
@@ -202,7 +204,7 @@ Part 2 bundle). It installs nothing and exits 1 on any FAIL.
 |---|---|
 | OS | Linux (Docker Engine or rootless podman), macOS (podman machine or Docker Desktop), Windows **via WSL2 only** |
 | Engine | Docker Compose v2, or `podman compose` (podman ≥ 4.7) with Docker Compose v2 as its provider. The Python `podman-compose` is refused by name. With both installed: `STANDALONE_ENGINE`, else the engine recorded in `env/.state`, else docker when its daemon answers, else podman. A `docker` that is podman underneath (the podman-docker shim) counts as podman. On macOS with Docker Desktop installed (its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) but not running, podman counts only if its machine exists; otherwise the run stops and names both choices. (`STANDALONE_DESKTOP_APP` moves where the bundle is looked for.) An exported or recorded engine must answer, or the run stops naming it. Under Docker, `compose.docker.yaml` maps `host.containers.internal` to the host (podman does that itself). |
-| RAM | Linux and WSL2: 16 GB (compared in MiB, 10 % tolerance; WSL2: the VM's `.wslconfig` limit). macOS: the podman VM needs 16 GB if it also runs the model, **~8 GB with `STANDALONE_MODEL_HOST=native`** — on a 16 GB Mac use native, or the VM starves macOS and ollama. `preflight` checks the right number and prints the resize line with it. |
+| RAM | Linux and WSL2: 16 GB total memory (compared in MiB, 10 % tolerance; WSL2: the VM's `.wslconfig` limit). Docker Desktop/Podman VM on macOS: **8 GB by default only for `STANDALONE_MINIMAL=1` with `STANDALONE_MODEL_HOST=native`**. Use 16 GB for the full image or when ollama also runs inside the VM; larger models need their own additional memory. On a 16 GB Mac use native: a 16 GB VM would starve macOS and ollama. `preflight` checks the right number and prints the resize line with it. |
 | Disk | **15 GB to run full, 10 GB with `STANDALONE_MINIMAL=1`**: the UMRS image is pulled for linux/amd64 and linux/arm64; chat-model space is additional. `STANDALONE_MULTILINGUAL=1` additionally stages the measured **1.13 GB** multilingual-e5-base model. **30 GB to build** it yourself with `STANDALONE_BUILD=1` (~16 GB transient, never returned by a macOS podman VM). `STANDALONE_MIN_DISK_GB` overrides the run floor intentionally. |
 | GPU | optional. CPU-only works. On Linux the container ollama gets the GPU when `nvidia-smi` works: `compose.gpu-nvidia.yaml` under Docker with the NVIDIA runtime registered or `nvidia-container-runtime-hook` on PATH; `compose.gpu-cdi.yaml` with a CDI spec under podman, or under Docker whose daemon has CDI enabled (`docker info --format '{{json .CDISpecDirs}}'` is not `[]`). A broken NVML is a CPU host. `STANDALONE_GPU=auto\|off\|nvidia\|cdi`, exported or in `env/local.env`, overrides. Not yet run live. |
 | Network | **Internet required for now** (image pulls, `model pull`). The runtime model network has no egress. Fully offline/air-gapped is a later milestone — ADR-090 D-9. |
@@ -565,9 +567,10 @@ created by `POST /umrs/endpoints` then `PUT .../status ready` — stand-alone
   **On a Mac, run the model natively instead** (`STANDALONE_MODEL_HOST=native` in
   `env/local.env`). The containers then reach your own ollama at
   `host.containers.internal:11434`, which uses Metal — far faster than CPU inside
-  the podman VM — and the VM needs only ~8 GB because it no longer hosts the
-  model. The trade-off: offline is then only as strong as your host's own
-  setup, not enforced by the container network.
+  the podman VM. With `STANDALONE_MINIMAL=1`, the VM defaults to **8 GB** because
+  it hosts only the lightweight services; the full image keeps the 16 GB floor.
+  Native ollama still uses its own host memory. The trade-off: offline is then
+  only as strong as your host's setup, not enforced by the container network.
   `up` refuses to register a native model whose served window is below
   `OLLAMA_CONTEXT_LENGTH`, or that does not report its window, and prints
   the fix (`STANDALONE_ALLOW_SHORT_CONTEXT=1` registers it anyway).

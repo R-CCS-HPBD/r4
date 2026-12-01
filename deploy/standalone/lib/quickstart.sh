@@ -77,9 +77,9 @@ stack_exists() {
   return 1
 }
 
-# Where the model runs, decided before preflight because it sizes the macOS
-# VM (8 GB with the host's ollama, 16 GB with the model inside). Written to
-# env/local.env as quickstart's own choice, unless you set it.
+# Where the model runs, decided before preflight because it sizes the VM:
+# 8 GB only for minimal services with the host's ollama, 16 GB for the full
+# image or the model inside. Written as quickstart's choice unless you set it.
 qs_model_host_intent() {
   local os answers=0 cli=0 scope=none pick
   if user_set STANDALONE_MODEL_HOST; then QS_MODEL_HOST_WHY="set by you"; return 0; fi
