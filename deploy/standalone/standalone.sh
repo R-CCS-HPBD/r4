@@ -87,7 +87,7 @@ STEPLANE_IMAGE_OVERLAY="${HERE}/compose.steplane-image.yaml"
 UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:e8f2fb3825828c2fbeb14a2b35a386148f2309954a20c02f450a30f6c2eecc70"
 UMRS_MINIMAL_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal@sha256:9d69f2b39165098368a82bb2fb4e6a1d5c1adcf65fa15e9c7ba540c5abc4e6a6"
 
-for _lib in common state host model preflight client quickstart tutorial_check steplane; do
+for _lib in common state host model preflight client prerequisites quickstart tutorial_check steplane; do
   # shellcheck source=/dev/null
   . "${HERE}/lib/${_lib}.sh"
 done

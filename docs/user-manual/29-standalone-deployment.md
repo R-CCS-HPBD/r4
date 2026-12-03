@@ -43,7 +43,17 @@ cd r4
 ./r4-local up
 ```
 
-`./r4-local up` runs `deploy/standalone/standalone.sh quickstart`. In order:
+`./r4-local up` runs `deploy/standalone/standalone.sh quickstart`. Before host
+checks, it offers one consent-based plan for whatever is actually missing:
+host tools, Docker/Podman + Compose v2, uv, and native Ollama on macOS. Saying
+yes—or passing `--yes`—permits supported apt/dnf/pacman/Homebrew package
+installs and selected-engine starts, including `sudo systemctl ...` on Linux
+where needed. It never adds a vendor repository or edits shell startup files;
+newly installed tools affect only that `up` process's PATH. Declining runs no
+installer. An explicit container-model choice never installs native Ollama.
+The existing installer/lifecycle behavior resumes only after these checks.
+
+In order:
 
 1. **Preflight, with fixes.** It checks:
    - the host tools `python3`, `curl`, `nc` and `openssl`, and prints the

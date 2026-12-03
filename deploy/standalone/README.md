@@ -75,7 +75,15 @@ From the repository root:
 
 It runs these steps, in this order (`lib/quickstart.sh`):
 
-1. **Preflight, with fixes** (`lib/preflight.sh`). It checks:
+1. **Prerequisites, on your approval** (`lib/prerequisites.sh`). When required,
+   `up` presents one download/start plan for missing host tools, Docker or
+   Podman plus Compose v2, uv, and native Ollama on macOS. An interactive yes
+   (or `--yes`) authorizes supported distro/Homebrew packages and engine
+   starts; package managers may then request sudo. Declining installs nothing.
+   Existing engines are used as-is. It adds no vendor repository, credential,
+   `.bashrc`/profile line, or persistent environment setting—new tools are put
+   on this `up` process's PATH only. Then the normal preflight verifies them.
+2. **Preflight, with fixes** (`lib/preflight.sh`). It checks:
    - the host tools `python3`, `curl`, `nc` and `openssl`, and prints the
      exact `apt`/`dnf`/`pacman` line for a missing one;
    - memory in MiB with a 10 % tolerance, so a 16 GB host that reports
@@ -117,7 +125,7 @@ It runs these steps, in this order (`lib/quickstart.sh`):
      in-process steps, a development secret). Each refusal names its rule
      (`REFUSED [SP-...]`). With `STANDALONE_HPC=1` it also checks the shape of
      `site.hpc.yaml` (profile P2).
-2. **Model by memory** (`lib/model.sh`, D-7). `--model NAME` overrides the
+3. **Model by memory** (`lib/model.sh`, D-7). `--model NAME` overrides the
    table, and so does a value you set:
 
    | Memory | Model |
@@ -134,7 +142,7 @@ It runs these steps, in this order (`lib/quickstart.sh`):
    and its parallel slots go to `env/local.env`, never to the tracked
    `env/base.env`. A model or memory limit you set, in `env/local.env` or
    in `env/base.env`, is kept.
-3. **ollama.** On macOS the stack uses your own ollama when one is
+4. **ollama.** On macOS the stack uses your own ollama when one is
    installed, and checks that it serves the 32k window. With your yes it fixes
    the window (`launchctl setenv`); otherwise it stops with the exact fix.
    On Linux an ollama that listens on `127.0.0.1` only (the systemd default)
@@ -144,16 +152,16 @@ It runs these steps, in this order (`lib/quickstart.sh`):
    that listens widely with no CLI is usually itself a container, so the
    stack runs its own. A window that is short, or that your ollama does not
    report, is never registered. The model is pulled.
-4. **`bootstrap`**, then **`up`** with the **dev** profile for a new stack
+5. **`bootstrap`**, then **`up`** with the **dev** profile for a new stack
    (D-6: dev until hardened passes T2 and the WS-08 socket lands). The run
    says this in one line. A stack that already exists (its secrets or its
    volumes) with no recorded profile stays on hardened. `up` records the
    profile and engine in `env/.state` (gitignored). Bootstrap reads the
    secrets in a subshell: no later process (uv, make, r4) inherits them.
-5. **The r4 client** from this checkout. If `.venv` is missing it is created
+6. **The r4 client** from this checkout. If `.venv` is missing it is created
    with `uv sync --all-packages --extra client --inexact`. If uv is missing,
    its one-line install is printed.
-6. **`register`** (D-5): a 30-day token for the stack's user, minted inside
+7. **`register`** (D-5): a 30-day token for the stack's user, minted inside
    umrs, is piped into `r4 source add standalone … --api-key-stdin
    --default-model <model> --project default --replace`. The token is never
    an argument, a temporary file or output; r4 stores it in your r4 and
@@ -174,7 +182,7 @@ It runs these steps, in this order (`lib/quickstart.sh`):
    answered 404. `register` prints the class the server returned, the
    narrowing command for a `non_sensitive` project, and the owner when it
    is not the registering user; a failed create stops `register` by name.
-7. **Smoke test**: one chat through the gateway with the source's own model
+8. **Smoke test**: one chat through the gateway with the source's own model
    and project, as `R4_SOURCE=standalone r4 chat` runs it; the bundled
    `sample/r4-local-sample.md` ingested, with a knowledge row and its
    vectors read from Postgres; one `r4 knowledge query` that must cite it.
@@ -209,13 +217,15 @@ Part 2 bundle). It installs nothing and exits 1 on any FAIL.
 | GPU | optional. CPU-only works. On Linux the container ollama gets the GPU when `nvidia-smi` works: `compose.gpu-nvidia.yaml` under Docker with the NVIDIA runtime registered or `nvidia-container-runtime-hook` on PATH; `compose.gpu-cdi.yaml` with a CDI spec under podman, or under Docker whose daemon has CDI enabled (`docker info --format '{{json .CDISpecDirs}}'` is not `[]`). A broken NVML is a CPU host. `STANDALONE_GPU=auto\|off\|nvidia\|cdi`, exported or in `env/local.env`, overrides. Not yet run live. |
 | Network | **Internet required for now** (image pulls, `model pull`). The runtime model network has no egress. Fully offline/air-gapped is a later milestone — ADR-090 D-9. |
 
-No engine installed yet, or a recorded engine daemon stopped? The tutorial prework
-[§1A](../../docs/tutorial/en/00-prework.md#1a-install-a-container-engine-docker-or-podman)
-has step-by-step Podman/Compose setup for Linux, macOS and Windows/WSL2,
-including the engine checks and selection environment variables ([日本語](../../docs/tutorial/ja/00-prework.md#1a-コンテナエンジンdocker-または-podmanを用意する)).
-Native Windows remains unsupported. Run `doctor` only after `up` succeeds; after
-a failed `up`, its container-health errors describe the missing stack, not a
-second installation problem.
+No engine installed yet, or a recorded engine daemon stopped? `./r4-local up`
+will present a consent-based install/start plan on supported apt/dnf/pacman and
+macOS + Homebrew systems. The manual alternative and provider checks are in the
+[tutorial prework §1A](../../docs/tutorial/en/00-prework.md#1a-install-a-container-engine-docker-or-podman)
+([日本語](../../docs/tutorial/ja/00-prework.md#1a-コンテナエンジンdocker-または-podmanを用意する)).
+Native Windows remains unsupported; automatic installation adds no Docker
+vendor repository and never silently edits the host. Run `doctor` only after
+`up` succeeds; after a failed `up`, its container-health errors describe the
+missing stack, not a second installation problem.
 
 The run/build disk floor is checked before creating, starting or resizing a VM.
 An existing `*_pg_data` volume keeps its original role password:

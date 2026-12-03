@@ -3,9 +3,10 @@
 # (onboarding plan §2 Phase 1, 2026-10-15). The root wrapper `./r4-local up`
 # runs it. The chain, in this order:
 #
-#   preflight (with fixes) -> model by RAM (D-7) -> native or container
-#   ollama -> bootstrap -> up -> r4 client from the checkout -> register the
-#   stack as an r4 source (D-5) -> smoke test (chat, ingest, retrieval)
+#   prerequisites (with consent) -> preflight -> model by RAM (D-7) -> native
+#   or container ollama -> bootstrap -> up -> r4 client from the checkout ->
+#   register the stack as an r4 source (D-5) -> smoke test (chat, ingest,
+#   retrieval)
 #
 # Idempotent: on a working stack every step only checks and reports (and
 # applies a schema migration a `git pull` brought), and the token is
@@ -292,6 +293,7 @@ qs_smoke() {
 cmd_quickstart() {
   qs_args "$@"
   qs_profile
+  qs_prerequisites
   qs_model_host_intent
   qs_preflight
   qs_choose_model

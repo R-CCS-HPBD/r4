@@ -794,6 +794,7 @@ def _lib_function(lib: str, name: str) -> str:
 QUICKSTART_CHAIN = [
     "qs_args",
     "qs_profile",
+    "qs_prerequisites",
     "qs_model_host_intent",
     "qs_preflight",
     "qs_choose_model",
@@ -807,7 +808,7 @@ QUICKSTART_CHAIN = [
 
 
 def test_quickstart_runs_its_chain_in_order(tmp_path):
-    """preflight -> model -> ollama -> bootstrap -> up -> client -> register -> smoke."""
+    """prerequisites -> preflight -> model -> ollama -> bootstrap -> up -> client -> register -> smoke."""
     stubs = "\n".join(f'{step}() {{ echo {step} >> "$LOG"; }}' for step in QUICKSTART_CHAIN)
     _out(tmp_path, f"{stubs}\ncmd_quickstart --yes", LOG=str(tmp_path / "log"))
     assert (tmp_path / "log").read_text().split() == QUICKSTART_CHAIN
@@ -823,7 +824,7 @@ def test_the_steps_call_the_verbs_they_name():
 
 
 def test_quickstart_never_destroys_data():
-    for lib in ("quickstart", "client", "preflight"):
+    for lib in ("quickstart", "client", "preflight", "prerequisites"):
         code = _code(LIB / f"{lib}.sh")
         assert "cmd_reset" not in code and "down -v" not in code, lib
 
@@ -1336,6 +1337,107 @@ def test_preflight_names_a_missing_tool(tmp_path):
     assert proc.returncode != 0
     assert "missing host tools: r4-no-such-tool-xyz" in proc.stderr
     assert "sudo dnf install -y r4-no-such-tool-xyz" in proc.stderr
+
+
+# ── prerequisite bootstrap: download with consent, never a shell-file edit ──
+
+
+@pytest.mark.parametrize(
+    "os_name, engine, packages",
+    [
+        ("ubuntu", "podman", "podman docker-compose-v2 uidmap dbus-user-session"),
+        ("debian", "docker", "docker.io docker-compose-v2"),
+        ("fedora", "podman", "podman docker-compose uidmap dbus-user-session"),
+        ("fedora", "docker", "moby-engine docker-compose"),
+        ("arch", "docker", "docker docker-compose"),
+        ("darwin", "podman", "podman docker-compose"),
+        ("darwin", "docker", "--cask docker"),
+    ],
+)
+def test_prerequisite_engine_package_specs(tmp_path, os_name, engine, packages):
+    assert _out(tmp_path, f"prereq_engine_package_spec {os_name} {engine}") == packages
+
+
+def test_prerequisite_download_refuses_without_consent_before_touching_the_host(tmp_path):
+    code = (
+        "missing_tools() { echo nc; }; prereq_engine_choice() { echo podman; }; "
+        "prereq_engine_ready() { return 1; }; prereq_install_host_tools() { echo CALLED; }; "
+        "qs_prerequisites"
+    )
+    proc = _bash(tmp_path, code)
+    assert proc.returncode != 0
+    assert "--yes" in proc.stderr
+    assert "CALLED" not in proc.stdout
+
+
+def test_prerequisite_download_installs_docker_and_native_ollama_on_macos(tmp_path):
+    calls = tmp_path / "calls"
+    _stub(tmp_path, "brew", f'printf "brew %s\\n" "$*" >> "{calls}"\nexit 0\n')
+    _stub(tmp_path, "open", f'printf "open %s\\n" "$*" >> "{calls}"\nexit 0\n')
+    code = (
+        "os_id() { echo darwin; }; uname() { echo Darwin; }; "
+        "missing_tools() { echo nc python3; }; "
+        "prereq_engine_choice() { echo docker; }; prereq_engine_ready() { return 1; }; "
+        "native_ollama_answers() { return 1; }; "
+        "prereq_wait_engine() { :; }; wait_for_ollama() { :; }; "
+        "command -v uv >/dev/null; qs_prerequisites"
+    )
+    out = _out(tmp_path, code, ASSUME_YES="1")
+    lines = calls.read_text().splitlines()
+    assert "brew install netcat python" in lines
+    assert "brew install --cask docker" in lines
+    assert "brew install --cask ollama" in lines
+    assert "open -a Docker" in lines
+    assert "open -a Ollama" in lines
+    assert "prerequisites ready" in out
+
+
+def test_prerequisites_already_present_do_not_download_or_start_anything(tmp_path):
+    code = (
+        "missing_tools() { :; }; prereq_engine_choice() { echo podman; }; "
+        "prereq_engine_ready() { return 0; }; prereq_install_engine() { echo CALLED; }; "
+        "uname() { echo Linux; }; qs_prerequisites"
+    )
+    out = _out(tmp_path, code)
+    assert "prerequisites already present" in out
+    assert "CALLED" not in out
+
+
+def test_prerequisites_install_rootless_podman_and_host_tools_on_debian(tmp_path):
+    calls = tmp_path / "calls"
+    for tool in ("sudo", "loginctl", "systemctl"):
+        _stub(tmp_path, tool, f'printf "{tool} %s\\n" "$*" >> "{calls}"\nexit 0\n')
+    code = (
+        "os_id() { echo ubuntu; }; uname() { echo Linux; }; "
+        "missing_tools() { echo nc; }; "
+        "prereq_engine_choice() { echo podman; }; prereq_engine_ready() { return 1; }; "
+        "prereq_wait_engine() { :; }; qs_prerequisites"
+    )
+    _out(tmp_path, code, ASSUME_YES="1")
+    lines = calls.read_text().splitlines()
+    assert "sudo apt-get update" in lines
+    assert "sudo apt-get install -y netcat-openbsd" in lines
+    assert "sudo apt-get install -y podman docker-compose-v2 uidmap dbus-user-session" in lines
+    assert any(line.startswith("sudo loginctl enable-linger ") for line in lines)
+    assert "systemctl --user enable --now podman.socket" in lines
+
+
+def test_prerequisite_uv_uses_the_official_user_installer_and_process_path(tmp_path):
+    log = tmp_path / "curl.log"
+    body = (
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        "printf '%s\\n' 'mkdir -p \"$HOME/.local/bin\"'\n"
+        "printf '%s\\n' 'printf \"#!/bin/sh\\nexit 0\\n\" > \"$HOME/.local/bin/uv\"'\n"
+        "printf '%s\\n' 'chmod +x \"$HOME/.local/bin/uv\"'\n"
+    )
+    _stub(tmp_path, "curl", body)
+    code = (
+        'command() { if [[ "$1" == -v && "$2" == uv && ! -x "$HOME/.local/bin/uv" ]]; then '
+        'return 1; fi; builtin command "$@"; }; prereq_install_uv'
+    )
+    _out(tmp_path, code)
+    assert "https://astral.sh/uv/install.sh" in log.read_text()
+    assert (tmp_path / "home" / ".local" / "bin" / "uv").is_file()
 
 
 # ── the macOS podman machine: running, and sized to what is needed ──────────

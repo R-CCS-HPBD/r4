@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # r4-local — R4 + UMRS on this machine, in one command (2026-10-15).
 #
-#   ./r4-local up [--yes] [--model NAME]   set up and start everything, then prove it
-#                                          works (deploy/standalone/standalone.sh quickstart)
+#   ./r4-local up [--yes] [--model NAME]   download prerequisites with consent,
+#                                          then set up and prove the stack works
+#                                          (deploy/standalone/standalone.sh quickstart)
 #   ./r4-local down                        stop; your data is kept
 #   ./r4-local uninstall --yes             DESTROY all containers, platform data,
 #                                          volumes, and service images
@@ -14,8 +15,10 @@
 #   ./r4-local register                    register the stack as the r4 source
 #                                          'standalone' again (a fresh 30-day token)
 #
-# `up` checks the host and fixes what it can (with --yes or your yes for
-# anything outside this checkout), sizes a local model to your memory,
+# `up` first offers to download missing host tools, Docker/Podman + Compose,
+# uv, and native Ollama on macOS. One interactive yes (or --yes) authorizes
+# supported distro/Homebrew installs and starts; sudo may be requested. No
+# vendor repositories or shell startup files are added. It sizes a local model,
 # starts the stack with the dev profile, installs the r4 client from this
 # checkout into .venv, registers the stack as an r4 source without changing
 # your active one, and runs a smoke test: one chat, one document ingested and

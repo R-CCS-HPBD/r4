@@ -1,6 +1,6 @@
 # Pre-work — set up your laptop before the day
 
-Dated 2026-12-01 · R4 + UMRS tutorial · EN ([日本語](../ja/00-prework.md))
+Dated 2026-12-02 · R4 + UMRS tutorial · EN ([日本語](../ja/00-prework.md))
 
 Please do this **before** the event: it takes 30–60 minutes, most of it
 downloads. On the day there is only a 5-minute check. If something fails,
@@ -45,10 +45,17 @@ total-laptop requirement or change the shared-memory checks on Linux/WSL2.
 
 ## 1A. Install a container engine (Docker or Podman)
 
+**Simplest path:** on apt/dnf/pacman-based Linux or macOS with Homebrew, let
+`./r4-local up` do it. Before checking the engine, it presents one plan for any
+missing host tools, Docker/Podman + Compose v2, uv, and native Ollama on macOS.
+An interactive yes (or `--yes`) authorizes those downloads and starts; the
+package manager may request sudo. Nothing downloads without your approval and
+no shell startup file is edited. An existing engine is left alone, and an
+explicit `STANDALONE_MODEL_HOST=container` prevents a native-Ollama install.
+
 If `docker compose version && docker info`, or `podman compose version && podman info`,
-already works, you can skip this section. Otherwise install **one** working
-engine before starting the stack. The preflight does not silently install
-system packages or rewrite your shell's PATH. Use your package manager's paths;
+already works, skip this section. Otherwise, either use `up`'s approved plan,
+or install **one** engine manually below. Package-manager paths are used;
 do not add `/opt/podman/bin` or another install-specific directory to PATH by hand.
 
 ### Linux: rootless Podman (no Docker Desktop needed)
