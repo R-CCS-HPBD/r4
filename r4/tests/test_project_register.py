@@ -118,6 +118,18 @@ def test_failures_have_plain_words(pm: ProjectManager, exc: Exception, words: st
     assert words in error_text(exc, "mof5", "https://gw.example")
 
 
+def test_a_quota_refusal_is_not_an_id_collision(pm: ProjectManager) -> None:
+    exc = APIError(
+        "active project budget exceeded for alice: current=5 limit=5",
+        status_code=429,
+        error_code="quota.active_projects_exceeded",
+    )
+    with pytest.raises(RegisterError, match="refused to register 'mof5'") as err:
+        register_project(_Client(fail=exc), "mof5", pm=pm)
+    assert "already taken" not in str(err.value)
+    assert pm.get("mof5") is None
+
+
 def test_client_sends_an_empty_project_header() -> None:
     """ADR-097: the gateway checks X-Project-ID against live memberships; the
     project being created is not one yet, so the header must not name it."""

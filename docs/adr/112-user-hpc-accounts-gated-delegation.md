@@ -116,6 +116,44 @@ Verified at parent `b747f279`, umrs `2f678503`. Evidence is in the investigation
   - the same team publishes r4 and the gate.
 - It never says "UMRS cannot read your credentials" or "cannot run anything you did not approve" without that qualifier.
 
+## Amendment (2026-12-02): dynamic project admission, bounded project creation
+
+The maintainer decided that maintaining each new project in four deployment
+lists is the wrong control. All four current personal-service-account fronts
+(`rccs-front`, `ai4s-front`, `bdrt-front`, `octopus-front`) now declare
+`allowed_projects: ["*", "default"]`.
+
+- `*` is a reserved entry meaning every **verified** project, including one
+  created after the last deployment. It is not general glob matching.
+- The unverified/default bucket (`None`, `""` and `"default"`) still needs the
+  separate literal `default` entry. An empty list remains admins-only when
+  `consent_ref` is empty, and all existing consent precedence is unchanged.
+- Admin bypass, `user_account` enrolment precedence and project-to-allocation
+  links are unchanged. Platform lanes are unaffected. A missing uploaded-code
+  helper lane (notably bdrt's service-account lane) remains missing: project
+  admission is not lane activation, GPU enablement or centre consent.
+- Artifact and bucket authorization is independent; wildcard admission does
+  not grant a result download, and it does not bypass per-endpoint access lists.
+- This deliberately widens the interim G-8 exposure to every project on each
+  site's personal operator login and allocation. Project-creation growth is
+  bounded instead by ADR-051 D-1a: five active owned projects per account
+  across the shared platform (0 = uncapped), including admin mint-on-behalf.
+
+**Rollout:** the resolver sentinel and all four site files are updated
+repo-side with regression tests. The active-project cap is implemented at the
+central writer with shared-`users`-registry aliases, fail-closed unknown or
+conflicting identities and **10 passing quota tests** (nine fake-store cases
+plus one real-PostgreSQL race). The real-database case alternates aliases when
+the account record exists on only one front and also probes transitive
+conflicts through both usernames and the subject.
+UMRS PR #172 subsequently merged as `e4fc71eec47347eb92ebfc9b47f6552c208c9ced`.
+The parent pointer is committed separately as `c6855fdde`, targeting canonical
+PR #174 merge `fd070a2575ccb487f6c35b1f4420708bd4e1f28e`, which contains #172
+and fixes inherited shared-config fleet literals; parent PR merge, deployment,
+centre-consent letter and live first-user receipt remain open.
+Incoming gate v4 changed only six expected-version assertions, preserving the
+legacy configuration and execution compatibility evidence.
+
 ### Why
 
 - **D-1 and D-2:** a silent fallback is how the platform came to run everyone's work under one person's account without anyone deciding it. Naming the mode and refusing by name makes the state visible. Pinning platform lanes stops operator secrets from reaching users' jobs.

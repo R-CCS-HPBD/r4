@@ -880,7 +880,7 @@ def test_manifest_json_lists_signed_and_chained_objects(world: World) -> None:
 
 def test_hello_reports_the_site_profile_sha_and_verbs(world: World) -> None:
     out = ok(world.run("hello"))
-    assert out["gate_version"] == "3" and out["site_profile_sha256"] == world.profile_sha
+    assert out["gate_version"] == "4" and out["site_profile_sha256"] == world.profile_sha
     assert out["verbs"] == list(g.VERBS)
     (world.root / "site.json").write_bytes(b"not json")
     assert ok(world.run("hello"))["site_profile_sha256"] == _sha(b"not json")

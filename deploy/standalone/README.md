@@ -516,12 +516,12 @@ Keys you fill in (`site.hpc.example.yaml` explains each one):
 | `extra.ssh_user` | Your cluster login |
 
 `scheduler.hpc_access.service_account.allowed_projects` is set for you to
-`[default]`, the stack's own project (`lib/client.sh`, `STACK_PROJECT`).
-Keep it: UMRS admits the project `default` only when this list names it, so
-with an empty list every non-admin token, including the one
+`["*", "default"]`. The reserved `*` admits every verified project, including
+projects created later, so no edit is needed for a new project. Keep the
+explicit `default`: UMRS admits the default bucket only when this list names
+it, so with an empty list every non-admin token, including the one
 `standalone.sh token` mints, is refused `project_not_allowed` (ADR-112 G-8,
-`umrs/src/umrs/orchestrator/hpc_identity.py`). Add any other project you
-create to the list.
+`umrs/src/umrs/orchestrator/hpc_identity.py`).
 
 Keys set for you, which you may change: `step_executor.remote_enabled: true`
 (the lane's on switch); `step_executor.uploaded_code: refuse`;

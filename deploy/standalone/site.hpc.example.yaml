@@ -41,11 +41,11 @@ scheduler:
   # stand-alone stack you are the holder: write a short note, e.g.
   # "self-hosted by the account holder".
   # allowed_projects names who may run user work under that login (ADR-112
-  # G-8). The stack's own project is "default" (lib/client.sh STACK_PROJECT),
-  # and UMRS admits "default" ONLY when this list names it: an empty list with
-  # a consent_ref admits verified projects but refuses "default" for every
-  # non-admin token, which is what `standalone.sh token` mints. Add any other
-  # project you create here.
+  # G-8). "*" admits every verified project, so projects created later need no
+  # edit here. The stack's own project is "default" (lib/client.sh
+  # STACK_PROJECT), and the default bucket always needs its own explicit entry:
+  # an empty list with a consent_ref admits verified projects but refuses
+  # "default" for every non-admin token, which is what `standalone.sh token` mints.
   hpc_access:
     operator: <your name>
     modes_allowed: [service_account]
@@ -54,7 +54,7 @@ scheduler:
       login: <cluster login>        # must equal extra.ssh_user
       personal: true
       consent_ref: <consent note>
-      allowed_projects: [default]
+      allowed_projects: ["*", "default"]  # every verified project + the default bucket
 
 step_executor:
   # The uploaded-code HPC lane (build spec: ADR-074; the same keys the

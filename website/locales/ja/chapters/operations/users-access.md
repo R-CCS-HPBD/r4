@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 5b8aed09c494d9b2573a850f2506adf105f79f2bde08ce4fdff6c521ac9dd9c4 -->
+<!-- r4-source-sha256: fbef90198785b4035fab384b272667c9322ab78e8d7b195f2506b86c37a00914 -->
 
 # 20. ユーザーとアクセス管理
 
@@ -170,7 +170,7 @@ umrs-server admin slurm accounts
 
 > **重要：** Slurm アカウントが設定されていないユーザーは、エンドポイントをプロビジョニングできません。Gateway は `X-User-ID` を UMRS に転送し、UMRS はユーザーのアカウントを解決して `--account=` を sbatch に渡します。
 
-> **注記（2026-11-08）：** Slurm アカウントは*帰属先*（どのアロケーションに課金されるか）です。ジョブを実行するログインを選択するものではありません。ログインは現在、サイトごとに `scheduler.hpc_access` で宣言します（[ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md) D-1、D-2）。旧来のユーザーごとの SSH 委譲（`slurm_delegation: per_user_ssh`）は廃止されました。あるログインから別のログインへのフォールバックはありません。サイトで宣言されたアイデンティティでは実行できない作業は、`hpcaccess.*` コードで拒否されます。ログインがオペレーターに属するサイトでは、ユーザー作業（ステージングされたステップ、`hpc_script`、クラスターループ）は、管理者と列挙されたプロジェクトに対してのみ実行されます。
+> **注記（2026-11-08。許可ルールは 2026-12-02 に更新）：** Slurm アカウントは*帰属先*（どのアロケーションに課金されるか）です。ジョブを実行するログインを選択するものではありません。ログインは現在、サイトごとに `scheduler.hpc_access` で宣言します（[ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md) D-1、D-2）。旧来のユーザーごとの SSH 委譲（`slurm_delegation: per_user_ssh`）は廃止されました。あるログインから別のログインへのフォールバックはありません。サイトで宣言されたアイデンティティでは実行できない作業は、`hpcaccess.*` コードで拒否されます。現在の個人サービスアカウントのフロントは、検証済みのすべてのプロジェクトとデフォルトバケットを許可します。
 >
 > ```yaml
 > scheduler:
@@ -181,8 +181,15 @@ umrs-server admin slurm accounts
 >       login: <operator-account>     # must equal extra.ssh_user
 >       personal: true
 >       consent_ref: ""               # empty = interim
->       allowed_projects: [<project>] # empty list = admins only
+>       allowed_projects: ["*", "default"]
 > ```
+>
+> `*` は、後から作成されるものを含め、すべての検証済みプロジェクトを許可する予約項目です。
+> 一般的なワイルドカードではありません。デフォルトバケットには、別項目として必ず
+> `default` を指定します。consent_ref が空の場合、空のリストは従来どおり管理者のみを
+> 許可します。この許可は、アップロードコードレーンの有効化や成果物の ACL の変更では
+> ありません。プロジェクトの増加は、ADR-051 D-1a の作成クォータで制限します。アカウントの
+> 作成枠は、共有レジストリ全体でデフォルト **アクティブ所有 5 件** です（第 5 章を参照）。
 >
 > 自分の HPC アカウントの登録、および UMRS がそのアカウントでできることとできないことについては、[第 31 章](31-own-hpc-accounts.md)を参照してください。
 

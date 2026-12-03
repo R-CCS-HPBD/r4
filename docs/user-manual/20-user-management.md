@@ -168,7 +168,7 @@ umrs-server admin slurm accounts
 
 > **Important:** Users cannot provision endpoints without a configured Slurm account. The Gateway forwards `X-User-ID` to UMRS, which resolves the user's account and passes `--account=` to sbatch.
 
-> **Note (2026-11-08):** the Slurm account is *attribution* (which allocation is charged). It does not choose the login a job runs under. That is now declared per site in `scheduler.hpc_access` ([ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md) D-1, D-2), and the older per-user SSH delegation (`slurm_delegation: per_user_ssh`) is retired. There is no fallback from one login to another: work that cannot run under the site's declared identity is refused with an `hpcaccess.*` code. On a site whose login belongs to the operator, user work (staged steps, `hpc_script`, cluster loops) runs only for admins and listed projects:
+> **Note (2026-11-08; admission amended 2026-12-02):** the Slurm account is *attribution* (which allocation is charged). It does not choose the login a job runs under. That is now declared per site in `scheduler.hpc_access` ([ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md) D-1, D-2), and the older per-user SSH delegation (`slurm_delegation: per_user_ssh`) is retired. There is no fallback from one login to another: work that cannot run under the site's declared identity is refused with an `hpcaccess.*` code. The current personal-service-account fronts admit every verified project plus the default bucket:
 >
 > ```yaml
 > scheduler:
@@ -179,8 +179,15 @@ umrs-server admin slurm accounts
 >       login: <operator-account>     # must equal extra.ssh_user
 >       personal: true
 >       consent_ref: ""               # empty = interim
->       allowed_projects: [<project>] # empty list = admins only
+>       allowed_projects: ["*", "default"]
 > ```
+>
+> `*` is a reserved entry for every verified project, including projects
+> created later; it is not general glob matching. Keep `default` explicit for
+> the default bucket. An empty list remains admins-only when consent is empty.
+> Admission does not activate a missing uploaded-code lane or change artifact
+> ACLs. Growth is bounded at registration by ADR-051 D-1a: **five active owned
+> projects per account** across the shared registry (see chapter 5).
 >
 > Registering your own HPC account, and what UMRS can and cannot do with it: [chapter 31](31-own-hpc-accounts.md).
 

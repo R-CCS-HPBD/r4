@@ -322,7 +322,7 @@ C_REFUSALS = [
 
 
 def test_constants_verbs_and_refusal_names() -> None:
-    assert (g.GATE_VERSION, g.GATE_CONFIG_VERSIONS) == ("3", ("1", "2", "3"))
+    assert (g.GATE_VERSION, g.GATE_CONFIG_VERSIONS) == ("4", ("1", "2", "3", "4"))
     sizes = (g.SUBMIT_MAX_STDIN, g.GRANT_CHECK_MAX_STDIN, g.GRANT_MAX_BYTES)
     assert sizes == (16 << 20, 4 << 20, 2 << 20)
     assert (g.GRANT_MAX_WINDOW, g.GRANT_CANCEL_RETENTION) == (2592000, 400 * 86400)
@@ -371,7 +371,7 @@ def test_checkpoint_text_and_hello(world: Any) -> None:
     assert text == f"umrs-gate/{SITE}/{LOGIN}\n3\n{_b64(bytes.fromhex('ab' * 32))}\n"
     out = ok(world.run("hello"))
     assert out["checkpoint"] == g.checkpoint_text(SITE, LOGIN, out["log_head"])
-    assert {"grant-check", "grant-cancel"} <= set(out["verbs"]) and out["gate_version"] == "3"
+    assert {"grant-check", "grant-cancel"} <= set(out["verbs"]) and out["gate_version"] == "4"
 
 
 def test_grant_control_body_validates() -> None:

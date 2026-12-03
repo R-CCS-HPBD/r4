@@ -57,6 +57,17 @@ another id. Registering does not switch your current project. To work in
 someone else's project, ask its owner (or an administrator:
 `umrs admin user add-to-project <user> <project>`) to add you instead.
 
+**Creation quota (2026-12-02).** An account may own **five active projects
+across the shared platform** by default. Projects you are merely a member of
+and retired projects do not count. An administrator creating for you uses your
+allowance, not the administrator's. Re-registering an existing ID remains safe
+at the cap, and retiring a project frees a slot without deleting its tombstone.
+A new creation above the cap returns HTTP 429
+`quota.active_projects_exceeded`. Deployments may change
+`UMRS_ACTIVE_PROJECTS_PER_USER_MAX`; `0` means uncapped. This limit is only for
+durable server registration — local `r4 project create` records and project
+memberships do not consume it.
+
 ### Project Scoping
 
 Most commands accept `--project` to override the active project:

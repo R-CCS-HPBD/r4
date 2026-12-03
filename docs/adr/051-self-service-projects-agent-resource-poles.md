@@ -40,6 +40,21 @@ caller); issuers never pre-assign — the user's initial project header
 remains a *default*, never a ceiling. Admin can create on another user's
 behalf (project row gets attributed).
 
+### D-1a — Active-project cap per account (added 2026-12-02)
+
+The maintainer replaced unbounded casual creation with a default of **five active
+owned projects per account across the shared platform**. Membership in other
+people's projects and retired tombstones do not count. Admin mint-on-behalf
+charges the recipient owner, not the administrator. Existing-id registration
+stays idempotent at the cap; retirement frees a slot without resurrecting the
+old row. `UMRS_ACTIVE_PROJECTS_PER_USER_MAX=0` is uncapped; malformed and
+negative values fall back to five. The sixth active creation is a typed
+`quota.active_projects_exceeded` (HTTP 429). Username/OIDC aliases resolve
+through the shared PostgreSQL `users` registry; unknown or conflicting
+identities fail closed as `projects.unavailable`. Count-and-insert is
+serialized per canonical account with a PostgreSQL advisory transaction lock
+so parallel fronts cannot overshoot it or take different alias locks.
+
 ### D-2 — Remote agent budget in CPU-process units, spawn-time
 `UMRS_FRONTEND_AGENT_MAX_CPU_PROCESSES_PER_USER` (default 4, site-tunable).
 Cap counts*tracked handles* spawned on the frontend that host an agent
@@ -136,3 +151,31 @@ Wave 1 executing now per direct user consent.
   OK); lane registries + surface pins + matrix rows kept step-for-step.
 - Suites: umrs 4965/163-skip, belt 1303, contracts 179, umrs-changed gate
   clean (complexity ratchet 1/424 pre-existing as of this wave).
+
+## Rollout-status (2026-12-02, active-project cap; repo-side, not deployed)
+
+- `ProjectStore.create()` resolves username/OIDC-subject aliases through the
+  shared PostgreSQL `users` registry (never venue-local JSON), takes the same
+  per-account advisory transaction lock on every front, re-checks idempotence,
+  counts `status='active'`, then inserts in the same transaction. Unknown
+  owners and conflicting identities fail closed as `projects.unavailable`.
+  No migration was needed; `projects_owner_status_idx` already exists.
+- `UMRS_ACTIVE_PROJECTS_PER_USER_MAX` defaults to 5 (0 = uncapped; malformed
+  and negative values fall back to 5) and is wired through the umrs-front
+  inventory and stand-alone Compose. Ansible also rejects negative inventory
+  values. Refusal is typed `quota.active_projects_exceeded` (429), so R4 does
+  not report an ID collision.
+- Unit coverage includes the cap, another owner, idempotence at the cap,
+  retirement, negative/malformed/zero settings, admin minting, shared-registry
+  OIDC aliases, conflicts and unknown owners. All **10** quota tests passed:
+  nine use the fake store and one runs on real pgvector/PostgreSQL. That
+  eight-start real-database race alternated username and OIDC aliases with an
+  account record present on only one front and proved exactly two creations at
+  limit two, six typed 429s and no remaining advisory locks. Separate cases in
+  the same database test prove transitive conflicts for both usernames and the
+  subject.
+- UMRS PR #172 merged as `e4fc71eec47347eb92ebfc9b47f6552c208c9ced`. Canonical
+  PR #174 merge `fd070a2575ccb487f6c35b1f4420708bd4e1f28e` retains it and fixes
+  shared config-root fleet literals; the parent pointer is `c6855fdde`. Parent
+  PR merge, live rollout and fresh-user acceptance remain maintainer actions;
+  no production claim is made yet.

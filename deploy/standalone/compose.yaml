@@ -186,6 +186,9 @@ services:
       #   r4 project data-class set <project> sensitive
       # Existing rows are never rewritten by this (INSERT-time only).
       UMRS_PROJECT_DEFAULT_DATA_CLASS: ${UMRS_PROJECT_DEFAULT_DATA_CLASS:-non_sensitive}
+      # Active owned projects per account across the shared registry; retired
+      # projects and memberships do not count. 0 = uncapped (2026-12-02).
+      UMRS_ACTIVE_PROJECTS_PER_USER_MAX: ${UMRS_ACTIVE_PROJECTS_PER_USER_MAX:-5}
       # No MCP_URL_ALLOWLIST: Hatch runtimes register as
       # http://host.containers.internal:<port> (R4_HATCH_ADVERTISE_HOST), a
       # hostname, so the SSRF guard (api/mcp.py) stays at full strength. An

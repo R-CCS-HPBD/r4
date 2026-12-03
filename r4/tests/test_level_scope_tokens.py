@@ -155,6 +155,14 @@ def _wait_terminal(runtime: LocalRuntime, loop_id: str) -> None:
         time.sleep(0.01)
 
 
+def _wait_scope_revoked(runtime: LocalRuntime, loop_id: str) -> None:
+    """The worker revokes its scope in finally, after writing terminal status."""
+    deadline = time.monotonic() + 10
+    while runtime.get_loop(loop_id).metadata["scope"].get("revoked") is not True:
+        assert time.monotonic() < deadline, "loop scope was not revoked"
+        time.sleep(0.01)
+
+
 @pytest.fixture
 def platform() -> FakePlatform:
     return FakePlatform()
@@ -191,6 +199,7 @@ def test_loop_ingest_carries_the_loop_scope(tmp_path, platform, client) -> None:
         _spec(grants=("ingest",)), executor=lambda *_a: seen.append(_ingest(client)) or {}
     )
     _wait_terminal(runtime, state.loop_id)
+    _wait_scope_revoked(runtime, state.loop_id)
 
     path = f"s-sess-1/loop-{state.loop_id}"
     assert platform.issued == [{"path": path, "grants": ["ingest"]}]

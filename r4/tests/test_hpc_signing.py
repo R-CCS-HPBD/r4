@@ -410,7 +410,10 @@ def test_local_gate_sha_is_the_gate_file():
 
 # U2.0 spec §0/§6: the anchored gate release. Moving the gate into umrs_protocol
 # kept its bytes; any other sha is a gate release (ADR-112) and needs a reviewed row.
-KNOWN_GATE_RELEASES = {"3": {"771d9c919e2b2606c3405fd1daef4a49f3fde578efc3be378bbd986d77aabf3c"}}
+KNOWN_GATE_RELEASES = {
+    "3": {"771d9c919e2b2606c3405fd1daef4a49f3fde578efc3be378bbd986d77aabf3c"},
+    "4": {"f29903188b88879028b81c75bb5276dd3657df2029630219d001ee00c7e99b56"},
+}
 
 
 def test_gate_source_is_the_umrs_protocol_gate_not_the_alias_shim():
