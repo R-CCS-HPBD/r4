@@ -93,7 +93,7 @@ resolved to inference profile IDs (`us.anthropic.claude-sonnet-4-6`).
 ### Groq
 
 ```bash
-r4 up --public groq --api-key gsk_xxxx --model llama-3.3-70b-versatile
+r4 up --public groq --api-key gsk_xxxx --model openai/gpt-oss-120b
 r4 chat "Hello!"
 r4 down --public
 ```
@@ -110,7 +110,7 @@ r4 down --public
 
 ```bash
 r4 up --public together --api-key xxxx \
-      --model meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo
+      --model Qwen/Qwen3.5-9B
 r4 chat "Hello!"
 r4 down --public
 ```

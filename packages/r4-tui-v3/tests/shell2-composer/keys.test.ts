@@ -5,10 +5,16 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { CTRL_C_WINDOW_MS } from "../../src/lib/tui-parity";
+
 import {
   AUTOPILOT_NOTICE,
   NO_SHELL_HINT,
   QUIT_HINT,
+  QUIT_HINT_CTRL_D,
+  QUIT_WINDOW_MS,
+  REWIND_LINE,
+  STOPPING_HINT,
   chordOf,
   createComposerHarness,
   keyOf,
@@ -85,6 +91,55 @@ describe("Esc Esc stops the running turn", () => {
     h.press("escape", "escape");
     expect(h.log).toEqual(["escape", "escape"]);
     expect(h.text()).toBe("draft");
+  });
+
+  test("C5: Esc Esc on an idle, EMPTY composer is the classic rewind: `/rewind` through the slash port", () => {
+    const h = createComposerHarness();
+    h.press("escape");
+    h.advance(200);
+    h.press("escape");
+    expect(h.log).toEqual(["escape"]);
+    expect((h.slash as unknown as { dispatched: string[] }).dispatched).toEqual([REWIND_LINE]);
+  });
+
+  test("C5: two Esc too far apart, or another key between them, is no rewind", () => {
+    const slow = createComposerHarness();
+    slow.press("escape");
+    slow.advance(2000);
+    slow.press("escape");
+    expect((slow.slash as unknown as { dispatched: string[] }).dispatched).toEqual([]);
+    const between = createComposerHarness();
+    between.press("escape", "tab", "escape");
+    expect((between.slash as unknown as { dispatched: string[] }).dispatched).toEqual([]);
+  });
+
+  test("R3: an Esc that closed a page is not the first of a rewind; the next pair is", () => {
+    let open = true;
+    const h = createComposerHarness({
+      events: {
+        onEscape: () => {
+          const closed = open;
+          open = false;
+          return closed;
+        },
+      },
+    });
+    const dispatched = (): string[] => (h.slash as unknown as { dispatched: string[] }).dispatched;
+    h.press("escape");
+    h.advance(200);
+    h.press("escape");
+    expect(dispatched()).toEqual([]);
+    h.advance(200);
+    h.press("escape");
+    expect(dispatched()).toEqual([REWIND_LINE]);
+  });
+
+  test("C5: the Esc that stops a turn and the mashed Esc after it never rewind", () => {
+    const h = createComposerHarness({ state: { busy: true } });
+    h.press("escape", "escape");
+    h.advance(100);
+    h.press("escape", "escape");
+    expect((h.slash as unknown as { dispatched: string[] }).dispatched).toEqual([]);
   });
 
   test("R4_ESC_INTERRUPT_TAPS: one tap or three", () => {
@@ -183,12 +238,66 @@ describe("Ctrl+C", () => {
     expect(h.log.at(-1)).toBe("quit");
   });
 
-  test("two presses more than a second apart do not quit", () => {
+  test("two presses more than the classic window (2 s) apart do not quit", () => {
+    const h = createComposerHarness();
+    h.press("ctrl+c");
+    h.advance(QUIT_WINDOW_MS + 1);
+    h.press("ctrl+c");
+    expect(h.log).not.toContain("quit");
+  });
+
+  test("K1: the quit window is the classic one (CTRL_C_WINDOW_MS, 2 s): 1.5 s apart still quits", () => {
+    expect(QUIT_WINDOW_MS).toBe(CTRL_C_WINDOW_MS);
     const h = createComposerHarness();
     h.press("ctrl+c");
     h.advance(1500);
     h.press("ctrl+c");
+    expect(h.log.at(-1)).toBe("quit");
+  });
+
+  test("K1: during a turn, Ctrl+C on an empty composer stops the turn and never arms quit", () => {
+    const h = createComposerHarness({ state: { busy: true } });
+    h.press("ctrl+c");
+    expect(h.log).toEqual(["stop", `toast:${STOPPING_HINT}`]);
+    expect(h.toasts).not.toContain(QUIT_HINT);
+    // A second press right after (the turn has ended): only the first half of a quit.
+    h.press("ctrl+c");
+    expect(h.log.at(-1)).toBe(`toast:${QUIT_HINT}`);
     expect(h.log).not.toContain("quit");
+  });
+
+  test("K1: a turn that has not ended after its stop: Ctrl+C is the quit chord again (a hung turn can be left)", () => {
+    // The host's stop is asked but the turn keeps running.
+    const h = createComposerHarness({ state: { busy: true }, events: { onStop: () => undefined } });
+    h.press("ctrl+c");
+    expect(h.toasts).toEqual([STOPPING_HINT]);
+    h.press("ctrl+c");
+    expect(h.toasts.at(-1)).toBe(QUIT_HINT);
+    h.press("ctrl+c");
+    expect(h.log.at(-1)).toBe("quit");
+  });
+
+  test("K1: during a turn, Ctrl+C with a draft clears the draft and does not stop", () => {
+    const h = createComposerHarness({ state: { busy: true } });
+    h.type("also plot it");
+    h.press("ctrl+c");
+    expect(h.text()).toBe("");
+    expect(h.log).not.toContain("stop");
+  });
+
+  test("Ctrl+D twice on an idle, empty composer quits; with a draft it is the text input's", () => {
+    const h = createComposerHarness();
+    h.press("ctrl+d");
+    expect(h.log).toEqual([`toast:${QUIT_HINT_CTRL_D}`]);
+    h.advance(300);
+    h.press("ctrl+d");
+    expect(h.log.at(-1)).toBe("quit");
+    const typed = createComposerHarness();
+    typed.type("x");
+    expect(typed.model.key(keyOf("ctrl+d"))).toBe(false);
+    const busy = createComposerHarness({ state: { busy: true } });
+    expect(busy.model.key(keyOf("ctrl+d"))).toBe(false);
+    expect(busy.log).toEqual([]);
   });
 
   test("clearing a draft is not half of a quit", () => {

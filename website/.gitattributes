@@ -1,0 +1,3 @@
+# Upstream minified distributions are kept byte-for-byte; their embedded
+# multiline shader/template strings include intentional trailing whitespace.
+mermaid-*.min.js -whitespace

@@ -17,7 +17,10 @@ All pure; none imports another (only `types.ts`).
 | `answer.ts` | s3-04 | `answerCalls`, `runCalls`: an effect as bridge calls |
 | `render.ts` | s3-05 | `dockFaceRows`, `dockFooterKeys`: rows drawn by the core's `render/dock.ts` |
 | `cap.ts` | s3-06 | `dockCap`, `fitThread`, `placeDock`: the Thread keeps 12 rows at 80x24 |
+| `rewind.ts` | C5 | `rewindAsk`: the local rewind card (the session's prompts, newest first, at most 9) |
 | `index.ts` | — | Re-exports and `dockKey` (the stage picks `noteKey` or `cardKey`) |
+
+**The rewind card (2026-12-04, gap C5).** `DockController.openRewind(view)` puts a local Ask (`REWIND_ID`) first in the list the dock works on; it is never in the view and never answered on the wire. A pick calls `DockPorts.rewindTo(turnId)` (the runtime's `session.truncate`), then `DockPorts.setDraft(prompt)`; a failure is a toast. Esc closes it at once (there is nothing to reject). Both ports are optional: without `rewindTo` the card is refused with a toast. Mounting it on `/rewind` and on Esc Esc with an empty composer is the app's (`app.tsx`, not this lane's).
 
 `../state/dock.ts` has `DockController` (state + ports); `../state/screen.ts` draws `ScreenInput.dock`.
 

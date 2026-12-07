@@ -837,6 +837,23 @@ _TS_VARIABLE_METHOD_SOURCES: dict[tuple[str, str], tuple[str, str, str | None]] 
         "get_session_changes workflow.detail get_job_log citation.open workflow.package",
         None,
     ),
+    # shell2 parity (2026-12-04). The rail (commands/rail.ts) and its runtime
+    # view (index.tsx railRuntime) pass the classic command layer's verbs
+    # through, each already scanned at its literal site; the rail's own verb
+    # is the slash command it sends raw beside a turn.
+    ("src/shell2/commands/rail.ts", "method"): ("expand", "dispatch_slash_command", None),
+    ("src/shell2/index.tsx", "method"): ("expand", "dispatch_slash_command", None),
+    # The remote-turn watcher (state/remote-watch.ts quiet("…")).
+    ("src/shell2/state/remote-watch.ts", "method"): ("wrapper", "quiet", None),
+    # The runtime's remote answers, its refresh, and the watcher's port.
+    ("src/shell2/state/runtime.ts", "method"): (
+        "expand",
+        "session.venue_answer session.venue_decide load_session "
+        "session.venue_sync session.venue_questions session.venue_approvals",
+        None,
+    ),
+    # The Sessions `.` verbs (state/sessions.ts verbCall).
+    ("src/shell2/state/sessions.ts", "call.method"): ("property", "method", None),
     ("src/stores/loops.ts", "method"): ("wrapper", "_request", None),
     ("src/stores/teams.ts", "method"): ("wrapper", "_request", None),
     ("src/stores/umrs-workflow.ts", "method"): ("wrapper", "bridgeRequest", None),

@@ -25,9 +25,9 @@ import os
 import time
 from urllib.parse import urlparse
 
+import jwt
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
-from jose import jwt as jose_jwt
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +157,7 @@ def _mint_session_jwt(
         "exp": now + SAML_SESSION_DURATION,
         "iss": "r4-gateway-saml-sp",
     }
-    return jose_jwt.encode(payload, _JWT_SECRET, algorithm="HS256")
+    return jwt.encode(payload, _JWT_SECRET, algorithm="HS256")
 
 
 # ---------------------------------------------------------------------------

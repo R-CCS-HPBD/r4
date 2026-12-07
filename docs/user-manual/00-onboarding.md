@@ -10,23 +10,29 @@ credentials to the new user who follows Part B.
 
 ## Part A — Admin: Create the Account
 
-These steps run on the UMRS server (or on any machine that can read the
-server-side `user_files/` directory).
+These steps run on the UMRS server host in the site's server container (or in
+another server environment that can read the server-side `user_files/`
+directory).
 
 ### A1. Locate the admin CLI
 
+On `umrs-front`, select the site's container and verify the CLI there:
+
 ```bash
-# SSH into the server, then activate the server environment
-ssh <umrs-host>
+ssh <umrs-front-host>
 
-# In the deployment directory:
-cd <r4-checkout>/umrs/deploy/rccs-cloud   # adjust to your site
-set -o allexport && source .env && set +o allexport
-export PYTHONPATH="$(cd ../.. && pwd)/src${PYTHONPATH:+:$PYTHONPATH}"
-
-# Verify the CLI is available
-umrs-server admin --help
+podman exec umrs-server-rccs umrs-server admin --help
+# The other fronts are:
+# podman exec umrs-server-ai4s umrs-server admin --help
+# podman exec umrs-server-bdrt umrs-server admin --help
+# podman exec umrs-server-octopus umrs-server admin --help
 ```
+
+Run the admin commands below in that same site's container (prefix them with
+`podman exec <server-container>` as above). For other deployments, start from
+their actual deployment directory and the environment instructions in their
+template under `umrs/deploy/templates/`; do not assume the `umrs-front` paths
+or container names.
 
 ### A2. Register the user
 
@@ -99,7 +105,7 @@ Copy both — you will send them to the new user.
     eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
   Onboarding steps for the new user:
-  1. (recommended) r4 via Gateway HTTP (the token carries the gateway URL https://data0.ai.r-ccs.riken.jp/rccs, so no other flag is needed):
+  1. (recommended) r4 via Gateway HTTP (the token carries the externally configured gateway URL, so no other flag is needed):
        r4 auth login --api-key eyJhbGci...
   2. (alternative) umrs direct ZMQ — requires CURVE keys if CURVE auth is enabled:
        umrs login --host HOST --api-key eyJhbGci...
@@ -119,7 +125,7 @@ umrs-server admin user list
 umrs-server admin user show <username>
 ```
 
-### A5. (Optional) Generate a client config template
+### A5. (Optional) Generate a legacy experience/config template
 
 ```bash
 umrs-server admin user generate-template <username> \
@@ -127,8 +133,9 @@ umrs-server admin user generate-template <username> \
   -o user_<username>.json
 ```
 
-Send `user_<username>.json` to the new user alongside the token. They can import
-it directly (see B3 below).
+This is only for a client that needs the legacy UMRS experience/modality/bucket
+configuration (see B3). It is not required for normal R4 onboarding and does
+not replace the login token or connection discovery.
 
 ---
 
@@ -153,10 +160,15 @@ For a richer experience install extras from a clone, into the active
 virtual environment:
 
 ```bash
-pip install -e "./r4[chat]"         # Chat command extras
-pip install -e "./r4[companion]"    # JS companion TUI extras
-pip install -e "./r4[umrs]"         # ZeroMQ transport (required for file/data ops)
+pip install -e "./r4[chat]"         # Rich formatting for chat
+pip install -e "./r4[companion]"    # Rich/prompt-toolkit Python REPL fallback
+pip install -e "./r4[umrs]"         # Optional pyzmq direct-ZMQ transport
+pip install -e "./umrs/src[client]" # HTTP-capable UMRS CLI
 ```
+
+Console v3 is installed separately with `r4 tui install` and launched with
+`r4 console`; the old JS/Ink surface is not what `r4[companion]` installs.
+Gateway HTTP also supports file/data operations, so direct ZMQ is optional.
 
 Check the installation:
 
@@ -188,20 +200,26 @@ ssh -fN \
 r4 login --gateway-url http://127.0.0.1:<gateway-port> --api-key TOKEN
 ```
 
-**OIDC / Okta example** (shared deployments):
+**OIDC / Okta example** (shared deployments; the current RIKEN issuer is
+`https://riken.okta.com`):
 
 ```bash
 r4 login \
   --gateway-url http://<gateway-host>:<port> \
   --project <project-id> \
   --oidc \
-  --oidc-issuer https://<okta-domain>/oauth2/v1 \
+  --oidc-issuer https://riken.okta.com \
   --oidc-client-id <client-id>
 ```
 
-### B3. (Optional) Import a config template from the admin
+For an Okta **custom authorization server**, use that server's issuer instead,
+for example `https://riken.okta.com/oauth2/default`. Do not use
+`/oauth2/v1` as the issuer URL.
 
-If the admin provided a `user_<username>.json` template:
+### B3. (Optional) Import a legacy experience/config template
+
+If the admin provided a `user_<username>.json` template and you specifically
+need its legacy UMRS experience/modality/bucket configuration:
 
 ```bash
 umrs config init \
@@ -209,8 +227,9 @@ umrs config init \
   --username <username>
 ```
 
-This pre-populates server endpoints and S3 bucket paths so you do not need to
-configure them manually.
+This does **not** populate server endpoints and is not needed for current R4
+onboarding. Normal `r4 login` creates and synchronizes the R4/UMRS profiles,
+gateway and direct-ZMQ connection details from the token and connect-info.
 
 ### B4. Verify the connection
 

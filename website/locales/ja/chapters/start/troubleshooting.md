@@ -1,9 +1,9 @@
-<!-- r4-source-sha256: 69b402ad31551f05433c61511c8c5527d5db0c900b9695d6f82283400ff58800 -->
+<!-- r4-source-sha256: 3637f3e7750b1e41bd1cd48a1e49a8e8a4fbfc748e3b0f1bb2442712e3e69a90 -->
 
 # R4 Platform — トラブルシューティングガイド
 
 > **対象読者:** エンドユーザー、オペレーター、管理者
-> **ステータス:** コマンド例は 2026-11-20 に更新。デプロイメント/トポロジーに関する注記は 2026-06-07 時点のものであり、サイトでの確認が必要
+> **ステータス:** コマンド例とコンテナー／トポロジーに関する注記は 2026-12-03 に更新。サイト固有の名前とポートは、実際のデプロイメントで確認してください
 
 このガイドでは、一般的な問題、その原因、解決方法を説明します。運用上の
 エラーコードと診断については、[運用: エラー](../admin/operations/ERRORS.md)と
@@ -119,8 +119,14 @@ r4 auth login --gateway-url <url>
 
 **解決方法:**
 ```bash
-# Check project membership
-r4 project member list <project>
+# Projects adopted on this machine / visible after login
+r4 project list
+
+# Authoritative account membership (admin, inside the site's server container)
+umrs-server admin user show <username>
+
+# A circle roster is a different audience list, not account membership
+r4 circle members <project> <circle>
 
 # Check available models (scope-limited)
 r4 model list
@@ -301,9 +307,12 @@ r4 job describe <job-id> --json
 # Check for long-running steps
 r4 job describe <job-id> --json
 
-# Cancel and retry
+# Cancel and retry a definition directory or .zip bundle
 r4 job cancel <job-id>
-r4 workflow run <workflow> --params '{"input": "data.csv"}'
+r4 workflow run <workflow-dir-or-zip> --params-json '{"input": "data.csv"}'
+
+# Or retry a registered workflow by name; repeat --param for more values
+r4 workflow trigger <registered-name> --param input=data.csv
 
 # Admin: check UMRS logs for reconciler issues
 ```
@@ -318,21 +327,24 @@ r4 workflow run <workflow> --params '{"input": "data.csv"}'
 
 **解決方法:**
 ```bash
-# Check environment
+# Check environment without printing the JWT secret value
 echo $GATEWAY_ENVIRONMENT
-
-# Check JWT secret presence without printing its value
 test -n "${JWT_SECRET:-}" || echo "JWT_SECRET is unset"
 
-# Check NGINX config
-nginx -t
+# Per-site front (RCCS example); use the matching -ai4s/-bdrt/-octopus names
+podman exec umrs-front-rccs-gateway-nginx nginx -t
+podman logs --tail 50 umrs-front-rccs-gateway-sidecar
+podman logs --tail 50 umrs-server-rccs
 
-# Check auth sidecar logs
-journalctl -u r4-gateway-sidecar -n 50
-
-# Check port availability
-lsof -i :8080
+# Stand-alone checkout: inspect its NGINX and UMRS services instead
+./r4-local logs gateway-nginx
+./r4-local logs umrs
 ```
+
+`umrs-front` では、ホスト上の Apache が 443 で待ち受け、各サイトをループバック上の
+NGINX リスナー（RCCS 50080、AI4S 50082、BDRT 50084、Octopus 50086）へ転送します。
+Apache のログは NGINX コンテナーのログとは別です。スタンドアロンの NGINX は 8080 で
+待ち受けます。8080 を共通ポートと仮定せず、該当プロファイルで設定されたリスナーを使用してください。
 
 ### UMRS が PostgreSQL に接続できない
 
@@ -446,11 +458,13 @@ r4 --verbose chat "test"
 
 ### ログの場所
 
-| コンポーネント | ログパス |
+| コンポーネント | ログパス / コマンド |
 |-----------|----------|
-| Gateway NGINX | `/var/log/r4-gateway/access.log`、`error.log` |
-| Auth Sidecar | `journalctl -u r4-gateway-sidecar` |
-| UMRS | `journalctl -u umrs-server` |
+| Gateway NGINX | サイトの Gateway コンテナー内: `/var/log/nginx/access.log`、`/var/log/nginx/error.log`、`/var/log/nginx/audit.json.log` |
+| Auth sidecar（サイトごとのフロント） | `podman logs umrs-front-rccs-gateway-sidecar`（RCCS の例。`-ai4s`、`-bdrt`、`-octopus` に置き換え） |
+| UMRS（サイトごとのフロント） | `podman logs umrs-server-rccs`（RCCS の例。`umrs-server-ai4s`、`umrs-server-bdrt`、`umrs-server-octopus` に置き換え） |
+| スタンドアロンのエッジ / UMRS | `./r4-local logs gateway-nginx`。`./r4-local logs umrs` |
+| Apache（`umrs-front`） | 個別のホストログ: `/var/log/httpd/umrs-gateway-ssl_access.log` と `/var/log/httpd/umrs-gateway-ssl_error.log` |
 | Mini-RiVault | `r4 endpoint logs <id> --tail 100`（フォローモードなし。応答にはジョブの試行とログオブジェクトが示されます） |
 | Slurm ジョブ | `/var/log/slurm/` または `sacct` |
 

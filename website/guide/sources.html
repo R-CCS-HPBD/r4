@@ -419,15 +419,25 @@ not merge endpoint or model registries across sources.</p>
 r4 chat &quot;Hello&quot; --model gpt-4o          # Routes to openai-prod
 r4 chat &quot;Hello&quot; --model qwen3:8b        # Routes to my-hpc
 </code></pre>
-<h3 id="per-endpoint-source-auth">Per-Endpoint Source Auth</h3>
-<p>Each endpoint can be scoped to a specific source with its own authentication:</p>
-<pre><code class="language-bash">r4 up --public openai --api-key sk-xxxx --model gpt-4o
-r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash
+<h3 id="named-source-routing">Named Source Routing</h3>
+<p>Register each provider as a separate named source, then route explicitly:</p>
+<pre><code class="language-bash">r4 source add openai \
+  --url https://api.openai.com --kind public --api-key sk-xxxx
+r4 source add gemini \
+  --url https://generativelanguage.googleapis.com/v1beta/openai \
+  --kind public --api-key AIza-xxxx
 
-# Both endpoints are usable simultaneously
-r4 chat &quot;Hello&quot; --model gpt-4o
-r4 chat &quot;Hello&quot; --model gemini-2.0-flash
+r4 chat &quot;Hello&quot; --model gpt-4o --source openai
+r4 chat &quot;Hello&quot; --model gemini-2.0-flash --source gemini
+
+# Inline model@source references work too
+r4 chat &quot;Hello&quot; --model gpt-4o@openai
+r4 chat &quot;Hello&quot; --model gemini-2.0-flash@gemini
 </code></pre>
+<p>Each quick <code>r4 up --public</code> invocation instead overwrites the active profile's
+single public endpoint configuration and routes its model to the shared
+<code>public</code> route. Running it once for OpenAI and again for Gemini does not leave
+both independently usable; use separate named sources as above for that setup.</p>
 <h2 id="role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">Role-specific service models (2026-11-03; boundary clarified 2026-11-20)</h2>
 <p>You choose your chat model. Three client-side roles can additionally resolve
 to live <code>svc-*</code> platform aliases, even when chat uses your own public endpoint:</p>
@@ -967,15 +977,26 @@ R4 はエントリーごとに独立したクライアントを構築し、デ�
 r4 chat &quot;Hello&quot; --model gpt-4o          # Routes to openai-prod
 r4 chat &quot;Hello&quot; --model qwen3:8b        # Routes to my-hpc
 </code></pre>
-<h3 id="ja-per-endpoint-source-auth">エンドポイントごとのソース認証</h3>
-<p>各エンドポイントは、独自の認証を持つ特定のソースをスコープにできます。</p>
-<pre><code class="language-bash">r4 up --public openai --api-key sk-xxxx --model gpt-4o
-r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash
+<h3 id="ja-named-source-routing">名前付きソースへのルーティング</h3>
+<p>各プロバイダーを個別の名前付きソースとして登録し、明示的にルーティングします。</p>
+<pre><code class="language-bash">r4 source add openai \
+  --url https://api.openai.com --kind public --api-key sk-xxxx
+r4 source add gemini \
+  --url https://generativelanguage.googleapis.com/v1beta/openai \
+  --kind public --api-key AIza-xxxx
 
-# Both endpoints are usable simultaneously
-r4 chat &quot;Hello&quot; --model gpt-4o
-r4 chat &quot;Hello&quot; --model gemini-2.0-flash
+r4 chat &quot;Hello&quot; --model gpt-4o --source openai
+r4 chat &quot;Hello&quot; --model gemini-2.0-flash --source gemini
+
+# Inline model@source references work too
+r4 chat &quot;Hello&quot; --model gpt-4o@openai
+r4 chat &quot;Hello&quot; --model gemini-2.0-flash@gemini
 </code></pre>
+<p>一方、<code>r4 up --public</code> を簡易実行するたびに、アクティブプロファイルの単一の
+パブリックエンドポイント設定が上書きされ、そのモデルが共有の <code>public</code> ルートへ
+ルーティングされます。OpenAI に対して 1 回、Gemini に対してもう 1 回実行しても、
+両方が独立して利用できる状態にはなりません。そのような構成には、上記のように
+個別の名前付きソースを使用してください。</p>
 <h2 id="ja-role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">ロール固有のサービスモデル（2026-11-03、境界を 2026-11-20 に明確化）</h2>
 <p>チャットモデルは自分で選択します。これに加えて、次の 3 つのクライアント側ロールでは、
 チャットが独自のパブリックエンドポイントを使用する場合でも、プラットフォーム上の
@@ -1107,5 +1128,5 @@ r4 hpc cancel 1234@bdrt # cancel (or retry) through the site that runs the job
     </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
       <a href="../guide/vision.html"><span>← 前のページ</span><strong>10. ビジョン</strong></a>
       <a class="next" href="../guide/agent-search-teams.html"><span>次のページ →</span><strong>12. エージェント、検索、チーム</strong></a>
-    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#concepts">Concepts</a><a class="toc-h3" href="#each-source-gets-only-its-own-credential-and-identity-2026-10-15">Each source gets only its own credential and identity (2026-10-15)</a><a class="toc-h2" href="#managing-sources">Managing Sources</a><a class="toc-h3" href="#list-sources">List Sources</a><a class="toc-h3" href="#add-a-source">Add a Source</a><a class="toc-h3" href="#openai-compatible-providers-openai-api-format">OpenAI-Compatible Providers (OpenAI API format)</a><a class="toc-h3" href="#switch-active-source">Switch Active Source</a><a class="toc-h3" href="#remove-a-source">Remove a Source</a><a class="toc-h3" href="#push-a-source-remote-sessions">Push a Source (remote sessions)</a><a class="toc-h2" href="#using-sources">Using Sources</a><a class="toc-h3" href="#per-command-override">Per-Command Override</a><a class="toc-h3" href="#cross-source-model-routing">Cross-Source Model Routing</a><a class="toc-h3" href="#per-endpoint-source-auth">Per-Endpoint Source Auth</a><a class="toc-h2" href="#role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">Role-specific service models (2026-11-03; boundary clarified 2026-11-20)</a><a class="toc-h2" href="#several-hpc-sites-in-one-session-2026-10-24">Several HPC sites in one session (2026-10-24)</a><a class="toc-h2" href="#provider-types">Provider Types</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-concepts">概念</a><a class="toc-h3" href="#ja-each-source-gets-only-its-own-credential-and-identity-2026-10-15">各ソースが使用するのは自身の認証情報とアイデンティティだけ（2026-10-15）</a><a class="toc-h2" href="#ja-managing-sources">ソースの管理</a><a class="toc-h3" href="#ja-list-sources">ソースの一覧表示</a><a class="toc-h3" href="#ja-add-a-source">ソースの追加</a><a class="toc-h3" href="#ja-openai-compatible-providers-openai-api-format">OpenAI 互換プロバイダー（OpenAI API 形式）</a><a class="toc-h3" href="#ja-switch-active-source">アクティブソースの切り替え</a><a class="toc-h3" href="#ja-remove-a-source">ソースの削除</a><a class="toc-h3" href="#ja-push-a-source-remote-sessions">ソースのプッシュ（リモートセッション）</a><a class="toc-h2" href="#ja-using-sources">ソースの使用</a><a class="toc-h3" href="#ja-per-command-override">コマンドごとの上書き</a><a class="toc-h3" href="#ja-cross-source-model-routing">ソース間モデルルーティング</a><a class="toc-h3" href="#ja-per-endpoint-source-auth">エンドポイントごとのソース認証</a><a class="toc-h2" href="#ja-role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">ロール固有のサービスモデル（2026-11-03、境界を 2026-11-20 に明確化）</a><a class="toc-h2" href="#ja-several-hpc-sites-in-one-session-2026-10-24">1 つのセッションで複数の HPC サイトを使用（2026-10-24）</a><a class="toc-h2" href="#ja-provider-types">プロバイダーの種類</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#concepts">Concepts</a><a class="toc-h3" href="#each-source-gets-only-its-own-credential-and-identity-2026-10-15">Each source gets only its own credential and identity (2026-10-15)</a><a class="toc-h2" href="#managing-sources">Managing Sources</a><a class="toc-h3" href="#list-sources">List Sources</a><a class="toc-h3" href="#add-a-source">Add a Source</a><a class="toc-h3" href="#openai-compatible-providers-openai-api-format">OpenAI-Compatible Providers (OpenAI API format)</a><a class="toc-h3" href="#switch-active-source">Switch Active Source</a><a class="toc-h3" href="#remove-a-source">Remove a Source</a><a class="toc-h3" href="#push-a-source-remote-sessions">Push a Source (remote sessions)</a><a class="toc-h2" href="#using-sources">Using Sources</a><a class="toc-h3" href="#per-command-override">Per-Command Override</a><a class="toc-h3" href="#cross-source-model-routing">Cross-Source Model Routing</a><a class="toc-h3" href="#named-source-routing">Named Source Routing</a><a class="toc-h2" href="#role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">Role-specific service models (2026-11-03; boundary clarified 2026-11-20)</a><a class="toc-h2" href="#several-hpc-sites-in-one-session-2026-10-24">Several HPC sites in one session (2026-10-24)</a><a class="toc-h2" href="#provider-types">Provider Types</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-concepts">概念</a><a class="toc-h3" href="#ja-each-source-gets-only-its-own-credential-and-identity-2026-10-15">各ソースが使用するのは自身の認証情報とアイデンティティだけ（2026-10-15）</a><a class="toc-h2" href="#ja-managing-sources">ソースの管理</a><a class="toc-h3" href="#ja-list-sources">ソースの一覧表示</a><a class="toc-h3" href="#ja-add-a-source">ソースの追加</a><a class="toc-h3" href="#ja-openai-compatible-providers-openai-api-format">OpenAI 互換プロバイダー（OpenAI API 形式）</a><a class="toc-h3" href="#ja-switch-active-source">アクティブソースの切り替え</a><a class="toc-h3" href="#ja-remove-a-source">ソースの削除</a><a class="toc-h3" href="#ja-push-a-source-remote-sessions">ソースのプッシュ（リモートセッション）</a><a class="toc-h2" href="#ja-using-sources">ソースの使用</a><a class="toc-h3" href="#ja-per-command-override">コマンドごとの上書き</a><a class="toc-h3" href="#ja-cross-source-model-routing">ソース間モデルルーティング</a><a class="toc-h3" href="#ja-named-source-routing">名前付きソースへのルーティング</a><a class="toc-h2" href="#ja-role-specific-service-models-2026-11-03-boundary-clarified-2026-11-20">ロール固有のサービスモデル（2026-11-03、境界を 2026-11-20 に明確化）</a><a class="toc-h2" href="#ja-several-hpc-sites-in-one-session-2026-10-24">1 つのセッションで複数の HPC サイトを使用（2026-10-24）</a><a class="toc-h2" href="#ja-provider-types">プロバイダーの種類</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
 <footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="guide">Researcher guide</span></footer></body></html>

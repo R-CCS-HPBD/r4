@@ -32,7 +32,7 @@
             "website/locales/ja/chapters/developers/adrs/006.md",
             "website/locales/ja/chapters/developers/adrs/007.md"
           ],
-          "englishSourceSha256": "94d08b1e27121fe09e8c8e59b3b68ca7d22e0ddccd520d12686cd1e0f717429a",
+          "englishSourceSha256": "48c81f83aba63e74d9390694b8b516a62c6dcfe81a5ba5646cd231d7d3e3f841",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -70,7 +70,7 @@
           "sources": [
             "website/locales/ja/chapters/developers/documentation-map.md"
           ],
-          "englishSourceSha256": "6052725845b333a69db549cc02ac40c9c603a681ff98dd0322def135e2f7d22b",
+          "englishSourceSha256": "a9fe2e2fc2fec62234c6038df425dc0f67d0e140a129a22fbff3ab90cba0d7dd",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -95,7 +95,7 @@
             "website/locales/ja/chapters/reference/cli/06.md",
             "website/locales/ja/chapters/reference/cli/07.md"
           ],
-          "englishSourceSha256": "6478a0c6d273f53f869df0809ce7204606826f786e10f18ffccbe72fe365b851",
+          "englishSourceSha256": "0ecc32fa150bc48e9c46c25af9c2536a0f6ccac735c484e7091625ddcaa61ca0",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -114,7 +114,7 @@
           "sources": [
             "website/locales/ja/chapters/reference/sdk.md"
           ],
-          "englishSourceSha256": "8281f639d7f01236979f1f6cb6242d944b7e5167ac99bf927aaf9c0696dfd549",
+          "englishSourceSha256": "9be702680018582d7b3df69a72fdbfbd3d4ee9b48bb10e4f8846b9d6027f6855",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -134,7 +134,7 @@
           "sources": [
             "website/locales/ja/chapters/reference/environment.md"
           ],
-          "englishSourceSha256": "12b708166dd5211295e43f3ab7db7260cded9b06b077092a636dbe8fb968bd65",
+          "englishSourceSha256": "3686caf520a217d4aaed827709a74584312f091708bd910e453e8807ac2939b2",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -156,13 +156,13 @@
       "description": "Edge routes, UMRS families and v1-stable, v1beta and internal lanes.",
       "titleJa": "設計：API",
       "sectionJa": "CLI・SDK・API リファレンス",
-      "descriptionJa": "2026-09-22 更新（設計リセット） 。§2–§3 は 2026-10-18 に修正 （ハードニング H-10.1 のフォローアップ： pipelines と verification のファミリー、 ならびに /gw/pipelines ロケーションは削除され、 buckets と scientific-catalogs が v1beta の行から抜けていた） 対象読者： 開発者、アーキテクト、コントリビューター ステータ…",
+      "descriptionJa": "2026-09-22 更新（設計リセット） 。現在のファミリーとプロトコルの修正は 2026-12-03 まで反映済み。§2–§3 は 2026-10-18 に修正 （ハードニング H-10.1 のフォローアップ： pipelines と verification のファミリー、 ならびに /gw/pipelines ロケーションは削除され、 buckets と scientific-catalogs が v1beta の行から抜…",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/reference/api.md"
           ],
-          "englishSourceSha256": "aec3bfdd1da5d4e4608425c433554d621802b5fe5424cf980db3f9dc21051b79",
+          "englishSourceSha256": "f8e98a3bf860d487b5381cca2a01446c5ea02ebfe55007b43956d73f88923a0d",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -181,7 +181,7 @@
           "sources": [
             "website/locales/ja/chapters/reference/protocol.md"
           ],
-          "englishSourceSha256": "94923943f74bae885ef2de5eb01821cca002c5fc91660e93b4997875bfe07b9e",
+          "englishSourceSha256": "d5caf15e523abe5595b40db86b7099a9e01959b55a8fec745fc721011c644259",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -210,7 +210,7 @@
           "sources": [
             "website/locales/ja/chapters/concepts/security.md"
           ],
-          "englishSourceSha256": "b13910afc086579dd14d59a0d9fd50f90d2f0543dff70102ff61cf1ec59a446a",
+          "englishSourceSha256": "4a866b6e61060cefb632ef584d8ea7d04a7eb79afda26fe916c8a93fe6407451",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -229,7 +229,7 @@
           "sources": [
             "website/locales/ja/chapters/concepts/glossary.md"
           ],
-          "englishSourceSha256": "b9b4d87fbe203368d4f6c0df5fae59fb11cf4faf1b5342714345a6b0dd81920f",
+          "englishSourceSha256": "33ea821c378094d8ac515b158576487fcf3dda331b4459b20963316619f434d5",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -248,7 +248,7 @@
           "sources": [
             "website/locales/ja/chapters/concepts/architecture.md"
           ],
-          "englishSourceSha256": "bf4633253691f7a41083178c9bc23ba32d06c1b7cc421f1809c61b000cbd9e7e",
+          "englishSourceSha256": "1a2af8c8e6c76007e1969448b4096910df8536e0d5f3252c9c8484ef4f4949e0",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -297,7 +297,7 @@
           "sources": [
             "website/locales/ja/chapters/status/current-state.md"
           ],
-          "englishSourceSha256": "286a189028ee08077fd1bc3b87c8d8732e21ed69c73a40aaa271812690d82f39",
+          "englishSourceSha256": "71a80e9e57ed792b47b6c5f1483eee6243c2357bea9da3d7ea004884176aaeee",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -318,7 +318,7 @@
             "website/locales/ja/chapters/status/gap-analysis/01.md",
             "website/locales/ja/chapters/status/gap-analysis/02.md"
           ],
-          "englishSourceSha256": "52a56e45d16213fb98fd70c00bac58d122e6a1187a93844a33dc93979b9ad90d",
+          "englishSourceSha256": "53ef7ca9e04081c724f20db4eddb75c76e716d42f04a3a0080fc8f4c7402cc7e",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -337,7 +337,7 @@
           "sources": [
             "website/locales/ja/chapters/start/onboarding.md"
           ],
-          "englishSourceSha256": "a43c4cb2729786efed61d8a67b4933a08cf064b2237b7434a2de440e5ad0abb4",
+          "englishSourceSha256": "f852bb9d6257dccf22f62e8ea9461874495b607df2c1646330f11462e00cda8c",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -350,13 +350,13 @@
       "description": "Install the client, authenticate and reach a working model in minutes.",
       "titleJa": "2. クイックスタート",
       "sectionJa": "はじめに",
-      "descriptionJa": "このガイドでは、5 分以内にモデルとチャットできる状態になるまでの手順を説明します。管理者が Gateway、UMRS、およびその基盤となるインフラストラクチャーをすでにデプロイしていることを前提とします。",
+      "descriptionJa": "目標: 約 5 分で利用可能なモデルとチャットできる状態にします。管理者が発行したトークンを用意してください。サイトとモデルのインフラはすでにデプロイされている必要があります。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/start/quickstart.md"
           ],
-          "englishSourceSha256": "6b11ca77324c3c41f811f7eee242f42c31c3b6c83b21f29ff0f319c2ed599b34",
+          "englishSourceSha256": "0bac8b44d83316e105f7c77c10379f697180ed84d99da76147a0cf34bfd3bfc1",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -375,7 +375,7 @@
           "sources": [
             "website/locales/ja/chapters/start/authentication.md"
           ],
-          "englishSourceSha256": "0d01338cee5103d6325f0c1500c92982497728a04a1c9a4b49517477a22fd7bd",
+          "englishSourceSha256": "27aa990d3d23ccfe9bd84710b87e08c96e9dfb201cdf605b58c7eaf011ad429a",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -397,13 +397,13 @@
       "description": "What R4 + UMRS is, who it serves and how a research project moves through the platform.",
       "titleJa": "R4 + UMRS — 概要",
       "sectionJa": "はじめに",
-      "descriptionJa": "対象読者: 新規ユーザー、評価担当者、管理者、新規開発者 ステータス: 2026-09-22 時点で最新（ 設計書 から書き直し）",
+      "descriptionJa": "対象読者: 新規ユーザー、評価担当者、管理者、新規開発者 ステータス: 設計基準 2026-09-22。個別の修正は 2026-12-03 に検証（ 設計書 から書き直し）",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/start/introduction.md"
           ],
-          "englishSourceSha256": "a1f53a4f0e0977feb7b64f03e000abafb05e34dc9647d60344dd620036e4894e",
+          "englishSourceSha256": "ec12b7f45a357e73d1c2afacfdad53900bdaf41b905986aad6c164c275232455",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -417,13 +417,13 @@
       "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
       "titleJa": "R4 Platform — トラブルシューティングガイド",
       "sectionJa": "はじめに",
-      "descriptionJa": "対象読者: エンドユーザー、オペレーター、管理者 ステータス: コマンド例は 2026-11-20 に更新。デプロイメント/トポロジーに関する注記は 2026-06-07 時点のものであり、サイトでの確認が必要",
+      "descriptionJa": "対象読者: エンドユーザー、オペレーター、管理者 ステータス: コマンド例とコンテナー／トポロジーに関する注記は 2026-12-03 に更新。サイト固有の名前とポートは、実際のデプロイメントで確認してください",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/start/troubleshooting.md"
           ],
-          "englishSourceSha256": "69b402ad31551f05433c61511c8c5527d5db0c900b9695d6f82283400ff58800",
+          "englishSourceSha256": "3637f3e7750b1e41bd1cd48a1e49a8e8a4fbfc748e3b0f1bb2442712e3e69a90",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -450,7 +450,7 @@
           "sources": [
             "website/locales/ja/chapters/operations/deployment.md"
           ],
-          "englishSourceSha256": "dd6c54ff5824fdab753ecab4b1bf350ff1a02639b7ea1230815a58ce27aeebed",
+          "englishSourceSha256": "429a6b512060fc8265a4050e27df77a89948fecc205051d08ab5b45a9e799c32",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -464,13 +464,13 @@
       "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
       "titleJa": "17. Docker/Compose デプロイ",
       "sectionJa": "運用・デプロイ",
-      "descriptionJa": "Docker Compose を使用した、ローカル開発およびテスト向けのデプロイです。",
+      "descriptionJa": "Docker または Podman Compose は、スタンドアロンスタックを通じたローカル開発と評価を サポートします。本番運用の準備が整っていることを示すものではありません。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/operations/docker.md"
           ],
-          "englishSourceSha256": "611d200a1098a970c0a5269489fde482c9285ffaac858ac87481156fcc4e8575",
+          "englishSourceSha256": "0deff0c3e70efbf589833f3c87a7bea69c9842923fea60d2a9f4accacd201584",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -484,13 +484,13 @@
       "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
       "titleJa": "18. HPC デプロイ",
       "sectionJa": "運用・デプロイ",
-      "descriptionJa": "Slurm と Singularity/Apptainer を使用して、HPC クラスターに R4 をデプロイします。",
+      "descriptionJa": "Slurm と Podman サンドボックスを使用して、HPC クラスターに R4 をデプロイします。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/operations/hpc.md"
           ],
-          "englishSourceSha256": "1b81fc48b7f22524bb2764e3b41744893eb1dcbdcefb3d722c8f930c4f023e27",
+          "englishSourceSha256": "9e3d623ba12d06941e58443765b119db8c3e6811444124112b9b8e288e82d9a3",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -504,13 +504,13 @@
       "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
       "titleJa": "19. Kubernetes デプロイ",
       "sectionJa": "運用・デプロイ",
-      "descriptionJa": "マルチテナント本番環境向けに、Kubernetes 上に R4 をデプロイします。",
+      "descriptionJa": "プラットフォームの個別の部分には Kubernetes アセットが存在します。このチェックアウトには、 検証済みで、チャート主導のフルスタック R4 デプロイ手順はありません 。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/operations/kubernetes.md"
           ],
-          "englishSourceSha256": "41d5fe49ad5f348f85bdb96766f9a02e3116f384773767bdc56f236cc6363443",
+          "englishSourceSha256": "98e763d9ce356940c12f82d87513a4ac89e620a5a1543bca5eb155a2ac9e81ea",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -529,7 +529,7 @@
           "sources": [
             "website/locales/ja/chapters/operations/users-access.md"
           ],
-          "englishSourceSha256": "5b8aed09c494d9b2573a850f2506adf105f79f2bde08ce4fdff6c521ac9dd9c4",
+          "englishSourceSha256": "70aa5c14de1ea72bce31a18e926631e545ca532feeb319ac2c846dd1f6daf11f",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -549,7 +549,7 @@
           "sources": [
             "website/locales/ja/chapters/operations/umrs.md"
           ],
-          "englishSourceSha256": "4fa5708db516342c4e0eb07694119a5ec56ec25e15620167f9b339b002aca265",
+          "englishSourceSha256": "6267fd25b3826cd29de5d4fc387f461b574e7dee6ba5ed835175a4a7d3fc347f",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -572,7 +572,7 @@
             "website/locales/ja/chapters/operations/standalone-manual/03.md",
             "website/locales/ja/chapters/operations/standalone-manual/04.md"
           ],
-          "englishSourceSha256": "12c1dc7a413de566e3baad3cec17b3e2560e3fbdfe0a885b0fe7843970f070f3",
+          "englishSourceSha256": "5874a8d383a7c40c7999752d7a5fe612d42798e28d6e662dfc075448b78505d2",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -595,13 +595,13 @@
       "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
       "titleJa": "本番運用準備ゲート",
       "sectionJa": "運用・デプロイ",
-      "descriptionJa": "制定: 2026-05-15 — 運用継続性フェーズ ステータス: 正準 — オペレーター向けリファレンス · エビデンスへのポインターを 2026-09-17 に更新 （ converge 実行 35175637231 が成功。現在、このバナー以降の行には当日の機械検証レシートが記載されています。日付のない 行には依然としてライブ環境／所有者による証明が必要なため、注意して読み進めてください）。",
+      "descriptionJa": "汎用的なサインオフ用チェックリストです。実際のホスト、コードピン、デプロイのレシート、現行サイトの値は、R4 に埋め込むのではなく、プライベート運用リポジトリでエビデンスとして管理します。",
       "translation": {
         "ja": {
           "sources": [
             "website/locales/ja/chapters/operations/readiness.md"
           ],
-          "englishSourceSha256": "b0d93592c133adb4caea84377d9fa340972313f3738d086a407bdf2bdd31c0e8",
+          "englishSourceSha256": "799e6841e6cd5ca211a400487b5010fee5cdb44bdcbd61a5cf482bab0b591e68",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -621,7 +621,7 @@
           "sources": [
             "website/locales/ja/chapters/operations/platform-contract.md"
           ],
-          "englishSourceSha256": "4904eb5493b57d7797f846f7a2f9b9dd01dc14cd9dc36ad37042e606ab95db61",
+          "englishSourceSha256": "10f1fdc3cd70447f06620a6231c4b1c1e6260f58892b527405d2c06e5cf355cf",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -635,7 +635,7 @@
       "notice": "Dated operational reference. It may describe pre-design-reset components or retired topology. Use the current design, newest ADR rollout and deployed-site configuration to resolve any conflict.",
       "titleJa": "R4 プラットフォーム — 管理者ガイド",
       "sectionJa": "運用・デプロイ",
-      "descriptionJa": "対象読者: オペレーター、管理者 ステータス: 2026-06-07 時点の内容",
+      "descriptionJa": "対象読者: オペレーター、管理者 ステータス: 2026-12-03 にソースとリポジトリのデプロイプロファイルに照らしてレビューした現状ガイダンス",
       "translation": {
         "ja": {
           "sources": [
@@ -643,7 +643,7 @@
             "website/locales/ja/chapters/operations/admin-guide/002.md",
             "website/locales/ja/chapters/operations/admin-guide/003.md"
           ],
-          "englishSourceSha256": "a754666113de72639a07736148e3104dac5ad3f7ef5c195d7c66b232ea6a3082",
+          "englishSourceSha256": "ca4d545c924a8e4c32ed6cb9c1a41208e397d770b2611c39cb66539836ce92bb",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -666,7 +666,7 @@
             "website/locales/ja/chapters/operations/standalone/04.md",
             "website/locales/ja/chapters/operations/standalone/05.md"
           ],
-          "englishSourceSha256": "187f68fe3494f4103548cf8d92bd3552b9cf507ff49eb199daf56b1437e0790c",
+          "englishSourceSha256": "97cb8dfccf3b6dc135eae1ee2ddfe13afd7cc758d37ac4058c01978117ba1299",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -755,7 +755,7 @@
             "website/locales/ja/chapters/research/hpc-accounts/002.md",
             "website/locales/ja/chapters/research/hpc-accounts/003.md"
           ],
-          "englishSourceSha256": "f0dc0d5f3ec4995bff2bbe7526e9fe6d2142ac04a03c4447a9bf83b9371d8239",
+          "englishSourceSha256": "b0cb974eb4be5619447a2502f479c1e97fe09f48df9e8ae5f3a32785dbdcf4e5",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -774,7 +774,7 @@
           "sources": [
             "website/locales/ja/chapters/research/rag.md"
           ],
-          "englishSourceSha256": "8a64cb8b8d58f694989c4b8935968f8c241cc23b3e874bcaed10b81500dbc9f5",
+          "englishSourceSha256": "6a7071f05bf0fa61b863dc8a5d0a521a6fdede375c40c101230e9b7a0c0486a7",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -794,7 +794,7 @@
           "sources": [
             "website/locales/ja/chapters/research/remote-sessions.md"
           ],
-          "englishSourceSha256": "7d23854170b2c006d648c597eb31cd5a8f02447c52bc2e53d69310df559de17e",
+          "englishSourceSha256": "bcd3cd3929ac6cb9b3b3737307cc1ed545702821849765fe5cf5aa9fb3760010",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -822,7 +822,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/vision.md"
           ],
-          "englishSourceSha256": "aa5fe1b0bcf938eab2b134f679591bb68b4c458ee456f6b6485ef2a2de0d682a",
+          "englishSourceSha256": "917e1e2564be6601fb9354cd7b19ea63a60d6fb1afa3f593b8b27037f76b42b2",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -841,7 +841,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/sources.md"
           ],
-          "englishSourceSha256": "e17db4778281303ce6f4910ebf11e346f260d5805242d9f60f9f55f5f019389b",
+          "englishSourceSha256": "b5c63a51d56b1b8164ff8e256cd2571664b0353a0b8ad7df39fc26bb5e0043a3",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -860,7 +860,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/agent-search-teams.md"
           ],
-          "englishSourceSha256": "faa2c79729c2405b41800027ff2067ba86d4edcfeb72968cc86b4cd5745646b7",
+          "englishSourceSha256": "0d384b98aa301d808953ee7f90e1e98abf86573a8437d8a51d06b57a44711571",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -880,7 +880,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/chat-companion.md"
           ],
-          "englishSourceSha256": "35c40a3ab7cd04017c362bed586bbaf8b946eaf876f0146cab500e0aa1acf9ad",
+          "englishSourceSha256": "d0d70940bc84d0504509dbdac39433c27f201005ab1a70e33ebafc00afc4fa4a",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -899,7 +899,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/projects-models.md"
           ],
-          "englishSourceSha256": "3d5ca0822e967ea42c7381e21d57fb3508519962d98432ba1b462682950b0a3a",
+          "englishSourceSha256": "9c88e0d17ede003ec437c5ef4992d56e4d9ac8237fce06c9760598c8e6c46e79",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -918,7 +918,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/endpoints.md"
           ],
-          "englishSourceSha256": "df14ddcbccd771d5076bb17ae4772d81af4c110c8344f1fc3f66961cde0b3cb2",
+          "englishSourceSha256": "b7346528dd390ab005e23c958fcb6c402a118a8b9d7ba303155a0e185d73e72f",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -937,7 +937,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/mcp-tools.md"
           ],
-          "englishSourceSha256": "0995ec18a3f2d6bdeb74f7368670ae9d25ab58e3dff912b1b857a2ffde68d91a",
+          "englishSourceSha256": "31af0b003ddb2612edae7af502914cd60f5a9f014650f9de4f6da055134c01c3",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -956,7 +956,7 @@
           "sources": [
             "website/locales/ja/chapters/guide/workflows-jobs.md"
           ],
-          "englishSourceSha256": "0be3da679a9cdf471f64bde47f878b0a1e2a73c72fe81fef8e532e9ff281ff3e",
+          "englishSourceSha256": "b31ff6f809302448fc120dd31e5663387819de618f92ff0713bed33475f25bdf",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }
@@ -982,7 +982,7 @@
             "website/locales/ja/chapters/guide/console/007.md",
             "website/locales/ja/chapters/guide/console/008.md"
           ],
-          "englishSourceSha256": "2fcf383b470a48bdcc1d93df972f056f9f64b2949575161a18f06326188aeb5d",
+          "englishSourceSha256": "41f6a1bd348e3f7cb8a80d46afd6d72ef7d200f05a7b86bad6ab61ee1f326040",
           "review": "Build-gated for completeness, source freshness and structure; English source wins; not independently human-reviewed."
         }
       }

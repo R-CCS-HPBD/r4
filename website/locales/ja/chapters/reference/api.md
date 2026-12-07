@@ -1,8 +1,8 @@
-<!-- r4-source-sha256: aec3bfdd1da5d4e4608425c433554d621802b5fe5424cf980db3f9dc21051b79 -->
+<!-- r4-source-sha256: f8e98a3bf860d487b5381cca2a01446c5ea02ebfe55007b43956d73f88923a0d -->
 
 # 設計：API
 
-> **2026-09-22 更新（設計リセット）**。§2–§3 は 2026-10-18 に修正
+> **2026-09-22 更新（設計リセット）**。現在のファミリーとプロトコルの修正は 2026-12-03 まで反映済み。§2–§3 は 2026-10-18 に修正
 > （ハードニング H-10.1 のフォローアップ：`pipelines` と `verification` のファミリー、
 > ならびに `/gw/pipelines` ロケーションは削除され、`buckets` と
 > `scientific-catalogs` が `v1beta` の行から抜けていた）
@@ -25,7 +25,7 @@
 | 公開面 | プロトコル | エントリー | 認証 |
 |---|---|---|---|
 | エッジ | HTTPS + JWT | `/gw/<family>/*`（NGINX + auth-sidecar エッジ上。umrs-front では前面に Apache 443） | `auth_request /auth/validate` をすべてのルートで適用 |
-| UMRS HTTP サイドカー | HTTP（内部） | `/umrs/<family>/*`、3 レーンにわたる 42 ファミリー | `X-User-ID` + `X-Verified-*` と HMAC（strict モード） |
+| UMRS HTTP サイドカー | HTTP（内部） | `/umrs/<family>/*`、3 レーンにわたる 45 ファミリー | `X-User-ID` + `X-Verified-*` と HMAC（strict モード） |
 | UMRS ZeroMQ | 文字列コマンド、`session` モードの CURVE + ZAP | 制御ソケット + ユーザーごとのデータソケット | コマンド内の JWT。session-CURVE キー |
 | ブリッジ | JSONL JSON-RPC、プロトコル v1 | コンソール ↔ コンパニオン、ローカル | なし（ローカルプロセス） |
 | ACP | JSON-RPC（独自語彙） | `r4 acp`（エディター向け） | ローカル（ADR-042） |
@@ -64,6 +64,7 @@
 | `/gw/knowledge/`、`/gw/knowledge/ingest/`（→ `/umrs/k2/`。`/gw/knowledge/k2` は 308 リダイレクト）、`/gw/research/`、`/gw/loops/` | ナレッジ、研究セッション、ループ |
 | `/gw/loopjob/`、`/gw/loopjob/approvals/`、`/gw/loopjob/workflows/` | クラスターホスト型ループレーン。署名済み `X-Verified-HMAC`、JWT なし |
 | `/gw/grants/`、`/gw/projects/`、`/gw/circles/`、`/gw/quota/`、`/gw/sites/`（呼び出し元から見たこのサイト自身のビュー、マルチ HPC S2、2026-10-24）、`/gw/user-sources/`、`/gw/secrets/` | ポリシーおよびアイデンティティの各ファミリー |
+| `/gw/scopes`, `/gw/scopes/` | 作業レベルのスコープトークン発行／失効（ADR-108 D-3） |
 | `/gw/ops/ping`、`/gw/ops/connect-info`、`/gw/ops/` | クライアント検出（connect-info は `s3cfg` も返す、D-16） |
 | `/gw/zmq/`、`/umrs/zmq/`（raw パススルー） | session-CURVE ブートストラップ。次のマーク付き：`X-API-Lane: internal`、`Deprecation: true` |
 | `/gw/files/upload` | `/umrs/files/upload`、`client_max_body_size 0` |
@@ -104,12 +105,16 @@ sidecar の背後にある（バックエンドだけでなくサイドカーが
 
 ## 3. レーン別 UMRS ファミリー（`umrs/src/umrs/shared/lanes.py`）
 
+`FAMILY_LANES` は **45 ファミリー**を 3 つのレーンに分類します。
+
 | レーン | ファミリー（プレフィックス `/umrs/…`） |
 |---|---|
-| `v1-stable`（6） | `endpoints`、`models`、`llm`、`jobs`、`workflows`、`files` |
-| `v1beta`（30） | `knowledge`、`k2`、`loops`、`research`、`grants`、`user-sources`、`projects`、`buckets`、`quota`、`circles`、`scientific-catalogs`、`mcp`、`rag`、`uploads`、`companion`、`chat`、`catalog`、`artifacts`、`assets`、`provenance`、`traces`、`evidence`、`experiment-registry`、`scientific-memory`、`reflective-memory`、`vision`、`a2l`、`components`、`usage`、`web` |
-| `internal`（5） | `ops`、`secrets`、`skills`、`zmq`、`egress` |
+| `v1-stable`（7） | `endpoints`、`models`、`llm`、`jobs`、`workflows`、`files`、`status` |
+| `v1beta`（32） | `knowledge`、`k2`、`loops`、`research`、`grants`、`user-sources`、`projects`、`buckets`、`quota`、`sites`、`scopes`、`circles`、`scientific-catalogs`、`mcp`、`rag`、`uploads`、`companion`、`chat`、`catalog`、`artifacts`、`assets`、`provenance`、`traces`、`evidence`、`experiment-registry`、`scientific-memory`、`reflective-memory`、`vision`、`a2l`、`components`、`usage`、`web` |
+| `internal`（6） | `ops`、`secrets`、`skills`、`zmq`、`egress`、`admin` |
 | 休眠 | `context` — ルーターは存在するが、マウントされていない（ADR-056） |
+
+`admin` は意図的に内部レーンに属しています。`/gw/admin` エッジルートは存在しません。
 
 `umrs/tests/test_surface_characterization.py` は、提供されるファミリーにレーンがない場合、
 または宣言されたファミリーが何も提供しない場合に失敗する。複数のファミリーは、
@@ -164,11 +169,11 @@ FastAPI `/docs` と `/redoc` は、`GATEWAY_ENVIRONMENT`
   （`umrs/src/umrs/api/_knowledge_mutation_guard.py`）。
 - **相関。** `X-Request-ID` は NGINX から、`X-Correlation-ID` は SDK から付与される
   （`umrs/src/umrs/server/correlation.py`）。
-- **エラー。** すべての `HTTPException` は、
-  `error_id` と `request_id` を持つ構造化本文に投影される（`umrs/src/umrs/api/error_responses.py`）。
-  型付きプラットフォームエラーは `x-platform-error-code` ヘッダーを追加する
-  （`typed_errors.py`）。RFC 7807 problem+json は
-  オプトインの投影である（`problem_json.py`、`UMRS_PROBLEM_JSON`）。
+- **エラー。** 構造化エラー本文は `error_id` と `message` を持ち、オプションで
+  `request_id`、`details`、`suggestion` を持つ（`umrs/src/umrs/api/error_responses.py`）。
+  `x-platform-error-code` ヘッダーを追加するのは型付きプラットフォームエラーだけであり
+  （`typed_errors.py`）、そのヘッダーを持たないプレーンな `HTTPException` がヘッダーを獲得することはない。
+  RFC 7807 problem+json はオプトインの投影である（`problem_json.py`、`UMRS_PROBLEM_JSON`）。
 - **冪等性。** `POST /umrs/jobs` は `idempotency_key` を受け付け、重複時に 409 を返す
   （`umrs/src/umrs/api/jobs.py`）。
 - **ストリーミング。** チャット補完はエンドツーエンドで SSE としてストリーミングされる（エッジでは `proxy_buffering
@@ -188,7 +193,8 @@ FastAPI `/docs` と `/redoc` は、`GATEWAY_ENVIRONMENT`
 `r4/src/r4/umrs_transport.py`（クライアント）によって実装されている。
 
 - 制御チャネル `DEALER → ROUTER`。メッセージ形式 `CMD:client_id:payload`。
-- コマンド：`HAND_CHECK` / `READY?` → `READY!`。`CREATE_DATA_QUEUE:<user>` →
+- コマンド：`HAND_CHECK` / レガシーの `READY?` → `READY!:v1.0`（1.0 より前のサーバーからの
+  裸の `READY!` も引き続き受け入れ）。`CREATE_DATA_QUEUE:<user>` →
   `tcp://<host>:<port>`（ユーザーごとの `PUSH → PULL` データソケット）。
   `FILE:<user>:<count>` と `OBJECT:<user>:<count>` → `ACKNOWLEDGE` |
   `NO_DATA_QUEUE`。`STATUS`、`RECOMPUTE` / `UPDATE` / `CHECK` / `RELOAD`、
@@ -210,8 +216,9 @@ FastAPI `/docs` と `/redoc` は、`GATEWAY_ENVIRONMENT`
   `mcp_register_server`）。`R4_TRANSPORT_MODE = gateway | direct | auto`
   と、`r4/src/r4/_transport_router.py` の HTTP フォールバックを使用する。
 
-プロトコル文字列は安定しているが、バージョン管理されていない。ハンドシェイクの
-バージョンフィールドも、両側のワイヤ契約テストも存在しない（D-04）。
+ZeroMQ ハンドシェイクはバージョン管理されており、両側に契約テストがあります
+（`tests/test_protocol_v1.py`）。このプロトコルバージョンはファミリーごとの HTTP ルート形式とは別です。
+後者にはそれぞれ独立したバージョンフィールドはありません。
 
 ---
 
@@ -258,15 +265,15 @@ r4 venue …  ; r4 auth login
 
 設計（提案 5）では、R4 と UMRS が個別に進化でき、他のクライアント（Web UI、
 ノートブック）も可能になるよう、R4–UMRS メッセージスキーマを公開され
-バージョン管理された API として扱う。現在は、バージョン管理されていない3つの契約
-（HTTP ファミリー、ZeroMQ 文字列、ブリッジ v1）がある。これを解消することが D-04 であり、
-トランスポート／エッジの決定 D-01/D-02 に依存する。すなわち、制御プレーンファミリー向けの
-ZeroMQ RPC 公開面、または UMRS が終端するバージョン管理された HTTPS API のいずれかである。
-それまでは、新しいクライアント機能は HTTP ファミリーを使用し、新しいデータ移動は ZeroMQ を使用する。
-これは上記のとおりである。（2026-10-18：両方とも確定した。
-ADR-059 は2つのレーンを維持し（D-01/D-02 は設計修正によって実装済み）、
-プロトコル v1.0 は両方のレーンを対象とする。[R4-UMRS-PROTOCOL.md](../../R4-UMRS-PROTOCOL.md)。
-D-04 は実装済み。）
+バージョン管理された API として扱います。ADR-059 は 2 つのレーンを確定し（D-01/D-02）、
+プロトコル v1.0 はその両方を対象とします（[R4-UMRS-PROTOCOL.md](../../R4-UMRS-PROTOCOL.md)。
+D-04 は実装済み）。ZeroMQ ハンドシェイクは `READY!:v1.0` を運び、レガシーの裸の `READY!` を受け入れ、
+コンパニオンブリッジはプロトコルバージョン 1 を固定しています。
+
+このプロトコルのバージョン管理をルートローカルのバージョン管理と混同してはいけません。
+個々の HTTP ファミリーのルート形式には、それぞれ独自のバージョンフィールドはありません。
+新しいクライアント機能は HTTP ファミリーを使用し、新しいデータ移動は ZeroMQ を使用します。
+これは上記のとおりです。
 
 ---
 

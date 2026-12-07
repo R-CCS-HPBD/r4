@@ -6,6 +6,8 @@ import { createRoot, createSignal } from "solid-js";
 
 import { type ViewState, sessionView } from "../../../r4-console-core/src/view/index";
 import { STEER_NOT_WIRED, type SideRuntime, createSideController } from "../../src/shell2/tasks/controller";
+import { initialSide, openSide } from "../../src/shell2/tasks/side";
+import { columnKeys, listKeys, sideKeys } from "../../src/shell2/tasks/side-screen";
 import { Log, MIN, NOW, TEAM, fold } from "./fixtures";
 
 function teamLog(withRole: boolean): Log {
@@ -14,7 +16,7 @@ function teamLog(withRole: boolean): Log {
   return log.task({ id: "role:experiment", parentId: TEAM, kind: "role", title: "experiment", state: "running", startedAt: NOW - MIN });
 }
 
-function mount(first: ViewState) {
+function mount(first: ViewState, width = 80) {
   return createRoot((dispose) => {
     const [state, setState] = createSignal(first);
     const [version, setVersion] = createSignal(0);
@@ -32,7 +34,7 @@ function mount(first: ViewState) {
       runtime,
       toast: (text) => toasts.push(text),
       copy: () => undefined,
-      width: () => 80,
+      width: () => width,
       height: () => 24,
       now: () => NOW,
       spinnerFrame: () => 0,
@@ -45,6 +47,48 @@ function mount(first: ViewState) {
     return { sides, swap, toasts, dispose };
   });
 }
+
+describe("footer keys when the Tasks list is empty", () => {
+  test("an empty page names only Esc, in the pure keys and the mounted controller", () => {
+    expect(listKeys("", false)).toEqual(["esc close"]);
+    expect(sideKeys(openSide(initialSide()), "page", false)).toEqual(["esc close"]);
+    const app = mount(fold(new Log("s1")));
+    app.sides.globalKey("ctrl+t");
+    expect(app.sides.ui().keys).toEqual(["esc close"]);
+    app.dispose();
+  });
+
+  test("an empty filtered page names Esc clear, not row actions", () => {
+    expect(listKeys("zzz", false)).toEqual(["esc clear"]);
+    const app = mount(fold(teamLog(true)));
+    app.sides.globalKey("ctrl+t");
+    app.sides.key("z");
+    expect(app.sides.ui().keys).toEqual(["esc clear"]);
+    app.sides.key("escape");
+    expect(app.sides.ui().keys).toEqual(["enter open", ". actions", "esc close"]);
+    app.dispose();
+  });
+
+  test("an empty drawer names Tab and Esc, in the pure keys and the mounted controller", () => {
+    expect(columnKeys("", false)).toEqual(["tab chat", "esc close"]);
+    expect(sideKeys(openSide(initialSide()), "drawer", false)).toEqual(["tab chat", "esc close"]);
+    const app = mount(fold(new Log("s1")), 120);
+    app.sides.globalKey("ctrl+t");
+    expect(app.sides.ui().keys).toEqual(["tab chat", "esc close"]);
+    app.dispose();
+  });
+
+  test("rows restore the row actions; the default nonempty keys stay unchanged", () => {
+    expect(listKeys()).toEqual(["enter open", ". actions", "esc close"]);
+    expect(columnKeys()).toEqual(["enter open", "tab chat", "esc close"]);
+    const app = mount(fold(new Log("s1")));
+    app.sides.globalKey("ctrl+t");
+    expect(app.sides.ui().keys).toEqual(["esc close"]);
+    app.swap(fold(teamLog(true)));
+    expect(app.sides.ui().keys).toEqual(["enter open", ". actions", "esc close"]);
+    app.dispose();
+  });
+});
 
 describe("the child Thread after the view changed", () => {
   test("one Esc goes up one level of what is on screen, after a rebuild cut the path", () => {

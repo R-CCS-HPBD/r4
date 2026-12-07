@@ -28,9 +28,12 @@
  * - With rows: for each group that has rows, in `GROUP_ORDER`, one title
  *   row (`groupTitle`) and then the group's rows in the order given
  *   (`inboxRowLine`).
- * - With no rows: one row, style `dim`: ` no sessions yet` when
- *   `state.filter` is "", else ` no session matches "<filter>"`, cut to the
- *   width with `truncateSpans`.
+ * - With no rows: the core's state row (`stateRowSpans`, glyph plus word):
+ *   `input.status` when it is given and `state.filter` is "" (` ⠋ loading…`,
+ *   ` ✗ failed: <why> · f5 retry`); else ` · no sessions yet`, or
+ *   ` · no session matches "<filter>"` under a filter.
+ * - With rows and an `input.status` of kind `stale` or `degraded`: that
+ *   state row first, then the groups.
  *
  * The room is `height - 1` rows. A body that is shorter is padded below
  * with blank rows (`{ region: "thread", spans: [] }`). A body that is
@@ -42,11 +45,12 @@
  * first row.
  */
 
+import { type PaneState, fitTail, formatRelative, stateRowSpans } from "../../../../r4-console-core/src/render/index";
+import { KEY, escKey, footerKeys } from "../keys-vocab";
 import {
   MARK,
   SEP,
   displayWidth,
-  formatAgo,
   formatLiveElapsed,
   justify,
   pad,
@@ -58,7 +62,7 @@ import {
   type Row,
   type Span,
 } from "./render-kit";
-import { GROUP_ORDER, GROUP_TITLES, type GroupKey, type InboxRow, type InboxState } from "./types";
+import { GROUP_ORDER, GROUP_TITLES, type GroupKey, type InboxRow, type InboxState, SESSION_VERB_HINTS } from "./types";
 
 export const INBOX_MIN_WIDTH = 20;
 /** The title column is at least this wide, and at most `TITLE_MAX_WIDTH`
@@ -77,10 +81,20 @@ export interface InboxRenderInput {
   /** The clock (epoch ms). */
   now: number;
   glyphs?: GlyphOptions;
+  /** Minutes east of UTC: a session older than a week shows its local
+   * date (the core's `formatRelative`). Default 0. */
+  tzOffsetMin?: number;
+  /** What the list's read is doing, when it is not simply done: `loading`
+   * and `error` take the place of `no sessions yet`; `stale` stands above
+   * the rows of an older read. */
+  status?: PaneState;
 }
+
+export const INBOX_EMPTY = "no sessions yet";
 
 export interface RowLineOptions {
   selected: boolean;
+  tzOffsetMin?: number;
   /** Columns of the row (already at least `INBOX_MIN_WIDTH`). */
   width: number;
   now: number;
@@ -108,13 +122,14 @@ export function inboxTitleWidth(rows: readonly InboxRow[], width: number): numbe
  * 1. `row.counts`, in the groups `needsYou` and `working` only;
  * 2. `ON_SCREEN` when `row.current`;
  * 3. the time, when `row.at` is defined: group `needsYou` →
- *    `waiting <formatLiveElapsed(now - at)>`; group `recent` →
- *    `formatAgo(now - at)`; group `working` → none.
+ *    `waiting <formatLiveElapsed(now - at)>`; group `recent` → the core's
+ *    `formatRelative(at, now, tzOffsetMin)` (`2h ago`; a week or more ago
+ *    the local date); group `working` → none.
  */
-export function inboxRightText(row: InboxRow, now: number): string {
+export function inboxRightText(row: InboxRow, now: number, tzOffsetMin = 0): string {
   const counts = row.group === "recent" ? "" : row.counts;
   const current = row.current ? ON_SCREEN : "";
-  return [counts, current, inboxTimeText(row, now)].filter((part) => part !== "").join(SEP);
+  return [counts, current, inboxTimeText(row, now, tzOffsetMin)].filter((part) => part !== "").join(SEP);
 }
 
 /**
@@ -155,7 +170,7 @@ export function inboxRowLine(row: InboxRow, opts: RowLineOptions): Row {
   ];
   if (row.question !== "") left.push(span(row.question));
   else if (row.detail !== "") left.push(span(row.detail, "dim"));
-  const rightText = inboxRightText(row, opts.now);
+  const rightText = inboxRightText(row, opts.now, opts.tzOffsetMin);
   const right = rightText === "" ? [] : [span(rightText, "dim")];
   return { region: "thread", id: `session:${row.id}`, spans: justify(left, right, opts.width) };
 }
@@ -173,22 +188,44 @@ export function groupTitle(key: GroupKey, count: number): Row {
  *   `MARK.user`) then the name being typed, no style;
  * - else with a filter: ` › ` (style `bold`) then the filter, no style;
  * - else: ` › ` (style `bold`) then `FILTER_HINT`, style `dim`.
+ *
+ * A name or a filter wider than the row shows its end behind `…`
+ * (`fitTail`): that is where the typing happens.
  */
 export function inboxPrompt(state: InboxState, width: number): Row {
-  let spans: Span[];
-  if (state.rename !== null) spans = [span(` rename ${MARK.user} `, "bold"), span(state.rename)];
-  else if (state.filter !== "") spans = [span(` ${MARK.user} `, "bold"), span(state.filter)];
-  else spans = [span(` ${MARK.user} `, "bold"), span(FILTER_HINT, "dim")];
-  return { region: "thread", spans: truncateSpans(spans, width) };
+  const lead = state.rename !== null ? ` rename ${MARK.user} ` : ` ${MARK.user} `;
+  const typed = state.rename ?? state.filter;
+  const body = typed === "" && state.rename === null ? span(FILTER_HINT, "dim") : span(fitTail(typed, width - displayWidth(lead)));
+  return { region: "thread", spans: truncateSpans([span(lead, "bold"), body], width) };
 }
 
-/** The keys the page footer names (the core's `ThreadUi.keys`):
- * `["enter rename", "esc cancel"]` while a rename is open, else
- * `["enter open", "^N new", "^R rename", "^E project", "esc close"]`. */
-export function inboxFooterKeys(state: InboxState): string[] {
-  return state.rename !== null
-    ? ["enter rename", "esc cancel"]
-    : ["enter open", "^N new", "^R rename", "^E project", "esc close"];
+export interface InboxKeysContext {
+  /** Rows on screen: Enter and Ctrl+R need one. Default: some. */
+  rows?: number;
+  /** The last read of the list failed: F5 asks again. */
+  failed?: boolean;
+}
+
+/**
+ * The keys the page footer names (`../keys-vocab.ts`), at most three:
+ *
+ * - a rename is open: `["enter rename", "esc cancel"]`;
+ * - else `enter open` and `^R rename` (only with a row to act on), then
+ *   what Esc does: `esc clear` while the filter has text, else `esc close`.
+ *   After a read that failed `f5 retry` stands in the place of the rename.
+ *
+ * - the `.` verb menu is open: `SESSION_VERB_HINTS`.
+ *
+ * Ctrl+N (a new session) and Ctrl+E (the project) are not named (the
+ * footer holds three keys). Ctrl+E still answers with a "not yet" toast;
+ * Ctrl+N starts a new session since 2026-12-04 (gap C4).
+ */
+export function inboxFooterKeys(state: InboxState, context: InboxKeysContext = {}): string[] {
+  if (state.rename !== null) return [KEY.rename, KEY.cancel];
+  if (state.menu) return [...SESSION_VERB_HINTS];
+  const open = (context.rows ?? 1) > 0 ? KEY.open : "";
+  const second = context.failed ? KEY.retry : open === "" ? "" : KEY.renameSession;
+  return footerKeys([open, second, escKey({ filter: state.filter })]);
 }
 
 /** The page: `height` rows (the rules are at the top of this file). */
@@ -207,20 +244,32 @@ interface InboxBody {
   selectedLine: number;
 }
 
-function inboxTimeText(row: InboxRow, now: number): string {
+function inboxTimeText(row: InboxRow, now: number, tzOffsetMin: number): string {
   if (row.at === undefined || row.group === "working") return "";
-  return row.group === "needsYou" ? `waiting ${formatLiveElapsed(now - row.at)}` : formatAgo(now - row.at);
+  return row.group === "needsYou" ? `waiting ${formatLiveElapsed(now - row.at)}` : formatRelative(row.at, now, tzOffsetMin);
 }
 
-function emptyBodyRow(filter: string, width: number): Row {
-  const text = filter === "" ? " no sessions yet" : ` no session matches "${filter}"`;
-  return { region: "thread", spans: truncateSpans([span(text, "dim")], width) };
+function stateRow(state: PaneState, input: InboxRenderInput, width: number): Row {
+  return { region: "thread", spans: stateRowSpans(state, { ...input.glyphs, width }) };
+}
+
+function emptyBodyRow(input: InboxRenderInput, width: number): Row {
+  const filter = input.state.filter;
+  if (filter !== "") return stateRow({ kind: "empty", text: `no session matches "${filter}"` }, input, width);
+  return stateRow(input.status ?? { kind: "empty", text: INBOX_EMPTY }, input, width);
+}
+
+/** The state row above rows that are not the whole truth; [] otherwise. */
+function noticeRows(input: InboxRenderInput, width: number): Row[] {
+  const status = input.status;
+  if (status === undefined || (status.kind !== "stale" && status.kind !== "degraded")) return [];
+  return [stateRow(status, input, width)];
 }
 
 function buildBody(input: InboxRenderInput, width: number, selected: InboxRow | undefined): InboxBody {
-  if (input.rows.length === 0) return { lines: [emptyBodyRow(input.state.filter, width)], selectedLine: 0 };
+  if (input.rows.length === 0) return { lines: [emptyBodyRow(input, width)], selectedLine: 0 };
   const titleWidth = inboxTitleWidth(input.rows, width);
-  const lines: Row[] = [];
+  const lines: Row[] = noticeRows(input, width);
   let selectedLine = 0;
   for (const key of GROUP_ORDER) {
     const rows = input.rows.filter((row) => row.group === key);
@@ -235,6 +284,7 @@ function buildBody(input: InboxRenderInput, width: number, selected: InboxRow | 
           now: input.now,
           titleWidth,
           glyphs: input.glyphs,
+          tzOffsetMin: input.tzOffsetMin,
         }),
       );
     }

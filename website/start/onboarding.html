@@ -15,20 +15,24 @@ from the administrator's perspective and the new user's perspective.</p>
 credentials to the new user who follows Part B.</p>
 <hr />
 <h2 id="part-a-admin-create-the-account">Part A — Admin: Create the Account</h2>
-<p>These steps run on the UMRS server (or on any machine that can read the
-server-side <code>user_files/</code> directory).</p>
+<p>These steps run on the UMRS server host in the site's server container (or in
+another server environment that can read the server-side <code>user_files/</code>
+directory).</p>
 <h3 id="a1-locate-the-admin-cli">A1. Locate the admin CLI</h3>
-<pre><code class="language-bash"># SSH into the server, then activate the server environment
-ssh &lt;umrs-host&gt;
+<p>On <code>umrs-front</code>, select the site's container and verify the CLI there:</p>
+<pre><code class="language-bash">ssh &lt;umrs-front-host&gt;
 
-# In the deployment directory:
-cd &lt;r4-checkout&gt;/umrs/deploy/rccs-cloud   # adjust to your site
-set -o allexport &amp;&amp; source .env &amp;&amp; set +o allexport
-export PYTHONPATH=&quot;$(cd ../.. &amp;&amp; pwd)/src${PYTHONPATH:+:$PYTHONPATH}&quot;
-
-# Verify the CLI is available
-umrs-server admin --help
+podman exec umrs-server-rccs umrs-server admin --help
+# The other fronts are:
+# podman exec umrs-server-ai4s umrs-server admin --help
+# podman exec umrs-server-bdrt umrs-server admin --help
+# podman exec umrs-server-octopus umrs-server admin --help
 </code></pre>
+<p>Run the admin commands below in that same site's container (prefix them with
+<code>podman exec &lt;server-container&gt;</code> as above). For other deployments, start from
+their actual deployment directory and the environment instructions in their
+template under <code>umrs/deploy/templates/</code>; do not assume the <code>umrs-front</code> paths
+or container names.</p>
 <h3 id="a2-register-the-user">A2. Register the user</h3>
 <pre><code class="language-bash">umrs-server admin user add &lt;username&gt; \
   --fullname &quot;Firstname Lastname&quot; \
@@ -84,7 +88,7 @@ Copy both — you will send them to the new user.</p>
     eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
   Onboarding steps for the new user:
-  1. (recommended) r4 via Gateway HTTP (the token carries the gateway URL https://data0.ai.r-ccs.riken.jp/rccs, so no other flag is needed):
+  1. (recommended) r4 via Gateway HTTP (the token carries the externally configured gateway URL, so no other flag is needed):
        r4 auth login --api-key eyJhbGci...
   2. (alternative) umrs direct ZMQ — requires CURVE keys if CURVE auth is enabled:
        umrs login --host HOST --api-key eyJhbGci...
@@ -99,13 +103,14 @@ commands themselves refuse the literal example).</p>
 <pre><code class="language-bash">umrs-server admin user list
 umrs-server admin user show &lt;username&gt;
 </code></pre>
-<h3 id="a5-optional-generate-a-client-config-template">A5. (Optional) Generate a client config template</h3>
+<h3 id="a5-optional-generate-a-legacy-experience-config-template">A5. (Optional) Generate a legacy experience/config template</h3>
 <pre><code class="language-bash">umrs-server admin user generate-template &lt;username&gt; \
   --fullname &quot;Firstname Lastname&quot; \
   -o user_&lt;username&gt;.json
 </code></pre>
-<p>Send <code>user_&lt;username&gt;.json</code> to the new user alongside the token. They can import
-it directly (see B3 below).</p>
+<p>This is only for a client that needs the legacy UMRS experience/modality/bucket
+configuration (see B3). It is not required for normal R4 onboarding and does
+not replace the login token or connection discovery.</p>
 <hr />
 <h2 id="part-b-user-first-login">Part B — User: First Login</h2>
 <p>These steps run on the <strong>user's machine</strong> (laptop, login node, container).</p>
@@ -120,10 +125,14 @@ Windows inside WSL2. To upgrade, re-run the installer; to uninstall,
 <code>uv tool uninstall r4</code>.</p>
 <p>For a richer experience install extras from a clone, into the active
 virtual environment:</p>
-<pre><code class="language-bash">pip install -e &quot;./r4[chat]&quot;         # Chat command extras
-pip install -e &quot;./r4[companion]&quot;    # JS companion TUI extras
-pip install -e &quot;./r4[umrs]&quot;         # ZeroMQ transport (required for file/data ops)
+<pre><code class="language-bash">pip install -e &quot;./r4[chat]&quot;         # Rich formatting for chat
+pip install -e &quot;./r4[companion]&quot;    # Rich/prompt-toolkit Python REPL fallback
+pip install -e &quot;./r4[umrs]&quot;         # Optional pyzmq direct-ZMQ transport
+pip install -e &quot;./umrs/src[client]&quot; # HTTP-capable UMRS CLI
 </code></pre>
+<p>Console v3 is installed separately with <code>r4 tui install</code> and launched with
+<code>r4 console</code>; the old JS/Ink surface is not what <code>r4[companion]</code> installs.
+Gateway HTTP also supports file/data operations, so direct ZMQ is optional.</p>
 <p>Check the installation:</p>
 <pre><code class="language-bash">r4 --version
 </code></pre>
@@ -143,22 +152,28 @@ ssh -fN \
 # Then log in — override gateway_url to use tunnel endpoint
 r4 login --gateway-url http://127.0.0.1:&lt;gateway-port&gt; --api-key TOKEN
 </code></pre>
-<p><strong>OIDC / Okta example</strong> (shared deployments):</p>
+<p><strong>OIDC / Okta example</strong> (shared deployments; the current RIKEN issuer is
+<code>https://riken.okta.com</code>):</p>
 <pre><code class="language-bash">r4 login \
   --gateway-url http://&lt;gateway-host&gt;:&lt;port&gt; \
   --project &lt;project-id&gt; \
   --oidc \
-  --oidc-issuer https://&lt;okta-domain&gt;/oauth2/v1 \
+  --oidc-issuer https://riken.okta.com \
   --oidc-client-id &lt;client-id&gt;
 </code></pre>
-<h3 id="b3-optional-import-a-config-template-from-the-admin">B3. (Optional) Import a config template from the admin</h3>
-<p>If the admin provided a <code>user_&lt;username&gt;.json</code> template:</p>
+<p>For an Okta <strong>custom authorization server</strong>, use that server's issuer instead,
+for example <code>https://riken.okta.com/oauth2/default</code>. Do not use
+<code>/oauth2/v1</code> as the issuer URL.</p>
+<h3 id="b3-optional-import-a-legacy-experience-config-template">B3. (Optional) Import a legacy experience/config template</h3>
+<p>If the admin provided a <code>user_&lt;username&gt;.json</code> template and you specifically
+need its legacy UMRS experience/modality/bucket configuration:</p>
 <pre><code class="language-bash">umrs config init \
   --template user_&lt;username&gt;.json \
   --username &lt;username&gt;
 </code></pre>
-<p>This pre-populates server endpoints and S3 bucket paths so you do not need to
-configure them manually.</p>
+<p>This does <strong>not</strong> populate server endpoints and is not needed for current R4
+onboarding. Normal <code>r4 login</code> creates and synchronizes the R4/UMRS profiles,
+gateway and direct-ZMQ connection details from the token and connect-info.</p>
 <h3 id="b4-verify-the-connection">B4. Verify the connection</h3>
 <pre><code class="language-bash">r4 config show          # Active profile (gateway URL, project, username)
 r4 health               # Platform readiness check
@@ -256,20 +271,22 @@ umrs-server admin user set-oidc-subject &lt;username&gt; &lt;oidc-subject&gt;
 新規ユーザーに送って、ユーザーにはパート B の手順を実行してもらいます。</p>
 <hr />
 <h2 id="ja-part-a-admin-create-the-account">パート A — 管理者: アカウントを作成する</h2>
-<p>以下の手順は UMRS サーバー上（またはサーバー側のディレクトリーを
-読み取れる任意のマシン上）で実行します。対象は <code>user_files/</code> です。</p>
+<p>以下の手順は、UMRS サーバーホスト上のそのサイトのサーバーコンテナー内
+（またはサーバー側の <code>user_files/</code> ディレクトリーを読み取れる別のサーバー環境）で実行します。</p>
 <h3 id="ja-a1-locate-the-admin-cli">A1. 管理 CLI の場所を確認する</h3>
-<pre><code class="language-bash"># SSH into the server, then activate the server environment
-ssh &lt;umrs-host&gt;
+<p><code>umrs-front</code> では、そのサイトのコンテナーを選択し、コンテナー内で CLI を確認します。</p>
+<pre><code class="language-bash">ssh &lt;umrs-front-host&gt;
 
-# In the deployment directory:
-cd &lt;r4-checkout&gt;/umrs/deploy/rccs-cloud   # adjust to your site
-set -o allexport &amp;&amp; source .env &amp;&amp; set +o allexport
-export PYTHONPATH=&quot;$(cd ../.. &amp;&amp; pwd)/src${PYTHONPATH:+:$PYTHONPATH}&quot;
-
-# Verify the CLI is available
-umrs-server admin --help
+podman exec umrs-server-rccs umrs-server admin --help
+# The other fronts are:
+# podman exec umrs-server-ai4s umrs-server admin --help
+# podman exec umrs-server-bdrt umrs-server admin --help
+# podman exec umrs-server-octopus umrs-server admin --help
 </code></pre>
+<p>以下の管理コマンドは、同じサイトのコンテナー内で実行します（上記のとおり
+<code>podman exec &lt;server-container&gt;</code> を先頭に付けます）。その他のデプロイメントでは、
+実際のデプロイメントディレクトリーと、<code>umrs/deploy/templates/</code> 配下の該当テンプレートにある
+環境設定手順を起点にしてください。<code>umrs-front</code> のパスやコンテナー名を仮定しないでください。</p>
 <h3 id="ja-a2-register-the-user">A2. ユーザーを登録する</h3>
 <pre><code class="language-bash">umrs-server admin user add &lt;username&gt; \
   --fullname &quot;Firstname Lastname&quot; \
@@ -325,7 +342,7 @@ umrs-server admin user add USERNAME \
     eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
   Onboarding steps for the new user:
-  1. (recommended) r4 via Gateway HTTP (the token carries the gateway URL https://data0.ai.r-ccs.riken.jp/rccs, so no other flag is needed):
+  1. (recommended) r4 via Gateway HTTP (the token carries the externally configured gateway URL, so no other flag is needed):
        r4 auth login --api-key eyJhbGci...
   2. (alternative) umrs direct ZMQ — requires CURVE keys if CURVE auth is enabled:
        umrs login --host HOST --api-key eyJhbGci...
@@ -340,13 +357,14 @@ umrs-server admin user add USERNAME \
 <pre><code class="language-bash">umrs-server admin user list
 umrs-server admin user show &lt;username&gt;
 </code></pre>
-<h3 id="ja-a5-optional-generate-a-client-config-template">A5. （任意）クライアント設定テンプレートを生成する</h3>
+<h3 id="ja-a5-optional-generate-a-legacy-experience-config-template">A5. （任意）レガシーな experience/config テンプレートを生成する</h3>
 <pre><code class="language-bash">umrs-server admin user generate-template &lt;username&gt; \
   --fullname &quot;Firstname Lastname&quot; \
   -o user_&lt;username&gt;.json
 </code></pre>
-<p>新規ユーザーには <code>user_&lt;username&gt;.json</code> をトークンと一緒に送ってください。ユーザーはこのファイルを
-直接インポートできます（下記 B3 を参照）。</p>
+<p>これは、レガシーな UMRS の experience/modality/bucket 設定を必要とするクライアント専用です
+（B3 を参照）。通常の R4 オンボーディングには不要で、ログイントークンや接続情報の検出を
+置き換えるものでもありません。</p>
 <hr />
 <h2 id="ja-part-b-user-first-login">パート B — ユーザー: 初回ログイン</h2>
 <p>以下の手順は<strong>ユーザーのマシン</strong>（ノート PC、ログインノード、コンテナー）で実行します。</p>
@@ -361,10 +379,14 @@ WSL2 内で動作します。アップグレードするにはインストーラ
 <code>uv tool uninstall r4</code> を実行します。</p>
 <p>より充実した機能を利用するには、クローンからアクティブな仮想環境へ
 追加コンポーネントをインストールします。</p>
-<pre><code class="language-bash">pip install -e &quot;./r4[chat]&quot;         # Chat command extras
-pip install -e &quot;./r4[companion]&quot;    # JS companion TUI extras
-pip install -e &quot;./r4[umrs]&quot;         # ZeroMQ transport (required for file/data ops)
+<pre><code class="language-bash">pip install -e &quot;./r4[chat]&quot;         # Rich formatting for chat
+pip install -e &quot;./r4[companion]&quot;    # Rich/prompt-toolkit Python REPL fallback
+pip install -e &quot;./r4[umrs]&quot;         # Optional pyzmq direct-ZMQ transport
+pip install -e &quot;./umrs/src[client]&quot; # HTTP-capable UMRS CLI
 </code></pre>
+<p>Console v3 は <code>r4 tui install</code> で別途インストールし、<code>r4 console</code> で起動します。
+<code>r4[companion]</code> がインストールするものは、旧来の JS/Ink サーフェスではありません。
+Gateway HTTP はファイル/データ操作にも対応しているため、直接 ZMQ は任意です。</p>
 <p>インストールを確認します。</p>
 <pre><code class="language-bash">r4 --version
 </code></pre>
@@ -384,22 +406,28 @@ ssh -fN \
 # Then log in — override gateway_url to use tunnel endpoint
 r4 login --gateway-url http://127.0.0.1:&lt;gateway-port&gt; --api-key TOKEN
 </code></pre>
-<p><strong>OIDC / Okta の例</strong>（共有デプロイメント）:</p>
+<p><strong>OIDC / Okta の例</strong>（共有デプロイメント。現在の RIKEN の issuer は
+<code>https://riken.okta.com</code>）:</p>
 <pre><code class="language-bash">r4 login \
   --gateway-url http://&lt;gateway-host&gt;:&lt;port&gt; \
   --project &lt;project-id&gt; \
   --oidc \
-  --oidc-issuer https://&lt;okta-domain&gt;/oauth2/v1 \
+  --oidc-issuer https://riken.okta.com \
   --oidc-client-id &lt;client-id&gt;
 </code></pre>
-<h3 id="ja-b3-optional-import-a-config-template-from-the-admin">B3. （任意）管理者から提供された設定テンプレートをインポートする</h3>
-<p>管理者から <code>user_&lt;username&gt;.json</code> テンプレートが提供されている場合:</p>
+<p>Okta の<strong>カスタム認可サーバー</strong>を使う場合は、代わりにそのサーバーの issuer を指定します
+（例: <code>https://riken.okta.com/oauth2/default</code>）。<code>/oauth2/v1</code> を issuer URL に
+使用しないでください。</p>
+<h3 id="ja-b3-optional-import-a-legacy-experience-config-template">B3. （任意）レガシーな experience/config テンプレートをインポートする</h3>
+<p>管理者から <code>user_&lt;username&gt;.json</code> テンプレートが提供され、そのレガシーな UMRS の
+experience/modality/bucket 設定が特に必要な場合:</p>
 <pre><code class="language-bash">umrs config init \
   --template user_&lt;username&gt;.json \
   --username &lt;username&gt;
 </code></pre>
-<p>これによりサーバーエンドポイントと S3 バケットパスが事前に設定されるため、手動で
-設定する必要はありません。</p>
+<p>これはサーバーエンドポイントを設定<strong>せず</strong>、現在の R4 オンボーディングにも不要です。
+通常の <code>r4 login</code> は、トークンと connect-info から R4/UMRS のプロファイル、Gateway、
+直接 ZMQ の接続詳細を作成して同期します。</p>
 <h3 id="ja-b4-verify-the-connection">B4. 接続を確認する</h3>
 <pre><code class="language-bash">r4 config show          # Active profile (gateway URL, project, username)
 r4 health               # Platform readiness check
@@ -497,5 +525,5 @@ umrs-server admin user set-oidc-subject &lt;username&gt; &lt;oidc-subject&gt;
     </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
       <a href="../start/introduction.html"><span>← 前のページ</span><strong>R4 + UMRS — 概要</strong></a>
       <a class="next" href="../start/quickstart.html"><span>次のページ →</span><strong>2. クイックスタート</strong></a>
-    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#part-a-admin-create-the-account">Part A — Admin: Create the Account</a><a class="toc-h3" href="#a1-locate-the-admin-cli">A1. Locate the admin CLI</a><a class="toc-h3" href="#a2-register-the-user">A2. Register the user</a><a class="toc-h3" href="#a3-generate-a-login-token">A3. Generate a login token</a><a class="toc-h3" href="#a4-verify-the-user-record">A4. Verify the user record</a><a class="toc-h3" href="#a5-optional-generate-a-client-config-template">A5. (Optional) Generate a client config template</a><a class="toc-h2" href="#part-b-user-first-login">Part B — User: First Login</a><a class="toc-h3" href="#b1-install-the-client">B1. Install the client</a><a class="toc-h3" href="#b2-authenticate">B2. Authenticate</a><a class="toc-h3" href="#b3-optional-import-a-config-template-from-the-admin">B3. (Optional) Import a config template from the admin</a><a class="toc-h3" href="#b4-verify-the-connection">B4. Verify the connection</a><a class="toc-h2" href="#part-c-quick-smoke-test">Part C — Quick Smoke Test</a><a class="toc-h2" href="#reference-common-admin-scenarios">Reference: Common Admin Scenarios</a><a class="toc-h3" href="#reset-a-user-s-token">Reset a user&#x27;s token</a><a class="toc-h3" href="#add-a-user-to-an-additional-project">Add a user to an additional project</a><a class="toc-h3" href="#set-or-change-the-slurm-account">Set or change the Slurm account</a><a class="toc-h3" href="#disable-re-enable-a-user">Disable / re-enable a user</a><a class="toc-h3" href="#oidc-login-okta-bind-an-existing-user-to-an-idp-subject">OIDC login (Okta) — bind an existing user to an IdP subject</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-part-a-admin-create-the-account">パート A — 管理者: アカウントを作成する</a><a class="toc-h3" href="#ja-a1-locate-the-admin-cli">A1. 管理 CLI の場所を確認する</a><a class="toc-h3" href="#ja-a2-register-the-user">A2. ユーザーを登録する</a><a class="toc-h3" href="#ja-a3-generate-a-login-token">A3. ログイントークンを生成する</a><a class="toc-h3" href="#ja-a4-verify-the-user-record">A4. ユーザーレコードを確認する</a><a class="toc-h3" href="#ja-a5-optional-generate-a-client-config-template">A5. （任意）クライアント設定テンプレートを生成する</a><a class="toc-h2" href="#ja-part-b-user-first-login">パート B — ユーザー: 初回ログイン</a><a class="toc-h3" href="#ja-b1-install-the-client">B1. クライアントをインストールする</a><a class="toc-h3" href="#ja-b2-authenticate">B2. 認証を行う</a><a class="toc-h3" href="#ja-b3-optional-import-a-config-template-from-the-admin">B3. （任意）管理者から提供された設定テンプレートをインポートする</a><a class="toc-h3" href="#ja-b4-verify-the-connection">B4. 接続を確認する</a><a class="toc-h2" href="#ja-part-c-quick-smoke-test">パート C — 簡単なスモークテスト</a><a class="toc-h2" href="#ja-reference-common-admin-scenarios">リファレンス: 管理者がよく行う操作</a><a class="toc-h3" href="#ja-reset-a-user-s-token">ユーザーのトークンを再設定する</a><a class="toc-h3" href="#ja-add-a-user-to-an-additional-project">ユーザーを別のプロジェクトに追加する</a><a class="toc-h3" href="#ja-set-or-change-the-slurm-account">Slurm アカウントを設定または変更する</a><a class="toc-h3" href="#ja-disable-re-enable-a-user">ユーザーを無効化 / 再有効化する</a><a class="toc-h3" href="#ja-oidc-login-okta-bind-an-existing-user-to-an-idp-subject">OIDC ログイン（Okta）— 既存ユーザーを IdP サブジェクトに結び付ける</a><a class="toc-h2" href="#ja-troubleshooting">トラブルシューティング</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#part-a-admin-create-the-account">Part A — Admin: Create the Account</a><a class="toc-h3" href="#a1-locate-the-admin-cli">A1. Locate the admin CLI</a><a class="toc-h3" href="#a2-register-the-user">A2. Register the user</a><a class="toc-h3" href="#a3-generate-a-login-token">A3. Generate a login token</a><a class="toc-h3" href="#a4-verify-the-user-record">A4. Verify the user record</a><a class="toc-h3" href="#a5-optional-generate-a-legacy-experience-config-template">A5. (Optional) Generate a legacy experience/config template</a><a class="toc-h2" href="#part-b-user-first-login">Part B — User: First Login</a><a class="toc-h3" href="#b1-install-the-client">B1. Install the client</a><a class="toc-h3" href="#b2-authenticate">B2. Authenticate</a><a class="toc-h3" href="#b3-optional-import-a-legacy-experience-config-template">B3. (Optional) Import a legacy experience/config template</a><a class="toc-h3" href="#b4-verify-the-connection">B4. Verify the connection</a><a class="toc-h2" href="#part-c-quick-smoke-test">Part C — Quick Smoke Test</a><a class="toc-h2" href="#reference-common-admin-scenarios">Reference: Common Admin Scenarios</a><a class="toc-h3" href="#reset-a-user-s-token">Reset a user&#x27;s token</a><a class="toc-h3" href="#add-a-user-to-an-additional-project">Add a user to an additional project</a><a class="toc-h3" href="#set-or-change-the-slurm-account">Set or change the Slurm account</a><a class="toc-h3" href="#disable-re-enable-a-user">Disable / re-enable a user</a><a class="toc-h3" href="#oidc-login-okta-bind-an-existing-user-to-an-idp-subject">OIDC login (Okta) — bind an existing user to an IdP subject</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-part-a-admin-create-the-account">パート A — 管理者: アカウントを作成する</a><a class="toc-h3" href="#ja-a1-locate-the-admin-cli">A1. 管理 CLI の場所を確認する</a><a class="toc-h3" href="#ja-a2-register-the-user">A2. ユーザーを登録する</a><a class="toc-h3" href="#ja-a3-generate-a-login-token">A3. ログイントークンを生成する</a><a class="toc-h3" href="#ja-a4-verify-the-user-record">A4. ユーザーレコードを確認する</a><a class="toc-h3" href="#ja-a5-optional-generate-a-legacy-experience-config-template">A5. （任意）レガシーな experience/config テンプレートを生成する</a><a class="toc-h2" href="#ja-part-b-user-first-login">パート B — ユーザー: 初回ログイン</a><a class="toc-h3" href="#ja-b1-install-the-client">B1. クライアントをインストールする</a><a class="toc-h3" href="#ja-b2-authenticate">B2. 認証を行う</a><a class="toc-h3" href="#ja-b3-optional-import-a-legacy-experience-config-template">B3. （任意）レガシーな experience/config テンプレートをインポートする</a><a class="toc-h3" href="#ja-b4-verify-the-connection">B4. 接続を確認する</a><a class="toc-h2" href="#ja-part-c-quick-smoke-test">パート C — 簡単なスモークテスト</a><a class="toc-h2" href="#ja-reference-common-admin-scenarios">リファレンス: 管理者がよく行う操作</a><a class="toc-h3" href="#ja-reset-a-user-s-token">ユーザーのトークンを再設定する</a><a class="toc-h3" href="#ja-add-a-user-to-an-additional-project">ユーザーを別のプロジェクトに追加する</a><a class="toc-h3" href="#ja-set-or-change-the-slurm-account">Slurm アカウントを設定または変更する</a><a class="toc-h3" href="#ja-disable-re-enable-a-user">ユーザーを無効化 / 再有効化する</a><a class="toc-h3" href="#ja-oidc-login-okta-bind-an-existing-user-to-an-idp-subject">OIDC ログイン（Okta）— 既存ユーザーを IdP サブジェクトに結び付ける</a><a class="toc-h2" href="#ja-troubleshooting">トラブルシューティング</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
 <footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="start">Get started</span></footer></body></html>

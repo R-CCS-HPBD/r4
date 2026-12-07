@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from "bun:test";
 import { buildExecDag } from "../src/lib/workflow-exec-graph";
+import { parseServing } from "../src/lib/workflow-serving";
 
 const FAN_DEF = [
   { name: "collect_context" },
@@ -93,5 +94,35 @@ describe("buildExecDag", () => {
   it("returns null when there is nothing to draw — no fabricated graph", () => {
     expect(buildExecDag({ rows: [], definitionSteps: null, width: 90 })).toBeNull();
     expect(buildExecDag({ rows: [], definitionSteps: [], width: 90 })).toBeNull();
+  });
+});
+
+/** ADR-123 slice 5d (2026-12-05): the run's serving block in the header. */
+describe("buildExecDag: serving", () => {
+  const rows = [
+    { name: "collect_context", status: "completed" },
+    { name: "methods_review", status: "running" },
+  ];
+  const serving = parseServing({
+    v: 1,
+    endpoints: [
+      { key: "e1", model: "sam3.1", origin: "started", visibility: "full", status: "ready", steps: ["methods_review"] },
+      { key: "e2", model: "qwen3", origin: "started", visibility: "full", status: "provisioning", steps: ["risk_review"] },
+      { key: "e3", model: "gpt-x", origin: "external", visibility: "full", steps: ["merge_findings"] },
+    ],
+    steps: {},
+  });
+
+  it("header counts ready endpoints", () => {
+    const model = buildExecDag({ rows, definitionSteps: FAN_DEF, width: 120, serving });
+    expect(model?.header).toBe("graph (4 steps · ✔ 1 ◐ 1 ○ 2 · serving 1/2 ready)");
+  });
+
+  it("labels unchanged with serving", () => {
+    const without = buildExecDag({ rows, definitionSteps: FAN_DEF, width: 120 });
+    const withServing = buildExecDag({ rows, definitionSteps: FAN_DEF, width: 120, serving });
+    expect(withServing?.lines).toEqual(without!.lines);
+    expect(without?.header).toBe("graph (4 steps · ✔ 1 ◐ 1 ○ 2)");
+    expect(buildExecDag({ rows, definitionSteps: FAN_DEF, width: 120, serving: null })?.header).toBe(without!.header);
   });
 });

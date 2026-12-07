@@ -27,6 +27,65 @@ class WorkflowStepProgress:
 
 
 @dataclass(frozen=True)
+class WorkflowServingWait:
+    """A serving step's open wait for its endpoint (server-computed times)."""
+
+    status: str = absent("")
+    since: Optional[float] = absent(None)
+    gives_up_in_sec: Optional[int] = absent(None)
+
+
+@dataclass(frozen=True)
+class WorkflowStepServe:
+    """One ``serving.steps`` entry: the step's endpoint key and phase."""
+
+    # phase: routed | routing_error | gave_up | waiting | not_run | deferred | planned
+    endpoint: Optional[str] = absent(None)
+    phase: str = absent("")
+    model: Optional[str] = absent(None)
+    requires: List[str] = absent(factory=list)
+    wait: WorkflowServingWait = absent(factory=WorkflowServingWait)
+    start: Optional[str] = absent(None)
+    waits_for: List[str] = absent(factory=list)
+
+
+@dataclass(frozen=True)
+class WorkflowServingEndpoint:
+    """One ``serving.endpoints`` row (UMRS ``workflow_serving_view``); any key may be missing."""
+
+    # An allowlist cut by visibility (full | shared | hidden).
+    key: str = absent("")
+    model: Optional[str] = absent(None)
+    variant: Optional[str] = absent(None)
+    origin: str = absent("")
+    visibility: str = absent("")
+    status: str = absent("")
+    steps: List[str] = absent(factory=list)
+    job_id: str = absent("")
+    hard_deadline: bool = absent(False)
+    serve_remaining_sec: Optional[int] = absent(None)
+    serve_ceiling_at: Optional[str] = absent(None)
+    expires_in_sec: Optional[int] = absent(None)
+    error: str = absent("")
+    keep: Optional[str] = absent(None)
+    keep_source: Optional[str] = absent(None)
+    release: str = absent("")
+    start: Optional[str] = absent(None)
+    lead_sec: int = absent(0)
+
+
+@dataclass(frozen=True)
+class WorkflowServing:
+    """``execution.serving`` v1 (status GET only), or ``{"v": 1, "unavailable": <reason>}``."""
+
+    v: int = absent(1)
+    run_terminal: bool = absent(False)
+    endpoints: List[WorkflowServingEndpoint] = absent(factory=list)
+    steps: Dict[str, WorkflowStepServe] = absent(factory=dict)
+    unavailable: str = absent("")
+
+
+@dataclass(frozen=True)
 class WorkflowExecutionRecord:
     """The raw UMRS execution record (``ExecutionRecord.to_dict`` or its
     durable-job projection); relayed, so every key may be missing ({} when
@@ -55,6 +114,8 @@ class WorkflowExecutionRecord:
     gates: Dict[str, Any] = absent(factory=dict)
     # Not in today's record; the TUI also reads the older ``results.steps`` map.
     results: Dict[str, Any] = absent(factory=dict)
+    # Slice 5b: the status GET's serving block (absent: an older server).
+    serving: Optional[WorkflowServing] = absent(None)
 
 
 @dataclass(frozen=True)

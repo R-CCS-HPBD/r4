@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: b9b4d87fbe203368d4f6c0df5fae59fb11cf4faf1b5342714345a6b0dd81920f -->
+<!-- r4-source-sha256: 33ea821c378094d8ac515b158576487fcf3dda331b4459b20963316619f434d5 -->
 
 # 用語集 — 正規用語
 
@@ -28,9 +28,9 @@
 | **Workflow** | R4 で定義され、UMRS によってクラスター上で実行される、複数ステップから成るスケジュール可能な作業単位。 | Workflow スキーマ 2.0.0（`umrs/src/umrs/workflow/models.py`）、`r4 workflow`。 |
 | **Job / Attempt / Commit pointer** | Job = 不変の実行意図。Attempt = 1 回の実行試行。commit pointer = どの Attempt の出力が現在のものかを示すポインター。 | `umrs/src/umrs/jobs/`（ADR-002）。 |
 | **Execution authority** | ジョブが存続期間中ずっと結び付けられる単一のスケジューラー。`slurm`、`k8s`、または `compose`（単一ホストの Podman/Docker）。 | ADR-004。 |
-| **ZeroMQ / CurveZMQ / ZAP** | メッセージングライブラリー、その Curve25519 暗号化、およびその認証プロトコル。設計上の唯一のクライアント・サーバー間転送です。 | `umrs/src/umrs/core/`（`MessageQueue`、`zmq_security`、`session_curve_provider`）。現在は 2 つの転送のうちの 1 つです（ギャップ D-01）。 |
-| **Gateway (edge)** | 現在、UMRS の前面に置かれる認証・ルーティングエッジ。NGINX + auth sidecar で構成され、`/gw/*` のルーティング、JWT 検証、レート制限、X-Accel ダウンロードを行います。設計上のコンポーネントではなく、その将来はギャップ D-02 です。 | `gateway/`。 |
-| **S3 buckets** | プロジェクト単位でアドレス指定され、UMRS を通じてのみ書き込まれる、生データおよび処理済みデータ用のオブジェクトストレージ。 | umrs-front では SeaweedFS（ADR-055）、その他では MinIO。ユーザーごとの `s3cfg` 配布はギャップ D-16 です。 |
+| **ZeroMQ / CurveZMQ / ZAP** | メッセージングライブラリー、その Curve25519 暗号化、およびその認証プロトコル。2 系統の転送のうちデータプレーンを担います。HTTPS/JWT はコントロールプレーンで、両レーンとも UMRS で終端します（ADR-059）。 | `umrs/src/umrs/core/`（`MessageQueue`、`zmq_security`、`session_curve_provider`）。ADR-059 により D-01 は実装済みです。 |
+| **Gateway (edge)** | UMRS のエッジプロセス。NGINX + auth sidecar で構成され、`/gw/*` のルーティング、JWT 検証、レート制限を行います。通常のダウンロードは `/gw/files/download/` で UMRS を通じてストリーミングされ、Range/HEAD に対応します。Python Gateway は削除されたままです（ADR-014）。 | `gateway/`。ADR-059 により D-02 は実装済みであり、将来が未定のコンポーネントではありません。 |
+| **S3 buckets** | プロジェクト単位でアドレス指定され、UMRS を通じてのみ書き込まれる、生データおよび処理済みデータ用のオブジェクトストレージ。 | umrs-front では SeaweedFS（ADR-055）、その他では MinIO。クライアントは UMRS の files/bucket API を使用し、`s3cfg` はデフォルトでは出力も書き込みもされません。`UMRS_EMIT_S3CFG` と `R4_WRITE_S3CFG` はレガシーなオプトイン専用です。 |
 | **Postgres + pgvector** | リレーショナルストアおよびベクトルインデックス。ジョブ、プロジェクト、ナレッジグラフ、ベクトル、セッション、信頼、許可、監査を保持します。 | `umrs/src/umrs/migrations/`（0001–0100）。 |
 | **Front-end server** | UMRS サーバーが実行され、リモートセッションが配置される、クラスターのログイン／ゲートウェイホスト。 | `data0`（プロファイル `umrs-front`）、RCCS ログインノード（`rccs-cloud`）。 |
 | **Trusted dedicated server** | ロボット、測定器、または制限されたシステムに結び付けられた MCP サーバーの実行を許可されたホスト。 | 設計目標です（ギャップ D-49）。 |

@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 35c40a3ab7cd04017c362bed586bbaf8b946eaf876f0146cab500e0aa1acf9ad -->
+<!-- r4-source-sha256: d0d70940bc84d0504509dbdac39433c27f201005ab1a70e33ebafc00afc4fa4a -->
 
 # 4. チャットと Companion
 
@@ -49,6 +49,10 @@ r4 -p "Summarize this project"
 ```
 
 Console v3 の起動パスでは、ルートの `--mode`、`--allow-all-tools`/`--yolo`、`--fs-root`、`--secure`、対話型 `--model` フラグは消費されません。これらの事項はセッション内で設定してください。ヘッドレスランチャーでも、ツール、ファイルシステム、セキュリティのフラグは消費されません。
+同様に Console v3 では、`--resume` と `--skill` を `r4 chat --companion`
+または `r4 companion` 経由で指定しても破棄されます。セッションの再開と
+スキルの有効化は、コンソール内で行ってください。これら 2 つのフラグは、
+`--legacy-tui` で明示的に Rich REPL フォールバックを選択した場合にのみ有効です。
 
 ### 対話モード
 
@@ -112,8 +116,9 @@ Console v3 でのツールの可用性と承認は、依然としてプロジェ
 # List sessions
 r4 session list
 
-# Resume a session
-r4 chat --resume <session-id>
+# Resume a session: start Console v3, then enter this command inside it
+r4 console
+/sessions resume <session-id>
 
 # Show session details
 r4 session show <session-id>
@@ -125,11 +130,17 @@ r4 session delete <session-id>
 ### Companion セッション
 
 ```bash
-r4 companion sessions            # List companion sessions
-r4 companion --resume <session-id>   # Resume a companion session
-r4 companion export <session-id>     # Export a session transcript
-r4 session show <session-id>         # Show companion session details
+r4 companion sessions                 # List companion sessions
+r4 companion export <session-id>      # Export a session transcript
+r4 session show <session-id>          # Show companion session details
+
+# Inside Console v3:
+/sessions resume <session-id>
 ```
+
+Rich REPL フォールバックに限り、`r4 companion --legacy-tui --resume
+<session-id>` で起動時にセッションを再開できます。Console v3 では、代わりに
+`/sessions resume` を使用します。
 
 ## 保存済みメモリ
 
@@ -189,13 +200,13 @@ r4 skill install md-analyzer  # Install a skill
 r4 skill info md-analyzer     # Show skill details
 r4 skill update               # Update installed skills from sources
 r4 skill scan ./my-skill      # Security-scan a skill directory
-r4 skill github org/repo      # Install from any GitHub repository
+r4 skill github install org/repo  # Install from any GitHub repository
 ```
 
-チャットでスキルを使用するには、次のようにします。
+チャットの前に、Console v3 内でスキルを有効化します。
 
-```bash
-r4 chat "Analyze this molecule" --skill chemistry
+```text
+/skills on chemistry
 ```
 
 ## Python SDK
@@ -222,14 +233,14 @@ response = client.chat(
     system="You are a systems expert",
 )
 
-# Multi-turn with chat_completion
-from r4 import Client
-
-client = Client()
-response = client.chat_completion([
-    {"role": "system", "content": "You are helpful."},
-    {"role": "user", "content": "What is R4?"},
-])
+# Multi-turn with message dictionaries
+response = client.chat(
+    messages=[
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "What is R4?"},
+    ]
+)
+print(response.content)
 ```
 
 ## 次のステップ

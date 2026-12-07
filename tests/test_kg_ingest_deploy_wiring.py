@@ -18,13 +18,13 @@ from pathlib import Path
 
 import pytest
 import yaml
+from ops_fixtures import FRONT_COMPOSE, FRONT_START, FRONTS, GROUP_VARS, PRIMARY
 from umrs.knowledge import ingest_models
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = REPO_ROOT / "umrs/deploy/umrs-front/docker-compose.yaml"
-START = REPO_ROOT / "umrs/deploy/umrs-front/start.sh"
+COMPOSE = FRONT_COMPOSE
+START = FRONT_START
 TASKS = REPO_ROOT / "deploy/ansible/roles/front_end/tasks/umrs-front.yaml"
-GROUP_VARS = REPO_ROOT / "deploy/ansible/inventory/umrs-front/group_vars/umrs_front.yaml"
 STANDALONE = REPO_ROOT / "deploy/standalone/standalone.sh"
 STANDALONE_COMPOSE = REPO_ROOT / "deploy/standalone/compose.yaml"
 DOCKERFILE = REPO_ROOT / "umrs/docker/Dockerfile.server"
@@ -34,7 +34,6 @@ SMOKE_NEEDED = REPO_ROOT / "scripts/deps/image-smoke-needed.sh"
 PYTHON_SMOKE = SERVER_IMAGE / "smoke.py"
 STANDALONE_IMAGE_FLOW = REPO_ROOT / ".github/workflows/standalone-image.yaml"
 LEAN_LOCK = SERVER_IMAGE / "requirements-cpu-lean.lock.txt"
-FRONTS = ("rccs", "ai4s", "bdrt", "octopus")
 DOCMODELS = "umrs-docmodels"
 # The servers run with network_mode: host, so they reach the service on the
 # loopback port it publishes; stand-alone servers share its internal network.
@@ -138,7 +137,7 @@ def test_front_docmodels_is_hardened_and_internal():
     compose = yaml.safe_load(COMPOSE.read_text())
     service = compose["services"][DOCMODELS]
     _assert_hardened(service)
-    assert service["image"] == compose["services"]["umrs-server-rccs"]["image"]
+    assert service["image"] == compose["services"][f"umrs-server-{PRIMARY}"]["image"]
     assert all(str(p).startswith("127.0.0.1:") for p in service["ports"])
     (network,) = service["networks"]
     assert compose["networks"][network] == {"internal": True}
@@ -194,7 +193,10 @@ def test_the_image_smoke_skips_optional_ingest_only_for_the_minimal_profile():
     assert "LIBRARIES += INGEST_LIBRARIES" in text
     assert '"docling"' in text and '"gliner"' in text
     dockerfile = DOCKERFILE.read_text()
-    assert 'RUN UMRS_LEAN="${UMRS_LEAN}" python /opt/umrs/server-image-smoke.py' in dockerfile
+    assert (
+        'RUN UMRS_LEAN="${UMRS_LEAN}" '
+        "python /opt/umrs/server-image-smoke.py --core-only" in dockerfile
+    )
 
 
 def test_the_standalone_image_workflow_has_a_distinct_lean_tag_and_build_arg():
@@ -211,7 +213,7 @@ def test_start_recreates_docmodels_with_the_servers_and_never_fails_on_it():
     script = START.read_text()
     up = script.index("up -d umrs-docmodels")
     assert script.index("podman rm -f umrs-docmodels") < up
-    assert up < script.index("up -d \\\n    umrs-server-rccs")
+    assert up < script.index(f"up -d \\\n    umrs-server-{PRIMARY}")
     assert '"${UMRS_FRONT_ENABLE_DOCMODELS:-true}" == "true"' in script
     wait = script[script.index("# ─── umrs-docmodels readiness") :]
     wait = wait[: wait.index("# ─── Verify servers started")]
@@ -263,13 +265,13 @@ def test_the_converge_reports_docmodels_readiness_without_failing():
 
 
 def test_the_front_check_does_not_follow_the_runs_cluster_scope():
-    """A clusters=rccs converge (umrs_front_clusters=['rccs']) aborted on an
-    ai4s override in the inventory."""
+    """Inventory overrides are validated independently of the active subset."""
     check = _task("Knowledge ingest v2 — only known fronts and keys")
     that = " ".join(check["ansible.builtin.assert"]["that"])
     assert "umrs_front_clusters" not in that
-    fronts = re.search(r"item\.front in \[([^\]]*)\]", that)
-    assert fronts and sorted(re.findall(r"'([a-z0-9]+)'", fronts.group(1))) == sorted(FRONTS)
+    assert "item.front is match('^[a-z0-9][a-z0-9-]{0,31}$')" in that
+    keys = re.search(r"item\.name in \[([^\]]*)\]", that)
+    assert keys and len(re.findall(r"'([A-Z_]+)'", keys.group(1))) >= 2
 
 
 def test_the_converge_names_the_host_directory_behind_models():
@@ -278,7 +280,7 @@ def test_the_converge_names_the_host_directory_behind_models():
     write = _task("Knowledge ingest v2 — the host directory")
     line = write["ansible.builtin.lineinfile"]["line"]
     assert line.startswith("UMRS_KNOWLEDGE_MODELS_HOST_DIR=")
-    assert line.endswith("/umrs/deploy/umrs-front/models")
+    assert line.endswith("/models")
 
 
 # ── the image: bundled weights, pinned revisions ────────────────────────────
@@ -307,17 +309,21 @@ def test_the_pinned_revisions_are_full_commit_shas():
     assert ingest_models.DEFAULT_GLINER_REPO == "urchade/gliner_medium-v2.1"
 
 
-def test_the_image_stages_both_models_in_a_stage_of_their_own():
-    stages = _stages(DOCKERFILE.read_text())
+@pytest.mark.parametrize(
+    ("dockerfile", "prefix"),
+    [(DOCKERFILE, "."), (REPO_ROOT / "umrs/docker/Dockerfile.server-r4", "./umrs")],
+)
+def test_the_image_stages_both_models_in_a_stage_of_their_own(dockerfile, prefix):
+    stages = _stages(dockerfile.read_text())
     stage = stages["ingest-models"]
-    assert DOCKERFILE.read_text().count("FROM builder AS ingest-models") == 1
+    assert dockerfile.read_text().count("FROM builder AS ingest-models") == 1
     assert "ARG UMRS_BUNDLE_INGEST_MODELS=1" in stage
     copies = re.findall(r"^COPY (\S+) ", stage, re.M)
     # Only the staging module: a runtime default edited in ingest_models.py
     # re-downloaded ~1.4 GB on every front rebuild.
     assert copies == [
-        "./umrs/src/umrs/knowledge/ingest_models_stage.py",
-        "./umrs/docker/server-image/NOTICE-ingest-models.txt",
+        f"{prefix}/src/umrs/knowledge/ingest_models_stage.py",
+        f"{prefix}/docker/server-image/NOTICE-ingest-models.txt",
     ]
     assert f"ingest_models_stage.py stage docling --dest {BUNDLED_DOCLING}" in stage
     assert re.search(rf"ingest_models_stage.py stage gliner .*--dest {BUNDLED_GLINER}", stage)
@@ -331,12 +337,16 @@ def test_the_image_stages_both_models_in_a_stage_of_their_own():
     assert "chmod -R a+rX /opt/umrs/models" in stage
 
 
-def test_the_runtime_copies_the_bundle_before_the_source_and_keeps_e5():
-    text = DOCKERFILE.read_text()
+@pytest.mark.parametrize(
+    ("dockerfile", "prefix"),
+    [(DOCKERFILE, "."), (REPO_ROOT / "umrs/docker/Dockerfile.server-r4", "./umrs")],
+)
+def test_the_runtime_copies_the_bundle_before_the_source_and_keeps_e5(dockerfile, prefix):
+    text = dockerfile.read_text()
     runtime = list(_stages(text).values())[-1]
     copy = runtime.index("COPY --from=ingest-models /opt/umrs/models/ /opt/umrs/models/")
     assert runtime.index("ARG UMRS_BUNDLE_TEXT_EMBEDDER=1") < copy
-    assert copy < runtime.index("COPY ./umrs/src /app/umrs-src")
+    assert copy < runtime.index(f"COPY {prefix}/src /app/umrs-src")
     assert "ingest_models" not in runtime.split("COPY --from=ingest-models")[0]
 
 
@@ -517,7 +527,8 @@ def test_a_disabled_service_points_the_servers_at_off():
     script = START.read_text()
     enabled = script.index('if [[ "${UMRS_FRONT_ENABLE_DOCMODELS:-true}" == "true" ]]; then')
     disabled = script[script.index("\nelse\n", enabled) : script.index("\nfi\n", enabled)]
-    assert "for _front in RCCS AI4S BDRT OCTOPUS" in disabled
+    expected_fronts = " ".join(front.upper() for front in FRONTS)
+    assert f"for _front in {expected_fronts}" in disabled
     assert 'export "${_url_var}=off"' in disabled
     assert '[[ -n "${!_url_var:-}" ]] ||' in disabled  # an explicit URL wins
     for front in FRONTS:

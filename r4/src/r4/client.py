@@ -1853,10 +1853,26 @@ class Client:
         )
         return reply
 
-    def list_platform_projects(self, *, timeout: Optional[float] = None) -> dict[str, Any]:
+    def list_platform_projects(
+        self, *, include_retired: bool = False, timeout: Optional[float] = None
+    ) -> dict[str, Any]:
         """Every durable project row the caller may list (owned rows; all rows
         for a platform admin; GET /gw/projects → ``{"projects": …}``)."""
-        return self.get(f"{self._api_prefix}/projects", timeout=timeout or 10)
+        params = {"include_retired": "true"} if include_retired else None
+        return self.get(f"{self._api_prefix}/projects", params=params, timeout=timeout or 10)
+
+    def retire_platform_project(self, project_id: str) -> dict[str, Any]:
+        """Retire a project (PATCH /gw/projects/{id}, action ``retire``): a
+        tombstone, never a delete. Owner or admin only (the server
+        enforces). ``X-Project-ID`` names the project itself, so the
+        call does not depend on which project is current."""
+        reply: dict[str, Any] = self.patch(
+            f"{self._api_prefix}/projects/{project_id}",
+            json={"action": "retire"},
+            headers={"X-Project-ID": project_id},
+            timeout=15,
+        )
+        return reply
 
     def set_project_ask_policy(
         self,
@@ -3139,6 +3155,7 @@ class Client:
         env_vars: Optional[dict[str, str]] = None,
         wait: bool = True,
         access: Optional[List[str]] = None,
+        serve_sec: Optional[int] = None,
         **serving_options: Any,
     ) -> dict[str, Any]:
         """Provision a mini-rivault endpoint.
@@ -3160,6 +3177,12 @@ class Client:
         non-expiring endpoint (never auto-recycled). It is distinct from
         ``timeout``, which only bounds the provisioning HTTP request. When
         ``ttl_sec`` is ``None`` the server applies its default TTL.
+
+        ``serve_sec`` (``r4 endpoint up --for``) asks for a serving window
+        counted from READY. On a site with a serving window (ADR-122
+        Slice 3) a non-admin endpoint stops at that deadline; the server
+        raises it to the site minimum and refuses (422) one above the
+        ceiling. ``None`` leaves it out (the site's default window).
 
         ``access`` (ADR-078) lists who else may use the endpoint:
         ``user:<id>``, ``project:<id>``, ``circle:<proj>/<id>`` or ``system``
@@ -3183,6 +3206,7 @@ class Client:
             nodelist=nodelist,
             parallel_strategy=parallel_strategy,
             ttl_sec=ttl_sec,
+            serve_sec=serve_sec,
             variant=variant,
             serving_options=serving_options,
             wait=wait,
@@ -3218,6 +3242,7 @@ class Client:
         variant: Optional[str],
         serving_options: dict[str, Any],
         wait: bool,
+        serve_sec: Optional[int] = None,
     ) -> dict[str, Any]:
         """Assemble the provision request payload from optional parameters."""
         payload: dict[str, Any] = {
@@ -3245,6 +3270,7 @@ class Client:
             ("nodelist", nodelist),
             ("parallel_strategy", parallel_strategy),
             ("ttl_sec", ttl_sec),
+            ("serve_sec", serve_sec),
             ("variant", variant),
         ):
             if value is not None:
@@ -3314,6 +3340,36 @@ class Client:
         """
         url = f"{self._config.gateway_url}{self._api_prefix}/endpoints/{instance_id}/access"
         return self.http.put(url, json_body={"access": list(access)})
+
+    def keep_endpoint(self, instance_id: str) -> dict[str, Any]:
+        """Keep a run-started endpoint past its run (ADR-123 D-5).
+
+        POST ``/endpoints/{id}/keep``; the endpoint then serves until its
+        window ends. A refusal (409: co-served, not run-started, no window,
+        already releasing; 403: not the owner) keeps the server's message.
+        """
+        url = f"{self._config.gateway_url}{self._api_prefix}/endpoints/{instance_id}/keep"
+        try:
+            return self.http.post(url, json_body={})
+        except R4Error as e:
+            detail = _provision_failure_detail(e)
+            raise R4Error(f"Failed to keep endpoint: {detail}", details=e.details) from e
+
+    def extend_endpoint(self, instance_id: str, add_sec: int) -> dict[str, Any]:
+        """Add serving time to a hard-deadline endpoint (ADR-122 Slice 3).
+
+        POST ``/endpoints/{id}/extend`` ``{"add_sec": n}``; the server caps
+        the new deadline at ``serve_ceiling_at`` and answers ``expires_at``,
+        ``serve_ceiling_at``, ``serve_remaining_sec`` and ``granted_sec``.
+        A refusal (409: no hard deadline, co-served, already at the
+        ceiling) keeps the server's whole explanation in the message.
+        """
+        url = f"{self._config.gateway_url}{self._api_prefix}/endpoints/{instance_id}/extend"
+        try:
+            return self.http.post(url, json_body={"add_sec": int(add_sec)})
+        except R4Error as e:
+            detail = _provision_failure_detail(e)
+            raise R4Error(f"Failed to extend endpoint: {detail}", details=e.details) from e
 
     def stop_endpoint(
         self,

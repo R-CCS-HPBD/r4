@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: fbef90198785b4035fab384b272667c9322ab78e8d7b195f2506b86c37a00914 -->
+<!-- r4-source-sha256: 70aa5c14de1ea72bce31a18e926631e545ca532feeb319ac2c846dd1f6daf11f -->
 
 # 20. ユーザーとアクセス管理
 
@@ -13,6 +13,9 @@
 ```bash
 umrs-server admin --help
 ```
+
+開発リポジトリの全チェックアウトには Python 3.11 以降が必要です。インストール可能な r4
+クライアントは Python 3.10 以降をサポートします。
 
 ## ユーザーライフサイクル
 
@@ -94,11 +97,15 @@ umrs-server admin user set-role alice user
 
 ### 管理者トークンの生成
 
-UMRS への直接アクセス（umrs）用：
+UMRS への直接アクセス（umrs）では、`generate` にトークンの `NAME` が必要です。
 
 ```bash
-umrs-server admin token generate
+umrs-server admin token generate ops-token
 ```
+
+トークンコマンドは、`generate NAME`、`generate-jwt`、`list`、`revoke NAME` をサポートします。
+`generate` で作成する不透明トークンは ZMQ 制御プレーン用です。
+Gateway/r4 の HTTP 認証には `generate-jwt` を使用してください。
 
 ### JWT の生成
 
@@ -117,7 +124,7 @@ umrs-server admin token generate-jwt \
 `user add --issue-token` はどちらも、公開ゲートウェイ URL を `gateway_url`
 クレームとして埋め込みます。`--gateway-url URL` が指定されていればその値、なければ `UMRS_PUBLIC_GATEWAY_URL` を使用します。
 後者はデプロイによって各サイトのサーバーコンテナーに設定されます（例：
-`https://data0.ai.r-ccs.riken.jp/rccs`）。サイトのコンテナー内で発行してください。
+`https://gateway.example.test/front`）。サイトのコンテナー内で発行してください。
 `podman exec <server-container> umrs-server admin token generate-jwt ...` を実行すれば、
 ユーザーは `r4 auth login --api-key TOKEN` だけを実行すればよくなり、出力されたログイン行にも
 その旨が示されます。`--no-gateway-url` を指定するとクレームは含まれません。その場合、ログイン行には
@@ -153,8 +160,10 @@ URL を 1 つだけ持つスタンドアロン環境では従来どおり発行�
 
 ```bash
 umrs-server admin token list
-umrs-server admin token revoke <token-id>
+umrs-server admin token revoke <token-name>
 ```
+
+`revoke` は `generate NAME` で作成した不透明トークンを名前で指定します。これは、ステートレス JWT をその内容で取り消すものではありません。JWT は意図した有効期限を設定して配布し続け、アクセスを直ちに終了する必要がある場合は、アカウント／セッション制御を使用してください。
 
 ## Slurm アカウントの関連付け
 
@@ -170,7 +179,7 @@ umrs-server admin slurm accounts
 
 > **重要：** Slurm アカウントが設定されていないユーザーは、エンドポイントをプロビジョニングできません。Gateway は `X-User-ID` を UMRS に転送し、UMRS はユーザーのアカウントを解決して `--account=` を sbatch に渡します。
 
-> **注記（2026-11-08。許可ルールは 2026-12-02 に更新）：** Slurm アカウントは*帰属先*（どのアロケーションに課金されるか）です。ジョブを実行するログインを選択するものではありません。ログインは現在、サイトごとに `scheduler.hpc_access` で宣言します（[ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md) D-1、D-2）。旧来のユーザーごとの SSH 委譲（`slurm_delegation: per_user_ssh`）は廃止されました。あるログインから別のログインへのフォールバックはありません。サイトで宣言されたアイデンティティでは実行できない作業は、`hpcaccess.*` コードで拒否されます。現在の個人サービスアカウントのフロントは、検証済みのすべてのプロジェクトとデフォルトバケットを許可します。
+> **注記（2026-11-08。許可ルールは 2026-12-02 に更新）：** Slurm アカウントは*帰属先*（どのアロケーションに課金されるか）です。ジョブを実行するログインを選択するものではありません。ログインは現在、サイトごとに `scheduler.hpc_access` で宣言します（[ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md) D-1、D-2）。旧来のユーザーごとの SSH 委譲（`slurm_delegation: per_user_ssh`）は廃止されました。あるログインから別のログインへのフォールバックはありません。サイトで宣言されたアイデンティティでは実行できない作業は、`hpcaccess.*` コードで拒否されます。rccs／bdrt／octopus の個人サービスアカウントのフロントは、検証済みのすべてのプロジェクトとデフォルトバケットを許可します。AI4S では、メンテナー承認の名前付きプロジェクト demo-commons のみが、サイトのプラットフォームアイデンティティでの未リンク作業を許可します。その他の AI4S プロジェクトは、管理者を含めアクティブな個人アカウントとアロケーションリンクが必要で、サービスアカウントへのフォールバックはありません。アクティブな個人リンクは常に優先されます。
 >
 > ```yaml
 > scheduler:
@@ -188,10 +197,16 @@ umrs-server admin slurm accounts
 > 一般的なワイルドカードではありません。デフォルトバケットには、別項目として必ず
 > `default` を指定します。consent_ref が空の場合、空のリストは従来どおり管理者のみを
 > 許可します。この許可は、アップロードコードレーンの有効化や成果物の ACL の変更では
-> ありません。プロジェクトの増加は、ADR-051 D-1a の作成クォータで制限します。アカウントの
-> 作成枠は、共有レジストリ全体でデフォルト **アクティブ所有 5 件** です（第 5 章を参照）。
+> ありません。プロジェクトの増加は、登録時に ADR-051 D-1a で制限します。上限は、共有
+> レジストリ全体で **アカウントあたりアクティブ所有 30 件** です（2026-12-04 までは 5 件。第 5 章を参照）。
 >
-> 自分の HPC アカウントの登録、および UMRS がそのアカウントでできることとできないことについては、[第 31 章](31-own-hpc-accounts.md)を参照してください。
+> 自分の HPC アカウントの登録、および UMRS がそのアカウントでできることとできないことについては、[第 31 章](31-own-hpc-accounts.md)を参照してください。サイトが `user_account` を提供している場合は、廃止されたユーザーごとの SSH 登録ではなく、ADR-112 のゲートフローを使用します。
+>
+> ```bash
+> r4 hpc add <site>
+> r4 hpc verify <site> --login <login>
+> r4 hpc link --project <project> --site <site> --account <allocation>
+> ```
 
 ## プロジェクトメンバーシップ
 
@@ -293,12 +308,144 @@ r4 circle retire proj-a team-x              # owner-or-admin tombstone
   （LLM ルーティングキャッシュでは最悪でも 1 分）。converge は不要です。
 - **管理者**だけが、別のユーザーのためにサークルを作成できます（`--for-user`）。
 
+## デモアカウント（2026-12-04）
+
+各フロント（rccs、ai4s、bdrt、octopus）は、デモンストレーション用、および通常の
+ユーザーから見えるとおりにプラットフォームを確認するための共有アカウント `demo_user` を 1 つ保持します。
+このアカウントは converge が作成します。手作業で追加する人はいません。
+
+**このアカウントの性質。**
+
+- ロールは `user` で、`admin` になることはありません。converge は、保存されている他のロールを
+  `user` に戻し、ロールを上書きしたトークンを発行することはありません。
+- 専用のプロジェクト `demo-commons`（`umrs_front_demo_user_project`）1 つのメンバーであり、
+  `default` のメンバーではありません。converge は projects テーブルに行を作成しません。
+  ユーザーレコードに記載されたプロジェクト ID は、行がなくても現在有効なメンバーシップです。
+  そのため、誰かが登録するまで ID は所有者不在のままです。後述の「デモプロジェクトの限界」を参照してください。
+- レコードはフロントごとに 1 つです。4 つのレコードは互いに独立しており、1 つを無効化しても
+  他は無効化されません。
+
+**できること。** ロール user の任意のアカウントが自分のプロジェクトでできることと同じです。
+
+- システムワークフローの一覧表示と実行。
+- 自分のワークフローのアップロード（ユーザースコープ）と、サイトのアップロードコードレーンが
+  有効な場所での実行（現在は rccs、ai4s、bdrt。octopus は対象外）。AI4S では、
+  メンテナー承認の名前付き例外である demo-commons を除き、個人の HPC アカウントと
+  アクティブなプロジェクトリンクが必要で、管理者を含めサービスアカウントへのフォールバックは
+  ありません。アクティブな個人リンクは常に優先されます。
+- `demo_user.demo-commons.<alias>` という名前のバケットの作成。
+- 自分の推論エンドポイントの起動（システム層のエンドポイントには管理者が必要）。
+
+ユーザーの管理やシステムスコープのワークフローの公開はできず、converge が他のメンバーシップを
+与えることもありません。自分の新しいプロジェクトは登録できます（次の段落）。
+
+**デモプロジェクトの限界。** `demo-commons` はアカウントの作業をまとめるものであり、
+セキュリティ境界ではありません。
+
+- ID は誰かが登録するまで所有者不在です。サインイン済みの任意のアカウントは空いている ID を
+  登録でき（`r4 project register`、`POST /umrs/projects`）、その所有者になります。デモトークンの
+  保持者も例外ではありません。`demo-commons` の所有者はこれを retire でき、そうすると
+  すべてのフロントで `demo_user` のメンバーシップが終了します（4 つのフロントは 1 つの projects テーブルを
+  共有します）。また、データクラスも変更できます。
+- `demo_user` は、アカウントあたりの上限（`umrs_front_active_projects_per_user_max`、umrs-front では 30）まで
+  さらにプロジェクトを登録し、所有し、その中で操作できます。
+- converge が読み取るのはユーザーレコードだけです。projects テーブルは参照しないため、行が存在する場合
+  （所有者が誰であっても）や、行が retire された場合でも、converge は成功します。
+
+1 点目の穴を塞ぐには、最初のトークンを配布する前に、メンテナーが管理者アカウントから ID を一度
+登録します。1 回の登録で 4 つのフロントすべてが対象になります。
+
+```bash
+r4 project register demo-commons --name "Demo commons"
+```
+
+同じ管理者アカウントから再度実行すると、コマンドは既存のプロジェクトを返します。所有者でも
+メンバーでも管理者でもないアカウントには "already taken" が返されます。この行は登録したアカウントの
+プロジェクト上限に数えられ、デプロイのデフォルトデータクラス（`sensitive`。
+`UMRS_PROJECT_DEFAULT_DATA_CLASS` で別の値を指定した場合はその値）になります。converge はこの手順を実行しません。実行には API 用の管理者
+認証情報が必要ですが、converge はそれを発行しないためです。
+
+**リスク — トークンを配布する前に読んでください。** トークンは共有されるため、使った人を特定できません。
+トークンを保持する人は誰でも、次のことができます。
+
+- rccs／bdrt／octopus では、コードをアップロードし、サイトのサービスアカウント
+  （rccs ではオペレーター自身のログイン）でクラスター上で実行させること。これらの
+  サービスアカウントは、検証済みのすべてのプロジェクトを許可するためです。AI4S では、
+  メンテナー承認の名前付き例外である `demo-commons` を除き、個人アカウントとアクティブな
+  リンクなしにコードを実行することはできず、管理者にもサービスアカウントへのフォールバックは
+  ありません。アクティブな個人リンクは常に優先されます。その作業はサイトの
+  プラットフォームログインで実行され、サイトの Slurm アカウントに課金されます（2026-12-04 以降）。
+- GPU エンドポイントを起動すること。エンドポイントや GPU にユーザーごとの上限はありません。
+
+したがって、トークンの有効期間は短くし（デフォルトは 7 日、converge は 30 日を超える値を拒否します）、
+特定の個人にだけ渡し、デモンストレーションを行っていないときはアカウントを無効化してください。
+`demo-commons` にガバナンスクォータを設定すると、そのワークフローとエンドポイントを制限できます。
+デフォルトでは何も設定されていません。
+
+**converge による維持**（`deploy/ansible/roles/front_end/tasks/demo-user.yaml`）。
+converge のたびに、`umrs_front_clusters` の各フロントについて、アカウントを読み取り（`user show`）、
+存在しない場合だけ作成し、ロールを `user` に戻し、`demo-commons` が記載されていなければ追加します。
+チェックモードでは読み取りと報告だけを行います。converge がトークンを発行することはなく、
+無効化されたアカウントを再び有効化することもありません。
+
+| 変数 | umrs-front の値 | 意味 |
+|---|---|---|
+| `umrs_front_demo_user_enabled` | `true`（ロールのデフォルトは `false`） | `false` にすると、converge はアカウントに触れなくなります。アカウントの削除や無効化は行いません。 |
+| `umrs_front_demo_user_project` | `demo-commons` | アカウントのプロジェクト。`default` は拒否されます。 |
+| `umrs_front_demo_user_token_days` | `7` | 発行するトークンの有効期間（1～30 日）。 |
+| `umrs_front_demo_user_fronts` | 未設定（= `umrs_front_clusters`） | アカウントを置くフロント。 |
+
+**短期トークンの発行（オペレーターが明示的に実行）。** タグと変数の両方が必要です。
+通常の converge ではこれらのタスクはスキップされます。
+
+```bash
+cd deploy/ansible
+./bootstrap.sh --profile umrs-front --tags demo_user_token \
+  -e umrs_front_demo_user_mint_token=true
+# a shorter one:
+./bootstrap.sh --profile umrs-front --tags demo_user_token \
+  -e umrs_front_demo_user_mint_token=true -e umrs_front_demo_user_token_days=1
+```
+
+これにより、フロントエンドホスト上の `~/.config/umrs/gateway/demo-user/<front>.token` に
+フロントごとに 1 つのトークンが書き込まれます（モード 0600、ディレクトリ 0700）。トークンが出力されることは
+ありません。ホスト上でファイルを読み、プライベートなチャネルでトークンを渡してください。アカウントが
+存在しない、無効化されている、ロールが `user` ではない、または `demo-commons` に属していない場合、
+トークンの発行は拒否されます。再度発行するとファイルは置き換えられますが、以前のトークンは有効期限まで
+有効なままです。
+
+1 つのフロントのコンテナー内で、同じことを手作業で行う場合：
+
+```bash
+podman exec umrs-server-rccs umrs-server admin token generate-jwt \
+  --user demo_user --project demo-commons --days 7
+```
+
+`--roles` は決して追加しないでください。追加すると、トークンは保存されているロールではなく、そのロールを持つことになります。
+
+受け取った人は `r4 auth login --api-key <token>` でログインします。トークンにはそのフロントの
+ゲートウェイ URL が含まれています。
+
+**無効化。** フロントごとに、フロントエンドホスト上で次を実行します。
+
+```bash
+podman exec umrs-server-rccs umrs-server admin user disable demo_user
+```
+
+これにより、そのフロントでのアカウントのリース、セッション、ジョブが終了し
+（[無効化 / 有効化 / 削除](#disable--enable--delete)を参照）、デプロイのデフォルトである
+`GATEWAY_PROJECT_MEMBERSHIP=live` では、30 秒以内にトークンがゲートウェイで機能しなくなります。
+`token` の場合は有効期限まで機能します。これが、有効期間を短くすべき 2 つ目の理由です。次回の
+converge ではアカウントは無効化されたままです。`user enable demo_user` で再び有効化できます。
+converge によるアカウントの管理を完全に止めるには、インベントリーで
+`umrs_front_demo_user_enabled: false` を設定します。
+
 ## ユーザー設定テンプレート
 
 新しいユーザー向けの設定テンプレートを生成します。
 
 ```bash
-umrs-server admin user config-template alice
+umrs-server admin user generate-template alice
 ```
 
 これにより、ユーザーが保存する必要がある設定が出力されます。
@@ -327,8 +474,8 @@ umrs-server admin token generate-jwt \
 ### ユーザー側
 
 ```bash
-# 1. Install client
-pip install r4
+# 1. Install client (Python 3.10+; from the repository checkout)
+./scripts/setup_r4_client.sh
 
 # 2. Authenticate (the token carries the gateway URL and project)
 r4 auth login --api-key TOKEN

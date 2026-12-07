@@ -5,9 +5,7 @@
       "ai4s": 3
     },
     "deploy/standalone/compose.yaml": {
-      "riken-domain": 1,
-      "rikyu": 3,
-      "rccs": 1,
+      "rikyu": 1,
       "ai4s": 1
     },
     "deploy/standalone/env/base.env": {
@@ -15,7 +13,7 @@
       "ai4s": 1
     },
     "deploy/standalone/lib/client.sh": {
-      "rikyu": 5
+      "rikyu": 1
     },
     "deploy/standalone/lib/preflight.sh": {
       "ai4s": 1
@@ -24,12 +22,6 @@
       "ai4s": 1
     },
     "engines/r4-engine-langgraph/pyproject.toml": {
-      "rccs": 1
-    },
-    "gateway/k8s/deployment.yaml": {
-      "rccs": 1
-    },
-    "gateway/k8s/kustomization.yaml": {
       "rccs": 1
     },
     "gateway/nginx/Dockerfile": {
@@ -89,10 +81,7 @@
       "rikyu": 1
     },
     "mcp-servers/scripts/frontend_default_mcp.py": {
-      "riken-domain": 2,
-      "rikyu": 10,
-      "rccs": 2,
-      "ai4s": 1,
+      "rikyu": 5,
       "fugaku": 4
     },
     "mcp-servers/scripts/stdio_adapter.py": {
@@ -160,10 +149,7 @@
       "rikyu": 2
     },
     "r4/src/r4/companion/agent.py": {
-      "rikyu": 2,
-      "rccs": 1,
-      "bdrt": 1,
-      "ai4s": 1
+      "rikyu": 2
     },
     "r4/src/r4/companion/job_watch.py": {
       "rccs": 1
@@ -212,11 +198,6 @@
     "r4/src/r4/model_scale.py": {
       "rikyu": 2
     },
-    "r4/src/r4/oidc.py": {
-      "riken-domain": 1,
-      "rccs": 2,
-      "fleet-host": 1
-    },
     "r4/src/r4/runtime/agent_executor.py": {
       "fugaku": 1
     },
@@ -232,11 +213,6 @@
     "r4/src/r4/source.py": {
       "rikyu": 1
     },
-    "r4/src/r4/source_locality.py": {
-      "riken-domain": 1,
-      "rikyu": 2,
-      "rccs": 1
-    },
     "r4/src/r4/stream_assembly.py": {
       "rikyu": 1
     },
@@ -250,11 +226,9 @@
       "rikyu": 1
     },
     "umrs/deploy/_common/cluster-context.sh": {
-      "rccs": 5,
-      "bdrt": 4,
-      "octopus": 4,
-      "ai4s": 1,
-      "site-path": 1
+      "rccs": 3,
+      "bdrt": 3,
+      "octopus": 3
     },
     "umrs/deploy/_common/render_seaweedfs_iam.sh": {
       "rccs": 2,
@@ -286,50 +260,8 @@
     "umrs/deploy/templates/login-node/start.sh": {
       "rccs": 1
     },
-    "umrs/deploy/umrs-front/docker-compose.yaml": {
-      "rccs": 57,
-      "bdrt": 40,
-      "octopus": 35,
-      "ai4s": 43,
-      "fleet-host": 2
-    },
-    "umrs/deploy/umrs-front/observability/compose.observability.yaml": {
-      "ai4s": 9,
-      "fleet-host": 1,
-      "site-account": 9
-    },
-    "umrs/deploy/umrs-front/observability/loki/promtail-config.yaml": {
-      "rccs": 2,
-      "ai4s": 2,
-      "fleet-host": 1
-    },
-    "umrs/deploy/umrs-front/observability/prometheus/prometheus.yaml": {
-      "bdrt": 2,
-      "fleet-host": 1
-    },
-    "umrs/deploy/umrs-front/setup.sh": {
-      "riken-domain": 6,
-      "rccs": 16,
-      "bdrt": 9,
-      "octopus": 10,
-      "ai4s": 10,
-      "fleet-host": 7,
-      "riken-net": 1,
-      "site-account": 1
-    },
     "umrs/deploy/umrs-front/start.sh": {
-      "rccs": 89,
-      "bdrt": 62,
-      "octopus": 63,
-      "ai4s": 84,
-      "fleet-host": 2,
-      "site-account": 1
-    },
-    "umrs/deploy/umrs-front/stop.sh": {
-      "rccs": 4,
-      "bdrt": 4,
-      "octopus": 4,
-      "ai4s": 4
+      "fleet-host": 1
     },
     "umrs/packages/umrs-r4/src/umrs_r4/venues/frontend_service.py": {
       "rikyu": 1
@@ -339,11 +271,6 @@
     },
     "umrs/protocol/src/umrs_protocol/models.py": {
       "rikyu": 4
-    },
-    "umrs/src/client_umrs.py": {
-      "riken-domain": 1,
-      "rccs": 2,
-      "fleet-host": 1
     },
     "umrs/src/pyproject.toml": {
       "rccs": 1
@@ -390,13 +317,11 @@
       "rccs": 1
     },
     "umrs/src/umrs/cli/admin/main.py": {
-      "rccs": 5,
-      "ai4s": 3
+      "rccs": 2,
+      "ai4s": 2
     },
     "umrs/src/umrs/client/session_bootstrap.py": {
-      "riken-domain": 2,
-      "rccs": 4,
-      "fleet-host": 2
+      "rccs": 2
     },
     "umrs/src/umrs/hpc_accounts/gate_client.py": {
       "bdrt": 1,
@@ -441,9 +366,7 @@
       "riken-net": 1
     },
     "umrs/src/umrs/knowledge/http_loop_store.py": {
-      "riken-domain": 1,
-      "rccs": 2,
-      "fleet-host": 1
+      "rccs": 1
     },
     "umrs/src/umrs/knowledge/ingest_allowlist.py": {
       "riken-net": 2
@@ -546,8 +469,7 @@
       "bdrt": 1
     },
     "umrs/src/umrs/orchestrator/deployment_spec.py": {
-      "ai4s": 2,
-      "site-path": 1
+      "ai4s": 1
     },
     "umrs/src/umrs/orchestrator/endpoint_relay.py": {
       "rccs": 1,
@@ -586,11 +508,10 @@
       "rccs": 1
     },
     "umrs/src/umrs/orchestrator/remote_slurm_backend.py": {
-      "rccs": 8,
+      "rccs": 5,
       "bdrt": 2,
-      "ai4s": 5,
-      "partition": 7,
-      "site-path": 1
+      "ai4s": 4,
+      "partition": 7
     },
     "umrs/src/umrs/orchestrator/service.py": {
       "bdrt": 1
@@ -608,17 +529,16 @@
     },
     "umrs/src/umrs/orchestrator/site_config.py": {
       "rikyu": 1,
-      "rccs": 8,
+      "rccs": 7,
       "ai4s": 1,
-      "partition": 2,
-      "fleet-host": 1
+      "partition": 2
     },
     "umrs/src/umrs/orchestrator/slurm_podman_backend.py": {
       "rccs": 2,
       "bdrt": 1
     },
     "umrs/src/umrs/orchestrator/ssh_control.py": {
-      "rccs": 2,
+      "rccs": 1,
       "bdrt": 1,
       "ai4s": 1
     },

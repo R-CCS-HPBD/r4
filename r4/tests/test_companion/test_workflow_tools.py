@@ -124,6 +124,33 @@ def test_workflow_status_wait_results_and_cancel(mock_client):
     assert cancel["status"] == "cancelled"
 
 
+def test_status_extras_carry_serving(mock_client):
+    """Slice 5c: the status card gets the run's serving block as sent and
+    its one-line summary; an older server's payload gains no key."""
+    row = {
+        "key": "e1",
+        "model": "sam3.1",
+        "origin": "started",
+        "visibility": "full",
+        "status": "ready",
+        "steps": ["segment"],
+    }
+    serving = {"v": 1, "run_terminal": False, "endpoints": [row], "steps": {}}
+    mock_client.workflows.get_execution_detail.return_value = {"serving": serving}
+    status = json.loads(_executors(mock_client)["workflow_status"](execution_id="exec-42"))
+    assert status["serving"] == serving
+    assert status["serving_summary"] == "serving 1/1 ready"
+
+    gone = {"v": 1, "unavailable": "record_not_in_memory"}
+    mock_client.workflows.get_execution_detail.return_value = {"serving": gone}
+    status = json.loads(_executors(mock_client)["workflow_status"](execution_id="exec-42"))
+    assert status["serving_summary"] == "serving: detail unavailable (run record not in memory)"
+
+    mock_client.workflows.get_execution_detail.return_value = {"status": "running"}
+    status = json.loads(_executors(mock_client)["workflow_status"](execution_id="exec-42"))
+    assert "serving" not in status and "serving_summary" not in status
+
+
 def test_workflow_upload_returns_acceptance(mock_client, monkeypatch, tmp_path):
     policy_file = tmp_path / "policy.json"
     policy_file.write_text(

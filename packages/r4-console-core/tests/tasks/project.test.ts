@@ -17,6 +17,7 @@ import {
   projectLoop,
   projectTasks,
   projectTeam,
+  projectTeamRun,
   projectWorkflow,
   renderTaskLines,
   taskIds,
@@ -399,5 +400,23 @@ describe("times without a zone", () => {
     expect(team("2026-11-24T09:00:00.123456")?.startedAt).toBe(new Date(2026, 10, 24, 9, 0, 0, 123).getTime());
     expect(team("2026-11-24T09:00:00+09:00")?.startedAt).toBe(T0);
     expect(team("2026-11-24T00:00:00Z")?.startedAt).toBe(T0);
+  });
+});
+
+describe("projectTeamRun (team.runs, G8; 2026-12-04)", () => {
+  test("a plan run is a teamup Task that carries its run id", () => {
+    const task = projectTeamRun({ run_id: "plan-1", kind: "plan", name: "survey", status: "running", phase: "agents" });
+    expect(task).toMatchObject({ id: "teamrun:plan-1", kind: "teamup", title: "survey", state: "running", activity: "agents", external: { runId: "plan-1" } });
+    expect(taskIds.teamRun("plan-1")).toBe("teamrun:plan-1");
+  });
+
+  test("a failed run says why and ends at its last update; a nameless one is titled by its id", () => {
+    const task = projectTeamRun({ run_id: "plan-2", status: "failed", error: "agent pg\nfailed", updated_at: "2026-11-24T00:00:00Z" });
+    expect(task).toMatchObject({ title: "plan-2", state: "failed", activity: "agent pg failed", endedAt: T0 });
+  });
+
+  test("projectTasks lists the plan runs after the jobs", () => {
+    const ids = projectTasks({ plans: [{ run_id: "p", status: "running" }] }).map((one) => one.id);
+    expect(ids).toEqual(["teamrun:p"]);
   });
 });

@@ -61,14 +61,14 @@ Visualize document embeddings in 2D/3D space.
 
 ### Prerequisites
 
-- Node.js >= 18
+- Node.js ^20.19.0 || ^22.13.0 || >=24.0.0
 - pnpm (recommended) or npm
 
 ### Setup
 
 ```bash
-# Install dependencies
-npm install
+# Install dependencies from the lockfile
+npm ci
 
 # Start development server
 npm run dev

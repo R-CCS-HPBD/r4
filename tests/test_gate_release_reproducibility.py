@@ -115,7 +115,8 @@ def test_ci_double_build_preserves_authenticated_https_checkouts():
 
 
 def test_ci_double_build_uses_the_self_hosted_python_setup():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/gate-release-integrity.yaml").read_text())
+    path = ROOT / ".github/workflows/gate-release-integrity.yaml"
+    workflow = yaml.safe_load(path.read_text())
     steps = workflow["jobs"]["double-build"]["steps"]
     preparer = next(
         step
@@ -124,7 +125,8 @@ def test_ci_double_build_uses_the_self_hosted_python_setup():
     )
     assert preparer["if"] == "vars.CI_RUNS_ON != ''"
     assert "PIP_BREAK_SYSTEM_PACKAGES=1" in preparer["run"]
-    setup = next(step for step in steps if step.get("uses") == "actions/setup-python@v5")
+    setup = next(step for step in steps if step.get("uses", "").startswith("actions/setup-python@"))
+    assert f"uses: {setup['uses']}  # v5" in path.read_text()
     assert setup["if"] == "vars.CI_RUNS_ON == ''"
 
 

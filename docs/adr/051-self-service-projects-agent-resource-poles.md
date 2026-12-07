@@ -177,5 +177,20 @@ Wave 1 executing now per direct user consent.
 - UMRS PR #172 merged as `e4fc71eec47347eb92ebfc9b47f6552c208c9ced`. Canonical
   PR #174 merge `fd070a2575ccb487f6c35b1f4420708bd4e1f28e` retains it and fixes
   shared config-root fleet literals; the parent pointer is `c6855fdde`. Parent
-  PR merge, live rollout and fresh-user acceptance remain maintainer actions;
-  no production claim is made yet.
+  #1064 merged as `ff04a64501b09b3a837772ba7061241588a7eef0`. Check
+  47030415259 exposed an independent static-mirror `rsync` prerequisite, fixed
+  in #1068 (`84dfcd1ab6768ff0ff4bc139fb58584ee6cd4d12`). All four stages then
+  applied with strict canaries green; their run IDs and recaps are in ledger
+  440. Authorized fresh-user workflow and download acceptance remains open.
+
+## Rollout-status (2026-12-04, limit raised to 30; owner removal from the client)
+
+- Maintainer: "please raise the maximum project number to 30. also we need to provide a
+  path to remove projects by owner." The default of `UMRS_ACTIVE_PROJECTS_PER_USER_MAX`
+  is now 30 in the server, the umrs-front inventory and stand-alone Compose; malformed and
+  negative values fall back to 30. Where the text above says five or sixth, read 30 and
+  thirty-first.
+- The owner-or-admin `retire` action existed on the server but no client sent it. Added
+  `r4 project retire <id>` (typed confirmation, or `--yes`) and `r4 project owned`; the
+  limit refusal at `r4 project register` now names both. Retirement stays a tombstone.
+- Not deployed at the time of this block.

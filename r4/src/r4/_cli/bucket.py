@@ -15,9 +15,11 @@ from __future__ import annotations
 import json
 import sys
 from argparse import ArgumentParser, Namespace
+from typing import Any
 
 from ..files import FilesClient
 from .base import CommandHandler
+from .commons_guard import commons_share_refused, requested_access
 from .registry import command
 
 
@@ -117,22 +119,28 @@ class BucketCommand(CommandHandler):
         """Show or replace a bucket's ADR-080 access list."""
         from ..client import Client
 
+        wanted = requested_access(args)
+        if commons_share_refused(wanted):
+            return 2
         client = Client()
         try:
-            if args.private or args.access_set:
-                data = client.set_bucket_access(
-                    args.bucket, [] if args.private else args.access_set
-                )
-            else:
+            if wanted is None:
                 data = client.get_bucket_access(args.bucket)
+            else:
+                data = client.set_bucket_access(args.bucket, wanted)
         except Exception as exc:  # noqa: BLE001 - surface the gateway message
             print(f"✗ Access failed: {exc}", file=sys.stderr)
             return 1
-        scopes = data.get("access") or []
-        owner = data.get("owner") or data.get("owner_id") or "?"
-        print(f"{args.bucket}  owner: {owner}")
-        print("  access: " + (", ".join(scopes) if scopes else "owner only"))
+        _print_bucket_access(args.bucket, data)
         return 0
+
+
+def _print_bucket_access(bucket: str, data: dict[str, Any]) -> None:
+    """The owner and the access list, as the command shows them."""
+    scopes = data.get("access") or []
+    owner = data.get("owner") or data.get("owner_id") or "?"
+    print(f"{bucket}  owner: {owner}")
+    print("  access: " + (", ".join(scopes) if scopes else "owner only"))
 
 
 def cmd_bucket(args: Namespace) -> int:

@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 4fa5708db516342c4e0eb07694119a5ec56ec25e15620167f9b339b002aca265 -->
+<!-- r4-source-sha256: 6267fd25b3826cd29de5d4fc387f461b574e7dee6ba5ed835175a4a7d3fc347f -->
 
 # 21. UMRS 運用
 
@@ -6,54 +6,58 @@ UMRS（Unified Model Runtime Service）は、データプレーンおよびオ�
 
 ## UMRS クライアント
 
-CLI の `umrs` は、直接的な診断および運用機能を提供します。
+CLI の `umrs` は、直接的な診断および運用機能を提供します。設定済みの接続は、ルートレベルの
+`--profile` オプションで選択します（または、アクションの前に configured/server 接続フラグを
+使用します）。現在の CLI には `--url` オプションはありません。
 
 ```bash
 umrs --help
+umrs --profile <profile> info
 ```
 
 ### 接続性
 
 ```bash
 # Check server readiness
-umrs ping --url <umrs-url>
+umrs --profile <profile> ping
 
 # Server status
-umrs status all
+umrs --profile <profile> status all
 ```
 
 ### ファイル操作
 
 ```bash
-umrs data upload <file> --url <umrs-url>
-umrs data dir-upload <dir> --url <umrs-url>
-umrs data download --url <umrs-url>
-umrs bucket list --url <umrs-url>
+umrs --profile <profile> data upload <file> <bucket-alias>
+umrs --profile <profile> data dir-upload <dir> <bucket-alias>
+umrs --profile <profile> data download <bucket-alias> <local-path>
+umrs --profile <profile> bucket list
 ```
 
 ### モデルレジストリー
 
 ```bash
-umrs model list --url <umrs-url>
-umrs model register <name> --path <path> --url <umrs-url>
-umrs model download <name> --url <umrs-url>
+umrs --profile <profile> model list
+umrs --profile <profile> model register <name> <path>
+umrs --profile <profile> model download <huggingface-repo-id>
 ```
 
 ### ジョブ操作
 
 ```bash
-umrs job submit <type> --url <umrs-url>
-umrs job status <job-id> --url <umrs-url>
-umrs job list --url <umrs-url>
-umrs job cancel <job-id> --url <umrs-url>
+umrs --profile <profile> job submit <type>
+umrs --profile <profile> job status <job-id>
+umrs --profile <profile> job list
+umrs --profile <profile> job cancel <job-id>
 ```
 
 ### ワークフロー操作
 
 ```bash
-umrs upload-workflow <file> --url <umrs-url>
-umrs run-workflow <name> --url <umrs-url>
-umrs workflow list --url <umrs-url>
+# Upload a directory containing workflow.json and its step scripts
+umrs --profile <profile> workflow upload <dir>
+umrs --profile <profile> workflow run <name>
+umrs --profile <profile> workflow list
 ```
 
 ## 監視
@@ -63,7 +67,7 @@ umrs workflow list --url <umrs-url>
 ライブのマルチタブダッシュボード：
 
 ```bash
-umrs monitor --url <umrs-url>
+umrs --profile <profile> monitor
 ```
 
 タブ：Jobs | Status | Models | Workflows | Connection
@@ -71,9 +75,9 @@ umrs monitor --url <umrs-url>
 ### サーバーメンテナンス
 
 ```bash
-umrs check --url <umrs-url> --admin-token <token>
-umrs recompute --url <umrs-url> --admin-token <token>
-umrs reload --url <umrs-url> --admin-token <token>
+umrs --profile <profile> --admin-token "$UMRS_ADMIN_TOKEN" check
+umrs --profile <profile> --admin-token "$UMRS_ADMIN_TOKEN" recompute
+umrs --profile <profile> --admin-token "$UMRS_ADMIN_TOKEN" reload
 ```
 
 ## REST API エンドポイント
@@ -83,15 +87,19 @@ UMRS は、プラットフォーム統合のために FastAPI サーフェスを
 | エンドポイント | メソッド | 説明 |
 |----------|--------|-------------|
 | `/umrs/endpoints/provision` | POST | Mini-RiVault エンドポイントのプロビジョニング |
-| `/umrs/endpoints/{id}` | GET/DELETE | エンドポイントの検査/解体 |
+| `/umrs/endpoints/{id}` | GET/DELETE | エンドポイントの検査／停止 |
 | `/umrs/mcp/servers` | GET/POST | MCP サーバー管理 |
-| `/umrs/mcp/invoke` | POST | MCP ツールの呼び出し |
+| `/umrs/mcp/invoke` | POST | MCP ツールの呼び出し（`/call` のエイリアス） |
+| `/umrs/mcp/call` | POST | MCP ツールの呼び出し（`/invoke` と同じハンドラー） |
 | `/umrs/components/{chunkers,embedders,rerankers}` | GET | RAG コンポーネントレジストリー（`/umrs/pipelines` CRUD は 2026-10-18 に削除） |
 | `/umrs/llm/v1/models` | GET | 利用可能な LLM モデルの一覧表示 |
 | `/umrs/llm/v1/chat/completions` | POST | チャット補完 |
 | `/umrs/llm/v1/embeddings` | POST | テキスト埋め込み |
-| `/umrs/files/` | GET/POST/DELETE | ファイル管理 |
-| `/umrs/egress_audit/audit` | GET | エグレス監査ログ |
+| `/umrs/files/upload` | POST | ファイルのアップロード |
+| `/umrs/files/download/{path}` | GET/HEAD | ファイルのダウンロード／ストリーミング |
+| `/umrs/files/list` | GET | ファイルの一覧表示 |
+| `/umrs/files/{file_id}` | DELETE | ファイルの削除 |
+| `/umrs/egress/audit` | GET | エグレス監査ログ |
 
 ## 永続ジョブシステム
 
@@ -121,11 +129,18 @@ UMRS の再起動時：
 
 ## オーケストレーションバックエンド
 
-| バックエンド | ターゲット | ラッパー | 環境 |
-|---------|--------|---------|-------------|
-| `slurm` | SlurmTarget | SingularityWrapper | HPC |
+| バックエンド／ワークフローレーン | ターゲット | ランタイム | 環境 |
+|-------------------------|--------|---------|-------------|
+| `slurm` | SlurmTarget／アロケーション | `slurm-remote` または `slurm-podman` 経由の Podman | HPC |
 | `k8s` | K8sTarget | K8sJobWrapper | Kubernetes |
-| `compose` | ComposeTarget | DockerWrapper | 開発 |
+| `compose` | ComposeTarget | Docker/Podman Compose | スタンドアロンおよび開発 |
+
+ワークフローの `slurm` レーンは、廃止された `SingularityWrapper` ではなく、サイトの Podman
+スケジューラーにマッピングされます。オーケストレーターバックエンド名だけの `slurm` も
+ADR-061 により廃止されています。フロントエンドでは `scheduler.kind: slurm-remote`、
+ローカルの Slurm ホストでは `slurm-podman` を明示的に設定してください。AI4S Apptainer と
+直接 SGLang Singularity は、それぞれ範囲を限定した例外として残っていますが、いずれも
+汎用的な Slurm + Singularity バックエンドを復活させるものではありません。
 
 ## デプロイの検証
 
@@ -144,14 +159,19 @@ curl -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
   http://<compute-node>:8001/v1/models
 ```
 
-### クイック再デプロイ
+### 変更と再デプロイ
 
-```bash
-cd /path/to/umrs/deploy/<site-profile>
-git pull
-pip install -e ../../src
-./stop.sh && ./start.sh
-```
+変更をローカルでテストしてコミット、プッシュし、リポジトリのコンバージワークフローを
+使用してください。レビュー済みのコミットに対して `mode=check` を実行して結果を確認し、
+その後にのみ、承認された `mode=apply` を実行します。コンバージはサイトの Ansible
+プレイブックを使用し、サービスの再起動、マイグレーション、準備状態の確認を管理します。
+単一ホストのデプロイでは、代わりに [deploy/standalone](../../deploy/standalone/README.md)
+またはサイト独自の構成管理を使用してください。
+
+コンバージされたホストのチェックアウトは読み取り専用の入力です。そこで `git pull` を
+実行したり、コミットされていないソースを手動コピーしたり、迅速な本番再デプロイの手段として
+`stop.sh && start.sh` を使用したりしないでください。読み取り専用の診断であっても、この
+境界は変わりません。
 
 ## コンテキストストレージ
 
@@ -168,11 +188,11 @@ UMRS は、会話とメモリーを永続的に保存します。
 
 | 不変条件 | ルール |
 |-----------|------|
-| モデルダウンロードのエグレス | パブリックエグレスを持つジョブのみ。推論はオフライン |
+| 管理されたエグレス | `MODEL_DOWNLOAD` と `KNOWLEDGE_INGEST` が、パブリックエグレスを管理対象とするジョブクラスです。通常の推論はオフラインです |
 | 実行権限 | ジョブ作成後に変更されることはありません |
-| Gateway のファイル取得 | 一元化された監査、サイズ制限の適用、PII 制御 |
-| mini-RiVault 内の RAG | すべてのインデックス作成/検索をコンテナー内で実行 |
-| mini-RiVault 内の MCP | スタンドアロンの外部 MCP サーバーはありません |
+| ユーザーファイル転送 | UMRS のストリーム転送と適切な内部の事前署名済み計算パスは、それぞれの認可とサイズ確認を実施します。削除されたサイドカーの事前署名／X-Accel チェーンは現在の構成ではありません |
+| RAG の配置 | マウント、ローカル、フロントエンド、mini-RiVault の配置が存在します。普遍的なサンドボックス化は保証されません |
+| MCP の配置 | マウント／ローカル／フロントエンドの Hatch とリモートサーバーが存在します。デフォルトはホストプロセスの場合があるため、サンドボックス化はルート固有です |
 
 ## 永続性とマイグレーション（2026-08 の wave）
 
@@ -185,7 +205,7 @@ UMRS は、会話とメモリーを永続的に保存します。
 [docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md](../R4-UMRS-GAP-ANALYSIS-2026-09-22.md)
 を参照してください。
 
-**新しいホストでマイグレーションを適用：**
+**新規または明示的に管理対象外のホストでマイグレーションを適用：**
 
 ```bash
 # From a UMRS container on the cluster (python has psycopg2 inside):
@@ -195,13 +215,14 @@ python -m umrs.migrations --db-url postgresql://user:pass@host:5432/umrs_db
 python -m umrs.migrations --db-url .../umrs_db --status
 ```
 
-**バックボーン変更後の再ビルドと再デプロイ：** サイトのデプロイツールを使用して UMRS サーバーを
-再デプロイし（単一ホストの場合は
-[deploy/standalone](../../deploy/standalone/README.md)）、上記のように未適用のマイグレーションを適用して、
-いずれかが適用された場合はサーバーを 1 回再起動します。ホストのチェックアウトは読み取り専用として扱い、
-その管理はツールに任せてください。R-CCS の各サイトは、
-開発リポジトリの converge ワークフローでデプロイされます。その
-ランブックは
+**バックボーン変更後の再ビルドと再デプロイ：** R-CCS の converge 管理対象サイトでは、
+レビュー済みの変更をコミット／プッシュし、`check` を実行してから `apply` を使用します。
+コンバージがマイグレーション、サービスの再起動、準備状態の確認を管理します。これらの手順を
+後で手動で**繰り返さないでください**。新規または明示的に管理対象外のホストでは、
+[deploy/standalone](../../deploy/standalone/README.md) またはそのサイト独自の構成管理を
+使用してください。必要な場合に未適用のマイグレーションを適用し、ツール主導の再起動を
+実行できるのは、そのパスだけです。ホストのチェックアウトは、読み取り専用のデプロイ入力の
+ままです。管理対象サイトのランブックは
 [.github/instructions/deployment-operations.instructions.md](../../.github/instructions/deployment-operations.instructions.md)にあり、
 公開ツリーには含まれません。
 
@@ -235,7 +256,7 @@ podman exec <umrs-server-container> python -m umrs.knowledge.identity_backfill -
 | evidence | `evidence_items` |
 | experiment_registry | `experiments`、`experiment_results` |
 | embeddings_api | `sat_embeddings`（pgvector） |
-| knowledge_graph_api | `sat_kg_nodes`、`sat_kg_edges` |
+| ナレッジグラフ（正準） | `knowledge_nodes`、`knowledge_edges` — マイグレーション 0089 で廃止された `sat_kg` 互換テーブルを削除 |
 | knowledge_model | `sat_knowledge_objects`（+versions+tombstones） |
 | tenants | `sat_tenants` |
 | hypothesis_lifecycle | `hypotheses`、`hypothesis_history` |

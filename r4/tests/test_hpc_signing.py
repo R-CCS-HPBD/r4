@@ -418,7 +418,7 @@ KNOWN_GATE_RELEASES = {
 
 def test_gate_source_is_the_umrs_protocol_gate_not_the_alias_shim():
     """U2.0b (ADR-117 D-2): r4_contracts/hpc_gate.py is a sys.modules shim; the
-    bytes r4 installs are umrs_protocol/hpc_gate.py, with the sha unchanged."""
+    bytes r4 installs are umrs_protocol/hpc_gate.py, at its reviewed release sha."""
     import hashlib
     from importlib import resources
 

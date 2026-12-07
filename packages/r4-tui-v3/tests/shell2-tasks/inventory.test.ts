@@ -76,6 +76,8 @@ const DEFAULT_ROUTES: Readonly<Record<string, Route>> = {
   "teamup.list": () => ({ sessions: [] }),
   "loops.list": () => ({ loops: [] }),
   "jobs.durable.list": () => jobPage([]),
+  // 2026-12-04 (G8): the poll also lists TeamService plan runs.
+  "team.runs": () => ({ runs: [], count: 0 }),
   "workflow.detail": (params) => ({
     execution: {
       execution_id: params.execution_id,

@@ -12,10 +12,8 @@ This is additive and non-breaking:
 - The JSON catalog fallback is NOT removed (deprecated in a later phase)
 
 Usage:
-    cd umrs
-    source deploy/ai4s/.env
-    export UMRS_SITE_CONFIG=deploy/ai4s/site.yaml
-    .venv/bin/python tools/migrate_runtime_config.py [--dry-run]
+    .venv/bin/python tools/migrate_runtime_config.py \
+        --roster /path/to/ops/sites/ai4s/pool-ai4s.yaml [--dry-run]
 
 Requirements:
     - Postgres reachable (uses build_durable_job_db_pool_from_env)
@@ -38,10 +36,6 @@ sys.path.insert(0, str(_PROJECT_ROOT / "umrs" / "src"))
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger("migrate_runtime_config")
-
-# ── Pool roster path ────────────────────────────────────────────────────────
-_POOL_ROSTER = _PROJECT_ROOT / "umrs" / "deploy" / "ai4s" / "pool-ai4s.yaml"
-
 
 # ── serve.slurm derivation logic (mirrored from bash) ───────────────────────
 
@@ -250,12 +244,12 @@ def _migrate_one_entry(conn, model_name: str, runtime_dict, caps_json: str | Non
     return True
 
 
-def migrate(dry_run: bool = False, backfill_effort: bool = True) -> None:
+def migrate(*, roster: Path, dry_run: bool = False, backfill_effort: bool = True) -> None:
     from umrs.model_registry.runtime_config import RuntimeConfig
     from umrs.model_registry.store import AccessContext, ModelStore, PathValidator
     from umrs.server.job_tracking_handler import build_durable_job_db_pool_from_env
 
-    pool_index = load_pool_roster(_POOL_ROSTER)
+    pool_index = load_pool_roster(roster)
 
     db_pool = build_durable_job_db_pool_from_env()
     conn = db_pool.getconn()
@@ -293,9 +287,12 @@ def migrate(dry_run: bool = False, backfill_effort: bool = True) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Migrate runtime_config for registered models")
+    parser.add_argument(
+        "--roster", type=Path, required=True, help="Explicit ops pool roster to read"
+    )
     parser.add_argument("--dry-run", action="store_true", help="Print changes without committing")
     args = parser.parse_args()
-    migrate(dry_run=args.dry_run)
+    migrate(roster=args.roster, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":

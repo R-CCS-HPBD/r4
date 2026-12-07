@@ -1,20 +1,41 @@
 # R4 + UMRS — Introduction
 
 > **Audience:** New users, evaluators, management, new developers
-> **Status:** Current as of 2026-09-22 (rewritten from [the design](../R4-UMRS-DESIGN.md))
+> **Status:** Design baseline 2026-09-22; targeted corrections verified 2026-12-03 (rewritten from [the design](../R4-UMRS-DESIGN.md))
 
 ---
 
 ## What it is
 
-R4 + UMRS is an AI platform for working scientists. It lets a research
-group's own knowledge, tools and compute be used directly by AI agents, so
-that AI augments the efficiency, accuracy and speed of everyday research.
+**Work in R4. Run through UMRS. Reuse what your group learns.**
 
-It is built for scientists whose workflow already depends on specialised
-infrastructure — HPC and GPU clusters, image and video recognition, robotics,
-instrument control — who are experts in their domain and should not need to
-become experts in building AI ingestion pipelines.
+<ol class="doc-step-flow" aria-label="R4 + UMRS in one view">
+  <li data-owner="You">
+    <span class="doc-step-flow__owner">You bring</span>
+    <strong>Your science</strong>
+    <span>Materials · tools · compute · goals</span>
+  </li>
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">R4 · your workspace</span>
+    <strong>Ask and supervise</strong>
+    <span>Chat · agents · workflows · review</span>
+  </li>
+  <li data-owner="UMRS">
+    <span class="doc-step-flow__owner">UMRS · infrastructure</span>
+    <strong>Run the heavy work</strong>
+    <span>Models · jobs · storage on your infrastructure</span>
+  </li>
+  <li data-owner="Catalog">
+    <span class="doc-step-flow__owner">Scientific Catalog</span>
+    <strong>Reuse the learning</strong>
+    <span>Sources · knowledge graph · skills · provenance</span>
+  </li>
+</ol>
+
+R4 + UMRS is for scientists who use HPC, GPU, imaging, robotics or instrument
+workflows. You do not need to build an AI ingestion stack: the platform makes
+your group's own knowledge and tools available to AI agents while keeping the
+heavy work on institutional infrastructure.
 
 ## The problem it removes
 
@@ -39,26 +60,46 @@ agents can use, and keeps the catalog growing as you work.
 | **R4** | The side you work in: a terminal console, the agent harness, skills, context control, multi-agent teams, local and remote sessions, projects and workflows, and the autonomous research loop. | Your workstation; remote sessions on the cluster front-end. |
 | **UMRS** | The backbone behind it: accounts, secure data transfer, job and session scheduling, self-deployed LLM / Vision / VLM servers in sandboxes on the GPU cluster, S3 and Postgres + pgvector storage, the MCP registry. | The cluster front-end, dispatching to Slurm / Kubernetes / Podman. |
 | **Scientific Catalog** | A portable bundle of everything a domain or project knows: materials, retrieval index and vectors, knowledge graph, skills, MCP server definitions, metadata. Exportable to share with other groups. | Built through R4 and UMRS; stored behind UMRS. |
-| **Custom MCP servers** | Your tools wrapped once (with Hatch) and run where you choose (with Hatchling): locally, on the front-end, or on the trusted host wired to an instrument. | Local, front-end or trusted host. |
+| **Custom MCP servers** | Your tools wrapped once with Hatch. Local/Hatch and the default front-end runtimes are available today; a dedicated trusted host wired to an instrument remains a target, not a freely selectable runtime. | Local or front-end today; dedicated trusted host is still open. |
 
-Everything heavy — models, jobs, data — stays inside your institution.
-Research data never leaves the site for inference.
+Projects are **sensitive by default**. Sensitive projects are restricted to
+institutionally operated or site-allowlisted inference and loopback models;
+public providers are refused. A project explicitly classified
+`non_sensitive` may instead use public providers locally with the user's own
+key or through the UMRS inference proxy. The stand-alone deployment documents
+a separate `non_sensitive` default for its newly created projects.
 
 ## How a project moves through the platform
 
-1. **Enrol and set up.** You get a UMRS account; the front-end already has models deployable in sandboxes. In R4 you create a project.
-2. **Ingest.** You point R4 at papers, protocols, notebooks and sample data. UMRS lands them in S3, embeds them into Postgres + pgvector and builds the first knowledge graph.
-3. **Wire the tools.** From the registry you pull the MCP servers your domain needs.
-4. **First assisted tasks.** Through the console you ask an agent to re-run a known analysis on new data. R4 packages it as a workflow; UMRS runs it as a sandboxed job on the cluster and stores the outputs. Your corrections go into the catalog.
-5. **The loop begins.** You set a research goal. A team of agents plans, runs jobs, observes, updates the knowledge graph, and asks you when a step is costly, ambiguous or changes direction.
-6. **The catalog matures.** The graph holds what was tried, what failed, what holds. The loop asks less often.
-7. **Output.** The loop drafts the paper from the catalog; you edit, validate and submit.
-8. **Share.** You export the catalog; a collaborating lab imports it and starts where you are.
+<ol class="doc-step-flow" aria-label="A research project in four stages">
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">Set up</span>
+    <strong>Create and connect</strong>
+    <span>Get an account → create a project → connect domain tools</span>
+  </li>
+  <li data-owner="UMRS">
+    <span class="doc-step-flow__owner">Build knowledge</span>
+    <strong>Import your material</strong>
+    <span>Papers, protocols and data become searchable project knowledge</span>
+  </li>
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">Research</span>
+    <strong>Work, review, repeat</strong>
+    <span>Agents run tasks; you review results and guide the research loop</span>
+  </li>
+  <li data-owner="Catalog">
+    <span class="doc-step-flow__owner">Reuse and share</span>
+    <strong>Carry knowledge forward</strong>
+    <span>Review the output and export the catalog for another group</span>
+  </li>
+</ol>
 
-Steps 1–4 and the server-hosted loop of step 5 work today; the catalog as a
-single exportable object, the ask policy of step 5, and the catalog-grounded
-draft of step 7 are being built. The precise state of every capability is in
-[the gap analysis](../R4-UMRS-GAP-ANALYSIS-2026-09-22.md).
+**Available today:** account and project setup, material ingestion, MCP tools,
+assisted tasks and the server-hosted research loop. **Still target design:** a
+single fully portable Catalog object, every ask-the-scientist policy and
+Catalog-grounded paper drafting. See
+[the gap analysis](../R4-UMRS-GAP-ANALYSIS-2026-09-22.md) for the exact state
+of each capability.
 
 ## Try it
 

@@ -45,11 +45,17 @@
  * | `enter` | closes (`open: false`). Effect `{ kind: "open", id }` for the selected row; `{ kind: "close" }` when that row is `current`. With no row: nothing |
  * | `escape` | a non-empty filter becomes "" (the inbox stays open, no effect); with an empty filter: `open: false`, effect `{ kind: "close" }` |
  * | `INBOX_KEYS.toggle` | `open: false`, effect `{ kind: "close" }` |
- * | `INBOX_KEYS.new` | `open: false`, effect `{ kind: "new" }` |
+ * | `INBOX_KEYS.new` | effect `{ kind: "new" }`; the inbox stays open (the shell closes it when the new session opened, 2026-12-04) |
+ * | `INBOX_KEYS.menu` (`.`) on an empty filter | `menu: true` when a row is selected; a `.` typed into a filter is text |
  * | `INBOX_KEYS.project` | `open: false`, effect `{ kind: "project" }` |
  * | `INBOX_KEYS.refresh` | effect `{ kind: "refresh" }`; the state object is the same |
  * | `INBOX_KEYS.rename` | `rename` becomes the selected row's title (at most `INBOX_TEXT_MAX` code points) and `selectedId` its id; with no row: nothing |
  * | any other chord | nothing |
+ *
+ * **While the verb menu is open** (`state.menu`): a key of
+ * `SESSION_VERB_KEYS` closes the menu with the effect `{ kind: "verb",
+ * verb, id }` for the selected row; `escape` closes the menu; any other
+ * chord does nothing.
  *
  * **Selection.** The selected row is `selectedRow(state, rows)`. A move
  * starts from that row's index and sets `selectedId` to the id of the row
@@ -59,7 +65,16 @@
  */
 
 import { clip } from "./entry";
-import { type InboxEffect, type InboxKeyResult, type InboxRow, type InboxState, INBOX_KEYS, INBOX_PAGE, INBOX_TEXT_MAX } from "./types";
+import {
+  type InboxEffect,
+  type InboxKeyResult,
+  type InboxRow,
+  type InboxState,
+  INBOX_KEYS,
+  INBOX_PAGE,
+  INBOX_TEXT_MAX,
+  SESSION_VERB_KEYS,
+} from "./types";
 
 /** A closed inbox: `{ open: false, selectedId: "", filter: "", rename: null }`. */
 export function initialInbox(): InboxState {
@@ -74,8 +89,15 @@ export function openInbox(_previous: InboxState): InboxState {
 
 /** The inbox closed: `open` false and `rename` null; the rest is kept. */
 export function closeInbox(state: InboxState): InboxState {
-  if (!state.open && state.rename === null) return state;
-  return { ...state, open: false, rename: null };
+  if (!state.open && state.rename === null && !state.menu) return state;
+  return withoutMenu({ ...state, open: false, rename: null });
+}
+
+/** The state with the verb menu closed (the key is dropped, not set false). */
+function withoutMenu(state: InboxState): InboxState {
+  if (!state.menu) return state;
+  const { menu: _menu, ...rest } = state;
+  return rest;
 }
 
 /** The row with `state.selectedId`; the first row when no row has that id;
@@ -135,7 +157,23 @@ const escapeInbox: Handler = (state) => {
 };
 
 const close: Handler = (state) => ({ state: closeInbox(state), effect: { kind: "close" } });
-const newSession: Handler = (state) => ({ state: closeInbox(state), effect: { kind: "new" } });
+/** The inbox stays open: a refused or failed start leaves the user here. */
+const newSession: Handler = (state) => ({ state, effect: { kind: "new" } });
+
+const openMenu: Handler = (state, rows) => {
+  const row = selectedRow(state, rows);
+  if (row === undefined) return { state };
+  return { state: { ...state, selectedId: row.id, menu: true } };
+};
+
+/** One key while the `.` menu is open. */
+function applyMenuKey(state: InboxState, chord: string, rows: readonly InboxRow[]): InboxKeyResult {
+  if (chord === "escape") return { state: withoutMenu(state) };
+  const verb = Object.hasOwn(SESSION_VERB_KEYS, chord) ? SESSION_VERB_KEYS[chord] : undefined;
+  const row = selectedRow(state, rows);
+  if (verb === undefined || row === undefined) return { state };
+  return { state: withoutMenu(state), effect: { kind: "verb", verb, id: row.id } };
+}
 const switchProject: Handler = (state) => ({ state: closeInbox(state), effect: { kind: "project" } });
 const refresh: Handler = (state) => ({ state, effect: { kind: "refresh" } });
 
@@ -176,7 +214,8 @@ const RENAME_HANDLERS: Readonly<Record<string, Handler>> = {
   enter: finishRename,
 };
 
-function typeFilter(state: InboxState, chord: string): InboxKeyResult {
+function typeFilter(state: InboxState, chord: string, rows: readonly InboxRow[]): InboxKeyResult {
+  if (chord === INBOX_KEYS.menu && state.filter === "") return openMenu(state, rows);
   const text = typedText(chord);
   if (text === null) return { state };
   if (state.filter === "" && text.trim() === "") return { state };
@@ -199,7 +238,8 @@ function applyRenameKey(state: InboxState, chord: string, rows: readonly InboxRo
 export function applyInboxKey(state: InboxState, chord: string, rows: readonly InboxRow[]): InboxKeyResult {
   if (!state.open) return { state };
   if (state.rename !== null) return applyRenameKey(state, chord, rows);
+  if (state.menu) return applyMenuKey(state, chord, rows);
   const handler = Object.hasOwn(HANDLERS, chord) ? HANDLERS[chord] : undefined;
   if (handler) return handler(state, rows);
-  return typeFilter(state, chord);
+  return typeFilter(state, chord, rows);
 }

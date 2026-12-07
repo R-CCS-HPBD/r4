@@ -35,9 +35,10 @@ r4 endpoint up --model sam3 --backend bentoml --service-kind bentoml_vision
 ### Shorthand
 
 ```bash
-r4 up --model my-qwen --wait     # Shorthand for r4 endpoint up
-r4 up                            # Interactive model picker
-r4 down <endpoint-id>            # Shorthand for r4 endpoint down
+r4 up --model my-qwen                 # Shorthand; already waits for readiness
+r4 endpoint up --model my-qwen --wait # Explicit equivalent
+r4 up                                # Interactive model picker
+r4 down <endpoint-id>                # Shorthand for r4 endpoint down
 r4 down --all                    # Stop all active endpoints
 r4 down --force <endpoint-id>    # Force stop without graceful shutdown
 ```
@@ -104,6 +105,41 @@ r4 endpoint logs <endpoint-id> --tail 100
 r4 endpoint down <endpoint-id>
 r4 endpoint down <endpoint-id> --force
 ```
+
+### Serving windows
+
+> **Status (2026-12-04):** repo-side with ADR-122 amendment 2 (D-13: `--for` on every site); it applies on a site once that site runs the new UMRS. A site's cap (below) applies only after its configuration sets the limits and is deployed.
+
+`--for` gives your endpoint a serving window: it stops on its own when the window ends, so a forgotten endpoint does not hold a GPU. It works on every site.
+
+```bash
+r4 endpoint up --model my-qwen --for 2h    # also 30m, 90s, or plain seconds
+r4 up --model my-qwen --for 30m
+r4 endpoint extend <endpoint-id> --by 30m  # more time, up to the ceiling
+r4 endpoint status <endpoint-id>           # time left and the ceiling
+```
+
+- **The clock starts when the endpoint is READY.** Time in the queue and model loading does not count against your window.
+- **The ceiling** is the site's cap where it sets one (below), otherwise the site's Slurm time limit. A window above the ceiling is refused, and the error names the ceiling.
+- **`extend --by`** adds time up to the ceiling, counted from READY. A request past the ceiling is cut to the ceiling (the reply shows the time granted); once the endpoint is at its ceiling, extend is refused, so start a new endpoint. The endpoint's owner, a manager of its project, or an admin may extend it.
+- **At the deadline the endpoint stops** and its Slurm job is cancelled. Requests in flight, including a workflow step using it, fail. Stop it earlier with `r4 endpoint down`.
+- **`r4 endpoint status` and `r4 endpoint list`** show the time left and the ceiling for an endpoint with a deadline.
+- **A running endpoint is reused.** If the same model is already serving for you, `up` returns it as it is; when it has no window, `up --for` says so and names `r4 endpoint down`.
+- **Without `--for`** on a site without a cap, the endpoint serves until `r4 endpoint down` or the site's time limit, as before.
+
+**Sites that cap serving time (RIKYU).** A site may cap how long a user's endpoint serves, because GPU time there is paid per hour. On ai4s (RIKYU) the default window is 1 hour and the ceiling is 4 hours. There:
+
+- **Without `--for`** you get the site's default window. A window shorter than 5 minutes is raised to 5 minutes.
+- **`--ttl-sec`** sets the window too: 0 or 3600 give the default window, any other value is used as the window (raised to the minimum, refused above the ceiling). Prefer `--for`.
+- **Endpoints a workflow starts for its steps** get the default window, then stop.
+- **Admins are not capped.** Pools and always-on service models keep the site's normal limit; a window an admin names with `--for` is still honoured.
+
+A workflow run's endpoints (2026-12-05): `r4 workflow status <execution-id>`
+lists each endpoint the run's steps use, its state, how long it still serves,
+and its keep mode (`keep:run` is released when the run ends, `keep:window`
+serves until its window ends). A hard-deadline endpoint that is still
+starting reads `window@ready`: its window starts when it is ready. See
+[Serving status of a run](09-workflows-jobs.md#serving-status-of-a-run).
 
 ### Endpoint Tiers
 
@@ -184,11 +220,15 @@ Use any OpenAI-compatible cloud API without UMRS infrastructure.
 | OpenAI | `r4 up --public openai --api-key sk-xxxx --model gpt-4o` |
 | Google Gemini | `r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash` |
 | AWS Bedrock | `r4 up --public bedrock --model anthropic.claude-sonnet-4-6` |
-| Groq | `r4 up --public groq --api-key gsk_xxxx --model llama-3.3-70b` |
-| Together AI | `r4 up --public together --api-key xxxx --model meta-llama/Meta-Llama-3-70B` |
+| Groq | `r4 up --public groq --api-key gsk_xxxx --model openai/gpt-oss-120b` |
+| Together AI | `r4 up --public together --api-key xxxx --model Qwen/Qwen3.5-9B` |
 | DeepSeek | `r4 up --public deepseek --api-key xxxx --model deepseek-chat` |
 | Mistral | `r4 up --public mistral --api-key xxxx --model mistral-large-latest` |
 | OpenRouter | `r4 up --public openrouter --api-key xxxx --model anthropic/claude-sonnet-4-6` |
+
+Provider and account entitlements determine which models are actually available.
+Confirm the model ID against the provider's `/v1/models` listing before relying
+on an example; for a named source, use `r4 model list --source NAME`.
 
 ### Custom Endpoint URL
 

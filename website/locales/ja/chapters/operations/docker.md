@@ -1,137 +1,81 @@
-<!-- r4-source-sha256: 611d200a1098a970c0a5269489fde482c9285ffaac858ac87481156fcc4e8575 -->
+<!-- r4-source-sha256: 0deff0c3e70efbf589833f3c87a7bea69c9842923fea60d2a9f4accacd201584 -->
 
 # 17. Docker/Compose デプロイ
 
-Docker Compose を使用した、ローカル開発およびテスト向けのデプロイです。
+Docker または Podman Compose は、スタンドアロンスタックを通じたローカル開発と評価を
+サポートします。本番運用の準備が整っていることを示すものではありません。
 
-## 前提条件
+## サポート対象のローカルパス：`./r4-local up`
 
-- Docker Compose v2 または Podman Compose
-- NVIDIA Container Toolkit（GPU 推論用）
-- 16 GB 以上の RAM（大規模モデルには 32 GB 以上を推奨）
-- 推論用に 8 GB 以上の VRAM を搭載した GPU
-
-## クイックスタート
+`umrs` サブモジュールを含むクローンから、ワンコマンドのスタンドアロンパスを使用します。
 
 ```bash
-# 1. Clone the repository
 git clone --recurse-submodules https://github.com/R-CCS-HPBD/r4.git
 cd r4
-
-# 2. Setup: download models and configure environment
-cd demos/tiers/workstation
-./setup.sh
-
-# 3. Start the full stack
-./start.sh
-
-# 4. Run the demo suite
-cd ../..
-./run_all.sh --auto
-
-# 5. Stop all services
-cd tiers/workstation
-./stop.sh
+./r4-local up
 ```
 
-## 起動するもの
+これにより `deploy/standalone/standalone.sh quickstart` が実行され、事前確認、モデルと
+エンジンの選択、スタックのブートストラップ、クライアント登録、スモークテストが行われます。
+スタックには、NGINX + auth-sidecar エッジ、UMRS、PostgreSQL、SeaweedFS、
+ローカルモデルサービスが含まれます。16 GB のメモリー下限、OS ごとの要件、プロファイルの選択、
+検証履歴、制限事項については[第 29 章](29-standalone-deployment.md)を参照してください。
+特に、Linux のワンコマンドパスには日付のある実稼働確認記録があり、GPU オーバーレイと
+macOS/WSL2 のワンコマンドパスには、それぞれ明示された検証範囲があります。
 
-| サービス | ポート | 説明 |
-|---------|------|-------------|
-| Platform Gateway | 8080 | NGINX + 認証サイドカー |
-| UMRS | 8001 | オーケストレーション + RAG |
-| LiteLLM | 11434 | 内部 OpenAI 互換プロキシー |
-| vLLM | 8000 | LLM 推論バックエンド（非公開） |
-| MinIO | 9000/9001 | S3 ストレージ |
-| PostgreSQL | 5432 | データベース + pgvector |
-
-## 手動セットアップ
-
-### 1. 環境ファイル
-
-環境テンプレートをコピーしてカスタマイズします。
+便利な後続コマンドは次のとおりです。
 
 ```bash
-cp .env.example .env
-# Edit .env with your configuration
+source .venv/bin/activate
+R4_SOURCE=standalone r4 chat "hello"
+./r4-local status
+./r4-local doctor
+./r4-local down                         # stop; data kept
 ```
 
-主な変数：
+旧来の手動オペレーターパスは
+[deploy/standalone/README.md](../../deploy/standalone/README.md)に記載されています。これを、
+リポジトリルートの `.env` ファイルや汎用的なフルスタック E2E Compose
+コマンドに置き換えないでください。
 
-```bash
-# Model path (must be pre-staged)
-VLLM_MODEL_PATH=/models/Qwen/Qwen2.5-7B-Instruct
-VLLM_MAX_MODEL_LEN=4096
-VLLM_PORT=8000
+## 過去の Compose/E2E/デモに関する注記（2026-12-03）
 
-# LiteLLM
-LITELLM_MASTER_KEY=sk-demo-key
-LITELLM_PORT=11434
+この章の以前の版では、複数のテスト用フィクスチャとデモ用フィクスチャを汎用デプロイとして
+説明していました。その手順は**現在有効ではない**ため、検証されていない成功手順を
+新たに作るのではなく、削除しました。
 
-# Gateway
-GENAI_BASE_URL=http://litellm:11434
-UMRS_BASE_URL=http://umrs:8000
+- `docker-compose.e2e.yaml` は E2E フィクスチャであり、汎用的な製品デプロイではありません。
+  現在も、削除済みの `a2l/Dockerfile` をビルドし、その NGINX サービスは
+  削除済みのスタンドアロン A2L コンテナーに依存しています。A2L は現在、UMRS 内の
+  境界を定めたモジュールです。したがって、このフィクスチャは、動作するスタックとして
+  提示する前にコードと構成の修復が必要です。
+- リポジトリルートには `.env.example` がないため、`cp .env.example .env` は
+  このパスの有効なセットアップ手順ではありません。
+- `demos/tiers/workstation/start.sh` には、削除済みの Python Gateway を起動する
+  フォールバックが残っています。これをサポート対象のフルスタック起動手順として
+  説明してはいけません。
+- ワークステーション／DGX Spark およびその他の `demos/tiers` 手順は、レビューが必要な
+  デモアセットのままです。特に、デモの Compose スタックとセットアップスクリプトには、
+  フローティングの `minio:latest` または `minioadmin` のデフォルトが残っています。
+  これらは現在のプラットフォームのデフォルトではありません。現在の例では SeaweedFS/S3 を
+  使用します。MinIO は引き続きサポート対象の S3 アダプターですが、デフォルトストアではありません。
 
-# MinIO
-MINIO_ROOT_USER=minioadmin
-MINIO_ROOT_PASSWORD=minioadmin
+対応する Compose/K8s/構成の変更は、別のコード／構成所有者の作業区分で扱います。
+**このドキュメント更新では、これらのフィクスチャの修復、実行、検証は行っていません。**
+既存の意図と実装の詳細については、同じ修復範囲の前提を踏まえて
+[tests/E2E_TESTING.md](../../tests/E2E_TESTING.md)、
+[demos/README.md](../../demos/README.md)、および各デモの README を参照してください。
+それまでのローカルスタックには、上記の過去の手順ではなく `./r4-local up` を使用してください。
 
-# PostgreSQL
-POSTGRES_PASSWORD=your-password
-```
+## オブジェクトストレージのサポート範囲
 
-### 2. サービスの起動
-
-```bash
-docker compose -f docker-compose.e2e.yaml up -d
-```
-
-### 3. クライアントの設定
-
-```bash
-r4 auth login --gateway-url http://localhost:8080 --api-key sk-demo-key
-r4 health
-r4 model list
-```
-
-## モデルの準備
-
-モデルはあらかじめファイルシステムにステージングしておく必要があります。
-
-```bash
-# Development only — direct HuggingFace download
-./scripts/dev-only/model-manager.sh llm Qwen/Qwen2.5-1.5B-Instruct
-
-# Production — use UMRS-controlled staging
-r4 model stage Qwen/Qwen2.5-7B-Instruct --name my-qwen
-```
-
-## テスト
-
-```bash
-# Run E2E test suite
-python tests/run_e2e_tests.py
-
-# Run specific tests
-python -m pytest tests/ -v
-```
-
-## DGX Spark デプロイ
-
-NVIDIA DGX Spark（ARM64 + GB10 GPU）の場合：
-
-```bash
-cd demos/tiers/dgx-spark
-./setup.sh           # Install dependencies
-./start.sh           # Start services
-./seed_system_models.sh  # Register models
-./demo.sh            # Run demo
-./stop.sh            # Stop services
-```
-
-大規模モデル（GLM-4.7、Qwen 72B）のサポートについては、[demos/tiers/dgx-spark/README.md](../../demos/tiers/dgx-spark/README.md)を参照してください。
+SeaweedFS が現在のオブジェクトストアの例です。その他の S3 互換ストアは、ストレージバックエンドを
+通じて設定できます。MinIO と `mc` は、そのアダプターを明示的に選択するインストール向けの
+サポート手段として残っています。デモフィクスチャ内のフローティングの MinIO イメージや
+`minioadmin/minioadmin` は、本番運用で安全なデフォルトではありません。
 
 ## 次のステップ
 
 - [第 18 章 — HPC デプロイ](18-hpc-deployment.md)
 - [第 20 章 — ユーザーとアクセス管理](20-user-management.md)
+- [第 29 章 — スタンドアロンデプロイ](29-standalone-deployment.md)

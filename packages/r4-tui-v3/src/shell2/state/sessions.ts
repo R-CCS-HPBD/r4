@@ -12,17 +12,27 @@
  * Decisions of this lane (UX-S5 integration, 2026-11-27):
  * - A switch is refused while a turn runs or a message is queued: the queue
  *   belongs to the session it was typed in.
- * - `^N new` and `^E project` answer with a toast: a new session needs a
- *   reply the core projects (only `initialize` and `load_session` are), and
- *   the project picker is lane UX-S6a's.
+ * - `^N new` starts a new session with `initialize` (its reply is a
+ *   snapshot the core projects; 2026-12-04, gap C4). `^E project` answers
+ *   with a toast: the project picker is lane UX-S6a's. The footer does not
+ *   name `^E` until it works (lane ux, 2026-12-04).
+ * - `.` opens the verb menu of the selected row: pin/unpin, archive,
+ *   export, stop or pause a remote session (gap C9). The filter takes
+ *   `state:`, `venue:` and `archived` (`../sessions/inbox.ts`).
  * - The list is fetched when the bridge is up, on Ctrl+K and on F5; not
  *   after every turn (the idle screen, which shows it, has no turn).
+ * - The page is a pane (`../pane.ts`, lane ux 2026-12-04): the same header,
+ *   prompt row and footer as every page, and the list's read says
+ *   `loading`, `failed` (with `f5 retry`) or `stale` with the core's state
+ *   row.
  */
 
-import type { Row } from "../../../../r4-console-core/src/render/index";
+import type { PaneState, PaneStateKind } from "../../../../r4-console-core/src/render/index";
 import { type Attention, attention, sessionAttention } from "../../../../r4-console-core/src/tasks/index";
 import { type SessionView, type ViewState, sessionViews } from "../../../../r4-console-core/src/view/index";
-import { type RecentSession, MARK, SEP, justify, span, truncateSpans } from "../sessions/render-kit";
+import { KEY, helpKey } from "../keys-vocab";
+import { type Pane, paneChrome, paneRoom, paneScreen } from "../pane";
+import type { RecentSession } from "../sessions/render-kit";
 import {
   type InboxEffect,
   type InboxRow,
@@ -30,6 +40,7 @@ import {
   type LiveSession,
   type RequestPort,
   type SessionEntry,
+  type SessionVerb,
   LIST_TIMEOUT_MS,
   REFRESH_MIN_MS,
   SessionsFeed,
@@ -64,6 +75,8 @@ export interface SessionsHost {
   viewState?(): ViewState;
   busy(): boolean;
   queued(): readonly string[];
+  /** Footer exceptions (`offline: no bridge`); absent: none. */
+  exceptions?(): readonly string[];
 }
 
 export interface SessionsOptions {
@@ -73,15 +86,49 @@ export interface SessionsOptions {
   toast: (text: string) => void;
   /** Ctrl+C twice on the page (the composer, unfocused, cannot see it). */
   quit?: () => void;
+  /** Minutes east of UTC for the date of an old session (`localOffsetMin`).
+   * Absent: UTC. */
+  tzOffsetMin?: () => number;
+  /** Where `x export` writes its markdown; absent: the working directory. */
+  writeFile?: (file: string, text: string) => Promise<void> | void;
 }
 
 export const SWITCH_REFUSED = "a turn is running or a message is queued: stop it (Esc Esc) or wait, then switch";
 export const SWITCHING = "the session is still opening: wait for it, then try again";
-export const NEW_NOT_YET = "a new session is not in this preview yet (^N: lane UX-S5 follow-up)";
+export const NEW_STARTED = "new session started";
 export const PROJECT_NOT_YET = "the project picker is not in this preview yet (lane UX-S6a)";
 export const SESSIONS_CRUMB = "Sessions";
+const VERB_TIMEOUT_MS = 30_000;
+/** venue/stop waits for the worker to drain (classic `stopRemoteSession`). */
+const STOP_TIMEOUT_MS = 150_000;
 
 type EffectRunner = (effect: InboxEffect) => void;
+
+interface VerbCall {
+  method: string;
+  params: Record<string, unknown>;
+  /** The past tense the toast says: `pinned`, `archived`. */
+  what: string;
+  timeoutMs?: number;
+}
+
+/** The RPC of one `.` verb on the session `id`; `p` pins or unpins. */
+function verbCall(verb: SessionVerb, id: string, entry: SessionEntry | undefined): VerbCall {
+  const params = { session_id: id };
+  if (verb === "pin") return entry?.pinned ? { method: "session.unpin", params, what: "unpinned" } : { method: "session.pin", params, what: "pinned" };
+  const calls: Readonly<Record<Exclude<SessionVerb, "pin">, VerbCall>> = {
+    archive: { method: "session.archive", params, what: "archived" },
+    export: { method: "export_session", params, what: "exported" },
+    stop: { method: "session.venue_stop", params, what: "remote session stopped", timeoutMs: STOP_TIMEOUT_MS },
+    pause: { method: "session.venue_pause", params, what: "remote session paused" },
+  };
+  return calls[verb];
+}
+
+async function defaultWrite(file: string, text: string): Promise<void> {
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile(file, text);
+}
 
 export class SessionsController {
   readonly feed: SessionsFeed;
@@ -104,11 +151,47 @@ export class SessionsController {
     this.runners = {
       close: () => undefined,
       open: (effect) => this.switchTo((effect as { id: string }).id),
-      new: () => opts.toast(NEW_NOT_YET),
+      new: () => void this.startNew(),
       project: () => opts.toast(PROJECT_NOT_YET),
       rename: (effect) => this.rename(effect as { id: string; name: string }),
       refresh: () => void this.refresh(true),
+      verb: (effect) => void this.runVerb(effect as { verb: SessionVerb; id: string }),
     };
+  }
+
+  /**
+   * A new session (gap C4, 2026-12-04): `initialize` with no session id
+   * makes one on this bridge (as the classic `newSession` with a venue
+   * does); its reply is the new session's snapshot, which the runtime
+   * follows. The session left stays in the inbox and in Recent. Refused
+   * while a turn runs, a message waits or a switch is on its way; a
+   * refusal or a failure is a toast and leaves the inbox as it was. The
+   * inbox closes once the new session is on screen.
+   */
+  async startNew(): Promise<void> {
+    const refusal = this.busyReason();
+    if (refusal !== "") return this.opts.toast(refusal);
+    this.remember();
+    this.loading = true;
+    this.opts.onChange();
+    try {
+      await this.opts.host.request("initialize", {}, LIST_TIMEOUT_MS);
+      this.state = closeInbox(this.state);
+      this.switched("");
+      this.opts.toast(NEW_STARTED);
+    } catch (err) {
+      this.switched(`could not start a new session: ${failureText(err)}`);
+    }
+  }
+
+  /** `/resume <id>` and `/sessions resume <id>` (gap S13): select the row,
+   * then the switch Enter makes. Resolves when the switch answered. */
+  async resume(id: string): Promise<void> {
+    const target = id.trim();
+    if (target === "") return;
+    this.state = { ...this.state, selectedId: target };
+    if (target === this.currentId()) return this.opts.toast("that session is already on screen");
+    await this.switchTo(target);
   }
 
   isOpen(): boolean {
@@ -223,24 +306,47 @@ export class SessionsController {
     return titleText(this.counts());
   }
 
-  /** The frame with the page in place of the Thread, the live line and
-   * the dock, `› Sessions` in the header and the page's keys (or the
-   * toast) as the footer: the core's footer drops keys that do not fit
-   * beside the model, and on this page the keys matter more. */
-  page(screen: Screen, width: number, now: number, toast: string): Screen {
-    const height = screen.thread.length + screen.live.length + screen.dock.length;
-    const thread = inboxLines({ rows: this.rows(), state: this.state, width, height, now, glyphs: activeGlyphOptions() });
-    const text = toast !== "" ? toast : inboxFooterKeys(this.state).join(SEP);
-    const footer: Row = { region: "footer", spans: truncateSpans([span(` ${text}`, toast !== "" ? undefined : "dim")], width) };
-    return { ...screen, header: [this.header(width)], thread, live: [], dock: [], footer: [footer] };
+  /** What the list's read is doing, when it is not simply done. With rows
+   * on screen a failure is `stale`, not `failed`. */
+  private status(hasRows: boolean): PaneState | undefined {
+    if (this.feed.loading() && !hasRows) return { kind: "loading" };
+    const error = this.feed.listError();
+    if (error === "") return undefined;
+    return { kind: hasRows ? "stale" : "error", text: error, retry: KEY.retry };
   }
 
-  private header(width: number): Row {
-    const session = this.opts.host.view().session;
-    const left = [session.project, `${MARK.crumb} ${SESSIONS_CRUMB}`].filter((part) => part !== "").join(" ");
-    const count = this.counts().needsYou;
-    const right = count > 0 ? [span(`${count} ${count === 1 ? "needs" : "need"} you`, "needsYou")] : [];
-    return { region: "header", spans: justify([span(` ${left}`, "bold")], right, width) };
+  /** The header's word: `loading` while the list or a switch is on its way. */
+  private chip(status: PaneState | undefined): PaneStateKind | undefined {
+    return this.feed.loading() || this.loading ? "loading" : status?.kind;
+  }
+
+  /** The inbox as a pane (`../pane.ts`): its rows, its filter (or rename)
+   * row for the composer's place, its keys. No help key: on this page `?`
+   * is typed text and F1 is not wired (`../keys-vocab.ts`, rule 5). */
+  private pane(width: number, room: number, now: number): Pane {
+    const rows = this.rows();
+    const status = this.status(this.entries().length > 0 || this.live().length > 0);
+    const tzOffsetMin = this.opts.tzOffsetMin?.() ?? 0;
+    const lines = inboxLines({ rows, state: this.state, width, height: room + 1, now, glyphs: activeGlyphOptions(), tzOffsetMin, status });
+    return {
+      crumbs: [SESSIONS_CRUMB],
+      state: this.chip(status),
+      body: lines.slice(0, -1),
+      prompt: lines.at(-1)?.spans ?? [],
+      keys: inboxFooterKeys(this.state, { rows: rows.length, failed: this.feed.listError() !== "" }),
+      help: helpKey("none"),
+    };
+  }
+
+  /** The frame with the inbox in place of the Thread, the live line and
+   * the dock: `project › Sessions` and the state of the list in the
+   * header, the filter row in the composer's place, the keys (or the
+   * toast) in the footer. On a pane the keys matter more than the model:
+   * `paneFooterRow` lets the model yield first. */
+  page(screen: Screen, width: number, now: number, toast: string): Screen {
+    const host = this.opts.host;
+    const chrome = paneChrome(host.view(), { attention: this.counts(), exceptions: host.exceptions?.(), toast, glyphs: activeGlyphOptions() });
+    return paneScreen(screen, this.pane(width, paneRoom(screen), now), chrome, width);
   }
 
   private currentId(): string {
@@ -248,16 +354,47 @@ export class SessionsController {
     return id === BOOT_SID ? "" : id;
   }
 
-  private switchTo(id: string): void {
+  /** Why a switch or a new session cannot start now; "" when it can. */
+  private busyReason(): string {
     const host = this.opts.host;
-    if (this.loading) return this.opts.toast(SWITCHING);
-    if (host.busy() || host.queued().length > 0) return this.opts.toast(SWITCH_REFUSED);
+    if (this.loading) return SWITCHING;
+    return host.busy() || host.queued().length > 0 ? SWITCH_REFUSED : "";
+  }
+
+  private async switchTo(id: string): Promise<void> {
+    const refusal = this.busyReason();
+    if (refusal !== "") return this.opts.toast(refusal);
     this.remember();
     this.loading = true;
-    host.request("load_session", { session_id: id }, LIST_TIMEOUT_MS).then(
-      () => this.switched(""),
-      (err: unknown) => this.switched(`could not open the session: ${failureText(err)}`),
-    );
+    try {
+      await this.opts.host.request("load_session", { session_id: id }, LIST_TIMEOUT_MS);
+      this.switched("");
+    } catch (err) {
+      this.switched(`could not open the session: ${failureText(err)}`);
+    }
+  }
+
+  /** One verb of the `.` menu (gap C9), over the bridge's own session RPCs
+   * (`src/bridge/session-bridge.ts`, `venue-bridge.ts`). */
+  private async runVerb(effect: { verb: SessionVerb; id: string }): Promise<void> {
+    const entry = this.entries().find((one) => one.id === effect.id);
+    const call = verbCall(effect.verb, effect.id, entry);
+    try {
+      const result = await this.opts.host.request(call.method, call.params, call.timeoutMs ?? VERB_TIMEOUT_MS);
+      this.opts.toast(await this.verbDone(effect, call, result));
+      void this.refresh(true, true);
+    } catch (err) {
+      this.opts.toast(`${call.what} failed: ${failureText(err)}`);
+    }
+  }
+
+  /** The toast of a verb that worked; an export is written to a file first. */
+  private async verbDone(effect: { verb: SessionVerb; id: string }, call: VerbCall, result: unknown): Promise<string> {
+    if (effect.verb !== "export") return `${call.what} ${effect.id.slice(0, 8)}`;
+    const file = `r4-session-${effect.id.slice(0, 8)}.md`;
+    const markdown = typeof (result as { markdown?: unknown })?.markdown === "string" ? (result as { markdown: string }).markdown : "";
+    await (this.opts.writeFile ?? defaultWrite)(file, markdown);
+    return `exported → ${file}`;
   }
 
   /** The switch answered: "" when it worked, else the toast. */

@@ -1,15 +1,15 @@
  fixture session                                                                                                                                                           1 running
-   R4 · fixture-model via local                                                                                                         │ Tasks                       type to filter
-   Type to chat · / commands · ^K sessions · ^T tasks · ? keys                                                                          │ RUNNING (1)
-                                                                                                                                        │   ▶ fx-residual-team ◦ 0/3 queued       #s
-                                                                                                                                        │     ⤷ pm ◦ plan the residual study
-                                                                                                                                        │     ⤷ se ◦ watch the fit job
-                                                                                                                                        │     ⤷ pg ◦ write the per-station fit
-                                                                                                                                        │     ⤷ cd ◦ lint the fit module
+   ██████╗ ██╗  ██╗                                                                                                                     │ Tasks                       type to filter
+   ██╔══██╗██║  ██║                                                                                                                     │ RUNNING (1)
+   ██████╔╝███████║                                                                                                                     │   ▶ fx-residual-team ◦ 0/3 queued       #s
+   ██╔══██╗╚════██║                                                                                                                     │     ⤷ pm ◦ plan the residual study
+   ██║  ██║     ██║                                                                                                                     │     ⤷ se ◦ watch the fit job
+   ╚═╝  ╚═╝     ╚═╝                                                                                                                     │     ⤷ pg ◦ write the per-station fit
+   Research Companion Console · v0.3.1                                                                                                  │     ⤷ cd ◦ lint the fit module
                                                                                                                                         │
-                                                                                                                                        │
-                                                                                                                                        │
-                                                                                                                                        │
+   R4 · fixture-model via local                                                                                                         │
+   Type to chat · / commands · ^K sessions · ^T tasks · ? keys                                                                          │
+   New here? /tour                                                                                                                      │
                                                                                                                                         │
                                                                                                                                         │
                                                                                                                                         │

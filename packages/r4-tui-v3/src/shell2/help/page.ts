@@ -10,16 +10,20 @@
  *  EVERYWHERE
  *    Enter                   send; while a turn runs, queue
  *  ⋯
- *  ↑↓ PgUp PgDn scroll · esc close
+ *     read-only · 1–20 of 96
+ *  glm-5.3 · chat · ctx 9%                             ↑↓ scroll · esc close
  * ```
  *
- * The page takes the rows of the Thread, the live line and the dock; the
- * header and footer are its own; the composer row stays (unfocused), as on
- * the Sessions page.
+ * The page is a pane (`../pane.ts`, lane ux 2026-12-04), as every page and
+ * the Sessions inbox: it takes the rows of the Thread, the live line and
+ * the dock; `read-only` and the window's position stand in the composer's
+ * place; the footer names its keys from `../keys-vocab.ts`.
  */
 
-import { type Line, type Row, type Span, MARK, SEP, displayWidth, span, truncateSpans } from "../sessions/render-kit";
-import { safeText } from "../../../../r4-console-core/src/render/index";
+import { type Line, type Row, type Span, SEP, displayWidth, span, truncateSpans } from "../sessions/render-kit";
+import { padColumns, safeText } from "../../../../r4-console-core/src/render/index";
+import { KEY, helpKey } from "../keys-vocab";
+import { type PaneChrome, READ_ONLY, bareChrome, hintPrompt, paneScreen, positionText } from "../pane";
 import type { Screen } from "../state/screen";
 import type { KeyRow, KeySection } from "./keys";
 
@@ -32,7 +36,10 @@ export interface TextPage {
   top: number;
 }
 
-export const PAGE_FOOTER = "↑↓ PgUp PgDn scroll · esc close";
+/** The keys the page's footer names (`../keys-vocab.ts`). */
+export const PAGE_FOOTER_KEYS: readonly string[] = [KEY.scroll, KEY.close];
+/** The same as one line (until 2026-12-04 the footer was this string). */
+export const PAGE_FOOTER = PAGE_FOOTER_KEYS.join(SEP);
 const KEY_COLUMN = 24;
 const INDENT = 2;
 
@@ -51,7 +58,8 @@ export function wrapWords(text: string, width: number): string[] {
   return current === "" ? [] : [...lines, current];
 }
 
-const lead = (keys: string): Span[] => [span(" ".repeat(INDENT)), span(keys.padEnd(KEY_COLUMN), "code")];
+// Padded by display columns: `Pg↑↓` and a CJK key name are not their length.
+const lead = (keys: string): Span[] => [span(" ".repeat(INDENT)), span(padColumns(keys, KEY_COLUMN), "code")];
 const under = (): Span[] => [span(" ".repeat(INDENT + KEY_COLUMN))];
 
 /** One key row: the keys, then the action wrapped under its column. Keys
@@ -77,11 +85,57 @@ export function helpLines(sections: readonly KeySection[], commands: KeySection,
   return [...sections, commands].flatMap((section) => sectionLines(section, width));
 }
 
-/** Output lines as page lines (plain text, one span each). The text is
- * untrusted (a workflow name, a server's error): the core's `safeText`
- * makes every control character visible, so none reaches the terminal. */
-export function textLines(lines: readonly string[]): Line[] {
-  return lines.map((text) => ({ spans: [span(` ${safeText(text)}`)] }));
+export interface HelpPageInput {
+  /** The console's version (`package.json`). */
+  version: string;
+  /** The key sections (`helpSections`, then the extra ones). */
+  sections: readonly KeySection[];
+  /** The commands that take you somewhere (`navigationRows`). */
+  commands: KeySection;
+  /** Every command of the catalog (`catalogSection`). */
+  catalog: KeySection;
+  width: number;
+}
+
+/** The whole help page: the version, the keys, where the navigation verbs
+ * go, then every command of the catalog. */
+export function helpPageLines(input: HelpPageInput): Line[] {
+  const keys = helpLines(input.sections, input.commands, input.width);
+  return [versionLine(input.version), ...keys, ...sectionLines(input.catalog, input.width)];
+}
+
+/** The first line that names `/topic` as a command row; -1: none. */
+export function topicLine(lines: readonly Line[], topic: string): number {
+  const needle = `/${topic.replace(/^\//u, "").toLowerCase()}`;
+  return lines.findIndex((line) => {
+    const keys = (line.spans[1]?.text ?? "").trim().toLowerCase();
+    return keys === needle || keys.startsWith(`${needle} `);
+  });
+}
+
+/** One line in rows of at most `room` columns: a line that fits stays as
+ * it is (its column spacing too); a longer one wraps at words, under its
+ * own indent. */
+function wrapLine(text: string, room: number): string[] {
+  if (displayWidth(text) <= room) return [text];
+  const indent = /^\s*/u.exec(text)?.[0] ?? "";
+  const parts = wrapWords(text, Math.max(10, room - indent.length));
+  return parts.length === 0 ? [text] : parts.map((part) => `${indent}${part}`);
+}
+
+/** Output lines as page lines (plain text, one span each), wrapped to
+ * `width` when given (a long `/keybindings` path, `/files` usage). The
+ * text is untrusted (a workflow name, a server's error): the core's
+ * `safeText` makes every control character visible, so none reaches the
+ * terminal. */
+export function textLines(lines: readonly string[], width?: number): Line[] {
+  const room = width === undefined ? Number.MAX_SAFE_INTEGER : Math.max(10, width - 2);
+  return lines.flatMap((text) => wrapLine(safeText(text), room)).map((text) => ({ spans: [span(` ${text}`)] }));
+}
+
+/** The help page's first line: which console this is. */
+export function versionLine(version: string): Line {
+  return { spans: [span(` r4 console v${version}`, "dim")] };
 }
 
 export function openPage(kind: TextPage["kind"], title: string, lines: readonly Line[]): TextPage {
@@ -104,6 +158,12 @@ const SCROLL: Readonly<Record<string, (top: number, room: number) => number>> = 
 
 export const CLOSE_KEYS: ReadonlySet<string> = new Set(["escape", "?", "f1"]);
 
+/** A key that types: on the output page it closes the page and goes on to
+ * the composer (`/usage` typed over `/theme list`'s output runs). */
+export function typesText(chord: string): boolean {
+  return [...chord].length === 1 && !CLOSE_KEYS.has(chord);
+}
+
 /** One key on the page: the next page, or null when the key closes it.
  * A key the page does not use leaves it as it is. */
 export function pageKey(page: TextPage, chord: string, room: number): TextPage | null {
@@ -119,18 +179,22 @@ export function pageRoom(screen: Screen): number {
   return screen.thread.length + screen.live.length + screen.dock.length;
 }
 
-function footerRow(page: TextPage, room: number, toast: string, width: number): Row {
-  const more = page.lines.length > room ? `${page.top + 1}–${Math.min(page.lines.length, page.top + room)} of ${page.lines.length}${SEP}` : "";
-  const spans: Span[] = toast !== "" ? [span(` ${safeText(toast)}`)] : [span(` ${more}${PAGE_FOOTER}`, "dim")];
-  return { region: "footer", spans: truncateSpans(spans, width) };
-}
-
-/** The frame with the page in place of the Thread. */
-export function pageScreen(screen: Screen, page: TextPage, project: string, width: number, toast: string): Screen {
+/** The frame with the page in place of the Thread, as a pane
+ * (`../pane.ts`): `project › Help` in the header, the lines, `read-only`
+ * and where the window is (`1–20 of 96`) in the composer's place, the keys
+ * in the footer. `chrome` is the session's (`paneChrome`); without one the
+ * footer has the keys and the toast alone. */
+export function pageScreen(screen: Screen, page: TextPage, project: string, width: number, toast: string, chrome?: PaneChrome): Screen {
   const room = pageRoom(screen);
-  const shown = page.lines.slice(page.top, page.top + room).map((line): Row => ({ region: "thread", spans: truncateSpans(line.spans, width) }));
-  const blank: Row[] = Array.from({ length: Math.max(0, room - shown.length) }, () => ({ region: "thread", spans: [] }));
-  const crumb = [safeText(project), `${MARK.crumb} ${safeText(page.title)}`].filter((part) => part !== "").join(" ");
-  const header: Row = { region: "header", spans: truncateSpans([span(` ${crumb}`, "bold")], width) };
-  return { ...screen, header: [header], thread: [...shown, ...blank], live: [], dock: [], footer: [footerRow(page, room, toast, width)] };
+  const top = Math.min(page.top, maxTop(page, room));
+  const body = page.lines.slice(top, top + room).map((line): Row => ({ region: "thread", spans: truncateSpans(line.spans, width) }));
+  const pane = {
+    crumbs: [page.title],
+    body,
+    prompt: hintPrompt(READ_ONLY, positionText(top, room, page.lines.length)),
+    keys: PAGE_FOOTER_KEYS,
+    // `?` and F1 close this page: it names no help key.
+    help: helpKey("none"),
+  };
+  return paneScreen(screen, pane, { ...(chrome ?? bareChrome(project)), toast }, width);
 }

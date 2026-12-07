@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Bring up the default Hatch! MCP server set on the frontend host.
 
-Launches the default packages from ``mcp-servers/hatch-registry/packages/``
-via the stdlib Hatch runtime bridge and registers them (upsert) with every
-local UMRS server so they appear in ``/gw/mcp/servers`` and are invocable
-through ``/gw/mcp/invoke``.
+Launches generic default packages from ``mcp-servers/hatch-registry/packages/``
+via the stdlib Hatch runtime bridge and registers them with explicitly selected
+gateways. Institutional adapters are opt-in by package name and external host
+configuration; the launcher packages no production provider or front roster.
 
-Designed to run ON the frontend host (umrs-front) where UMRS servers run
+Designed to run on a frontend host where UMRS servers run
 with ``--network=host`` and can reach the loopback runtime URLs. Requires
 ``MCP_URL_ALLOWLIST=127.0.0.1/32`` in the UMRS environment (set by the
 Ansible umrs-front profile).
@@ -31,8 +31,8 @@ Exit codes: 0 all launched and registered; 1 a runtime failed to start;
 runtimes are not killed, and `systemctl --user status` shows status=3.
 
 Environment:
-    R4_GATEWAY_URL    Gateway base URL passed to tool runtimes
-                      (default: http://127.0.0.1:50080)
+    R4_GATEWAY_URL    Required gateway base URL passed to tool runtimes
+    --gateway-ports   Required comma-separated loopback registration ports
     UMRS_MCP_REGISTER_TOKEN  Admin-role service token for registration only
                       (converge-minted on the host; never passed to runtimes)
     R4_GATEWAY_TOKEN  Token the tools use for their own Gateway calls (and the
@@ -57,6 +57,9 @@ DEFAULT_PACKAGES = {
     "platform-tools": 8171,
     "rag-search": 8172,
     "knowledge-tools": 8173,
+}
+PACKAGE_PORTS = {
+    **DEFAULT_PACKAGES,
     "rikyu-hpc": 8174,
     "rikyu-docs": 8175,
     "fugaku": 8176,
@@ -65,11 +68,7 @@ DEFAULT_PACKAGES = {
 # Per-package default env for the spawned runtimes. Values from the calling
 # environment always win (Ansible injects real paths/secrets via .env).
 PACKAGE_DEFAULT_ENV: dict[str, dict[str, str]] = {
-    "rikyu-hpc": {
-        "RIKYU_HOST": "login.rikyu.r-ccs.riken.jp",
-        "RIKYU_TOOL_DENY": "run_command_on_cluster",
-    },
-    "rikyu-docs": {"RIKYU_HOST": "login.rikyu.r-ccs.riken.jp"},
+    "rikyu-hpc": {"RIKYU_TOOL_DENY": "run_command_on_cluster"},
     "fugaku": {"FUGAKU_TOOL_DENY": "run_command,check_update"},
 }
 
@@ -143,7 +142,8 @@ def _launch_runtime(
     env = os.environ.copy()
     # The registration identity is admin-scoped: never hand it to tool code.
     env.pop(REGISTER_TOKEN_ENV, None)
-    env.setdefault("R4_GATEWAY_URL", "http://127.0.0.1:50080")
+    if not env.get("R4_GATEWAY_URL"):
+        raise RuntimeError("R4_GATEWAY_URL is required; no gateway default is packaged")
     for key, value in PACKAGE_DEFAULT_ENV.get(package, {}).items():
         env.setdefault(key, value)
 
@@ -271,7 +271,7 @@ def _process_package(
     repo_root: Path, package: str, gateway_ports: list[int], state: dict, token: str
 ) -> tuple[bool, bool]:
     """Bring up one package and register it: (runtime healthy, fully registered)."""
-    port = DEFAULT_PACKAGES.get(package)
+    port = PACKAGE_PORTS.get(package)
     if port is None:
         print(f"  ! unknown default package: {package}")
         return False, False
@@ -299,12 +299,12 @@ def main() -> int:
     parser.add_argument(
         "--repo-root",
         default=str(Path(__file__).resolve().parents[2]),
-        help="ai4s-platform checkout root (default: derived from script path)",
+        help="R4 checkout root (default: derived from script path)",
     )
     parser.add_argument(
         "--gateway-ports",
-        default="50080,50082,50084,50086",
-        help="Comma-separated loopback gateway ports (one per cluster UMRS) to register through",
+        required=True,
+        help="Comma-separated external gateway ports to register through",
     )
     parser.add_argument(
         "--umrs-ports",

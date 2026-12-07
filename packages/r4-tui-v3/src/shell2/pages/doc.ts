@@ -7,6 +7,7 @@
  */
 
 import { type Row, safeText, truncateSpans } from "../../../../r4-console-core/src/render/index";
+import { KEY, escKey } from "../keys-vocab";
 import type { DocEffect, DocLine, DocState } from "./types";
 
 export function initialDoc(): DocState {
@@ -47,11 +48,20 @@ function cleanLine(line: DocLine, width: number): Row {
  * to `width`; padded with blank rows. */
 export function docRows(lines: readonly DocLine[], state: DocState, width: number, height: number): Row[] {
   if (height <= 0) return [];
-  const start = Math.min(state.scroll, docMaxScroll(lines.length, height));
+  const start = docTop(state, lines.length, height);
   const shown = lines.slice(start, start + height).map((line) => cleanLine(line, width));
   const blanks = Array.from({ length: height - shown.length }, (): Row => ({ region: "thread", spans: [] }));
   return [...shown, ...blanks];
 }
 
-/** The keys a document page names in the footer. */
-export const DOC_FOOTER_KEYS: readonly string[] = ["↑↓ scroll", "f5 refresh", "esc close"];
+/** The keys a document page names in the footer (`keys-vocab.ts`): `esc`
+ * is `back` when a page is under this one, and F5 is `retry` after a read
+ * that failed. */
+export function docFooterKeys(context: { depth?: number; failed?: boolean } = {}): string[] {
+  return [KEY.scroll, context.failed ? KEY.retry : KEY.reload, escKey({ depth: context.depth })];
+}
+
+/** The first line shown for `state` (the scroll clamped to the end). */
+export function docTop(state: DocState, total: number, room: number): number {
+  return Math.min(state.scroll, docMaxScroll(total, room));
+}

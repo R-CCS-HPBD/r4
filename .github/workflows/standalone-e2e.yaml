@@ -98,7 +98,7 @@ jobs:
       STANDALONE_MIN_RAM_GB: "6"
       R4_RUN_E2E: "1"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
         with:
           persist-credentials: false
 
@@ -132,7 +132,7 @@ jobs:
           for _ in $(seq 1 30); do [ -S "$sock" ] && break; sleep 1; done
           test -S "$sock"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.11"
 
@@ -228,7 +228,7 @@ jobs:
 
       - name: Upload reports
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5
         with:
           name: standalone-e2e-${{ matrix.engine }}-${{ matrix.profile }}
           path: reports/

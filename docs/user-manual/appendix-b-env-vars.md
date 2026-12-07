@@ -274,7 +274,7 @@ has its own `ProxyTimeout 600`, which is managed by the privileged play.
 | `UMRS_LOG_FORMAT` | — | Log output format |
 | `UMRS_AUTH_MODE` | — | Authentication mode |
 | `UMRS_ADMIN_TOKEN` | — | Admin bearer token |
-| `UMRS_PUBLIC_GATEWAY_URL` | unset | 2026-10-03: this server's public gateway base URL (e.g. `https://data0.ai.r-ccs.riken.jp/rccs`). `umrs-server admin token generate-jwt` and `user add --issue-token` embed it as the token's `gateway_url` claim, so `r4 auth login --api-key TOKEN` needs no other flag; `--gateway-url URL` overrides it, `--no-gateway-url` leaves it out. One rule for every source: `http(s)://HOST[:PORT][/PATH]` from letters, digits and `. _ ~ / -` only, trailing slash dropped; an env value outside it is ignored with a warning, an explicit `--gateway-url` outside it exits 2. On umrs-front the converge writes one `.env` line per site, `UMRS_<C>_PUBLIC_GATEWAY_URL` (from `umrs_front_<c>_gateway_url`), and compose maps each site's line into its own `umrs-server-<c>` under this name. The URL is per venue: the shared hub must pick it by the user's venue |
+| `UMRS_PUBLIC_GATEWAY_URL` | unset | 2026-10-03: this server's public gateway base URL (e.g. `https://gateway.example.test/front`). `umrs-server admin token generate-jwt` and `user add --issue-token` embed it as the token's `gateway_url` claim, so `r4 auth login --api-key TOKEN` needs no other flag; `--gateway-url URL` overrides it, `--no-gateway-url` leaves it out. One rule for every source: `http(s)://HOST[:PORT][/PATH]` from letters, digits and `. _ ~ / -` only, trailing slash dropped; an env value outside it is ignored with a warning, an explicit `--gateway-url` outside it exits 2. On umrs-front the converge writes one `.env` line per site, `UMRS_<C>_PUBLIC_GATEWAY_URL` (from `umrs_front_<c>_gateway_url`), and compose maps each site's line into its own `umrs-server-<c>` under this name. The URL is per venue: the shared hub must pick it by the user's venue |
 | `UMRS_TRANSPORT` | — | Transport backend (`zmq` or `http`) |
 | `UMRS_TUNNEL_MODE` | — | When `true`, bind ZMQ to `127.0.0.1` only |
 | `UMRS_MAX_CONCURRENT_JOBS` | — | Maximum simultaneous jobs |
@@ -294,14 +294,14 @@ For users, see
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` | unset: no institutional host (umrs-front and the stand-alone stack set `api.rikyu.r-ccs.riken.jp`, RIKEN's Rikyu) | Host names of the inference services your institution runs, separated by commas or spaces. A `sensitive` project may use a provider on one of these hosts; every other public or commercial provider is refused for it. **Unset or empty**, the site has no institutional provider: UMRS packages none (since 2026-11-22). The RIKEN deployments declare RIKEN's Rikyu service themselves. Write bare host names (`llm.example.ac.jp`). A scheme, port, path or trailing dot is dropped and the bare host is used. An entry that is not a host (`user:password@…`, a query, a wildcard, a scheme other than http or https) is ignored, and a warning is logged; the warning shows the host, never a user name, password or query. Matching is exact and ignores letter case; any port on a listed host matches. The value must reach **both** the UMRS server, which checks remote-session starts and gives r4 the list at login, **and** the inference proxy (`umrs-infer` on umrs-front), which checks every proxied request. A process that does not receive it has no institutional host, so the checks disagree. On umrs-front, set the inventory variable `umrs_front_institutional_provider_hosts`: the converge writes the one `.env` line that the servers and `umrs-infer` both read. Do not edit that line by hand there: the next converge rewrites it, and while the inventory variable is undefined, a converge that finds the line stops rather than delete it (a deleted list would leave no institutional host). Move the value into the variable (an empty string keeps "no institutional provider"), or delete the line on purpose. r4 picks up a change at each user's next login. On a stand-alone stack the compose file sets RIKEN's Rikyu; set the variable before `./r4-local up` to replace it. |
+| `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` | unset or empty: no institutional host; each deployment opts in explicitly | Host names of the inference services your institution runs, separated by commas or spaces. A `sensitive` project may use a provider on one of these hosts; every other public or commercial provider is refused for it. **Unset or empty**, the site has no institutional provider: UMRS packages none (since 2026-11-22). The RIKEN deployments declare RIKEN's Rikyu service themselves. Write bare host names (`llm.example.ac.jp`). A scheme, port, path or trailing dot is dropped and the bare host is used. An entry that is not a host (`user:password@…`, a query, a wildcard, a scheme other than http or https) is ignored, and a warning is logged; the warning shows the host, never a user name, password or query. Matching is exact and ignores letter case; any port on a listed host matches. The value must reach **both** the UMRS server, which checks remote-session starts and gives r4 the list at login, **and** the inference proxy (`umrs-infer` on umrs-front), which checks every proxied request. A process that does not receive it has no institutional host, so the checks disagree. On umrs-front, set the inventory variable `umrs_front_institutional_provider_hosts`: the converge writes the one `.env` line that the servers and `umrs-infer` both read. Do not edit that line by hand there: the next converge rewrites it, and while the inventory variable is undefined, a converge that finds the line stops rather than delete it (a deleted list would leave no institutional host). Move the value into the variable (an empty string keeps "no institutional provider"), or delete the line on purpose. r4 picks up a change at each user's next login. On a stand-alone stack no external institutional provider is configured by default; set `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` before `./r4-local up` to opt in. |
 | `UMRS_PROJECT_DEFAULT_DATA_CLASS` | `sensitive` (stand-alone stack: `non_sensitive`) | The data class a project takes **when it is created**: `sensitive` or `non_sensitive`. Any other value counts as `sensitive`, and a warning is logged. A change never alters existing projects; their owners change those with `r4 project data-class set`. Read by the UMRS server, which creates the project rows |
 
 ### UMRS Project creation quota (2026-12-02)
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `UMRS_ACTIVE_PROJECTS_PER_USER_MAX` | `5` | Maximum active projects one account may own across the shared registry. Retired projects and memberships do not count; username and OIDC-subject aliases resolve through the shared `users` registry and share one bucket, with unknown or conflicting identities refused as `projects.unavailable`; admin mint-on-behalf charges the recipient. Existing-ID registration remains idempotent at the cap. New creation above it returns `quota.active_projects_exceeded` (429). `0` means uncapped; malformed and negative values fall back to 5 with a warning. The count-and-insert is serialized per account with a PostgreSQL advisory transaction lock. On umrs-front set `umrs_front_active_projects_per_user_max`; stand-alone Compose reads the same environment variable. |
+| `UMRS_ACTIVE_PROJECTS_PER_USER_MAX` | `30` | (2026-12-04: default raised from 5.) Maximum active projects one account may own across the shared registry. Retired projects and memberships do not count; username and OIDC-subject aliases resolve through the shared `users` registry and share one bucket, with unknown or conflicting identities refused as `projects.unavailable`; admin mint-on-behalf charges the recipient. Existing-ID registration remains idempotent at the cap. New creation above it returns `quota.active_projects_exceeded` (429). `0` means uncapped; malformed and negative values fall back to 30 with a warning. The count-and-insert is serialized per account with a PostgreSQL advisory transaction lock. On umrs-front set `umrs_front_active_projects_per_user_max`; stand-alone Compose reads the same environment variable. |
 
 ### UMRS Store Backends (durability, 2026-08)
 
@@ -317,7 +317,6 @@ else in-memory.
 | `UMRS_EVIDENCE_STORE_BACKEND` | `auto` | Evidence store durability |
 | `UMRS_EXPERIMENT_REGISTRY_STORE_BACKEND` | `auto` | Experiment registry durability |
 | `UMRS_EMBEDDINGS_STORE_BACKEND` | `auto` | Embeddings (pgvector cosine) |
-| `UMRS_KNOWLEDGE_GRAPH_STORE_BACKEND` | `auto` | Knowledge graph nodes/edges |
 | `UMRS_KNOWLEDGE_MODEL_STORE_BACKEND` | `auto` | Knowledge objects (versions+tombstones) |
 | `UMRS_HYPOTHESIS_LIFECYCLE_STORE_BACKEND` | `auto` | Hypothesis lifecycle + history |
 | `UMRS_TENANTS_STORE_BACKEND` | `auto` | Tenants catalogue |
@@ -354,8 +353,7 @@ else in-memory.
 | `UMRS_RAG_DATABASE_URL` | — | RAG-specific Postgres URL |
 | `UMRS_RAG_BIND_HOST` | — | RAG service bind address |
 | `UMRS_RAG_PORT` | — | RAG service port |
-| `UMRS_RAG_EMBEDDING_MODEL` | — | Default embedding model |
-| `UMRS_RAG_EMBEDDING_DIM` | — | Embedding dimension |
+| `UMRS_RAG_EMBEDDING_MODEL` | — | Explicit embedding model; otherwise the staged knowledge embedder, then the user config, with MiniLM only as the last fallback. Dimensions derive from the loaded embedder |
 | `UMRS_RAG_CHUNK_MAX_TOKENS` | — | Max tokens per chunk |
 | `UMRS_RAG_RERANKER_DEVICE` | — | Device for reranker (`cpu` or `cuda`) |
 
@@ -408,16 +406,12 @@ else in-memory.
 
 ## A2L (Artifact & Agent Lineage)
 
+The current path is the **UMRS-native ledger**, not a separate A2L
+package/service, poller, database or Redis event bus. `r4 run` and
+`r4 artifact` call `/gw/a2l/*`; the gateway rewrites those requests to
+`/umrs/a2l/ledger/*`, which direct-UMRS clients also use.
+
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `A2L_PORT` | `8002` | A2L service port |
-| `A2L_HOST` | `0.0.0.0` | A2L bind address |
-| `LOG_LEVEL` | `INFO` | A2L log level |
-| `DB_HOST` | `postgres` | PostgreSQL host for A2L |
-| `DB_PORT` | `5432` | PostgreSQL port |
-| `DB_USER` | `postgres` | Database user |
-| `DB_PASSWORD` | `postgres` | Database password |
-| `DB_NAME` | `e2e_test` | Database name |
-| `UMRS_BASE_URL` | `http://umrs:8000` | UMRS URL (for A2L poller) |
-| `POLLER_INTERVAL_SEC` | `10` | A2L execution-status polling interval |
-| `REDIS_URL` | — | Redis/KeyDB URL for event bus (optional) |
+| `A2L_HOST` | deployment-set | Gateway upstream selector for `/gw/a2l/*`; it must select a UMRS server, not an independent A2L service |
+| `A2L_PORT` | deployment-set | Port for that UMRS upstream (deployment-specific; for example 8002 or 8082) |

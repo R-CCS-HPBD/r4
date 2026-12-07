@@ -37,12 +37,27 @@ describe("taskVerbs", () => {
     const row = (kind: string) => (["running", "sleeping", "done", "failed"] as const).map((state) => taskVerbIds(task(kind, state)).join(" "));
     expect(row("agent")).toEqual(["logs copy_id", "logs copy_id", "logs copy_id", "logs copy_id"]);
     expect(row("role")).toEqual(row("agent"));
-    expect(row("teamup")).toEqual(["stop pause logs copy_id", "stop resume logs copy_id", "logs copy_id", "logs copy_id"]);
-    expect(row("loop")).toEqual(row("teamup"));
+    expect(row("teamup")).toEqual(["stop pause run report logs copy_id", "stop resume run report logs copy_id", "report logs copy_id", "report logs copy_id"]);
+    expect(row("loop")).toEqual(["stop pause logs copy_id", "stop resume logs copy_id", "logs copy_id", "logs copy_id"]);
     expect(row("iteration")).toEqual(["logs copy_id", "logs copy_id", "logs copy_id", "logs copy_id"]);
     expect(row("workflow")).toEqual(["stop logs traces dag copy_id", "stop logs traces dag copy_id", "logs traces dag copy_id", "logs traces dag copy_id"]);
     expect(row("step")).toEqual(["logs traces copy_id", "logs traces copy_id", "logs traces copy_id", "logs traces copy_id"]);
     expect(row("job")).toEqual(["stop logs copy_id", "stop logs copy_id", "logs copy_id", "retry logs copy_id"]);
+  });
+
+  test("a team-up steps one iteration and reports at any phase (classic Team detail r and o; G2)", () => {
+    expect(line("teamup", "running")).toBe("stop · pause · run iteration · report · logs · copy id");
+    expect(line("teamup", "queued")).toBe("stop · pause · run iteration · report · logs · copy id");
+    expect(line("teamup", "sleeping")).toBe("stop · resume · run iteration · report · logs · copy id");
+    expect(line("teamup", "done")).toBe("report · logs · copy id");
+  });
+
+  test("a TeamService plan run (team.runs, G8) stops while live and is read in every phase; never paused or stepped", () => {
+    const plan = { runId: "plan-1" };
+    expect(line("teamup", "running", false, plan)).toBe("stop · logs · copy run id");
+    expect(line("teamup", "sleeping", false, plan)).toBe("stop · logs · copy run id");
+    expect(line("teamup", "done", false, plan)).toBe("logs · copy run id");
+    expect(line("teamup", "failed", false, plan)).toBe("logs · copy run id");
   });
 
   test("a loop can be paused and a paused loop resumed (`loops.pause`, `loops.resume`)", () => {
@@ -78,7 +93,7 @@ describe("taskVerbs", () => {
     expect(taskVerbIds(task("agent", "done", true))).toEqual(["logs", "copy_id"]);
     expect(taskVerbIds(task("agent", "running", true, { jobId: "1" }))).toEqual(["stop", "pause", "logs", "copy_id"]);
     expect(taskVerbIds(task("job", "running", true))).toEqual(taskVerbIds(task("job", "running", false)));
-    expect(taskVerbIds(task("teamup", "running", true))).toEqual(["stop", "pause", "logs", "copy_id"]);
+    expect(taskVerbIds(task("teamup", "running", true))).toEqual(["stop", "pause", "run", "report", "logs", "copy_id"]);
   });
 
   test("queued, running and waiting share a row; failed and stopped share a row", () => {

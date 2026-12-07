@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ops_fixtures import FRONT_COMPOSE, FRONTS
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 from tools import check_jobs_schema_placement as m  # noqa: E402
@@ -85,13 +87,9 @@ class TestPlacementDecisionIsDocumented:
     """The decision itself stays discoverable where an operator looks first."""
 
     def test_compose_pins_every_cluster_server(self):
-        compose = (REPO_ROOT / "umrs/deploy/umrs-front/docker-compose.yaml").read_text()
-        for service in (
-            "umrs-server-rccs",
-            "umrs-server-ai4s",
-            "umrs-server-bdrt",
-            "umrs-server-octopus",
-        ):
+        compose = FRONT_COMPOSE.read_text()
+        for front in FRONTS:
+            service = f"umrs-server-{front}"
             section = compose.split(f"  {service}:", 1)[1].split("\n  umrs-server-", 1)[0]
             assert "UMRS_JOBS_DB" in section, f"{service} missing the explicit jobs-DB pin"
-        assert compose.count("UMRS_JOBS_DB: ${UMRS_JOBS_DB:-umrs_db}") == 4
+        assert compose.count("UMRS_JOBS_DB: ${UMRS_JOBS_DB:-umrs_db}") == len(FRONTS)

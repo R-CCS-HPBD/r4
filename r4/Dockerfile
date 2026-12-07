@@ -46,12 +46,13 @@ COPY r4/src/ /build/r4/src/
 RUN pip install --no-cache-dir --no-deps /build/r4
 
 # -- umrs (client path + shared/core runtime only; no ML stack). Its client
-#    extra, diskcache and python-jose[cryptography] are in the lock. --
+#    extra and PyJWT[crypto] are in the lock. --
 COPY umrs/src/pyproject.toml /build/umrs/
 COPY umrs/src/umrs/ /build/umrs/umrs/
 COPY umrs/src/client_umrs.py /build/umrs/
 RUN pip install --no-cache-dir --no-deps /build/umrs \
-    && pip check
+    && pip check \
+    && python -c "import importlib.util as u, jwt; from umrs.core.ephemeral_store import EphemeralStore; assert all(u.find_spec(n) is None for n in ('jose', 'ecdsa', 'diskcache')); EphemeralStore(size_limit=128)"
 
 # -- One gate (U2.0b, ADR-117 D-2): pip check above proves the r4-contracts,
 #    r4 and umrs -> umrs-protocol edges; this proves r4_contracts.hpc_gate IS

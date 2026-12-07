@@ -30,11 +30,11 @@ client = Client(
     api_key="sk-xxxx",                           # Or R4_API_KEY env
     project_id="mylab",                          # Or R4_PROJECT_ID env
 )
-
-Defaults (model via R4_MODEL, timeout via R4_TIMEOUT) come from the active
-profile / environment; tune per-call params (model, temperature, max_tokens,
-retries) on the individual methods.
 ```
+
+Defaults (model via `R4_MODEL`, timeout via `R4_TIMEOUT`) come from the active
+profile/environment; tune per-call parameters (`model`, `temperature`,
+`max_tokens`, retries) on the individual methods.
 
 ### Sub-Clients
 
@@ -43,7 +43,7 @@ retries) on the individual methods.
 | `client.rag` | `RAGClient` | RAG operations |
 | `client.mcp` | `MCPClient` | MCP tool integration |
 | `client.jobs` | `JobClient` | Durable job tracking |
-| `client.data` | `DataClient` | File upload/download |
+| `client.data` | `DataClient` | Raw ZeroMQ file upload/download (not RAG ingestion) |
 | `client.workflows` | `WorkflowClient` | Workflow management |
 | `client.vision` | `VisionClient` | Vision model inference |
 | `client.knowledge` | `KnowledgeClient` | Knowledge graph/query, ingest, readiness, research loops, `.kb` export/restore |
@@ -57,20 +57,30 @@ retries) on the individual methods.
 
 ### `client.chat()`
 
-Simple chat interface.
+Simple chat interface. Pass either `message` or keyword-only `messages` (a
+pre-built message history); if both are supplied, `messages` takes precedence.
+`response_format` is forwarded only on the OpenAI-compatible HTTP path as an
+optimisation, so callers must still validate the response.
 
 ```python
+from typing import Any, Iterator, List, Optional, Union
+
+from r4.chat_types import ChatResponse
+
 def chat(
-    message: str,
+    message: Optional[str] = None,
     *,
-    model: str = None,
-    system: str = None,
+    messages: Optional[List[Any]] = None,
+    model: Optional[str] = None,
     stream: bool = False,
     temperature: float = 0.7,
-    max_tokens: int = None,
-    task: str = None,        # X-R4-Task header for routing
-    agent: str = None,       # X-R4-Agent header for routing
-) -> Union[ChatResponse, Iterator[str]]
+    max_tokens: Optional[int] = None,
+    system: Optional[str] = None,
+    task: Optional[str] = None,       # X-R4-Task header for routing
+    agent: Optional[str] = None,      # X-R4-Agent header for routing
+    response_format: Optional[dict[str, Any]] = None,
+) -> Union[ChatResponse, Iterator[str]]:
+    ...
 ```
 
 **Examples:**
@@ -88,6 +98,12 @@ response = client.chat(
     max_tokens=100,
 )
 
+# Pre-built message history; message is optional
+response = client.chat(
+    messages=[{"role": "user", "content": "Summarize the results."}],
+)
+print(response.content)
+
 # Streaming
 for chunk in client.chat("Tell a story", stream=True):
     print(chunk, end="", flush=True)
@@ -95,34 +111,43 @@ for chunk in client.chat("Tell a story", stream=True):
 
 ### `client.chat_completion()`
 
-Full OpenAI-compatible chat completion with message history.
+Full OpenAI-compatible chat completion with message history. It returns a
+`ChatResponse`, or an iterator of text chunks when `stream=True`.
 
 ```python
 def chat_completion(
-    messages: List[dict],
+    messages: List[ChatMessage],
     *,
     model: str = None,
     stream: bool = False,
     temperature: float = 0.7,
     max_tokens: int = None,
     tools: List[dict] = None,
-    tool_choice: Union[str, dict] = None,
+    tool_choice: str = None,
     task: str = None,          # X-R4-Task routing header
     agent: str = None,         # X-R4-Agent routing header
-) -> ChatCompletionResponse
+    response_format: dict = None,
+) -> Union[ChatResponse, Iterator[str]]:
+    ...
 ```
 
 **Example:**
 
 ```python
+from r4.chat_types import ChatMessage
+
 response = client.chat_completion([
-    {"role": "system", "content": "You are a helpful assistant."},
-    {"role": "user", "content": "What is quantum computing?"},
-    {"role": "assistant", "content": "Quantum computing uses qubits..."},
-    {"role": "user", "content": "How does it differ from classical?"},
+    ChatMessage.system("You are a helpful assistant."),
+    ChatMessage.user("What is quantum computing?"),
+    ChatMessage.assistant("Quantum computing uses qubits..."),
+    ChatMessage.user("How does it differ from classical?"),
 ])
-print(response.choices[0].message.content)
+print(response.content)
 ```
+
+Use `response.raw_response["choices"]` only when you specifically need the
+original OpenAI-shaped response payload; `ChatResponse` itself has no
+`choices` attribute.
 
 ## RAG
 
@@ -134,9 +159,13 @@ are new. `query()` no longer sends a similarity threshold unless you pass one.
 
 ```python
 client.rag.upload("paper.pdf", project_id="mylab")
-# Directory upload lives on the data client (also usable for RAG corpora):
-client.data.upload_directory("./papers/", project_id="mylab")
+# Ingest each corpus document through the RAG route, not DataClient:
+client.rag.upload("papers/related-work.pdf", project_id="mylab")
 ```
+
+`DataClient.upload()` and `upload_directory()` are raw ZeroMQ storage
+transfers. They do not perform RAG corpus ingestion; use
+`client.rag.upload()` for that purpose.
 
 ### `client.rag.retrieve()`
 
@@ -286,9 +315,9 @@ id. A user verb: a client in an agent context is refused.
 ### `client.list_models()`
 
 ```python
-models = client.list_models()
-for model in models:
-    print(f"{model.name} ({model.scope}, {model.status})")
+models = client.list_models()  # List[str]
+for model_name in models:
+    print(model_name)
 ```
 
 ### Model scale
@@ -335,43 +364,46 @@ tools = client.mcp.list_tools()
 
 ### `client.mcp.invoke()`
 
-```python
-result = client.mcp.invoke(
-    "filesystem",
-    "read_file",
-    {"path": "/data/results.json"},
-)
-```
-
-### `client.mcp.chat_with_tools()`
+Pass the unqualified tool name and its arguments as keyword arguments:
 
 ```python
-response = client.mcp.chat_with_tools(
-    "Search the database for protein structures",
-    tools=["database.query"],
-)
+result = client.mcp.invoke("read_file", path="/data/results.json")
 ```
+
+### `client.mcp.chat_with_tools()` — stale / unavailable
+
+Do not use this helper on the documented current SDK path. Its implementation
+passes `tools=` to `Client.chat()`, which does not accept that keyword, and
+then reads the resulting `ChatResponse` as a dictionary with `choices`. It is
+not a working tool-calling interface. Use `client.mcp.invoke()` directly for a
+known tool; no workaround is implied here.
 
 ## Jobs
 
 ### `client.jobs.list()`
 
 ```python
-jobs = client.jobs.list(status="running", project="mylab")
+jobs = client.jobs.list(project_id="mylab", status="running")
 ```
 
 ### `client.jobs.get()`
 
 ```python
-job = client.jobs.get(job_id)
-print(f"Status: {job.status}, Type: {job.type}")
+if jobs:
+    job_id = jobs[0].job_id
+    job = client.jobs.get(job_id)
+    print(f"Status: {job.status}, Type: {job.job_type}")
 ```
 
 ### `client.jobs.cancel()` / `client.jobs.retry()`
 
 ```python
-client.jobs.cancel(job_id)
-client.jobs.retry(job_id)
+if jobs:
+    client.jobs.cancel(jobs[0].job_id)
+
+failed_jobs = client.jobs.list(project_id="mylab", status="failed")
+if failed_jobs:
+    client.jobs.retry(failed_jobs[0].job_id)
 ```
 
 ## Workflows
@@ -431,23 +463,36 @@ status = client.workflows.status(execution_id)
 ### `client.data.upload()` / `client.data.download()`
 
 ```python
-client.data.upload("data.csv", project="mylab")
+client.data.upload("data.csv", project_id="mylab")
 client.data.download("results/output.csv", local_path="./output.csv")
-client.data.list_files(project="mylab")
+
+# Catalog metadata (not a raw bucket listing):
+catalog_rows = client.data_catalog.list("mylab")
+
+# Objects in a bucket you own:
+from r4.files import FilesClient
+
+objects = FilesClient(client.config).list_objects("my-bucket", prefix="")
 ```
+
+`DataClient.list_files()` is retired and raises a route error. Use
+`client.data_catalog.list()` for catalog metadata or
+`r4.files.FilesClient.list_objects()` for owned-bucket objects. The raw
+ZeroMQ `client.data.upload()` shown above is not RAG ingestion.
 
 ## Vision
 
 ### `client.vision.submit()` (async task flow)
 
 ```python
-task = client.vision.submit(
+submitted = client.vision.submit(
     "cell.png",
     model="sam3",
     adapter="sam3",
 )
-status = client.vision.status(task.task_id, model="sam3")
-result = client.vision.get(task.task_id, model="sam3")
+task_id = submitted["task"]["task_id"]
+status = client.vision.status(task_id, model="sam3")
+result = client.vision.get(task_id, model="sam3")
 
 # Low-level helper: upload a file for vision input
 file_ref = client.vision.upload_file("cell.png")

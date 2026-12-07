@@ -1,56 +1,67 @@
-"""ADR-093 MD-3 (decided 2026-10-11): rccs stages bge-reranker-v2-m3 through
-deploy/model_manifest.py.
+"""External model profiles: staged paths stay offline and outside product code.
 
-The entry records what is staged; it never downloads (staging is a
-MODEL_DOWNLOAD job / Ansible step), it names a staged DIRECTORY through an
-env placeholder (the rag service refuses a hub id under HF_HUB_OFFLINE=1),
-and staging it does not switch reranking on (UMRS_RAG_RERANK_DEFAULT=off).
-The general manifest tests live in test_batch3_cor003_cor004_memb5_memc3.py;
-this file needs only the manifest module.
+Real site profile membership and model selections belong to the operations
+repository. These tests use a synthetic reranker profile and never download.
 """
 
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 from deploy import model_manifest as mm
 
 
-def _rccs_reranker() -> mm.ModelManifestRef:
-    (ref,) = [m for m in mm._PROFILE_MODELS["rccs"] if m.model_type == "reranker"]
-    return ref
+def _external_profiles(tmp_path: Path) -> tuple[Path, dict[str, list[mm.ModelManifestRef]]]:
+    path = tmp_path / "profiles.json"
+    path.write_text(
+        json.dumps(
+            {
+                "alpha": [
+                    {
+                        "name": "example-reranker",
+                        "path": "${RERANKER_MODEL_PATH}",
+                        "source": "filesystem_path",
+                        "purpose": "Synthetic cross-encoder; reranking remains off by default",
+                        "model_type": "reranker",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path, mm._load_external_profiles(path)
 
 
-def test_rccs_stages_bge_reranker_v2_m3_as_a_directory():
-    ref = _rccs_reranker()
-    assert ref.name == "bge-reranker-v2-m3"
+def test_external_profile_defines_a_staged_reranker(tmp_path: Path) -> None:
+    _, profiles = _external_profiles(tmp_path)
+    (ref,) = [model for model in profiles["alpha"] if model.model_type == "reranker"]
+    assert ref.name == "example-reranker"
     assert ref.source == "filesystem_path"
     assert ref.path == "${RERANKER_MODEL_PATH}"
-    assert "BAAI/bge-reranker-v2-m3" in ref.purpose  # the hub id staging uses
-    assert "UMRS_RAG_RERANK_DEFAULT=off" in ref.purpose  # staged is not on
-    assert ref.sha256 == ""  # filled by --lock after staging, never guessed
+    assert ref.sha256 == ""
 
 
-def test_the_existing_profiles_do_not_gain_the_reranker():
-    """Adding it to hpc-full etc. would make their --verify fail on every
-    site that does not stage it."""
+def test_the_packaged_profiles_have_no_operator_reranker() -> None:
     for profile, models in mm._PROFILE_MODELS.items():
-        if profile != "rccs":
-            assert all(m.model_type != "reranker" for m in models), profile
+        assert all(model.model_type != "reranker" for model in models), profile
 
 
-def test_rccs_list_is_offline_and_reports_unstaged(capsys):
-    env = {k: v for k, v in os.environ.items() if k != "RERANKER_MODEL_PATH"}
+def test_external_list_is_offline_and_reports_unstaged(tmp_path: Path, capsys) -> None:
+    path, _ = _external_profiles(tmp_path)
+    env = {key: value for key, value in os.environ.items() if key != "RERANKER_MODEL_PATH"}
     with patch.dict(os.environ, env, clear=True):
-        assert mm.main(["--profile", "rccs", "--list"]) == 0
+        assert mm.main(["--profiles-json", str(path), "--profile", "alpha", "--list"]) == 0
     out = capsys.readouterr().out
-    assert "bge-reranker-v2-m3" in out and "[?]" in out  # unresolved, not fetched
+    assert "example-reranker" in out and "[?]" in out
 
 
-def test_rccs_list_sees_a_staged_directory(tmp_path, capsys):
-    staged = tmp_path / "bge-reranker-v2-m3"
+def test_external_list_sees_a_staged_directory(tmp_path: Path, capsys) -> None:
+    _, profiles = _external_profiles(tmp_path)
+    staged = tmp_path / "example-reranker"
     staged.mkdir()
     with patch.dict(os.environ, {"RERANKER_MODEL_PATH": str(staged)}):
-        assert mm.cmd_list("rccs") == 0
+        assert mm.cmd_list("alpha", profiles=profiles) == 0
     assert "[✓]" in capsys.readouterr().out

@@ -14,9 +14,11 @@ from urllib.parse import quote, urlencode
 
 import asyncpg
 import httpx
+import jwt
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from jose import JWTError, jwt
+from jwt import PyJWTError as JWTError
+from jwt.types import Options
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -410,9 +412,9 @@ async def _audited_claims(
 # =============================================================================
 
 
-def _build_jwt_decode_options() -> tuple[dict, dict]:
-    """Return (options, kwargs) for jose.jwt.decode."""
-    options = {
+def _build_jwt_decode_options() -> tuple[Options, dict]:
+    """Return (options, kwargs) for PyJWT decoding."""
+    options: Options = {
         "verify_exp": JWT_REQUIRE_EXP,
         "verify_iss": bool(JWT_ISSUER),
         "verify_aud": bool(JWT_AUDIENCE),
@@ -560,8 +562,16 @@ def _find_jwks_key(jwks_data: dict, kid: str) -> dict | None:
     return None
 
 
-def _get_jwks_key(token: str) -> dict:
-    """Resolve the signing key from the JWKS endpoint for RS256 validation."""
+def _rs256_key(key_data: dict) -> Any:
+    """Convert a trusted-on-selection JWK without leaking parser details."""
+    try:
+        return jwt.PyJWK(key_data, algorithm="RS256").key
+    except (JWTError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=401, detail="Invalid RS256 JWKS key") from exc
+
+
+def _get_jwks_key(token: str) -> Any:
+    """Resolve the RS256 signing key object from the JWKS endpoint."""
     global _jwks_cache
     if _jwks_cache is None:
         _jwks_cache = _fetch_jwks()
@@ -573,13 +583,13 @@ def _get_jwks_key(token: str) -> dict:
 
     key_data = _find_jwks_key(_jwks_cache, kid)
     if key_data is not None:
-        return key_data
+        return _rs256_key(key_data)
 
     # kid not found — refresh cache once (key rotation)
     _jwks_cache = _fetch_jwks()
     key_data = _find_jwks_key(_jwks_cache, kid)
     if key_data is not None:
-        return key_data
+        return _rs256_key(key_data)
 
     raise HTTPException(status_code=401, detail=f"No JWKS key found for kid={kid}")
 
@@ -621,6 +631,7 @@ def validate_jwt(token: str) -> dict:
     try:
         key, algorithms = _resolve_key_and_algorithms(token)
         using_jwks = algorithms == ["RS256"] and JWT_JWKS_URL
+        options: Options
 
         if using_jwks:
             options, kwargs = _build_jwt_decode_options()

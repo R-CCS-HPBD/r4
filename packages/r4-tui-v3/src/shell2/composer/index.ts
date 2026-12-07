@@ -9,7 +9,10 @@ export {
   NO_SHELL_HINT,
   PLACEHOLDER,
   QUIT_HINT,
+  QUIT_HINT_CTRL_D,
   QUIT_WINDOW_MS,
+  REWIND_LINE,
+  STOPPING_HINT,
   type ComposerModelOptions,
   createComposerModel,
   nextMode,
@@ -17,8 +20,11 @@ export {
 export { chordOf, keyOf } from "./keys";
 export {
   type ComposerFrame,
+  POPUP_KEYS,
   POPUP_ROWS,
   assistRows,
+  counterRow,
+  hintRow,
   composerFrameRows,
   composerLines,
   promptRows,

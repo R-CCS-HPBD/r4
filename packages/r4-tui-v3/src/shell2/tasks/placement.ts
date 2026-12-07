@@ -3,15 +3,15 @@
  * It never opens by itself: only `open` (Ctrl+T) and the setting place it.
  */
 
-import { DOCK_COLS, DOCK_FROM, DRAWER_COLS, PAGE_BELOW, type Placement, type SideMode, type TasksSetting } from "./types";
+import { DOCK_COLS, DOCK_FROM, PAGE_BELOW, type Placement, type SideMode, type TasksSetting, drawerCols } from "./types";
 
 /**
  * The placement of Tasks in a terminal `width` columns wide.
  *
  * | Width | Result |
  * |---|---|
- * | under 120 | `page` (sideWidth = width, threadWidth = 0) when `open`, else `none`. The setting does not matter. |
- * | 120 to 159 | `drawer` of 40 columns when `open` or the setting is `docked`, else `none`. |
+ * | under 100 | `page` (sideWidth = width, threadWidth = 0) when `open`, else `none`. The setting does not matter. |
+ * | 100 to 159 | `drawer` of `drawerCols(width)` columns (`min(40, floor(0.38 * width))`) when `open` or the setting is `docked`, else `none`. |
  * | 160 and wider | `dock` of 44 columns when `open` or the setting is `auto` or `docked`; with `off` and not `open`, `none`. |
  *
  * `none` is `{ mode: "none", sideWidth: 0, threadWidth: width }`. For a
@@ -24,7 +24,7 @@ export function sidePlacement(width: number, setting: TasksSetting, open: boolea
     return open ? { mode: "page", sideWidth: w, threadWidth: 0 } : none(w);
   }
   if (w < DOCK_FROM) {
-    return open || setting === "docked" ? side("drawer", w, DRAWER_COLS) : none(w);
+    return open || setting === "docked" ? side("drawer", w, drawerCols(w)) : none(w);
   }
   return open || setting !== "off" ? side("dock", w, DOCK_COLS) : none(w);
 }

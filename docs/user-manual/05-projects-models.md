@@ -22,9 +22,13 @@ r4 project switch mylab-r4
 # Show current project
 r4 project current
 
-# Delete a project
+# Delete the local project configuration
 r4 project delete mylab-r4
 ```
+
+`r4 project delete` removes only the local project configuration. It does not
+unregister or delete the project on the platform server, or its memberships
+and data there.
 
 After `r4 auth login`, `r4 project list` shows:
 - the projects you own;
@@ -57,8 +61,13 @@ another id. Registering does not switch your current project. To work in
 someone else's project, ask its owner (or an administrator:
 `umrs admin user add-to-project <user> <project>`) to add you instead.
 
-**Creation quota (2026-12-02).** An account may own **five active projects
-across the shared platform** by default. Projects you are merely a member of
+**Creation quota (2026-12-02; limit raised 2026-12-04).** An account may own
+**30 active projects across the shared platform** by default (it was five
+until 2026-12-04). To remove a project you own, run `r4 project owned` to
+see your projects and `r4 project retire <id>` to retire one: the project
+stops granting access to its members and frees a slot; its data is kept
+and its id cannot be reused. `r4 project delete` only forgets a project on
+your machine. Projects you are merely a member of
 and retired projects do not count. An administrator creating for you uses your
 allowance, not the administrator's. Re-registering an existing ID remains safe
 at the cap, and retiring a project frees a slot without deleting its tombstone.
@@ -270,7 +279,7 @@ r4 auth login --model my-qwen
 r4 model use my-qwen
 
 # Bind a model to a named source for cross-source routing
-r4 model route my-qwen --source my-hpc
+r4 model route my-qwen my-hpc
 
 # Auto-detect capabilities from model files (context len, tool support, ...)
 r4 model detect my-qwen

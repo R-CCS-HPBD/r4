@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 0995ec18a3f2d6bdeb74f7368670ae9d25ab58e3dff912b1b857a2ffde68d91a -->
+<!-- r4-source-sha256: 31af0b003ddb2612edae7af502914cd60f5a9f014650f9de4f6da055134c01c3 -->
 
 # 8. MCP ツール
 
@@ -12,18 +12,30 @@ MCP（Model Context Protocol）ツールは、ファイルアクセス、デー�
 | **MCP Tool** | サーバーが公開する個々のアクション |
 | **MCP App** | MCP 対応ホスト内にレンダリングされるオプションの UI 拡張 |
 
-## プラットフォーム管理の MCP サーバー
+## 登録済みおよびオプションの MCP サーバー
 
-プラットフォーム内で実行される選定済みツールは次のとおりです。
+インストールされているサーバー名とツール名は、デプロイ環境によって異なります。
+フロントエンドのデフォルトブートストラップは、選択した Hatch パッケージを
+`default-<package>` として登録します。`hatch-<package>` という名前は、正準の
+Hatch パスを通じてパッケージを個別に接続・登録した場合に付けられます。
+どちらも、普遍的な `filesystem`／`database`／`webfetch`／`code` のセットでは
+ありません。現在のインストール内容は `r4 mcp list --servers` で検出してください。
 
-| ツール | 機能 | セキュリティ |
-|------|------------|----------|
-| `filesystem` | プロジェクト S3 バケット内のファイルを読み取り | プロジェクトスコープ、読み取り専用 |
-| `database` | PostgreSQL へのクエリ（読み取り専用） | パラメーター化クエリ |
-| `webfetch` | URL の取得 | ドメイン許可リストを強制 |
-| `code` | Python サンドボックス実行 | 分離、ネットワークなし、リソース制限 |
+`r4-mcp` パッケージには、次の**オプション**サーバーも用意されています。
+これらには設定が必要で、デプロイ環境のデフォルトではありません。
 
-> MCP サーバーは Mini-RiVault コンテナー内で実行されます。すべての外部アクセスは EgressGuard を経由します。
+| サーバー | 機能 | 設定と制限 |
+|--------|------------|--------------------------|
+| `filesystem` | 設定されたローカルルート配下のファイルを読み取り | パスは `--root` 配下に限定。読み取り専用モードはオプションであり、プロジェクト S3 へのアクセスではありません |
+| `database` | PostgreSQL へのクエリ | 読み取り専用モードとパラメーター化クエリ |
+| `webfetch` | URL の取得 | ドメイン許可リスト |
+| `code` | Python サンドボックス実行 | 設定された分離とリソース制限 |
+
+実行時のセキュリティは登録パスに従います。マウントされたカスタムサーバー、
+リモート登録されたサーバー、フロントエンドの Hatch パッケージのすべてが、
+1 つの Mini-RiVault コンテナー内で実行されるわけではなく、共通の包括的な
+EgressGuard ルールを共有するわけでもありません。以下のマウントされた
+カスタムマニフェストの要件は、そのパスに固有のものです。
 
 ## MCP コマンド
 
@@ -48,11 +60,32 @@ r4 mcp info <server-id>
 
 ### リモート登録
 
+`r4 mcp register` の実行中、登録側のクライアントは `discover_tools()` を呼び出して
+`GET <url>/tools` をリクエストし、検出した定義を登録内容に含めます。その後 UMRS は、
+JSON-RPC の `POST <url>/tools/call` でツールを呼び出します。したがってこの URL は、
+登録側のクライアントと UMRS の両方から到達可能でなければなりません。一般的な
+streamable-HTTP の `/mcp` エンドポイントは、この契約ではありません。標準的な
+リモート MCP サーバーは R4/Hatch リモートプロキシでブリッジするか、サポートされる
+マウント／Hatch ランタイムを通じて提供してください。
+
 ```bash
-r4 mcp register my-tool \
-  --url https://my-lab-vm:8080/mcp \
-  --description "Lab internal data tool"
+# Run the proxy somewhere both your client and UMRS can reach:
+r4-mcp remote-proxy \
+  --name context7 \
+  --url https://mcp.context7.com/mcp \
+  --port 50800
+
+# Register the path-prefixed proxy URL, not the upstream /mcp URL:
+r4 mcp register context7 \
+  --url http://<proxy-host>:50800/context7 \
+  --description "Up-to-date library documentation (bridged)"
 ```
+
+`localhost` が使えるのは、登録側のクライアントと UMRS の両方がそのアドレスで
+プロキシへ到達できる場合（例えば、3 つすべてが同じホスト上で動作している場合）
+だけです。それ以外の場合は、両方から到達できるアドレスを使用してください。
+このブリッジは、標準 MCP をアップストリームとの間で相互変換しながら、各
+アップストリームの `GET /<name>/tools` と `POST /<name>/tools/call` の動作を公開します。
 
 ### マウントベースの登録
 
@@ -136,7 +169,7 @@ r4 mcp hatch uninstall my-tool
 
 ### 機能宣言
 
-カスタム MCP サーバーは、機能を宣言する必要があります。
+マウントされたカスタム MCP サーバーのマニフェストは、機能を宣言する必要があります。
 
 - `tools`：提供するツール名のリスト
 - `tool_capabilities`：ツールごとに必要な権限フラグ
@@ -164,14 +197,13 @@ servers = client.mcp.list_servers()
 # List tools
 tools = client.mcp.list_tools()
 
-# Invoke a tool
-result = client.mcp.invoke("filesystem", "read_file", {"path": "/data/results.json"})
+# Invoke a registered tool by its unqualified name; arguments are keywords
+result = client.mcp.invoke("read_file", path="/data/results.json")
 
-# Chat with MCP tools available
-response = client.mcp.chat_with_tools(
-    "Search the database for protein structures",
-    tools=["database.query", "filesystem.read_file"],
-)
+# Direct invocation above is supported. The current chat_with_tools() helper is
+# incomplete: it forwards an unsupported tools argument to Client.chat() and
+# expects a dictionary response. Use R4 console/companion chat for agent-tool
+# selection, with exact unqualified tool names such as query and read_file.
 ```
 
 ## 次のステップ

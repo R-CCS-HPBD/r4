@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Line, span, stateGlyph, truncateSpans } from "../../../r4-console-core/src/render/index";
 import { renderDag } from "../../src/lib/dag-layout";
-import { NO_STEPS, dagLines, stepGlyph } from "../../src/shell2/viewers/render-dag";
+import { NO_STEPS, dagLines, graphCount, stepGlyph } from "../../src/shell2/viewers/render-dag";
 import type { DagModel } from "../../src/shell2/viewers/types";
 
 const MODEL: DagModel = {
@@ -39,7 +39,7 @@ describe("dagLines", () => {
     const drawing = renderDag(steps, { maxWidth: 60, labelMax: 28, labelFor });
     expect(drawing.fits).toBe(true);
     expect(lines[0]).toEqual({
-      spans: [span("fx-pipeline", "bold"), span(" · running", "dim"), span(" · 4 steps", "dim")],
+      spans: [span("fx-pipeline", "bold"), span(" · running", "dim"), span(" · graph (4 steps · ✓ 2 ⠋ 1 ◦ 1)", "dim")],
     });
     expect(lines[1]).toEqual({ spans: [] });
     const drawn = lines.slice(2, 2 + drawing.lines.length).map(text);
@@ -97,7 +97,106 @@ describe("dagLines", () => {
   test("a linear model of more than one step says so in the summary", () => {
     const linear: DagModel = { ...MODEL, linear: true, steps: MODEL.steps.slice(0, 2) };
     expect(dagLines(linear, 60)[0]).toEqual({
-      spans: [span("fx-pipeline", "bold"), span(" · running", "dim"), span(" · 2 steps", "dim"), span(" · linear", "dim")],
+      spans: [span("fx-pipeline", "bold"), span(" · running", "dim"), span(" · graph (2 steps · ✓ 2)", "dim"), span(" · linear", "dim")],
     });
+  });
+});
+
+describe("dagLines: run detail (shell2 parity D7, 2026-12-04)", () => {
+  const DETAILED: DagModel = {
+    ...MODEL,
+    label: "fx-pipeline@1.2.0 · 3f2a9c1d0b7e",
+    cost: "cost (sacct-measured): gpu 3.0s",
+    steps: [
+      { name: "fetch", dependsOn: [], state: "done", detail: "12s · gpu 3.0s · job 4711" },
+      { name: "train", dependsOn: ["fetch"], state: "failed", detail: "job 4712 · OOM" },
+    ],
+  };
+
+  test("the summary names the pinned version and digest and counts the steps by state", () => {
+    expect(text(dagLines(DETAILED, 120)[0])).toBe("fx-pipeline@1.2.0 · 3f2a9c1d0b7e · running · graph (2 steps · ✓ 1 ✗ 1)");
+    expect(graphCount({ steps: [] })).toBe("0 steps");
+    expect(graphCount(DETAILED, { ascii: true })).toBe("graph (2 steps · + 1 x 1)");
+  });
+
+  test("each step row ends with its detail (a failure styled failed); the cost line closes the body", () => {
+    const lines = dagLines(DETAILED, 120);
+    const fetch = lines.find((line) => text(line).startsWith("✓ fetch"));
+    const train = lines.find((line) => text(line).startsWith("✗ train"));
+    expect(fetch?.spans.at(-1)).toEqual(span(" · 12s · gpu 3.0s · job 4711", "dim"));
+    expect(train?.spans.at(-1)).toEqual(span(" · job 4712 · OOM", "failed"));
+    expect(lines.slice(-2).map(text)).toEqual(["", "cost (sacct-measured): gpu 3.0s"]);
+  });
+});
+
+describe("dagLines: serving (ADR-123 slice 5e, 2026-12-05)", () => {
+  const SERVED: DagModel = {
+    ...MODEL,
+    cost: "cost (sacct-measured): gpu 3.0s",
+    steps: [
+      { name: "fetch", dependsOn: [], state: "done", detail: "12s" },
+      { name: "train", dependsOn: ["fetch"], state: "running", serve: { state: "runningStatic", text: "READY sam3.1/fp16 1h12m left" } },
+      { name: "eval", dependsOn: ["fetch"], state: "running", serve: { state: "waiting", text: "WAITING qwen3-32b · PROVISIONING · gives up in 40m" } },
+    ],
+    serving: {
+      summary: "serving 1/2 ready",
+      rows: [
+        { state: "runningStatic", text: "READY sam3.1/fp16 1h12m left · keep:run" },
+        { state: "waiting", text: "PROVISIONING qwen3-32b window@ready · keep:run (default)" },
+      ],
+      note: "",
+      asOfRunEnd: false,
+      live: false,
+    },
+  };
+
+  test("summary shows serving 1/2 ready", () => {
+    expect(text(dagLines(SERVED, 120)[0])).toBe("fx-pipeline · running · graph (3 steps · ✓ 1 ⠋ 2) · serving 1/2 ready");
+    expect(text(dagLines(MODEL, 120)[0])).not.toContain("serving");
+  });
+
+  test("serving section at 40 and 120 cols", () => {
+    const wide = dagLines(SERVED, 120).map(text);
+    expect(wide.slice(-6)).toEqual([
+      "",
+      "serving",
+      " ● READY sam3.1/fp16 1h12m left · keep:run",
+      " ◦ PROVISIONING qwen3-32b window@ready · keep:run (default)",
+      "",
+      "cost (sacct-measured): gpu 3.0s",
+    ]);
+    expect(wide).toContain("⠋ train ← fetch ⇢ ● READY sam3.1/fp16 1h12m left");
+    const narrow = dagLines(SERVED, 40).map(text);
+    expect(narrow.every((line) => line.length <= 40)).toBe(true);
+    expect(narrow).toContain(" ● READY sam3.1/fp16 1h12m left · keep:…");
+  });
+
+  test("state word survives truncation", () => {
+    const narrow = dagLines(SERVED, 30).map(text);
+    expect(narrow.find((line) => line.startsWith(" ◦ PROVISIONING"))).toBeDefined();
+    expect(narrow.find((line) => line.startsWith("⠋ eval ← fetch ⇢ ◦ WAITING"))).toBeDefined();
+  });
+
+  test("ascii glyphs", () => {
+    const lines = dagLines(SERVED, 120, { ascii: true }).map(text);
+    expect(lines).toContain(" * READY sam3.1/fp16 1h12m left · keep:run");
+    expect(lines).toContain(" o PROVISIONING qwen3-32b window@ready · keep:run (default)");
+    expect(lines).toContain("* train ← fetch ⇢ * READY sam3.1/fp16 1h12m left");
+  });
+
+  test("endpoint row never spins", () => {
+    for (const spinnerFrame of [0, 3, 7]) {
+      const lines = dagLines(SERVED, 120, { spinnerFrame }).map(text);
+      expect(lines).toContain(" ● READY sam3.1/fp16 1h12m left · keep:run");
+    }
+    const row = dagLines(SERVED, 120).find((line) => text(line).startsWith(" ● READY"));
+    expect(row?.spans[1]).toEqual(span("●", "running"));
+  });
+
+  test("a note replaces the rows; as of run end names the header", () => {
+    const note = { ...SERVED, serving: { ...SERVED.serving!, rows: [], note: "serving: detail unavailable (server error)" } };
+    expect(dagLines(note, 120).map(text).slice(-4)).toEqual(["", "serving: detail unavailable (server error)", "", "cost (sacct-measured): gpu 3.0s"]);
+    const ended = { ...SERVED, serving: { ...SERVED.serving!, asOfRunEnd: true } };
+    expect(dagLines(ended, 120).map(text)).toContain("serving (as of run end)");
   });
 });

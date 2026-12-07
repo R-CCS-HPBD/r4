@@ -16,6 +16,7 @@
 import { effectiveSteps, renderDag, type DagStep } from "./dag-layout";
 import { statusForStep } from "./workflow-graph-projection";
 import type { WorkflowDefStep } from "./workflow-def-types";
+import { summary as servingSummary, type ServingView } from "./workflow-serving";
 
 /** The least an execution step row must carry to join the DAG (structural). */
 export interface ExecStatusRow {
@@ -99,11 +100,14 @@ export function buildExecDag(src: {
   rows: ExecStatusRow[];
   definitionSteps?: WorkflowDefStep[] | null;
   width: number;
+  /** The run's serving block (ADR-123 slice 5d): `· serving 1/2 ready` in
+   * the header; the drawing's labels stay as they are. */
+  serving?: ServingView | null;
 }): ExecDagModel | null {
   const { steps, linear, byName } = dagSteps(src.rows, src.definitionSteps);
   if (steps.length === 0) return null;
-  const summary = summaryText(byName);
-  const header = `graph (${steps.length} steps${summary ? ` · ${summary}` : ""}${topologyNote(linear, src.definitionSteps)})`;
+  const counts = [summaryText(byName), servingSummary(src.serving ?? null)].filter(Boolean);
+  const header = `graph (${[`${steps.length} steps`, ...counts].join(" · ")}${topologyNote(linear, src.definitionSteps)})`;
   const lines = draw(steps, byName, src.width);
   return {
     header,

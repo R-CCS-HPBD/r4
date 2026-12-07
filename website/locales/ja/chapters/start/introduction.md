@@ -1,22 +1,43 @@
-<!-- r4-source-sha256: a1f53a4f0e0977feb7b64f03e000abafb05e34dc9647d60344dd620036e4894e -->
+<!-- r4-source-sha256: ec12b7f45a357e73d1c2afacfdad53900bdaf41b905986aad6c164c275232455 -->
 
 # R4 + UMRS — 概要
 
 > **対象読者:** 新規ユーザー、評価担当者、管理者、新規開発者
-> **ステータス:** 2026-09-22 時点で最新（[設計書](../R4-UMRS-DESIGN.md)から書き直し）
+> **ステータス:** 設計基準 2026-09-22。個別の修正は 2026-12-03 に検証（[設計書](../R4-UMRS-DESIGN.md)から書き直し）
 
 ---
 
 ## R4 + UMRS とは
 
-R4 + UMRS は、研究の現場で働く科学者のための AI プラットフォームです。研究グループ
-自身が持つ知識、ツール、計算資源を AI エージェントから直接利用できるようにし、
-日常の研究活動の効率、正確さ、速度を AI によって高めます。
+**R4 で作業し、UMRS で実行し、研究グループが得た知見を再利用する。**
 
-このプラットフォームは、HPC や GPU クラスター、画像・動画認識、ロボット工学、
-計測機器の制御といった専門的なインフラストラクチャーにワークフローがすでに依存している
-科学者を対象としています。彼らは各自の専門分野のエキスパートであり、AI 取り込み
-パイプラインの構築まで専門家になる必要はありません。
+<ol class="doc-step-flow" aria-label="R4 + UMRS in one view">
+  <li data-owner="You">
+    <span class="doc-step-flow__owner">You bring</span>
+    <strong>Your science</strong>
+    <span>Materials · tools · compute · goals</span>
+  </li>
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">R4 · your workspace</span>
+    <strong>Ask and supervise</strong>
+    <span>Chat · agents · workflows · review</span>
+  </li>
+  <li data-owner="UMRS">
+    <span class="doc-step-flow__owner">UMRS · infrastructure</span>
+    <strong>Run the heavy work</strong>
+    <span>Models · jobs · storage on your infrastructure</span>
+  </li>
+  <li data-owner="Catalog">
+    <span class="doc-step-flow__owner">Scientific Catalog</span>
+    <strong>Reuse the learning</strong>
+    <span>Sources · knowledge graph · skills · provenance</span>
+  </li>
+</ol>
+
+R4 + UMRS は、HPC、GPU、画像処理、ロボット工学、計測機器を使うワークフローに
+取り組む科学者のためのプラットフォームです。AI 取り込みスタックを自ら構築する必要はありません。
+研究データを機関のインフラ上で処理しながら、研究グループ自身の知識とツールを
+AI エージェントから利用できるようにします。
 
 ## 解消する課題
 
@@ -41,26 +62,43 @@ R4 + UMRS は、研究の現場で働く科学者のための AI プラットフ
 | **R4** | 利用者が作業する側の要素です。ターミナルコンソール、エージェントハーネス、スキル、コンテキスト制御、マルチエージェントチーム、ローカルおよびリモートセッション、プロジェクトとワークフロー、自律研究ループを備えています。 | 利用者のワークステーション。リモートセッションはクラスターのフロントエンドで実行されます。 |
 | **UMRS** | その背後で動く基盤です。アカウント、安全なデータ転送、ジョブとセッションのスケジューリング、GPU クラスター上のサンドボックス内で自己デプロイされる LLM / Vision / VLM サーバー、S3 と Postgres + pgvector ストレージ、MCP レジストリーを提供します。 | クラスターのフロントエンドで実行され、Slurm / Kubernetes / Podman に処理を投入します。 |
 | **Scientific Catalog** | ある専門分野またはプロジェクトが持つすべての知識をまとめた、移植可能なバンドルです。資料、検索インデックスとベクトル、ナレッジグラフ、スキル、MCP サーバー定義、メタデータを含みます。エクスポートして他の研究グループと共有できます。 | R4 と UMRS を通じて構築され、UMRS の背後に保存されます。 |
-| **カスタム MCP サーバー** | 利用者のツールを一度だけ（Hatch で）ラップし、選んだ場所で（Hatchling を使って）実行するための要素です。ローカル、フロントエンド、または計測機器に接続された信頼できるホストで実行できます。 | ローカル、フロントエンド、または信頼できるホスト。 |
+| **カスタム MCP サーバー** | 利用者のツールを Hatch で一度だけラップするための要素です。現在はローカル/Hatch とデフォルトのフロントエンドランタイムを利用できます。計測機器に接続された専用の信頼できるホストは、自由に選択できるランタイムではなく、依然として目標です。 | 現在はローカルまたはフロントエンド。専用の信頼できるホストは未実装です。 |
 
-負荷の高いもの——モデル、ジョブ、データ——はすべて機関内に保持されます。
-推論のために研究データがサイト外へ送信されることはありません。
+プロジェクトは**デフォルトで機密扱い**です。機密プロジェクトで利用できるのは、機関が運用するか
+サイトの許可リストに登録された推論、およびループバックモデルに限定され、パブリックプロバイダーは拒否されます。
+明示的に `non_sensitive` に分類されたプロジェクトでは、ユーザー自身の鍵によるローカル実行、または
+UMRS 推論プロキシー経由でパブリックプロバイダーを利用できます。スタンドアロンデプロイメントでは、
+新規作成プロジェクトのデフォルトが別途 `non_sensitive` であることが文書化されています。
 
 ## プロジェクトがプラットフォーム内で進む流れ
 
-1. **登録とセットアップ。** UMRS アカウントを取得します。フロントエンドには、サンドボックス内にデプロイ可能なモデルがすでに用意されています。R4 でプロジェクトを作成します。
-2. **取り込み。** R4 に論文、プロトコル、ノートブック、サンプルデータの場所を指定します。UMRS がそれらを S3 に保存し、Postgres + pgvector に埋め込み、最初のナレッジグラフを構築します。
-3. **ツールの接続。** レジストリーから、専門分野に必要な MCP サーバーを取得します。
-4. **最初の支援タスク。** コンソールからエージェントに、既知の解析を新しいデータで再実行するよう依頼します。R4 がそれをワークフローとしてパッケージ化し、UMRS がクラスター上でサンドボックス化されたジョブとして実行して出力を保存します。利用者による修正はカタログに反映されます。
-5. **ループの開始。** 研究目標を設定します。エージェントのチームが計画を立て、ジョブを実行し、観察し、ナレッジグラフを更新します。コストが高い、曖昧である、方向が変わるといったステップでは利用者に確認します。
-6. **カタログの成熟。** 何を試し、何が失敗し、何が成り立つかがグラフに蓄積されます。ループが確認を求める頻度は減っていきます。
-7. **成果物。** ループがカタログに基づいて論文の草案を作成し、利用者が編集、検証、投稿を行います。
-8. **共有。** カタログをエクスポートすると、共同研究先のラボがそれをインポートし、利用者と同じ地点から開始できます。
+<ol class="doc-step-flow" aria-label="A research project in four stages">
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">Set up</span>
+    <strong>Create and connect</strong>
+    <span>Get an account → create a project → connect domain tools</span>
+  </li>
+  <li data-owner="UMRS">
+    <span class="doc-step-flow__owner">Build knowledge</span>
+    <strong>Import your material</strong>
+    <span>Papers, protocols and data become searchable project knowledge</span>
+  </li>
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">Research</span>
+    <strong>Work, review, repeat</strong>
+    <span>Agents run tasks; you review results and guide the research loop</span>
+  </li>
+  <li data-owner="Catalog">
+    <span class="doc-step-flow__owner">Reuse and share</span>
+    <strong>Carry knowledge forward</strong>
+    <span>Review the output and export the catalog for another group</span>
+  </li>
+</ol>
 
-ステップ 1～4 とステップ 5 のサーバーホスト型ループは現在動作します。一方、単一の
-エクスポート可能なオブジェクトとしてのカタログ、ステップ 5 の確認ポリシー、ステップ 7 の
-カタログに基づく草案作成は構築中です。各機能の正確な状態については
-[ギャップ分析](../R4-UMRS-GAP-ANALYSIS-2026-09-22.md)を参照してください。
+**現在利用できるもの:** アカウントとプロジェクトのセットアップ、資料の取り込み、MCP ツール、
+支援タスク、サーバーホスト型の研究ループ。**依然として目標設計のもの:** 完全に移植可能な
+単一のカタログオブジェクト、科学者への確認に関するすべてのポリシー、カタログに基づく論文の草案作成。
+各機能の正確な状態については[ギャップ分析](../R4-UMRS-GAP-ANALYSIS-2026-09-22.md)を参照してください。
 
 ## 試してみる
 

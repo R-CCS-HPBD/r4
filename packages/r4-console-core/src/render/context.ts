@@ -56,10 +56,23 @@ export interface ThreadUi extends GlyphOptions {
   exceptions?: readonly string[];
   /** The keys valid for the focus; default: derived from the view. */
   keys?: readonly string[];
+  /** The help key the footer ends in. Default `? help`: true while the
+   * composer has the keys. A client names another (`f1 help`) while a list
+   * that takes typed text has them, where `?` is a character. */
+  help?: string;
   /** A toast: replaces the left half of the footer. */
   toast?: string;
   /** The header summary; default: counted from this session. */
   attention?: { running: number; needsYou: number };
+  /** The idle welcome draws the R4 logo, the tagline with this version and
+   * a `/tour` hint when they fit (`brand.ts`). Unset: no brand rows. */
+  brand?: { version: string };
+  /** No backend (`R4_TUI_BACKEND=offline`, `--demo`): the idle welcome
+   * says so, and that chat is off. */
+  offline?: boolean;
+  /** The user's `/statusline` output: a footer segment after the model,
+   * cut to what the footer leaves. */
+  statusline?: string;
 }
 
 /** The gutter and the indent of thread content (plan section 2.5). */

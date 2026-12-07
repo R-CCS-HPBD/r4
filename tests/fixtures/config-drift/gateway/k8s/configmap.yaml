@@ -1,0 +1,4 @@
+kind: ConfigMap
+data:
+  GATEWAY_ENVIRONMENT: "production"
+  READINESS_REQUIRES: umrs

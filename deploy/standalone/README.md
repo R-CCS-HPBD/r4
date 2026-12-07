@@ -608,9 +608,9 @@ created by `POST /umrs/endpoints` then `PUT .../status ready` — stand-alone
 - **`hosted`** — an external API through the existing `infer_proxy` with a squid
   egress sidecar. Requires the project's `data_class` to be `non_sensitive`
   unless the API is an institutional provider (ADR-062 amendment 2026-10-15).
-  On a stand-alone stack the compose file sets RIKEN's Rikyu; set the variable
-  before `./r4-local up` to replace it. Compose passes
-  `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` to umrs, since UMRS packages no list
+  On a stand-alone stack no external institutional provider is configured by
+  default; set `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` before `./r4-local up` to
+  opt in. Compose passes that list to umrs, which also packages no list
   (2026-11-22); `register` never runs `r4 login`, which is how r4 learns a
   site's list (2026-10-16). `non_sensitive` is the
   stand-alone default for new projects, and `register` creates the stack's

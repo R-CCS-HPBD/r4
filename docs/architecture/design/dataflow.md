@@ -116,7 +116,7 @@ flowchart LR
     subgraph HTTP[HTTPS through the edge]
         UP[POST /gw/files/upload<br/>upload_limit · body unlimited] --> UF[/umrs/files/upload]
         DL[GET /gw/files/download/*<br/>validated] --> DF[/umrs/files/download/*]
-        DF -. X-Accel-Redirect .-> INT[/internal/files/ · /internal/s3/]
+        DF -. UMRS-streamed bytes, GET/HEAD + Range .-> S3
     end
     subgraph ZMQ[ZeroMQ direct TCP]
         CQ[CREATE_DATA_QUEUE:user] --> DQ[per-user PUSH→PULL socket]

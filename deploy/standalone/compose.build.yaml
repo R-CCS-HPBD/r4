@@ -10,12 +10,15 @@ services:
   umrs:
     image: ai4s-standalone-umrs:latest
     build:
-      # Repo-root context: Dockerfile.server COPYs r4-contracts/ alongside umrs/.
+      # Parent-root context: the R4 variant installs r4-contracts and the
+      # extension alongside the pinned UMRS core.
       context: ../..
-      dockerfile: umrs/docker/Dockerfile.server
+      dockerfile: umrs/docker/Dockerfile.server-r4
       args:
         # STANDALONE_MINIMAL=1 excludes Docling + GLiNER dependencies and weights.
         UMRS_LEAN: ${STANDALONE_MINIMAL:-0}
+        # Optional at install time; dev still mounts its live source.
+        UMRS_R4_MCP: ${UMRS_R4_MCP:-0}
         # CPU-only wheels. Measured 2026-10-08: the default (CUDA) pull brought
         # torch 454 MB + cudnn 651 MB + cublas 543 MB + cuda_toolkit onto an
         # aarch64 Mac with no GPU, and filled the host disk during the first

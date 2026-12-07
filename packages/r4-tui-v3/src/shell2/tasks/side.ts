@@ -4,10 +4,12 @@
  * the child Thread on screen. Pure: the app keeps a `SideState` in a signal,
  * draws `sideFrame` and runs the `SideAction` that `sideKey` returns.
  *
- * The list has the keys while it is open (Ctrl+T) or while its verb menu
- * is; the composer has them otherwise. A dock that the width and the
- * setting show (160 columns and wider, `tasks: auto`) is drawn without the
- * keys and without a focus bar.
+ * The list is drawn while it is open (Ctrl+T) and has the keys while it is
+ * `focused` or its verb menu is open; the composer has them otherwise.
+ * Lane L4 2026-12-04 (plan P2): visible and "has the keys" are two things,
+ * so Tab hands the keys to the composer and the drawer stays on screen. A
+ * dock that the width and the setting show (160 columns and wider,
+ * `tasks: auto`) is drawn without the keys and without a focus bar.
  */
 
 import type { Row } from "../../../../r4-console-core/src/render/index";
@@ -23,11 +25,15 @@ import { panelRows } from "./panel";
 import { sidePlacement } from "./placement";
 import { enterTask, gotoAsk, leaveTask, sessionPath } from "./thread-nav";
 import type { ListEffect, Placement, SideMode, TasksListState, TasksSetting, ThreadPath } from "./types";
+import { PAGE_BELOW } from "./types";
 import { listLineCount, rowLine, windowStart } from "./window";
 
 export interface SideState {
-  /** Ctrl+T: the list is on screen and has the keys. */
+  /** Ctrl+T: the list is on screen. */
   open: boolean;
+  /** The open list has the keys (Ctrl+T, `/tasks`, Tab back from the
+   * composer); false: it is drawn and the composer has the keys. */
+  focused: boolean;
   setting: TasksSetting;
   list: TasksListState;
   /** The first list line shown, as last drawn. */
@@ -42,12 +48,33 @@ export interface SideState {
 }
 
 export function initialSide(setting: TasksSetting = "auto"): SideState {
-  return { open: false, setting, list: initialList(), start: 0, menu: null, menuTask: null, path: sessionPath() };
+  return { open: false, focused: false, setting, list: initialList(), start: 0, menu: null, menuTask: null, path: sessionPath() };
 }
 
 /** The list or its menu has the keys. */
 export function sideHasKeys(side: SideState): boolean {
-  return side.open || side.menu !== null;
+  return (side.open && side.focused) || side.menu !== null;
+}
+
+/** The list is drawn at `width`. Under `PAGE_BELOW` an open list is a page
+ * over the composer, so only a list with the keys is drawn there: one that
+ * lost them (a resize) waits until the terminal is wide again. */
+export function sideShown(side: SideState, width: number): boolean {
+  return side.open && (side.focused || width >= PAGE_BELOW);
+}
+
+/** The list keeps being drawn and the composer gets the keys (Tab, `/`, a
+ * click on the Thread). A page cannot stay under the composer: under
+ * `PAGE_BELOW` the list closes instead. */
+export function blurSide(side: SideState, width: number): SideState {
+  if (!sideHasKeys(side)) return side;
+  const closed = { ...side, menu: null, menuTask: null };
+  return width < PAGE_BELOW ? { ...closed, open: false, focused: false } : { ...closed, focused: false };
+}
+
+/** The open list takes the keys back (Tab on an empty composer, a click). */
+export function focusSide(side: SideState): SideState {
+  return side.open && !side.focused ? { ...side, focused: true } : side;
 }
 
 export interface SideInput {
@@ -63,6 +90,8 @@ export interface SideInput {
   ascii?: boolean;
   /** The static running mark in place of the spinner (lane UX-S7). */
   reducedMotion?: boolean;
+  /** Minutes east of UTC for `sleeping until hh:mm`; absent: UTC. */
+  utcOffsetMin?: number;
 }
 
 /** Rows of the region in a terminal `height` rows tall: a page leaves the
@@ -90,7 +119,7 @@ function sectionsOf(side: SideState, input: SideInput): TaskSections {
 
 /** The region for one frame. */
 export function sideFrame(side: SideState, input: SideInput): SideFrame {
-  const placement = sidePlacement(input.width, side.setting, side.open);
+  const placement = sidePlacement(input.width, side.setting, sideShown(side, input.width));
   const sections = sectionsOf(side, input);
   const rows = sectionRows(sections);
   if (placement.mode === "none") return { placement, sections, rows, start: side.start, panel: [] };
@@ -109,6 +138,7 @@ export function sideFrame(side: SideState, input: SideInput): SideFrame {
     spinnerFrame: input.spinnerFrame,
     ascii: input.ascii,
     reducedMotion: input.reducedMotion,
+    utcOffsetMin: input.utcOffsetMin,
   });
   return { placement, sections, rows, start, panel };
 }
@@ -157,12 +187,30 @@ export function enterSide(side: SideState, ctx: Pick<SideContext, "state" | "sid
   if (!view || sid !== ctx.sid) return toast(side, OTHER_SESSION);
   const result = enterTask(side.path, view, taskId);
   if (result.toast !== undefined) return toast(side, result.toast);
-  return { side: { ...side, open: false, path: result.path, answering: askId } };
+  return { side: { ...side, open: false, focused: false, path: result.path, answering: askId } };
 }
 
 function focusAsk(side: SideState, ctx: SideContext, sid: string, askId: string): SideResult {
   if (sid !== ctx.sid) return toast(side, OTHER_SESSION);
-  return { side: { ...side, open: false, answering: askId } };
+  return { side: { ...side, open: false, focused: false, answering: askId } };
+}
+
+/** The viewer Enter opens for a Task (plan P7): a workflow run, or a step
+ * of one, its DAG; a job its log. Undefined: the Task's child Thread. */
+export function enterView(task: Pick<Task, "kind" | "external" | "parentId">): "dag" | "logs" | undefined {
+  if (task.kind === "workflow") return "dag";
+  if (task.kind === "step" && (typeof task.external?.runId === "string" || task.parentId?.startsWith("workflow:") === true)) return "dag";
+  return task.kind === "job" ? "logs" : undefined;
+}
+
+/** Enter on a Running or Done row: a run, a step or a job opens its viewer
+ * through the verb of the same name (`dag`, `logs`); any other Task, or a
+ * row of Needs you (it has an Ask), its child Thread. */
+function enterRow(side: SideState, ctx: SideContext, effect: Extract<ListEffect, { kind: "enter" }>): SideResult {
+  const task = effect.askId === undefined && effect.sid === ctx.sid ? taskOf(ctx, effect.sid, effect.taskId) : undefined;
+  const view = task ? enterView(task) : undefined;
+  if (view === undefined) return enterSide(side, ctx, effect.sid, effect.taskId, effect.askId);
+  return { side, action: { kind: "run", command: { kind: "view", view, taskId: effect.taskId } } };
 }
 
 function taskMenu(side: SideState, ctx: SideContext, sid: string, taskId: string): SideResult {
@@ -180,11 +228,8 @@ export function menuTitle(task: Pick<Task, "kind" | "id" | "title">): string {
 type EffectRunner = (side: SideState, ctx: SideContext, effect: ListEffect) => SideResult;
 
 const EFFECTS: Readonly<Record<ListEffect["kind"], EffectRunner>> = {
-  close: (side) => ({ side: { ...side, open: false } }),
-  enter: (side, ctx, effect) => {
-    const { sid, taskId, askId } = effect as Extract<ListEffect, { kind: "enter" }>;
-    return enterSide(side, ctx, sid, taskId, askId);
-  },
+  close: (side) => ({ side: { ...side, open: false, focused: false } }),
+  enter: (side, ctx, effect) => enterRow(side, ctx, effect as Extract<ListEffect, { kind: "enter" }>),
   focusAsk: (side, ctx, effect) => {
     const { sid, askId } = effect as Extract<ListEffect, { kind: "focusAsk" }>;
     return focusAsk(side, ctx, sid, askId);
@@ -226,7 +271,7 @@ export function hasJobLog(task: Pick<Task, "kind" | "external">): boolean {
 function gotoAskFromList(side: SideState, ctx: SideContext): SideResult {
   const result = nextAskSide(side, ctx.state, ctx.sid);
   if (result.side === side) return result;
-  return { ...result, side: { ...result.side, open: false, menu: null, menuTask: null } };
+  return { ...result, side: { ...result.side, open: false, focused: false, menu: null, menuTask: null } };
 }
 
 /**
@@ -240,15 +285,16 @@ function gotoAskFromList(side: SideState, ctx: SideContext): SideResult {
 export function sideKey(side: SideState, chord: string, ctx: SideContext): SideResult {
   if (chord === "ctrl+g") return gotoAskFromList(side, ctx);
   if (side.menu) return menuChord(side, side.menu, chord, ctx);
-  if (chord === "ctrl+t") return { side: { ...side, open: false } };
+  if (chord === "ctrl+t") return { side: { ...side, open: false, focused: false } };
   const result = listKey(side.list, chord, { rows: ctx.rows, page: ctx.page });
   const next = result.list === side.list ? side : { ...side, list: result.list };
   return result.effect ? EFFECTS[result.effect.kind](next, ctx, result.effect) : { side: next };
 }
 
-/** Ctrl+T while the composer has the keys: open the list. */
+/** Ctrl+T or `/tasks` while the composer has the keys: open the list,
+ * with the keys (a list drawn without them takes them back). */
 export function openSide(side: SideState): SideState {
-  return side.open ? side : { ...side, open: true };
+  return side.open && side.focused ? side : { ...side, open: true, focused: true };
 }
 
 /** Esc in a child Thread: up one level. Undefined when the session's own

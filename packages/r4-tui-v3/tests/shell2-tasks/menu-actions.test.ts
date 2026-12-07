@@ -33,6 +33,20 @@ describe("verbCommand: a team-up and a loop", () => {
     expect(verbCommand(asleep, "resume")).toEqual({ kind: "rpc", method: "teamup.resume", params: { session_id: "tu-1" }, done: "resuming the team-up" });
   });
 
+  test("a team-up steps its next iteration and opens its report (G2, 2026-12-04)", () => {
+    expect(verbCommand(TEAM, "run")).toEqual({ kind: "rpc", method: "teamup.run", params: { session_id: "tu-1" }, done: "running the next iteration" });
+    expect(verbCommand({ ...TEAM, state: "done" }, "report")).toEqual({ kind: "view", view: "report", taskId: "teamup:tu-1" });
+    expect(verbCommand({ ...TEAM, state: "done" }, "run")).toEqual({ kind: "refused", reason: "run is not available for this task" });
+    expect(verbCommand(LOOP, "run")).toEqual({ kind: "refused", reason: "run is not available for this task" });
+  });
+
+  test("a plan run (team.runs, G8) stops through team.plan_cancel; it is not paused, stepped or reported", () => {
+    const plan = task({ id: "teamrun:plan-7", kind: "teamup", external: { runId: "plan-7" } });
+    expect(verbCommand(plan, "stop")).toEqual({ kind: "rpc", method: "team.plan_cancel", params: { run_id: "plan-7", reason: "console stop" }, done: "stopping the plan run" });
+    expect(verbCommand(plan, "logs")).toEqual({ kind: "view", view: "logs", taskId: "teamrun:plan-7" });
+    for (const verb of ["pause", "run", "report"]) expect(verbCommand(plan, verb).kind).toBe("refused");
+  });
+
   test("stop, pause and resume of a loop are its RPCs", () => {
     expect(verbCommand(LOOP, "stop")).toEqual({ kind: "rpc", method: "loops.stop", params: { loop_id: "lp-9" }, done: "stopping the loop" });
     expect(verbCommand(LOOP, "pause")).toEqual({ kind: "rpc", method: "loops.pause", params: { loop_id: "lp-9" }, done: "pausing the loop" });

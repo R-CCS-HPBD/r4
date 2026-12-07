@@ -139,7 +139,7 @@ results = client.vision.get(task_id, model=&quot;sam3&quot;)
 <h2 id="interactive-ui">Interactive UI</h2>
 <p><code>r4 vision ui</code> launches a local Gradio inference UI for a vision model —
 submit tasks and inspect results from the browser:</p>
-<pre><code class="language-bash">r4 vision ui --model sam3
+<pre><code class="language-bash">r4 vision ui --model sam3 --adapter sam3  # the default adapter is hmae
 </code></pre>
 <h2 id="next-steps">Next Steps</h2>
 <ul>
@@ -276,7 +276,7 @@ results = client.vision.get(task_id, model=&quot;sam3&quot;)
 <h2 id="ja-interactive-ui">対話型 UI</h2>
 <p><code>r4 vision ui</code> は、ビジョンモデル用のローカル Gradio 推論 UI を起動します。
 ブラウザーからタスクを送信し、結果を確認できます。</p>
-<pre><code class="language-bash">r4 vision ui --model sam3
+<pre><code class="language-bash">r4 vision ui --model sam3 --adapter sam3  # the default adapter is hmae
 </code></pre>
 <h2 id="ja-next-steps">次のステップ</h2>
 <ul>

@@ -8,7 +8,14 @@
  * comments are the spec.
  */
 
+import { BRAND_TAGLINE } from "../../../../r4-console-core/src/render/index";
 import type { PlainAsk, PlainFrame, PlainPartRef, PlainTurn, PrintStep, PrinterState } from "./types";
+
+/** The one line plain mode starts with: the brand, never the logo art (a
+ * screen reader would spell out its box characters). */
+export function plainStartLine(version: string): string {
+  return `R4 · ${BRAND_TAGLINE} v${version}`;
+}
 
 /** Nothing printed: every list empty, `started: false`, `userTail: ""`. */
 export function initialPrinter(): PrinterState {

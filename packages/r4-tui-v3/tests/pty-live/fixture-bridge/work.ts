@@ -174,8 +174,20 @@ function stepStatus(index: number, done: number): string {
   return index === done ? "running" : "pending";
 }
 
+/** With R4_PTY_FIXTURE_WORK=1 a step finishes every `WORK_STEP_MS` from the
+ * first read, not on every read: shell2 polls the detail on its own, so a
+ * per-read clock ends the run before a journey can look at it. */
+const WORK_STEP_MS = 4_000;
+let firstReadAt = 0;
+
+function stepsDone(): number {
+  if (process.env.R4_PTY_FIXTURE_WORK !== "1") return Math.min(detailReads, STEPS.length);
+  if (firstReadAt === 0) firstReadAt = Date.now();
+  return Math.min(Math.floor((Date.now() - firstReadAt) / WORK_STEP_MS), STEPS.length);
+}
+
 function richWorkflowDetail(): RpcResult<"workflow.detail"> {
-  const done = Math.min(detailReads, STEPS.length);
+  const done = stepsDone();
   detailReads += 1;
   const finished = done === STEPS.length;
   return {
@@ -335,8 +347,102 @@ const TEAM_HANDLERS: Record<string, (params: Json) => unknown> = {
   "teamup.run": teamupRun,
 };
 
+// ── R4_PTY_FIXTURE_WORK=1: the owner inventories shell2 polls (lane L5) ──
+//
+// shell2 learns of runs, jobs and plan runs from the owner lists (the
+// classic shell from the stream). With WORK set the fixture lists the rich
+// execution, one running UMRS job and one plan run, and answers the reads by
+// id the shell2 viewers make. Without it nothing here is mounted, so the
+// classic journeys see the bridge they always saw.
+
+export const WORK = process.env.R4_PTY_FIXTURE_WORK === "1";
+export const FX_JOB_ID = "fx-job-1";
+export const FX_PLAN_ID = "fxplan-0001";
+export const FX_SERVED_MODEL = "fixture-model";
+const plan = { status: "running" };
+
+/** The rich run's status as the next detail read will tell it (no read is spent). */
+function richRunStatus(): string {
+  return stepsDone() >= STEPS.length ? "completed" : "running";
+}
+
+function executionsList(): Json {
+  const row = { execution_id: RICH_EXECUTION_ID, workflow_name: RICH_WORKFLOW, status: richRunStatus(), started_at: STARTED_AT };
+  return { executions: [row], count: 1, total: 1, next_cursor: null };
+}
+
+const FX_JOB = {
+  job_id: FX_JOB_ID,
+  project_id: "fx",
+  user_id: "fixture",
+  job_type: "step",
+  spec: {},
+  status: "running",
+  venue: "fx-hpc",
+  created_at: "2026-12-04T00:00:00Z",
+  updated_at: "2026-12-04T00:00:05Z",
+};
+
+const FX_ATTEMPT = {
+  attempt_id: "fx-att-1",
+  job_id: FX_JOB_ID,
+  attempt_no: 1,
+  backend: "slurm",
+  status: "running",
+  started_at: "2026-12-04T00:00:02Z",
+  ended_at: null,
+  detail: "on fx-node-01",
+};
+
+function durableList(): Json {
+  return { jobs: [FX_JOB], total: 1, limit: 50, offset: 0, next_cursor: null };
+}
+
+function getJob(params: Json): Json {
+  const id = String(params.job_id ?? "");
+  if (id !== FX_JOB_ID) throw new Error(`job not found: ${id}`);
+  return { job: { ...FX_JOB, id: FX_JOB_ID, state: FX_JOB.status, attempts: [FX_ATTEMPT] } };
+}
+
+function jobTraces(params: Json): Json {
+  if (String(params.job_id ?? "") !== FX_JOB_ID) return { traces: [], count: 0 };
+  return { traces: [{ step_name: "fit", status: "running", duration_ms: 12_000 }], count: 1 };
+}
+
+function teamRuns(): Json {
+  const row = { kind: "plan", run_id: FX_PLAN_ID, name: "fx-plan", status: plan.status, phase: "executing", error: null, updated_at: nowIso() };
+  return { runs: [row], count: 1 };
+}
+
+function planCancel(params: Json): Json {
+  if (String(params.run_id ?? "") !== FX_PLAN_ID) throw new Error("team.not_found");
+  plan.status = "cancelled";
+  return { run_id: FX_PLAN_ID, status: plan.status };
+}
+
+function planResult(): Json {
+  return { run_id: FX_PLAN_ID, status: plan.status, plan: "fit, then review", outputs: [] };
+}
+
+const WORK_ONLY: Record<string, (params: Json) => unknown> = {
+  "workflow.executions.list": executionsList,
+  "jobs.durable.list": durableList,
+  get_job: getJob,
+  "traces.job": jobTraces,
+  "team.runs": teamRuns,
+  "team.plan_cancel": planCancel,
+  "team.plan_result": planResult,
+  "teamup.list": () => ({ sessions: [], count: 0 }),
+  "loops.list": () => ({ loops: [], count: 0 }),
+  list_up_models: () => ({ models: [{ name: FX_SERVED_MODEL, label: "fixture", running: true }], session_model: FX_SERVED_MODEL }),
+  list_stoppable_endpoints: () => ({ endpoints: [] }),
+  list_jobs: () => ({ jobs: [] }),
+  get_resources: () => ({ resources: { gpu: [], cpu: { percent: 3, count: 8 }, memory: { used: 2, total: 16 }, slurm_jobs: [], hostname: "pty-fixture" } }),
+};
+
 /** The handlers this module adds to the bridge's method table. */
 export const WORK_HANDLERS: Record<string, (params: Json) => unknown> = {
+  ...(WORK ? WORK_ONLY : {}),
   ...(RICH ? TEAM_HANDLERS : {}),
   "workflow.list": workflowList,
   inspect_subagent: inspectSubagent,

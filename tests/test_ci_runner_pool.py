@@ -23,11 +23,11 @@ def _step(job: str, name: str) -> dict:
     return next(step for step in _job_steps(job) if step.get("name") == name)
 
 
-def test_local_pool_defaults_to_eight_runners():
+def test_local_pool_defaults_to_eight_runners_with_external_identity():
     defaults = _load(ROLE / "defaults/main.yaml")
     assert defaults["github_runner_pool_count"] == 8
-    assert defaults["github_runner_pool_repo"] == "mnagaso/r4"
-    assert "rccs,cicd" in defaults["github_runner_pool_labels"]
+    assert defaults["github_runner_pool_repo"] == ""
+    assert defaults["github_runner_pool_labels"] == ""
 
 
 def test_local_pool_is_privileged_ansible_not_adhoc_host_setup():
@@ -157,9 +157,11 @@ def test_git_global_config_is_scoped_to_each_job():
 
 
 def test_docs_checkout_uses_current_action_and_inherited_git_scope():
-    workflow = _load(ROOT / ".github/workflows/docs-vercel.yaml")
+    path = ROOT / ".github/workflows/docs-vercel.yaml"
+    workflow = _load(path)
     checkout = workflow["jobs"]["build"]["steps"][0]
-    assert checkout["uses"] == "actions/checkout@v6"
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert f"uses: {checkout['uses']}  # v6" in path.read_text(encoding="utf-8")
     assert "env" not in checkout or "GIT_CONFIG_GLOBAL" not in checkout["env"]
     deploy = next(
         step
@@ -181,7 +183,7 @@ def test_ci_uses_runner_temp_instead_of_shared_tmp():
         for step in job["steps"]:
             script = step.get("run", "")
             if "mktemp" in script:
-                assert '-p "$RUNNER_TEMP"' in script or "mktemp -d /tmp/r4-ci." in script
+                assert '-p "$RUNNER_TEMP"' in script or "mktemp -d /var/tmp/r4." in script
             if step.get("name") == "Self-hosted PATH + python aliases (skip when hosted)":
                 prepared = True
                 runner_temp = 'echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"' in script
@@ -193,7 +195,7 @@ def test_ci_uses_runner_temp_instead_of_shared_tmp():
 def test_r4_sdk_uses_a_real_short_private_tempdir_with_cleanup():
     setup = _step("test-r4", "Self-hosted PATH + python aliases (skip when hosted)")
     script = setup["run"]
-    assert 'CI_TMPDIR="$(mktemp -d /tmp/r4-ci.XXXXXXXX)"' in script
+    assert 'CI_TMPDIR="$(mktemp -d /var/tmp/r4.XXXXXXXX)"' in script
     assert 'test ! -L "$CI_TMPDIR"' in script
     assert 'test "$(stat -c %a "$CI_TMPDIR")" = 700' in script
     assert 'echo "CI_SHORT_TMPDIR=$CI_TMPDIR" >> "$GITHUB_ENV"' in script
@@ -205,11 +207,21 @@ def test_r4_sdk_uses_a_real_short_private_tempdir_with_cleanup():
     assert "test_unix_socket_proxy_has_pri0" in probe["run"]
 
 
+def test_short_tmp_keeps_r4_sdk_socket_path_within_unix_limit():
+    path = (
+        "/var/tmp/r4.ABCDEFGH/pytest-of-ci-runner-ABCDEFGH/pytest-0/"
+        "popen-gw1/test_unix_socket_proxy_has_pri0/p.sock"
+    )
+    assert len(path.encode()) == 107
+
+
 def test_r4_sdk_short_tempdir_cleanup_is_scoped_and_always_runs():
     cleanup = _step("test-r4", "Clean short r4 SDK temp dir (self-hosted)")
     assert cleanup["if"] == "always() && vars.CI_RUNS_ON != ''"
-    assert "/tmp/r4-ci.*)" in cleanup["run"]
-    assert 'rm -rf -- "$CI_SHORT_TMPDIR"' in cleanup["run"]
+    assert "/var/tmp/r4.*)" in cleanup["run"]
+    assert "for attempt in 1 2 3 4 5" in cleanup["run"]
+    assert 'if rm -rf -- "$CI_SHORT_TMPDIR"; then' in cleanup["run"]
+    assert 'test ! -e "$CI_SHORT_TMPDIR"' in cleanup["run"]
     steps = _job_steps("test-r4")
     assert steps.index(cleanup) < steps.index(
         _step("test-r4", "Cancel the PR run on failure (fail-fast)")
@@ -245,7 +257,7 @@ def test_r4_sdk_install_covers_sandbox_and_umrs_route_imports():
 def test_umrs_uses_a_real_short_private_tempdir_and_socket_probe():
     setup = _step("test-umrs", "Self-hosted PATH + python aliases (skip when hosted)")
     script = setup["run"]
-    assert 'CI_TMPDIR="$(mktemp -d /tmp/r4-ci.XXXXXX)"' in script
+    assert 'CI_TMPDIR="$(mktemp -d /var/tmp/r4.XXXXXX)"' in script
     assert 'test ! -L "$CI_TMPDIR"' in script
     assert 'test "$(stat -c %a "$CI_TMPDIR")" = 700' in script
     assert 'echo "CI_SHORT_TMPDIR=$CI_TMPDIR" >> "$GITHUB_ENV"' in script
@@ -270,8 +282,10 @@ def test_umrs_pytest_root_bounds_both_endpoint_socket_paths():
 def test_umrs_short_tempdir_cleanup_is_scoped_and_ordered():
     cleanup = _step("test-umrs", "Clean short UMRS temp dir (self-hosted)")
     assert cleanup["if"] == "always() && vars.CI_RUNS_ON != ''"
-    assert "/tmp/r4-ci.*)" in cleanup["run"]
-    assert 'rm -rf -- "$CI_SHORT_TMPDIR"' in cleanup["run"]
+    assert "/var/tmp/r4.*)" in cleanup["run"]
+    assert "for attempt in 1 2 3 4 5" in cleanup["run"]
+    assert 'if rm -rf -- "$CI_SHORT_TMPDIR"; then' in cleanup["run"]
+    assert 'test ! -e "$CI_SHORT_TMPDIR"' in cleanup["run"]
     steps = _job_steps("test-umrs")
     services = _step("test-umrs", "Stop test services")
     cancel = _step("test-umrs", "Cancel the PR run on failure (fail-fast)")

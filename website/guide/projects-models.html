@@ -27,9 +27,12 @@ r4 project switch mylab-r4
 # Show current project
 r4 project current
 
-# Delete a project
+# Delete the local project configuration
 r4 project delete mylab-r4
 </code></pre>
+<p><code>r4 project delete</code> removes only the local project configuration. It does not
+unregister or delete the project on the platform server, or its memberships
+and data there.</p>
 <p>After <code>r4 auth login</code>, <code>r4 project list</code> shows:</p>
 <ul>
 <li>the projects you own;</li>
@@ -55,6 +58,21 @@ safe. If the id already belongs to someone else, the command says so; pick
 another id. Registering does not switch your current project. To work in
 someone else's project, ask its owner (or an administrator:
 <code>umrs admin user add-to-project &lt;user&gt; &lt;project&gt;</code>) to add you instead.</p>
+<p><strong>Creation quota (2026-12-02; limit raised 2026-12-04).</strong> An account may own
+<strong>30 active projects across the shared platform</strong> by default (it was five
+until 2026-12-04). To remove a project you own, run <code>r4 project owned</code> to
+see your projects and <code>r4 project retire &lt;id&gt;</code> to retire one: the project
+stops granting access to its members and frees a slot; its data is kept
+and its id cannot be reused. <code>r4 project delete</code> only forgets a project on
+your machine. Projects you are merely a member of
+and retired projects do not count. An administrator creating for you uses your
+allowance, not the administrator's. Re-registering an existing ID remains safe
+at the cap, and retiring a project frees a slot without deleting its tombstone.
+A new creation above the cap returns HTTP 429
+<code>quota.active_projects_exceeded</code>. Deployments may change
+<code>UMRS_ACTIVE_PROJECTS_PER_USER_MAX</code>; <code>0</code> means uncapped. This limit is only for
+durable server registration — local <code>r4 project create</code> records and project
+memberships do not consume it.</p>
 <h3 id="project-scoping">Project Scoping</h3>
 <p>Most commands accept <code>--project</code> to override the active project:</p>
 <pre><code class="language-bash">r4 rag upload paper.pdf --project team-alpha
@@ -258,7 +276,7 @@ r4 auth login --model my-qwen
 r4 model use my-qwen
 
 # Bind a model to a named source for cross-source routing
-r4 model route my-qwen --source my-hpc
+r4 model route my-qwen my-hpc
 
 # Auto-detect capabilities from model files (context len, tool support, ...)
 r4 model detect my-qwen
@@ -299,9 +317,12 @@ r4 project switch mylab-r4
 # Show current project
 r4 project current
 
-# Delete a project
+# Delete the local project configuration
 r4 project delete mylab-r4
 </code></pre>
+<p><code>r4 project delete</code> が削除するのは、ローカルのプロジェクト設定だけです。
+プラットフォームサーバー上のプロジェクト、そのメンバーシップやデータの
+登録解除・削除は行いません。</p>
 <p>ログインコマンド <code>r4 auth login</code> の実行後、<code>r4 project list</code> には次のプロジェクトが表示されます。</p>
 <ul>
 <li>自分が所有するプロジェクト。</li>
@@ -327,6 +348,21 @@ r4 project delete mylab-r4
 別の ID を選んでください。登録しても現在のプロジェクトは切り替わりません。他の誰かの
 プロジェクトで作業するには、代わりにその所有者（または管理者：
 <code>umrs admin user add-to-project &lt;user&gt; &lt;project&gt;</code>）に追加してもらってください。</p>
+<p><strong>プロジェクト作成クォータ（2026-12-02。上限は 2026-12-04 に引き上げ）。</strong>
+アカウントが所有できるアクティブなプロジェクトは、共有プラットフォーム全体で
+<strong>デフォルト 30 件</strong>です（2026-12-04 までは 5 件でした）。自分が所有するプロジェクトを
+取り除くには、<code>r4 project owned</code> で自分のプロジェクトを確認し、<code>r4 project retire &lt;id&gt;</code> で
+廃止（retire）します。廃止すると、そのプロジェクトのメンバーはアクセスできなくなり、作成枠が
+1 つ空きます。データは保持され、その ID は再利用できません。<code>r4 project delete</code> は、
+自分のマシン上のプロジェクト設定を消すだけです。メンバーとして参加しているだけの
+プロジェクトと、廃止済みのプロジェクトはカウントしません。管理者がユーザーに代わって作成する
+場合も、管理者ではなく、そのユーザーの上限を消費します。すでに存在する ID の再登録は、
+上限に達していても安全に行えます。プロジェクトを廃止すると作成枠が空きますが、
+その tombstone は削除されません。上限を超える新規作成には、HTTP 429
+<code>quota.active_projects_exceeded</code> が返されます。デプロイメントでは
+<code>UMRS_ACTIVE_PROJECTS_PER_USER_MAX</code> で変更でき、<code>0</code> は無制限です。この上限はサーバーへの
+永続登録だけに適用され、ローカルの <code>r4 project create</code> の記録とプロジェクトメンバーシップ
+には適用されません。</p>
 <h3 id="ja-project-scoping">プロジェクトのスコープ</h3>
 <p>ほとんどのコマンドは <code>--project</code> を受け付け、アクティブなプロジェクトを上書きできます。</p>
 <pre><code class="language-bash">r4 rag upload paper.pdf --project team-alpha
@@ -530,7 +566,7 @@ r4 auth login --model my-qwen
 r4 model use my-qwen
 
 # Bind a model to a named source for cross-source routing
-r4 model route my-qwen --source my-hpc
+r4 model route my-qwen my-hpc
 
 # Auto-detect capabilities from model files (context len, tool support, ...)
 r4 model detect my-qwen

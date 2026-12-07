@@ -6,8 +6,8 @@
  */
 
 import { sliceColumns } from "../../../../r4-console-core/src/lib/markdown-wrap";
-import { MARK, type Row, type Span, type Style, justify, span, truncateSpans } from "../../../../r4-console-core/src/render/index";
-import { SECTION_TITLES, type SectionId, taskRow } from "../../../../r4-console-core/src/tasks/index";
+import { MARK, type Row, type Span, type Style, fitTail, justify, span, truncateSpans } from "../../../../r4-console-core/src/render/index";
+import { SECTION_TITLES, type SectionId, emptyTasksLine, taskRow } from "../../../../r4-console-core/src/tasks/index";
 import type { PanelInput, PanelLine } from "./types";
 
 export const PANEL_TITLE = "Tasks";
@@ -38,9 +38,7 @@ function lineSpan(line: PanelLine): Span {
 }
 
 function emptyLine(input: PanelInput, width: number): PanelLine {
-  const filter = input.filter.trim();
-  const text = filter === "" ? " no tasks" : ` no task matches "${filter}"`;
-  return { text: sliceColumns(text, width), kind: "empty", row: -1 };
+  return { text: emptyTasksLine(input.filter, width), kind: "empty", row: -1 };
 }
 
 function sectionLines(input: PanelInput, id: SectionId, width: number, firstRow: number): PanelLine[] {
@@ -77,8 +75,9 @@ function sectionLines(input: PanelInput, id: SectionId, width: number, firstRow:
  *   `sectionRows(sections)`. `focused` is true only for the row whose index
  *   is `input.cursor`.
  * - No row in any section: one line of kind `empty`, `row: -1`, with the
- *   text ` no tasks`, or ` no task matches "<filter>"` when the trimmed
- *   filter is not empty; cut to the list width with `sliceColumns`.
+ *   core's `emptyTasksLine(filter, listWidth)`: the pane state row
+ *   ` · no tasks`, or ` · no task matches "<filter>"` when the trimmed
+ *   filter is not empty.
  *
  * The texts are exactly those of the core's `sectionLines(sections, listWidth, options)`.
  */
@@ -144,10 +143,11 @@ export function panelRows(input: PanelInput): Row[] {
 /**
  * The composer row of the Tasks page ([80-D]: `› type to filter`):
  * `{ region: "composer", spans }` with the spans `span(" › ")` and then
- * `span("type to filter", "dim")` for an empty filter, else `span(filter)`;
- * cut to `width` columns with `truncateSpans`.
+ * `span("type to filter", "dim")` for an empty filter, else the filter; a
+ * filter wider than the row shows its end behind `…` (the core's
+ * `fitTail`: the typing happens there). At most `width` columns.
  */
 export function filterRow(filter: string, width: number): Row {
-  const body = filter === "" ? span(FILTER_HINT, "dim") : span(filter);
+  const body = filter === "" ? span(FILTER_HINT, "dim") : span(fitTail(filter, width - 3));
   return { region: "composer", spans: truncateSpans([span(` ${MARK.user} `), body], width) };
 }

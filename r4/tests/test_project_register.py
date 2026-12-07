@@ -124,7 +124,7 @@ def test_a_quota_refusal_is_not_an_id_collision(pm: ProjectManager) -> None:
         status_code=429,
         error_code="quota.active_projects_exceeded",
     )
-    with pytest.raises(RegisterError, match="refused to register 'mof5'") as err:
+    with pytest.raises(RegisterError, match="r4 project retire <id>") as err:
         register_project(_Client(fail=exc), "mof5", pm=pm)
     assert "already taken" not in str(err.value)
     assert pm.get("mof5") is None

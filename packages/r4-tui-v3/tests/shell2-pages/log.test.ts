@@ -40,9 +40,14 @@ describe("parseEventLog", () => {
 });
 
 describe("clockOf", () => {
-  it("the time after the T, as written", () => {
+  it("the time on the clock asked for (UTC by default), never the wire's digits", () => {
     expect(clockOf("2026-11-27T12:00:03.120Z")).toBe("12:00:03");
-    expect(clockOf("2026-11-27T23:59:59+09:00")).toBe("23:59:59");
+    // Lane ux (2026-12-04): the stamp is parsed, so its own zone is honoured.
+    expect(clockOf("2026-11-27T23:59:59+09:00")).toBe("14:59:59");
+    expect(clockOf("2026-11-27T23:59:59+09:00", 540)).toBe("23:59:59");
+    expect(clockOf("2026-11-27T12:00:03.120Z", 540)).toBe("21:00:03");
+    // A stamp with no zone is UTC: the server writes UTC.
+    expect(clockOf("2026-11-27T12:00:03", 540)).toBe("21:00:03");
     expect(clockOf("")).toBe("--:--:--");
     expect(clockOf("yesterday")).toBe("--:--:--");
   });
@@ -117,9 +122,9 @@ describe("logLines", () => {
     expect(logLines(events, "timeout").length).toBe(1);
   });
 
-  it("nothing shown: one dim line", () => {
-    expect(logLines([], "")).toEqual([[{ text: " no events yet", style: "dim" }]]);
-    expect(logLines([], "   ")).toEqual([[{ text: " no events yet", style: "dim" }]]);
-    expect(logLines(events, " zzz ")).toEqual([[{ text: ' no event matches "zzz"', style: "dim" }]]);
+  it("nothing shown: the one state row (glyph plus word), dim", () => {
+    expect(logLines([], "") as unknown).toEqual([[{ text: " " }, { text: "· ", style: "dim" }, { text: "no events yet", style: "dim" }]]);
+    expect(logLines([], "   ").map(lineText)).toEqual([" · no events yet"]);
+    expect(logLines(events, " zzz ").map(lineText)).toEqual([' · no event matches "zzz"']);
   });
 });

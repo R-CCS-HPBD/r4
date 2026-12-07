@@ -41,7 +41,10 @@ r4 companion
 <pre><code class="language-bash"># Run a single prompt and exit without opening the console
 r4 -p &quot;Summarize this project&quot;
 </code></pre>
-<p>The Console v3 launch path does not consume root <code>--mode</code>, <code>--allow-all-tools</code>/<code>--yolo</code>, <code>--fs-root</code>, <code>--secure</code>, or interactive <code>--model</code> flags. Configure these concerns inside the session. The headless launcher does not consume the tool/filesystem/security flags either.</p>
+<p>The Console v3 launch path does not consume root <code>--mode</code>, <code>--allow-all-tools</code>/<code>--yolo</code>, <code>--fs-root</code>, <code>--secure</code>, or interactive <code>--model</code> flags. Configure these concerns inside the session. The headless launcher does not consume the tool/filesystem/security flags either.
+Console v3 likewise discards <code>--resume</code> and <code>--skill</code> supplied through <code>r4 chat --companion</code> or <code>r4 companion</code>: resume sessions and activate skills inside
+the console instead. Those two flags apply only when <code>--legacy-tui</code> explicitly
+selects the Rich REPL fallback.</p>
 <h3 id="interaction-modes">Interaction Modes</h3>
 <table>
 <thead>
@@ -223,8 +226,9 @@ See <a href="../../docs/user-manual/15-tui-reference.md">15. TUI Reference</a> f
 <pre><code class="language-bash"># List sessions
 r4 session list
 
-# Resume a session
-r4 chat --resume &lt;session-id&gt;
+# Resume a session: start Console v3, then enter this command inside it
+r4 console
+/sessions resume &lt;session-id&gt;
 
 # Show session details
 r4 session show &lt;session-id&gt;
@@ -233,11 +237,14 @@ r4 session show &lt;session-id&gt;
 r4 session delete &lt;session-id&gt;
 </code></pre>
 <h3 id="companion-sessions">Companion Sessions</h3>
-<pre><code class="language-bash">r4 companion sessions            # List companion sessions
-r4 companion --resume &lt;session-id&gt;   # Resume a companion session
-r4 companion export &lt;session-id&gt;     # Export a session transcript
-r4 session show &lt;session-id&gt;         # Show companion session details
+<pre><code class="language-bash">r4 companion sessions                 # List companion sessions
+r4 companion export &lt;session-id&gt;      # Export a session transcript
+r4 session show &lt;session-id&gt;          # Show companion session details
+
+# Inside Console v3:
+/sessions resume &lt;session-id&gt;
 </code></pre>
+<p>For the Rich REPL fallback specifically, <code>r4 companion --legacy-tui --resume &lt;session-id&gt;</code> resumes at launch. Console v3 uses <code>/sessions resume</code> instead.</p>
 <h2 id="saved-memory">Saved Memory</h2>
 <p><em>Added 2026-11-07.</em> The agent keeps short private notes between sessions:
 who you are, how you like to work, corrections you gave it, and working notes
@@ -285,10 +292,10 @@ r4 skill install md-analyzer  # Install a skill
 r4 skill info md-analyzer     # Show skill details
 r4 skill update               # Update installed skills from sources
 r4 skill scan ./my-skill      # Security-scan a skill directory
-r4 skill github org/repo      # Install from any GitHub repository
+r4 skill github install org/repo  # Install from any GitHub repository
 </code></pre>
-<p>Use skills in chat:</p>
-<pre><code class="language-bash">r4 chat &quot;Analyze this molecule&quot; --skill chemistry
+<p>Activate a skill inside Console v3 before chatting:</p>
+<pre><code class="language-text">/skills on chemistry
 </code></pre>
 <h2 id="python-sdk">Python SDK</h2>
 <pre><code class="language-python">from r4 import Client
@@ -312,14 +319,14 @@ response = client.chat(
     system=&quot;You are a systems expert&quot;,
 )
 
-# Multi-turn with chat_completion
-from r4 import Client
-
-client = Client()
-response = client.chat_completion([
-    {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;You are helpful.&quot;},
-    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;What is R4?&quot;},
-])
+# Multi-turn with message dictionaries
+response = client.chat(
+    messages=[
+        {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;You are helpful.&quot;},
+        {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;What is R4?&quot;},
+    ]
+)
+print(response.content)
 </code></pre>
 <h2 id="next-steps">Next Steps</h2>
 <ul>
@@ -359,7 +366,11 @@ r4 companion
 <pre><code class="language-bash"># Run a single prompt and exit without opening the console
 r4 -p &quot;Summarize this project&quot;
 </code></pre>
-<p>Console v3 の起動パスでは、ルートの <code>--mode</code>、<code>--allow-all-tools</code>/<code>--yolo</code>、<code>--fs-root</code>、<code>--secure</code>、対話型 <code>--model</code> フラグは消費されません。これらの事項はセッション内で設定してください。ヘッドレスランチャーでも、ツール、ファイルシステム、セキュリティのフラグは消費されません。</p>
+<p>Console v3 の起動パスでは、ルートの <code>--mode</code>、<code>--allow-all-tools</code>/<code>--yolo</code>、<code>--fs-root</code>、<code>--secure</code>、対話型 <code>--model</code> フラグは消費されません。これらの事項はセッション内で設定してください。ヘッドレスランチャーでも、ツール、ファイルシステム、セキュリティのフラグは消費されません。
+同様に Console v3 では、<code>--resume</code> と <code>--skill</code> を <code>r4 chat --companion</code>
+または <code>r4 companion</code> 経由で指定しても破棄されます。セッションの再開と
+スキルの有効化は、コンソール内で行ってください。これら 2 つのフラグは、
+<code>--legacy-tui</code> で明示的に Rich REPL フォールバックを選択した場合にのみ有効です。</p>
 <h3 id="ja-interaction-modes">対話モード</h3>
 <table>
 <thead>
@@ -541,8 +552,9 @@ r4 -p &quot;Summarize this project&quot;
 <pre><code class="language-bash"># List sessions
 r4 session list
 
-# Resume a session
-r4 chat --resume &lt;session-id&gt;
+# Resume a session: start Console v3, then enter this command inside it
+r4 console
+/sessions resume &lt;session-id&gt;
 
 # Show session details
 r4 session show &lt;session-id&gt;
@@ -551,11 +563,15 @@ r4 session show &lt;session-id&gt;
 r4 session delete &lt;session-id&gt;
 </code></pre>
 <h3 id="ja-companion-sessions">Companion セッション</h3>
-<pre><code class="language-bash">r4 companion sessions            # List companion sessions
-r4 companion --resume &lt;session-id&gt;   # Resume a companion session
-r4 companion export &lt;session-id&gt;     # Export a session transcript
-r4 session show &lt;session-id&gt;         # Show companion session details
+<pre><code class="language-bash">r4 companion sessions                 # List companion sessions
+r4 companion export &lt;session-id&gt;      # Export a session transcript
+r4 session show &lt;session-id&gt;          # Show companion session details
+
+# Inside Console v3:
+/sessions resume &lt;session-id&gt;
 </code></pre>
+<p>Rich REPL フォールバックに限り、<code>r4 companion --legacy-tui --resume &lt;session-id&gt;</code> で起動時にセッションを再開できます。Console v3 では、代わりに
+<code>/sessions resume</code> を使用します。</p>
 <h2 id="ja-saved-memory">保存済みメモリ</h2>
 <p><em>2026-11-07 に追加。</em> エージェントはセッションをまたいで、ユーザーに関する短い非公開メモを保持します。
 その内容は、あなたが誰であるか、どのような作業方法を好むか、あなたが行った修正、
@@ -603,10 +619,10 @@ r4 skill install md-analyzer  # Install a skill
 r4 skill info md-analyzer     # Show skill details
 r4 skill update               # Update installed skills from sources
 r4 skill scan ./my-skill      # Security-scan a skill directory
-r4 skill github org/repo      # Install from any GitHub repository
+r4 skill github install org/repo  # Install from any GitHub repository
 </code></pre>
-<p>チャットでスキルを使用するには、次のようにします。</p>
-<pre><code class="language-bash">r4 chat &quot;Analyze this molecule&quot; --skill chemistry
+<p>チャットの前に、Console v3 内でスキルを有効化します。</p>
+<pre><code class="language-text">/skills on chemistry
 </code></pre>
 <h2 id="ja-python-sdk">Python SDK</h2>
 <pre><code class="language-python">from r4 import Client
@@ -630,14 +646,14 @@ response = client.chat(
     system=&quot;You are a systems expert&quot;,
 )
 
-# Multi-turn with chat_completion
-from r4 import Client
-
-client = Client()
-response = client.chat_completion([
-    {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;You are helpful.&quot;},
-    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;What is R4?&quot;},
-])
+# Multi-turn with message dictionaries
+response = client.chat(
+    messages=[
+        {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;You are helpful.&quot;},
+        {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;What is R4?&quot;},
+    ]
+)
+print(response.content)
 </code></pre>
 <h2 id="ja-next-steps">次のステップ</h2>
 <ul>

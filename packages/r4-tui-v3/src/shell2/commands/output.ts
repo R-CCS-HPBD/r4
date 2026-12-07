@@ -11,6 +11,7 @@
  * is shown on its own by the same rule. Pure.
  */
 
+import { redactSlashSecrets } from "../../lib/secret-redact";
 import { failedMark } from "../settings/active";
 import {
   type MgmtRow,
@@ -50,10 +51,11 @@ export class OutputCollector {
   constructor(private readonly show: (shown: Shown) => void) {}
 
   /** A command starts: its lines are held until `end`. Nested commands
-   * (a command that runs another) join the outer one. */
+   * (a command that runs another) join the outer one. The title is the
+   * typed line: a credential in it (`/login <token>`) is masked. */
   begin(title: string): void {
     if (this.depth === 0) {
-      this.title = title;
+      this.title = redactSlashSecrets(title);
       this.lines = [];
     }
     this.depth += 1;

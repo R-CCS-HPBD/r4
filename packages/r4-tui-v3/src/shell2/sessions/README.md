@@ -37,9 +37,12 @@ attention ─ title ─▶ OSC 0 through a write function
 - **Ctrl+C on the page** is the composer's rule, which cannot see the key while the page is open: it drops a rename or empties the filter; with neither, a hint, and a second press within a second quits.
 - **Rename.** The bridge's `session.rename` reply carries no read-model, so a rename of the session on screen is shown in its row (and kept once it is left) until a snapshot names it otherwise. The header keeps the old title until then.
 - **A session left stays listed** for the rest of the run, even when the server does not list it (yet): so "switch back" always has a row.
-- **`^N new` and `^E project` answer with a toast.** A new session needs a reply the core projects (only `initialize` and `load_session` are; the classic shell's `/new` then `get_state` is not), and the project picker is lane UX-S6a's.
+- **`^N new` and `^E project` are not in the footer** (since 2026-12-04, lane ux). `^E` still answers with a toast; the project picker is lane UX-S6a's. `^N` starts a new session since 2026-12-04 (gap C4, `SessionsController.startNew()`): `initialize {}` without a session id, whose snapshot the core projects; the page stays open (with a toast) when the bridge refuses or a turn runs.
+- **Resume and verbs** (2026-12-04, gaps S13 and C9). `SessionsController.resume(id)` switches as Enter does. `.` on an empty filter opens the verb menu: `p` pin/unpin, `a` archive, `x` export (writes `r4-session-<id8>.md`), `t` stop a remote session (`session.venue_stop`), `z` pause it. The filter takes `state:<word>`, `venue:<word>` and `archived`, the classic pane's `s`, `v` and `A`.
 - **Refresh.** At boot (quietly), on Ctrl+K (not within 5 s of a good list) and on F5; not after each turn (the idle screen that shows the list has no turn).
-- **Footer.** The page draws its own footer (its keys, or the toast): the core's footer drops keys that do not fit beside the model name at 80 columns.
+- **Frame.** Since 2026-12-04 (lane ux) the inbox is a pane (`../pane.ts`): `project › Sessions`, the state of the list's read and the attention summary in the header; the filter (or rename) row in the composer's place; `model · mode · ctx` and at most three keys in the footer (`enter open · ^R rename · esc close`; `esc clear` over a filter; `f5 retry` after a read that failed). On a pane the model yields before the keys; the mode chip and an exception never yield (review 2026-12-04). No help key: `?` is typed text here and F1 is not wired on this page.
+- **State of the read.** No rows yet: `⠋ loading…`; the read failed: `✗ failed: <why> · f5 retry`; it failed with an older list on screen: `◦ stale: <why> · f5 retry` above the rows (the core's state row).
+- **Times.** A recent session shows `5m ago`; one a week or more old shows its local date (`Nov 24`), from the core's `formatRelative`.
 
 ## Tests
 

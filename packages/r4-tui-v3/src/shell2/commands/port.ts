@@ -20,8 +20,9 @@
 import { type SlashBackend, createSlashAdapter } from "../composer/slash-adapter";
 import type { SlashOutcome, SlashPort } from "../composer/types";
 import type { OutputCollector } from "./output";
+import { redactSlashSecrets, scrubSecrets, secretValues } from "../../lib/secret-redact";
 import { failedMark } from "../settings/active";
-import { type Route, VERB_ROUTES, resolveRoute, splitCommand } from "./routes";
+import { type Route, VERB_ROUTES, canonicalLine, resolveRoute, splitCommand } from "./routes";
 
 export interface RouteHost {
   /** Show the route; false when it cannot be shown here (a page that is
@@ -45,6 +46,14 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The credentials of a typed line: the words its masked form dropped
+ * (`/login <token>`) and the flag values `secretValues` finds. An error
+ * that repeats one (`refused <token>`) is scrubbed with them. */
+function maskedWords(typed: string, masked: string): string[] {
+  const dropped = typed.split(/\s+/u).filter((word) => word.length >= 4 && !masked.includes(word));
+  return [...secretValues(typed), ...dropped];
+}
+
 /** An error the dispatcher already printed is not toasted a second time. */
 function settle(result: void | SlashOutcome, shown: readonly string[]): void | SlashOutcome {
   if (result?.kind === "error" && shown.includes(result.message)) return HANDLED;
@@ -54,14 +63,17 @@ function settle(result: void | SlashOutcome, shown: readonly string[]): void | S
 export function createCommandPort(opts: CommandPortOptions): SlashPort {
   const frozen = createSlashAdapter(opts.load);
 
-  const forward = async (line: string): Promise<void | SlashOutcome> => {
+  /** `typed` titles the output (a credential masked); `line`, the typed
+   * line under its canonical name, goes to the frozen dispatcher. */
+  const forward = async (line: string, typed: string): Promise<void | SlashOutcome> => {
     const output = opts.output;
-    output.begin(line.trim());
+    const title = redactSlashSecrets(typed.trim());
+    output.begin(title);
     try {
       const result = await frozen.dispatch(line);
       return settle(result, output.held());
     } catch (error) {
-      output.add(`${failedMark()} ${line.trim()}: ${errorText(error)}`);
+      output.add(scrubSecrets(`${failedMark()} ${title}: ${errorText(error)}`, maskedWords(typed, title)));
       return HANDLED;
     } finally {
       output.end();
@@ -88,13 +100,16 @@ export function createCommandPort(opts: CommandPortOptions): SlashPort {
       return frozen.suggest(line);
     },
     isExact: (name) => Object.hasOwn(VERB_ROUTES, name.toLowerCase()) || frozen.isExact(name),
+    hint: (line, rows) => frozen.hint?.(line, rows) ?? null,
     dispatch: (line) => {
-      // A path is prose; refused, it goes back into the composer.
-      if (!splitCommand(line)) return opts.host.prose(line) ? HANDLED : { kind: "insert", text: line };
+      // A route first: `/?` is help although it is no `/name`.
       const route = resolveRoute(line);
       if (route && opts.host.route(route)) return HANDLED;
+      // A path is prose; refused, it goes back into the composer.
+      if (!splitCommand(line)) return opts.host.prose(line) ? HANDLED : { kind: "insert", text: line };
       start();
-      return forward(line);
+      // An alias runs as its command: `/model x` is `/models x`.
+      return forward(canonicalLine(line), line);
     },
   };
 }

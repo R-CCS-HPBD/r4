@@ -11,6 +11,7 @@ import { tableGet } from "../../../../r4-console-core/src/view/state";
 import { activeGlyphOptions } from "../settings/active";
 import type { Screen, ScreenInput } from "../state/screen";
 import { sidePlacement } from "./placement";
+import { KEY } from "../keys-vocab";
 import { runVerb } from "./run-verb";
 import {
   type SideAction,
@@ -18,7 +19,9 @@ import {
   type SideResult,
   type SideState,
   askReply,
+  blurSide,
   enterSide,
+  focusSide,
   initialSide,
   leaveChild,
   nextAskSide,
@@ -27,6 +30,7 @@ import {
   sideHasKeys,
   sideHeight,
   sideKey,
+  sideShown,
 } from "./side";
 import { shellScreen, sideKeys } from "./side-screen";
 import { currentTaskId, gotoAsk, readOnlyLabel, reconcilePath } from "./thread-nav";
@@ -71,6 +75,8 @@ export interface SideHost {
   /** The viewers of lane UX-S6b (`../viewers/controller.ts` `openTask`): a
    * verb that has a viewer opens it; false and the verb keeps its meaning. */
   openView?: (view: "logs" | "traces" | "dag", taskId: string) => boolean;
+  /** Minutes east of UTC for `sleeping until hh:mm`; absent: UTC. */
+  utcOffsetMin?: Accessor<number>;
 }
 
 export const ANSWER_IN_CARD = "answer it in its card (^G)";
@@ -78,7 +84,7 @@ export const ANSWER_IN_CARD = "answer it in its card (^G)";
 export const NO_ASK_WAITING = "no Ask is waiting";
 /** The composer row of a steerable child: shell2 has no steering path yet,
  * and a send from here would reach the parent session's turn. */
-export const STEER_NOT_WIRED = "steering is not in this preview · esc back";
+export const STEER_NOT_WIRED = `steering is not in this preview · ${KEY.back}`;
 /** A child agent's own log is read this often while its Thread is on screen. */
 export const AGENT_POLL_SECONDS = 2;
 
@@ -89,6 +95,13 @@ export interface SideController {
   hasKeys(): boolean;
   /** A key while `hasKeys()`. */
   key(chord: string): void;
+  /** The list stays drawn without the keys (Tab, `/`, a click on the
+   * Thread): the composer has them. Lane L4 2026-12-04, plan P2. */
+  blur(): void;
+  /** The list drawn without the keys takes them back; false when it is not open. */
+  focus(): boolean;
+  /** The list is open (drawn, with or without the keys). */
+  isOpen(): boolean;
   /** Ctrl+T, Ctrl+G from the composer; false for a chord that is not ours. */
   globalKey(chord: string): boolean;
   /** Esc that no composer layer used; false when the session's own Thread is on screen. */
@@ -122,10 +135,11 @@ export function createSideController(host: SideHost): SideController {
   const frame = createMemo(() => {
     host.version();
     const now = side();
-    const mode = sidePlacement(host.width(), now.setting, now.open).mode;
+    const mode = sidePlacement(host.width(), now.setting, sideShown(now, host.width())).mode;
     const menuRows = now.menu ? now.menu.items.length + 1 : 0;
     const height = sideHeight(mode, host.height(), menuRows);
-    return sideFrame(now, { ...place(), width: host.width(), height, now: host.now(), spinnerFrame: host.spinnerFrame(), ...activeGlyphOptions() });
+    const clock = { now: host.now(), utcOffsetMin: host.utcOffsetMin?.() };
+    return sideFrame(now, { ...place(), width: host.width(), height, ...clock, spinnerFrame: host.spinnerFrame(), ...activeGlyphOptions() });
   });
 
   const answer = (askId: string, optionId: string): void => {
@@ -187,8 +201,16 @@ export function createSideController(host: SideHost): SideController {
     side,
     frame,
     hasKeys: () => sideHasKeys(side()),
+    blur: () => setSide(blurSide(side(), host.width())),
+    focus: () => {
+      const now = side();
+      setSide(focusSide(now));
+      return now.open;
+    },
+    isOpen: () => side().open,
     key: (chord) => {
       if (chord === "ctrl+g") return ctrlG();
+      if (chord === "tab") return void setSide(blurSide(side(), host.width()));
       const shown = frame();
       const ctx = { ...place(), rows: shown.rows, page: Math.max(1, shown.panel.length - 2) };
       apply(sideKey({ ...side(), start: shown.start }, chord, ctx));
@@ -209,7 +231,8 @@ export function createSideController(host: SideHost): SideController {
     ui: () => {
       const id = taskId();
       const { answering } = side();
-      const keys = sideKeys(side());
+      const shown = frame();
+      const keys = sideKeys(side(), shown.placement.mode, shown.rows.length > 0);
       return { ...(id ? { taskId: id } : {}), ...(answering ? { answering } : {}), ...(keys ? { keys } : {}) };
     },
     screen: (base) => shellScreen(base, side(), frame()),

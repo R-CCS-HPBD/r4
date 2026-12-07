@@ -292,7 +292,9 @@ def test_off_shell_exec_detached_and_streamed_pass_the_command_string(
 
 def test_off_python_exec_passes_the_interpreter_argv(popen_spy):
     tools._python_exec("print(1)")
-    args, kw = popen_spy.calls[0]
+    # The last call: an uncached tool_python() probe (its version check) can
+    # be spied first on runners where it picks a PATH interpreter (2026-12-05).
+    args, kw = popen_spy.calls[-1]
     assert (args, kw["shell"]) == ([tool_python(), "-c", "print(1)"], False)
 
 

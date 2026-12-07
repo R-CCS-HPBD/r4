@@ -30,6 +30,8 @@ export const STYLE_LOOKS: Readonly<Record<Style, Look>> = {
   heading: { color: "mdHeading", bold: true },
   user: { color: "fgBright", bold: true },
   border: { color: "fgDim" },
+  // The R4 logo of the idle welcome: NO_COLOR keeps only the bold.
+  brand: { color: "accent", bold: true },
   running: { color: "accent" },
   needsYou: { color: "statusWarn", bold: true },
   done: { color: "statusOk" },

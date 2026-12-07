@@ -15,12 +15,20 @@
 | Control | HTTPS to UMRS's edge process | chat, MCP, knowledge, sessions, catalog, projects, venue, remaining families |
 
 For R4↔UMRS protocol traffic, the workstation's outbound connections are the
-ZeroMQ channel (direct TCP 50110–50118) and HTTPS to the edge (443). There is
-no plaintext protocol channel. This is not a claim about every optional user
-operation: ADR-112 deliberately adds direct interactive SSH to the researcher's
-own HPC account for gate/profile setup, log witnessing and signed controls.
-Those flows are not workstation-created UMRS tunnels and do not make R4 a
-scheduler client.
+selected site's ZeroMQ channel and HTTPS to the edge (443). There is no
+plaintext protocol channel. Port assignments are site-specific:
+
+| Site | Control port | Per-client data-port range |
+|---|---:|---:|
+| rccs | 50090 | 50091–50098 |
+| ai4s | 50100 | 50101–50108 |
+| bdrt | 50110 | 50111–50118 |
+| octopus | 50120 | 50121–50128 |
+
+This is not a claim about every optional user operation: ADR-112 deliberately
+adds direct interactive SSH to the researcher's own HPC account for
+gate/profile setup, log witnessing and signed controls. Those flows are not
+workstation-created UMRS tunnels and do not make R4 a scheduler client.
 
 ## 2. Handshake and version negotiation
 
@@ -58,10 +66,15 @@ error frames.
 - Families are lane-classified in `umrs/src/umrs/shared/lanes.py`
   (`v1-stable`, `v1beta`, `internal`; the sidecar route table pinned by
   `test_surface_characterization.py`).
-- Every platform route answers success JSON or a FastAPI problem detail
-  carrying the shared typed error taxonomy in the
-  `x-platform-error-code` header (`r4_contracts.errors` families — the
-  taxonomy, not the body text, is the contract).
+- Successful routes return their declared representation: JSON for ordinary
+  API routes, bytes for file downloads, and streams for SSE routes; JSON is
+  not universal.
+- The structured HTTP error projection uses a JSON body with `error_id` and
+  `message`, plus optional `request_id`, `details` and `suggestion`.
+  `x-platform-error-code` is added only to **typed platform errors**; it is
+  not present on every route or on a plain `HTTPException` that carries no
+  such header. Untyped routes can still use FastAPI's ordinary problem detail.
+  The `r4_contracts.errors` taxonomy governs typed codes, not body text.
 - Identity arrives as gateway-verified headers with an HMAC signature
   (`x-user-id`, `x-verified-project-id`, `x-verified-hmac`, … —
   `_verified_headers`); routes never trust raw `x-user-id`.
@@ -71,12 +84,16 @@ error frames.
 ## 5. Companion bridge (TUI ↔ runtime)
 
 The companion runtime bridge speaks **protocol v1** over JSONL
-(newline-delimited JSON objects): request verbs (`get_science_loop`,
-`send_chat`, approvals, session ops — see
-`r4/companion/ui/bridge_server.py`) and streamed events
-(`chat.delta`, `chat.done`, job progress). v1 rule: unknown keys are
-ignored by readers (additive-safe); a v2 shape change requires a named
-`protocol` field bump on the hello frame.
+(newline-delimited JSON objects). The current turn method is **`send_message`**
+(with `confirm_plan` and session/approval methods alongside it), not
+`send_chat`. One-way notifications include `event`, `project_job_event` and
+`turn_stopped`; typed control/read-model envelopes use top-level
+`{"type", "payload"}` objects. See `r4/src/r4/companion/ui/bridge_server.py`
+and `packages/r4-tui-v3/src/bridge/wire.ts`.
+
+v1 rule: unknown keys are ignored by readers (additive-safe). Both sides pin
+`BRIDGE_PROTOCOL_VERSION = 1` and a version mismatch is a named initialization
+error; reconnect fails pending requests and never replays mutating commands.
 
 ## 6. Error and version honesty
 

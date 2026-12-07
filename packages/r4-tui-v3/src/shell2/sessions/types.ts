@@ -124,7 +124,24 @@ export interface InboxState {
   filter: string;
   /** The name being typed while a rename is open; null otherwise. */
   rename: string | null;
+  /** The `.` verb menu of the selected row is open (2026-12-04, gap C9).
+   * Absent when it is closed. */
+  menu?: true;
 }
+
+/** The verbs of the `.` menu, by key (classic Sessions pane `p`, `d`, `x`, `t`). */
+export type SessionVerb = "pin" | "archive" | "export" | "stop" | "pause";
+
+export const SESSION_VERB_KEYS: Readonly<Record<string, SessionVerb>> = {
+  p: "pin",
+  a: "archive",
+  x: "export",
+  t: "stop",
+  z: "pause",
+};
+
+/** The menu's footer: what each key does. `p` pins or unpins. */
+export const SESSION_VERB_HINTS: readonly string[] = ["p pin/unpin", "a archive", "x export", "t stop remote", "z pause remote", "esc back"];
 
 /** What the shell does after a key. The reducer never does it itself.
  * `open`: switch to this session (and resume it when it is not open). */
@@ -134,7 +151,8 @@ export type InboxEffect =
   | { kind: "new" }
   | { kind: "rename"; id: string; name: string }
   | { kind: "project" }
-  | { kind: "refresh" };
+  | { kind: "refresh" }
+  | { kind: "verb"; verb: SessionVerb; id: string };
 
 export interface InboxKeyResult {
   state: InboxState;
@@ -148,6 +166,8 @@ export const INBOX_KEYS = {
   project: "ctrl+e",
   refresh: "f5",
   toggle: "ctrl+k",
+  /** On an empty filter: the verb menu of the selected row. */
+  menu: ".",
 } as const;
 
 /** A filter or a name is never longer than this (code points). */

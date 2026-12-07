@@ -11,6 +11,7 @@ import { initialNav, withToast } from "../../src/shell2/state/nav";
 import { SessionRuntime } from "../../src/shell2/state/runtime";
 import { type ScreenInput, composeScreen, maxScroll, screenRows, threadUi } from "../../src/shell2/state/screen";
 import { retainedAttention } from "../shell2-sessions/helpers";
+import { approval } from "../../../r4-console-core/tests/render/fixtures";
 import { FakeBridge, T0, clock, initResult, playRecording, recording } from "./helpers";
 
 const NOW = T0 + 60_000;
@@ -21,6 +22,17 @@ async function richRuntime(): Promise<SessionRuntime> {
   const runtime = new SessionRuntime({ bridge, now: time.now });
   await runtime.start();
   await playRecording(recording("fx-rich"), bridge, runtime, (ms) => (time.state.at = ms));
+  return runtime;
+}
+
+async function runningRichRuntime(): Promise<SessionRuntime> {
+  const bridge = new FakeBridge();
+  const time = clock();
+  const runtime = new SessionRuntime({ bridge, now: time.now });
+  await runtime.start();
+  const entries = recording("fx-rich");
+  // Stop before the final reply and child inspection: the rich turn is still running.
+  await playRecording(entries.slice(0, -3), bridge, runtime, (ms) => (time.state.at = ms));
   return runtime;
 }
 
@@ -158,5 +170,51 @@ describe("scrolling the Thread", () => {
     expect(maxScroll(input(runtime))).toBe(0);
     const scrolledUp = composeScreen(input(runtime, { nav: { ...initialNav(), scroll: 9 } }));
     expect(textOf(scrolledUp.thread)).toEqual(textOf(composeScreen(input(runtime)).thread));
+  });
+
+  it("a running Thread shows the exact new-row count only while scrolled up", async () => {
+    const runtime = await runningRichRuntime();
+    const tail = composeScreen(input(runtime, { height: 16 }));
+    expect(tail.live).toHaveLength(1);
+    expect(rowText(tail.live[0]!)).not.toContain("new ↓");
+    const up = composeScreen(input(runtime, { height: 16, nav: { ...initialNav(), scroll: 5 } }));
+    expect(rowText(up.live[0]!)).toEndWith(" 5 new ↓");
+  });
+
+  it("a waiting Ask keeps the count while scrolled up and drops it at the tail", () => {
+    const { view } = approval();
+    const frame = input({ view: () => view }, { height: 8 });
+    expect(maxScroll(frame)).toBeGreaterThan(0);
+    expect(rowText(composeScreen(frame).live[0]!)).toContain("waiting for you");
+    expect(rowText(composeScreen(frame).live[0]!)).not.toContain("new ↓");
+    const up = composeScreen({ ...frame, nav: { ...initialNav(), scroll: 2 } });
+    expect(rowText(up.live[0]!)).toEndWith(" 2 new ↓");
+    const fitting = composeScreen(input({ view: () => view }, { height: 200, nav: { ...initialNav(), scroll: 2 } }));
+    expect(rowText(fitting.live[0]!)).not.toContain("new ↓");
+  });
+
+  it("stale overscroll has maxScroll's count and window after the final dock and composer fit", async () => {
+    const runtime = await runningRichRuntime();
+    const frame = input(runtime, {
+      height: 24,
+      composerRows: 4,
+      queued: ["one queued", "two queued"],
+      dock: { mode: "none", stage: "choose", selected: 0, note: "", more: 0 },
+    });
+    const most = maxScroll(frame);
+    expect(most).toBeGreaterThan(0);
+    const top = composeScreen({ ...frame, nav: { ...initialNav(), scroll: most } });
+    const beyond = composeScreen({ ...frame, nav: { ...initialNav(), scroll: most + 50 } });
+    expect(rowText(beyond.live[0]!)).toEndWith(` ${most} new ↓`);
+    expect(textOf(beyond.thread)).toEqual(textOf(top.thread));
+  });
+
+  it("a running Thread that fits has no new-row pill for stale scroll", async () => {
+    const runtime = await runningRichRuntime();
+    const frame = input(runtime, { height: 200, nav: { ...initialNav(), scroll: 9 } });
+    const screen = composeScreen(frame);
+    expect(maxScroll(frame)).toBe(0);
+    expect(screen.live).toHaveLength(1);
+    expect(rowText(screen.live[0]!)).not.toContain("new ↓");
   });
 });

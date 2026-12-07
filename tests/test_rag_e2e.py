@@ -53,7 +53,7 @@ except ImportError:
     httpx = None
 
 try:
-    from jose import jwt as jose_jwt
+    import jwt as jose_jwt
 except ImportError:
     jose_jwt = None
 

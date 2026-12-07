@@ -8,6 +8,8 @@
  */
 
 import { displayWidth, sliceColumns } from "../lib/markdown-wrap";
+import { spansText } from "../render/spans";
+import { stateRowSpans } from "../render/state-row";
 import type { ViewState } from "../view/state";
 import { type RowOptions, taskRow } from "./row";
 import { SECTION_TITLES, type SectionId, type SectionOptions, type TaskSections, sectionRows, taskSections } from "./sections";
@@ -23,9 +25,13 @@ function clip(text: string, width: number): string {
   return displayWidth(text) <= width ? text : sliceColumns(text, Math.max(0, width));
 }
 
-function emptyLine(options: TaskListOptions): string {
-  const filter = (options.filter ?? "").trim();
-  return filter === "" ? " no tasks" : ` no task matches "${filter}"`;
+/** The one line of a list with no row, as the pane state row every client
+ * prints (`render/state-row.ts`): ` · no tasks`, or under a filter
+ * ` · no task matches "<filter>"`; at most `width` columns. */
+export function emptyTasksLine(filter: string | undefined, width: number): string {
+  const typed = (filter ?? "").trim();
+  const text = typed === "" ? "no tasks" : `no task matches "${typed}"`;
+  return spansText(stateRowSpans({ kind: "empty", text }, { width: Math.max(0, width) }));
 }
 
 /** The lines of sections already selected, so a client that keeps the
@@ -39,7 +45,7 @@ export function sectionLines(sections: TaskSections, width: number, options: Tas
     lines.push(clip(` ${SECTION_TITLES[id]} (${sections.counts[id]})`, width));
     for (const ref of rows) lines.push(taskRow(ref, width, { ...options, focused: ref === focused }));
   }
-  return lines.length > 0 ? lines : [clip(emptyLine(options), width)];
+  return lines.length > 0 ? lines : [emptyTasksLine(options.filter, width)];
 }
 
 /** The Tasks list of every session in `width` columns. */

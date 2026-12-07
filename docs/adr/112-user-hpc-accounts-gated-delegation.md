@@ -149,8 +149,12 @@ conflicts through both usernames and the subject.
 UMRS PR #172 subsequently merged as `e4fc71eec47347eb92ebfc9b47f6552c208c9ced`.
 The parent pointer is committed separately as `c6855fdde`, targeting canonical
 PR #174 merge `fd070a2575ccb487f6c35b1f4420708bd4e1f28e`, which contains #172
-and fixes inherited shared-config fleet literals; parent PR merge, deployment,
-centre-consent letter and live first-user receipt remain open.
+and fixes inherited shared-config fleet literals. Parent #1064 subsequently
+merged as `ff04a64501b09b3a837772ba7061241588a7eef0`. Check 47030415259 did
+not deploy: its static r4-app mirror required unavailable runner `rsync`.
+The native checksum/mode mirror in #1068 fixed that check; all four stages
+subsequently applied with strict canaries green. Centre-consent and the
+authorized live first-user workflow/download receipt remain open.
 Incoming gate v4 changed only six expected-version assertions, preserving the
 legacy configuration and execution compatibility evidence.
 
@@ -291,6 +295,18 @@ The `Gate Release Integrity` workflow and `scripts/check_gate_release_reproducib
 ## Rollout-status reconciliation (2026-11-11)
 
 This block supersedes the contradictory statement in the 2026-11-09 final repo-side review that "There is no C/D production deployment", and the earlier rollout lines it qualifies; it does not change the Accepted design. Waves C and D merged in #829 at `e7cc6d45` and deployed at `34be4f31` on all fronts with strict canaries passing. The C/D badge, session slices S2.1–S2.3 and child sessions S1–S5 are deployed at `0e56634e` on all fronts. Wave E's release-integrity mechanisms are repo-side verified, not a signed production release: there is still no production release public pin or signed production manifest, and no operator consent or production user acceptance is asserted. First non-maintainer centre-consented registration, grant-backed run, direct-verified cancel and usage witness remain unproven. Gate-v3 checks/re-enrolment and remote-console receipts remain open, and older multi-image grants without `trusted_images` must be revoked and reissued. Fugaku remains outside ADR-112's current scope; third-party account use is prohibited, and no blanket Fugaku support or authorization follows from these deployments.
+
+## Rollout-status (2026-12-02, O-2/four-front candidate)
+
+**UMRS #171/#174 are merged canonically through `fd070a2575ccb487f6c35b1f4420708bd4e1f28e`; R4 #1062 merged as `29ce4e60045d3361f4a4583b6499e6c45fc6757f`, while the r4-ops candidate is not committed or deployed.** Their changes prepare `r4 hpc add` for all four fronts with `default_mode: service_account`; Octopus remains registration-only until its runtime lane exists. Gate v4 adds a validated optional `slurm.conf_server` to the user-reviewed profile and propagates it to registration `hello` and subsequent Slurm commands. It accepts no SSH `SetEnv` and no unsigned scheduler-controller field. A read-only AI4S probe confirmed that config discovery fails without the variable and returns the site's associations with it. Association query failure is a named scheduler error rather than pretending there are no allocations; an older gate with no `sacctmgr` on PATH retains its legacy empty-association behavior, and pre-profile gates remain readable for inspection/cancellation.
+
+Existing installations must install the v4 bytes and matching profile together after rollout. The grant minimum remains v3. No signed production release, first non-maintainer registration, grant-backed run, direct-cancel/witness receipt or operator-consent acceptance is claimed. D-68 remains Partial; the live rollout and its receipts are maintainer legs.
+
+## Rollout-status (2026-12-04, AI4S personal-only user work; recorded 2026-12-05)
+
+**The maintainer decided that no one may use AI4S's shared HPC account as a fallback for user work, admins included.** UMRS #185 (`46d1fe0f24d9e5ecbd830c384430cd12d3f3315f`) set `modes_allowed: [user_account]` and `default_mode: user_account` for AI4S. Every user-work request needs an active personal enrolment and project-allocation link; otherwise it fails with `hpcaccess.not_enrolled` or `hpcaccess.allocation_not_linked`. Platform and model-serving lanes are unchanged, as are rccs, bdrt and octopus. This is a per-site application of D-1 and D-2, not a design change.
+
+**Exception (2026-12-04, maintainer, UMRS #190 / parent #1086):** the one named project `demo-commons` runs unlinked user work under the site's platform identity, so the system demo account works on AI4S. Every other AI4S project stays personal-only, and an active personal link always wins. Both changes are in UMRS `97a5d086` and were deployed in ledger 464; from the O-3 cutover the rule lives in the private r4-ops AI4S profile. The parent PR that first recorded the decision (#1080) was closed without merging on 2026-12-05, because its pin was older than main's; this note replaces it.
 
 ## Related
 

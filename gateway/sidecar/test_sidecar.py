@@ -8,9 +8,9 @@ import time
 from pathlib import Path
 
 import httpx
+import jwt
 import pytest
 from fastapi.testclient import TestClient
-from jose import jwt
 
 TEST_SIDE_SECRET = "test-sidecar-secret"
 

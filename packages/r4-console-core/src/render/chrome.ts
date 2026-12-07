@@ -8,6 +8,7 @@ import { displayWidth } from "../lib/markdown-wrap";
 import { openAsks, runningTurn, tasksOf, turnsOf } from "../view/selectors";
 import { tableGet } from "../view/state";
 import type { Ask, Block, Task, Turn } from "../view/types";
+import { brandLines, idleRoom } from "./brand";
 import { type RenderCtx, glyph, lead } from "./context";
 import { formatAgo, formatLiveElapsed, formatTokens } from "./format";
 import { MARK, SEP } from "./glyphs";
@@ -59,13 +60,19 @@ function needsText(count: number): string {
   return `${count} ${count === 1 ? "needs" : "need"} you`;
 }
 
-function attentionSpans(ctx: RenderCtx): Span[] {
-  const { running, needsYou } = ctx.ui.attention ?? sessionAttention(ctx);
-  if (running + needsYou <= 0) return quietSpans(ctx);
+/** `2 running · 1 needs you` as spans; [] when nothing runs and nothing
+ * waits. Every header prints its summary with this (a pane's header too). */
+export function attentionSummary(counts: { running: number; needsYou: number }): Span[] {
+  const { running, needsYou } = counts;
   const runs = running > 0 ? [span(`${running} running`)] : [];
   const needs = needsYou > 0 ? [span(needsText(needsYou), "needsYou")] : [];
   const between = runs.length + needs.length === 2 ? [span(SEP)] : [];
   return [...runs, ...between, ...needs];
+}
+
+function attentionSpans(ctx: RenderCtx): Span[] {
+  const summary = attentionSummary(ctx.ui.attention ?? sessionAttention(ctx));
+  return summary.length > 0 ? summary : quietSpans(ctx);
 }
 
 /** `example · fit residuals` and, at the right, `2 running · 1 needs you`.
@@ -156,16 +163,17 @@ function liveFit(parts: LiveParts, room: number, width: number): string {
   return `${head.map((s) => s.text).join("")}${SEP}${tail}`;
 }
 
+function newBelow(ctx: RenderCtx): Span[] {
+  const count = ctx.ui.newBelow ?? 0;
+  return count > 0 ? [span(`${count} new ${MARK.newBelow}`, "bold")] : [];
+}
+
 function waitingRow(block: Block, ctx: RenderCtx): Row {
   const ask = openAsks(ctx.view).find((candidate) => candidate.id === block.ref?.askId);
   const since = ask?.openedAt ?? block.startedAt;
   const text = `waiting for you${SEP}${formatLiveElapsed(ctx.now - since)}`;
-  return { region: "live", spans: [pad(1), lead(ctx, "needsYou"), span(text)] };
-}
-
-function newBelow(ctx: RenderCtx): Span[] {
-  const count = ctx.ui.newBelow ?? 0;
-  return count > 0 ? [span(`${count} new ${MARK.newBelow}`, "bold")] : [];
+  const left = [pad(1), lead(ctx, "needsYou"), span(text)];
+  return { region: "live", spans: justify(left, newBelow(ctx), ctx.width) };
 }
 
 /** `⠋ read_file data/picks.csv · 7s · 4.1k tok · esc esc stop`: the one row
@@ -221,6 +229,9 @@ function hasTaskBlock(turn: Turn): boolean {
   return turn.blocks.some((block) => block.kind === "task");
 }
 
+/** The last word of the footer: `?` opens help from an empty composer. */
+export const HELP_KEY = "? help";
+
 /** The two or three keys valid now, when the client names none. */
 export function defaultKeys(ctx: RenderCtx, card: Ask | undefined): string[] {
   if (card) return [`1-${card.options.length} or ↑↓ enter`];
@@ -255,6 +266,24 @@ function footerLefts(ctx: RenderCtx): string[] {
   ];
 }
 
+/** Narrower than this, the `/statusline` segment is left out. */
+const STATUSLINE_MIN = 4;
+
+/** The user's `/statusline` output after the model, cut to what the
+ * widest right side leaves; first of the lefts, so it goes before the
+ * keys do. No segment while a toast shows, or with no statusline. */
+function withStatusline(ctx: RenderCtx, lefts: string[], right: readonly Span[]): string[] {
+  const status = ctx.ui.statusline ?? "";
+  if (status === "" || ctx.ui.toast) return lefts;
+  const first = lefts[0] ?? "";
+  const room = ctx.width - displayWidth(first) - displayWidth(SEP) - spansWidth(right) - 2;
+  if (room < STATUSLINE_MIN) return lefts;
+  const cut = truncateSpans([span(status)], room)
+    .map((part) => part.text)
+    .join("");
+  return [`${first}${SEP}${cut}`, ...lefts];
+}
+
 /** The last resort truncates only the notice: its mode tail stays intact. */
 function toastFallback(ctx: RenderCtx, right: readonly Span[]): Span[] {
   const tail = `${SEP}${ctx.view.session.mode}`;
@@ -267,7 +296,7 @@ function toastFallback(ctx: RenderCtx, right: readonly Span[]): Span[] {
 function footerRights(ctx: RenderCtx, card: Ask | undefined): Span[][] {
   const warn = exceptions(ctx).map((text) => span(text, "failed"));
   const keys = (ctx.ui.keys ?? defaultKeys(ctx, card)).map((text) => span(text, "dim"));
-  const help = span("? help", "dim");
+  const help = span(ctx.ui.help ?? HELP_KEY, "dim");
   const joinedBy = (parts: Span[]) => parts.flatMap((part, index) => (index === 0 ? [part] : [span(SEP, "dim"), part]));
   return [joinedBy([...warn, ...keys, help]), joinedBy([...warn, help]), joinedBy(warn)];
 }
@@ -299,21 +328,29 @@ function toastRow(ctx: RenderCtx, lefts: readonly string[], rights: readonly Spa
   return best ? { region: "footer", spans: justify([span(` ${best.left}`)], best.right, ctx.width) } : undefined;
 }
 
+/** The left and right sides to try, in order. While the composer has the
+ * keys the left side is kept longest (the keys go first, then the model).
+ * While something else has them (the client names its help key: a card, a
+ * list, a viewer) its keys are what the user needs: the model goes first. */
+function footerOrder(ctx: RenderCtx, lefts: readonly string[], rights: readonly Span[][]): Array<[string, Span[]]> {
+  if (ctx.ui.help === undefined) return lefts.flatMap((left) => rights.map((right): [string, Span[]] => [left, right]));
+  return rights.flatMap((right) => lefts.map((left): [string, Span[]] => [left, right]));
+}
+
 /** `glm-5.3 · chat · ctx 9%` and, at the right, exceptions, keys, `? help`.
- * Keys go first when the row is narrow, then the model; the mode chip and
- * an exception are never cut. */
+ * Keys go first when the row is narrow, then the model (the other way
+ * round while the composer does not have the keys: `footerOrder`); the
+ * mode chip and an exception are never cut. */
 export function pageFooterRow(ctx: RenderCtx, card?: Ask): Row {
-  const lefts = footerLefts(ctx);
   const rights = footerRights(ctx, card);
+  const lefts = withStatusline(ctx, footerLefts(ctx), rights[0] ?? []);
   if (ctx.ui.toast) {
     const row = toastRow(ctx, lefts, rights);
     if (row) return row;
   }
-  for (const left of lefts) {
-    for (const right of rights) {
-      const fits = displayWidth(left) + spansWidth(right) + 2 <= ctx.width;
-      if (fits) return { region: "footer", spans: justify([span(` ${left}`)], right, ctx.width) };
-    }
+  for (const [left, right] of footerOrder(ctx, lefts, rights)) {
+    const fits = displayWidth(left) + spansWidth(right) + 2 <= ctx.width;
+    if (fits) return { region: "footer", spans: justify([span(` ${left}`)], right, ctx.width) };
   }
   const right = rights[rights.length - 1] as Span[];
   const last = ctx.ui.toast ? toastFallback(ctx, right) : [span(` ${lefts[lefts.length - 1]}`)];
@@ -339,11 +376,33 @@ function recentLines(ctx: RenderCtx): Line[] {
   return [{ spans: [] }, line(span(project ? `Recent in ${project}` : "Recent", "bold")), ...rows];
 }
 
-/** The only welcome: it is the thread of a session with no turn yet. */
+/** The idle row that points a new user at the guided tour. */
+export const TOUR_HINT = "New here? /tour";
+/** The idle row of a console with no backend: what works, what does not. */
+export const OFFLINE_WELCOME = "demo: no backend — /tour and /help work, chat is off";
+
+function offlineLines(ctx: RenderCtx): Line[] {
+  if (!ctx.ui.offline) return [];
+  return wrapSpans([span(OFFLINE_WELCOME)], ctx.avail).map((spans) => ({ spans }));
+}
+
+/** `New here? /tour` with the brand, when the Thread has a row for it
+ * beside the other `rows`. */
+function tourLines(ctx: RenderCtx, rows: number): Line[] {
+  if (ctx.ui.brand === undefined || rows + 1 > idleRoom(ctx)) return [];
+  return [{ spans: truncateSpans([span(TOUR_HINT, "dim")], ctx.avail) }];
+}
+
+/** The only welcome: it is the thread of a session with no turn yet. With
+ * `ui.brand` the R4 logo, the tagline and a `/tour` hint come when they
+ * fit; the logo goes before the recent sessions do (`brand.ts`). */
 export function welcomeLines(ctx: RenderCtx): Line[] {
   const { model, venue } = ctx.view.session;
   const via = venue ? `${model} via ${venue}` : model;
   const name = ["R4", via].filter((part) => part !== "").join(SEP);
   const keys = wrapSpans([span(WELCOME_KEYS, "dim")], ctx.avail).map((spans) => ({ spans }));
-  return [{ spans: truncateSpans([span(name, "bold")], ctx.avail) }, ...keys, ...recentLines(ctx)];
+  const head = [{ spans: truncateSpans([span(name, "bold")], ctx.avail) }, ...keys, ...offlineLines(ctx)];
+  const recent = recentLines(ctx);
+  const below = [...head, ...tourLines(ctx, head.length + recent.length), ...recent];
+  return [...brandLines(ctx, below.length), ...below];
 }

@@ -20,6 +20,7 @@ import { scriptFor, slashReply, type SlashLine, type TurnScript, type TurnStep }
 import { emit, emitEvent, noteInbound, nowIso, SESSION_ID, sleep, WORKSPACE_ROOT } from "./wire-out";
 import { pageHandlers } from "./pages";
 import { richDetail, richPackage, WORK_HANDLERS } from "./work";
+import { servingExtra } from "./serving";
 import {
   INVENTORY,
   inventoryHandlers,
@@ -93,6 +94,28 @@ const SANDBOX_NOTICE_OFF =
  * session.venue_questions lists it and session.venue_answer closes it.
  */
 const REMOTE_ASK = FRONTEND && process.env.R4_PTY_FIXTURE_ASK === "remote";
+
+/**
+ * R4_PTY_FIXTURE_ASK=remote-approval (with the frontend venue): the remote
+ * worker waits on a tool approval when the session opens (venue_runtime
+ * phase awaiting_approval); session.venue_approvals lists it and
+ * session.venue_decide {approval_id, decision} closes it (2026-12-04, C3).
+ */
+const REMOTE_APPROVAL = FRONTEND && process.env.R4_PTY_FIXTURE_ASK === "remote-approval";
+const remoteApproval = {
+  approval_id: "a-fx-1",
+  session_id: "",
+  status: REMOTE_APPROVAL ? "pending" : "approved",
+  action: { tool: "fx_remote_write", description: "write results/remote.csv on the remote worker", fenced: false },
+  decision: "",
+};
+
+/**
+ * R4_PTY_FIXTURE_AUTH=none: the config carries `credential: "none"`, as a
+ * bridge with no login does; unset, an api-key profile (2026-12-04, CN5:
+ * before, every fixture session was signed out, which shell2 now shows).
+ */
+const CREDENTIAL = process.env.R4_PTY_FIXTURE_AUTH === "none" ? "none" : "api-key";
 
 /**
  * The frontend venue row's state (SH-V1, D-09): session.venue_pause /
@@ -176,7 +199,32 @@ function setWeb(params: Json): WebAccessChoice {
   return session.web;
 }
 
+let initialized = false;
+let newSessionSeq = 0;
+/** Sessions a new session set aside: list_sessions lists them. */
+const setAside: Json[] = [];
+
+/** bridge_server.initialize without session_id on a bridge that already
+ * has a session: the old one is parked and a new, empty one starts
+ * (2026-12-04, C4; before, the fixture answered the same session). */
+function startNewSession(): void {
+  parked.set(session.id, { name: session.name, messages: session.messages, mode: session.mode, permission: session.permission, plan: session.plan });
+  setAside.push({ id: session.id, name: session.name, model: "fixture-model", created_at: FIXTURE_STARTED, updated_at: nowIso(), venue: "local", state: "ongoing", sync: "local-only" });
+  newSessionSeq += 1;
+  session.id = `${SESSION_ID}-n${newSessionSeq}`;
+  session.name = "";
+  session.messages = [];
+  session.mode = "chat";
+  session.permission = permissionFor("chat");
+  session.plan = null;
+  session.queue = [];
+  session.remote = null;
+  session.web = { ...UNCHOSEN };
+}
+
 function initialize(params: Json): unknown {
+  if (initialized && !params.session_id) startNewSession();
+  initialized = true;
   const web = params.web_access as Json | undefined;
   if (WEB && web && web.mode) setWeb(web);
   return { ...snapshot(), bridge_protocol: PROTOCOL, source: null, workspace_root: WORKSPACE_ROOT };
@@ -190,11 +238,16 @@ let cancelTurn: (() => void) | null = null;
 const questions = new Map<string, (answer: string) => void>();
 let askUserSeq = 0;
 
+function remotePhase(): string {
+  if (remoteQuestion.status === "pending") return "awaiting_user";
+  if (remoteApproval.status === "pending") return "awaiting_approval";
+  return session.remote ? "running" : "idle";
+}
+
 /** _venue_runtime_projection of a running runtime (frontend sessions only). */
 function venueRuntime(): VenueRuntime | null {
   if (!FRONTEND) return null;
-  const waiting = remoteQuestion.status === "pending";
-  const phase = waiting ? "awaiting_user" : session.remote ? "running" : "idle";
+  const phase = remotePhase();
   return { state: venueRowState, reason: "", lease_expires_at: null, source_names: [], default_source: "", web_policy: "", phase };
 }
 
@@ -276,7 +329,7 @@ const EMPTY_USAGE: RpcResult<"get_state">["usage"] = {
 function snapshot(): RpcResult<"get_state"> {
   return {
     session: sessionBlock(),
-    config: { profile: "fixture", gateway_url: "", project_id: INVENTORY ? inventoryProject() : "", source_name: "fixture", username: "", credential: "none" },
+    config: { profile: "fixture", gateway_url: "", project_id: INVENTORY ? inventoryProject() : "", source_name: "fixture", username: "", credential: CREDENTIAL },
     total_messages: session.messages.length,
     message_window: 200,
     messages: session.messages.map(messageRow),
@@ -768,6 +821,8 @@ function workflowDetail(params: Json): RpcResult<"workflow.detail"> {
         { name: "prep", status: "succeeded" },
         { name: "train", status: "running" },
       ],
+      // R4_PTY_FIXTURE_SERVING=1 only (ADR-123 slice 5d/5e, serving.ts).
+      ...servingExtra(),
     },
   };
 }
@@ -803,10 +858,13 @@ const EMPTY_READS: Record<string, (params: Json) => unknown> = {
   get_session_changes: () => ({ changes: [] }),
   get_session_plan: () => ({ steps: [] }),
   trust_list: (): RpcResult<"trust_list"> => ({ rows: [], count: 0 }),
-  list_sessions: () => ({ sessions: fixtureSessions(), remote_available: false, remote_reason: "", sync_mode: "" }),
+  list_sessions: () => ({ sessions: [...setAside.filter((row) => row.id !== session.id), ...fixtureSessions()], remote_available: false, remote_reason: "", sync_mode: "" }),
   list_skills: () => ({ skills: [] }),
   list_models: () => ({ models: [], current: "fixture-model" }),
-  "session.venue_approvals": (): RpcResult<"session.venue_approvals"> => ({ approvals: [], count: 0 }),
+  "session.venue_approvals": (): RpcResult<"session.venue_approvals"> => {
+    const approvals = remoteApproval.status === "pending" ? [{ ...remoteApproval, session_id: session.id }] : [];
+    return { approvals, count: approvals.length };
+  },
   "session.venue_questions": (): RpcResult<"session.venue_questions"> => ({
     questions: remoteQuestion.status === "pending" ? [{ ...remoteQuestion, session_id: session.id }] : [],
   }),
@@ -823,6 +881,17 @@ function venueAnswer(params: Json): RpcResult<"session.venue_answer"> {
   // What the worker does with it: the turn goes on and records the answer.
   session.messages.push({ role: "assistant", content: `remote worker got the answer: ${remoteQuestion.answer}` });
   return { question: { ...remoteQuestion, session_id: session.id } };
+}
+
+/** session.venue_decide (bridge_server → POST …/approvals/{aid}/decide). */
+function venueDecide(params: Json): RpcResult<"session.venue_decide"> {
+  if (String(params.approval_id ?? "") !== remoteApproval.approval_id) throw new Error("venue.not_found: approval not found");
+  if (remoteApproval.status !== "pending") throw new Error("venue.approval_closed: approval a-fx-1 is decided");
+  const decision = String(params.decision ?? "");
+  remoteApproval.status = decision === "reject" ? "rejected" : "approved";
+  remoteApproval.decision = decision;
+  session.messages.push({ role: "assistant", content: `remote worker got the decision: ${decision}` });
+  return { approval: { ...remoteApproval, session_id: session.id } };
 }
 
 const HANDLERS: Record<string, (params: Json) => unknown> = {
@@ -855,6 +924,7 @@ const HANDLERS: Record<string, (params: Json) => unknown> = {
   "session.truncate": truncate,
   "session.venue_sync": venueSync,
   "session.venue_answer": venueAnswer,
+  "session.venue_decide": venueDecide,
   "session.venue_status": venueRowAnswer,
   "session.venue_pause": venuePause,
   "session.venue_resume": venueResume,

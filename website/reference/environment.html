@@ -894,7 +894,7 @@ has its own <code>ProxyTimeout 600</code>, which is managed by the privileged pl
 <tr>
 <td><code>UMRS_PUBLIC_GATEWAY_URL</code></td>
 <td>unset</td>
-<td>2026-10-03: this server's public gateway base URL (e.g. <code>https://data0.ai.r-ccs.riken.jp/rccs</code>). <code>umrs-server admin token generate-jwt</code> and <code>user add --issue-token</code> embed it as the token's <code>gateway_url</code> claim, so <code>r4 auth login --api-key TOKEN</code> needs no other flag; <code>--gateway-url URL</code> overrides it, <code>--no-gateway-url</code> leaves it out. One rule for every source: <code>http(s)://HOST[:PORT][/PATH]</code> from letters, digits and <code>. _ ~ / -</code> only, trailing slash dropped; an env value outside it is ignored with a warning, an explicit <code>--gateway-url</code> outside it exits 2. On umrs-front the converge writes one <code>.env</code> line per site, <code>UMRS_&lt;C&gt;_PUBLIC_GATEWAY_URL</code> (from <code>umrs_front_&lt;c&gt;_gateway_url</code>), and compose maps each site's line into its own <code>umrs-server-&lt;c&gt;</code> under this name. The URL is per venue: the shared hub must pick it by the user's venue</td>
+<td>2026-10-03: this server's public gateway base URL (e.g. <code>https://gateway.example.test/front</code>). <code>umrs-server admin token generate-jwt</code> and <code>user add --issue-token</code> embed it as the token's <code>gateway_url</code> claim, so <code>r4 auth login --api-key TOKEN</code> needs no other flag; <code>--gateway-url URL</code> overrides it, <code>--no-gateway-url</code> leaves it out. One rule for every source: <code>http(s)://HOST[:PORT][/PATH]</code> from letters, digits and <code>. _ ~ / -</code> only, trailing slash dropped; an env value outside it is ignored with a warning, an explicit <code>--gateway-url</code> outside it exits 2. On umrs-front the converge writes one <code>.env</code> line per site, <code>UMRS_&lt;C&gt;_PUBLIC_GATEWAY_URL</code> (from <code>umrs_front_&lt;c&gt;_gateway_url</code>), and compose maps each site's line into its own <code>umrs-server-&lt;c&gt;</code> under this name. The URL is per venue: the shared hub must pick it by the user's venue</td>
 </tr>
 <tr>
 <td><code>UMRS_TRANSPORT</code></td>
@@ -963,13 +963,30 @@ For users, see
 <tbody>
 <tr>
 <td><code>UMRS_INSTITUTIONAL_PROVIDER_HOSTS</code></td>
-<td>unset: no institutional host (umrs-front and the stand-alone stack set <code>api.rikyu.r-ccs.riken.jp</code>, RIKEN's Rikyu)</td>
-<td>Host names of the inference services your institution runs, separated by commas or spaces. A <code>sensitive</code> project may use a provider on one of these hosts; every other public or commercial provider is refused for it. <strong>Unset or empty</strong>, the site has no institutional provider: UMRS packages none (since 2026-11-22). The RIKEN deployments declare RIKEN's Rikyu service themselves. Write bare host names (<code>llm.example.ac.jp</code>). A scheme, port, path or trailing dot is dropped and the bare host is used. An entry that is not a host (<code>user:password@…</code>, a query, a wildcard, a scheme other than http or https) is ignored, and a warning is logged; the warning shows the host, never a user name, password or query. Matching is exact and ignores letter case; any port on a listed host matches. The value must reach <strong>both</strong> the UMRS server, which checks remote-session starts and gives r4 the list at login, <strong>and</strong> the inference proxy (<code>umrs-infer</code> on umrs-front), which checks every proxied request. A process that does not receive it has no institutional host, so the checks disagree. On umrs-front, set the inventory variable <code>umrs_front_institutional_provider_hosts</code>: the converge writes the one <code>.env</code> line that the servers and <code>umrs-infer</code> both read. Do not edit that line by hand there: the next converge rewrites it, and while the inventory variable is undefined, a converge that finds the line stops rather than delete it (a deleted list would leave no institutional host). Move the value into the variable (an empty string keeps &quot;no institutional provider&quot;), or delete the line on purpose. r4 picks up a change at each user's next login. On a stand-alone stack the compose file sets RIKEN's Rikyu; set the variable before <code>./r4-local up</code> to replace it.</td>
+<td>unset or empty: no institutional host; each deployment opts in explicitly</td>
+<td>Host names of the inference services your institution runs, separated by commas or spaces. A <code>sensitive</code> project may use a provider on one of these hosts; every other public or commercial provider is refused for it. <strong>Unset or empty</strong>, the site has no institutional provider: UMRS packages none (since 2026-11-22). The RIKEN deployments declare RIKEN's Rikyu service themselves. Write bare host names (<code>llm.example.ac.jp</code>). A scheme, port, path or trailing dot is dropped and the bare host is used. An entry that is not a host (<code>user:password@…</code>, a query, a wildcard, a scheme other than http or https) is ignored, and a warning is logged; the warning shows the host, never a user name, password or query. Matching is exact and ignores letter case; any port on a listed host matches. The value must reach <strong>both</strong> the UMRS server, which checks remote-session starts and gives r4 the list at login, <strong>and</strong> the inference proxy (<code>umrs-infer</code> on umrs-front), which checks every proxied request. A process that does not receive it has no institutional host, so the checks disagree. On umrs-front, set the inventory variable <code>umrs_front_institutional_provider_hosts</code>: the converge writes the one <code>.env</code> line that the servers and <code>umrs-infer</code> both read. Do not edit that line by hand there: the next converge rewrites it, and while the inventory variable is undefined, a converge that finds the line stops rather than delete it (a deleted list would leave no institutional host). Move the value into the variable (an empty string keeps &quot;no institutional provider&quot;), or delete the line on purpose. r4 picks up a change at each user's next login. On a stand-alone stack no external institutional provider is configured by default; set <code>UMRS_INSTITUTIONAL_PROVIDER_HOSTS</code> before <code>./r4-local up</code> to opt in.</td>
 </tr>
 <tr>
 <td><code>UMRS_PROJECT_DEFAULT_DATA_CLASS</code></td>
 <td><code>sensitive</code> (stand-alone stack: <code>non_sensitive</code>)</td>
 <td>The data class a project takes <strong>when it is created</strong>: <code>sensitive</code> or <code>non_sensitive</code>. Any other value counts as <code>sensitive</code>, and a warning is logged. A change never alters existing projects; their owners change those with <code>r4 project data-class set</code>. Read by the UMRS server, which creates the project rows</td>
+</tr>
+</tbody>
+</table>
+<h3 id="umrs-project-creation-quota-2026-12-02">UMRS Project creation quota (2026-12-02)</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_ACTIVE_PROJECTS_PER_USER_MAX</code></td>
+<td><code>30</code></td>
+<td>(2026-12-04: default raised from 5.) Maximum active projects one account may own across the shared registry. Retired projects and memberships do not count; username and OIDC-subject aliases resolve through the shared <code>users</code> registry and share one bucket, with unknown or conflicting identities refused as <code>projects.unavailable</code>; admin mint-on-behalf charges the recipient. Existing-ID registration remains idempotent at the cap. New creation above it returns <code>quota.active_projects_exceeded</code> (429). <code>0</code> means uncapped; malformed and negative values fall back to 30 with a warning. The count-and-insert is serialized per account with a PostgreSQL advisory transaction lock. On umrs-front set <code>umrs_front_active_projects_per_user_max</code>; stand-alone Compose reads the same environment variable.</td>
 </tr>
 </tbody>
 </table>
@@ -1007,11 +1024,6 @@ else in-memory.</p>
 <td><code>UMRS_EMBEDDINGS_STORE_BACKEND</code></td>
 <td><code>auto</code></td>
 <td>Embeddings (pgvector cosine)</td>
-</tr>
-<tr>
-<td><code>UMRS_KNOWLEDGE_GRAPH_STORE_BACKEND</code></td>
-<td><code>auto</code></td>
-<td>Knowledge graph nodes/edges</td>
 </tr>
 <tr>
 <td><code>UMRS_KNOWLEDGE_MODEL_STORE_BACKEND</code></td>
@@ -1157,12 +1169,7 @@ else in-memory.</p>
 <tr>
 <td><code>UMRS_RAG_EMBEDDING_MODEL</code></td>
 <td>—</td>
-<td>Default embedding model</td>
-</tr>
-<tr>
-<td><code>UMRS_RAG_EMBEDDING_DIM</code></td>
-<td>—</td>
-<td>Embedding dimension</td>
+<td>Explicit embedding model; otherwise the staged knowledge embedder, then the user config, with MiniLM only as the last fallback. Dimensions derive from the loaded embedder</td>
 </tr>
 <tr>
 <td><code>UMRS_RAG_CHUNK_MAX_TOKENS</code></td>
@@ -1373,6 +1380,10 @@ else in-memory.</p>
 </tbody>
 </table>
 <h2 id="a2l-artifact-agent-lineage">A2L (Artifact &amp; Agent Lineage)</h2>
+<p>The current path is the <strong>UMRS-native ledger</strong>, not a separate A2L
+package/service, poller, database or Redis event bus. <code>r4 run</code> and
+<code>r4 artifact</code> call <code>/gw/a2l/*</code>; the gateway rewrites those requests to
+<code>/umrs/a2l/ledger/*</code>, which direct-UMRS clients also use.</p>
 <table>
 <thead>
 <tr>
@@ -1383,59 +1394,14 @@ else in-memory.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>A2L_PORT</code></td>
-<td><code>8002</code></td>
-<td>A2L service port</td>
-</tr>
-<tr>
 <td><code>A2L_HOST</code></td>
-<td><code>0.0.0.0</code></td>
-<td>A2L bind address</td>
+<td>deployment-set</td>
+<td>Gateway upstream selector for <code>/gw/a2l/*</code>; it must select a UMRS server, not an independent A2L service</td>
 </tr>
 <tr>
-<td><code>LOG_LEVEL</code></td>
-<td><code>INFO</code></td>
-<td>A2L log level</td>
-</tr>
-<tr>
-<td><code>DB_HOST</code></td>
-<td><code>postgres</code></td>
-<td>PostgreSQL host for A2L</td>
-</tr>
-<tr>
-<td><code>DB_PORT</code></td>
-<td><code>5432</code></td>
-<td>PostgreSQL port</td>
-</tr>
-<tr>
-<td><code>DB_USER</code></td>
-<td><code>postgres</code></td>
-<td>Database user</td>
-</tr>
-<tr>
-<td><code>DB_PASSWORD</code></td>
-<td><code>postgres</code></td>
-<td>Database password</td>
-</tr>
-<tr>
-<td><code>DB_NAME</code></td>
-<td><code>e2e_test</code></td>
-<td>Database name</td>
-</tr>
-<tr>
-<td><code>UMRS_BASE_URL</code></td>
-<td><code>http://umrs:8000</code></td>
-<td>UMRS URL (for A2L poller)</td>
-</tr>
-<tr>
-<td><code>POLLER_INTERVAL_SEC</code></td>
-<td><code>10</code></td>
-<td>A2L execution-status polling interval</td>
-</tr>
-<tr>
-<td><code>REDIS_URL</code></td>
-<td>—</td>
-<td>Redis/KeyDB URL for event bus (optional)</td>
+<td><code>A2L_PORT</code></td>
+<td>deployment-set</td>
+<td>Port for that UMRS upstream (deployment-specific; for example 8002 or 8082)</td>
 </tr>
 </tbody>
 </table>
@@ -2324,7 +2290,7 @@ REPL では、次の明示的なユーザーターンだけが数／名前のリ
 <tr>
 <td><code>UMRS_PUBLIC_GATEWAY_URL</code></td>
 <td>未設定</td>
-<td>2026-10-03：このサーバーの公開ゲートウェイベース URL（例：<code>https://data0.ai.r-ccs.riken.jp/rccs</code>）。<code>umrs-server admin token generate-jwt</code> と <code>user add --issue-token</code> はこれをトークンの <code>gateway_url</code> クレームとして埋め込むため、<code>r4 auth login --api-key TOKEN</code> に他のフラグは不要となる。<code>--gateway-url URL</code> はこれを上書きし、<code>--no-gateway-url</code> はこれを除外する。すべてのソース共通の1つの規則：<code>http(s)://HOST[:PORT][/PATH]</code> の形式で、使用できるのは英数字と <code>. _ ~ / -</code> だけである。末尾のスラッシュは削除される。これに当てはまらない環境変数の値は警告付きで無視され、これに当てはまらない明示的な <code>--gateway-url</code> は終了コード 2 で終了する。umrs-front では、converge がサイトごとの <code>.env</code> 行 <code>UMRS_&lt;C&gt;_PUBLIC_GATEWAY_URL</code>（<code>umrs_front_&lt;c&gt;_gateway_url</code> から）を書き込み、compose は各サイトの行をこの名前でそれぞれの <code>umrs-server-&lt;c&gt;</code> にマッピングする。URL はベニューごとのものであり、共有ハブはユーザーのベニューによって選択しなければならない</td>
+<td>2026-10-03：このサーバーの公開ゲートウェイベース URL（例：<code>https://gateway.example.test/front</code>）。<code>umrs-server admin token generate-jwt</code> と <code>user add --issue-token</code> はこれをトークンの <code>gateway_url</code> クレームとして埋め込むため、<code>r4 auth login --api-key TOKEN</code> に他のフラグは不要となる。<code>--gateway-url URL</code> はこれを上書きし、<code>--no-gateway-url</code> はこれを除外する。すべてのソース共通の1つの規則：<code>http(s)://HOST[:PORT][/PATH]</code> の形式で、使用できるのは英数字と <code>. _ ~ / -</code> だけである。末尾のスラッシュは削除される。これに当てはまらない環境変数の値は警告付きで無視され、これに当てはまらない明示的な <code>--gateway-url</code> は終了コード 2 で終了する。umrs-front では、converge がサイトごとの <code>.env</code> 行 <code>UMRS_&lt;C&gt;_PUBLIC_GATEWAY_URL</code>（<code>umrs_front_&lt;c&gt;_gateway_url</code> から）を書き込み、compose は各サイトの行をこの名前でそれぞれの <code>umrs-server-&lt;c&gt;</code> にマッピングする。URL はベニューごとのものであり、共有ハブはユーザーのベニューによって選択しなければならない</td>
 </tr>
 <tr>
 <td><code>UMRS_TRANSPORT</code></td>
@@ -2393,13 +2359,30 @@ REPL では、次の明示的なユーザーターンだけが数／名前のリ
 <tbody>
 <tr>
 <td><code>UMRS_INSTITUTIONAL_PROVIDER_HOSTS</code></td>
-<td>未設定：機関ホストなし（umrs-front とスタンドアローンスタックは、RIKEN の Rikyu である <code>api.rikyu.r-ccs.riken.jp</code> を設定）</td>
-<td>所属機関が運用する推論サービスのホスト名。カンマまたはスペースで区切る。<code>sensitive</code> プロジェクトはこれらのホストのいずれかにあるプロバイダーを使用できる。その他の公開または商用プロバイダーは、このプロジェクトではすべて拒否される。<strong>未設定または空</strong>の場合、サイトには機関プロバイダーがなく、UMRS はいずれもパッケージ化しない（2026-11-22 以降）。RIKEN のデプロイは RIKEN の Rikyu サービスを自ら宣言する。裸のホスト名を記述する（<code>llm.example.ac.jp</code>）。スキーム、ポート、パス、末尾のドットは削除され、裸のホスト名が使用される。ホストではないエントリー（<code>user:password@…</code>、クエリー、ワイルドカード、http または https 以外のスキーム）は無視され、警告がログに記録される。警告にはホストが表示され、ユーザー名、パスワード、クエリーが表示されることは決してない。照合は完全一致で、英字の大文字小文字を区別しない。リストされたホストの任意のポートが一致する。この値は<strong>両方</strong>に届かなければならない。すなわち、リモートセッション開始をチェックしてログイン時に r4 へリストを渡す UMRS サーバー、<strong>および</strong>プロキシされる各リクエストをチェックする推論プロキシ（umrs-front の <code>umrs-infer</code>）である。これを受け取らないプロセスには機関ホストがないため、チェック結果が一致しなくなる。umrs-front ではインベントリー変数 <code>umrs_front_institutional_provider_hosts</code> を設定する。converge は1つの <code>.env</code> 行を書き込み、サーバーと <code>umrs-infer</code> の両方がそれを読む。umrs-front ではその行を手動で編集してはならない。次の converge が書き換え、インベントリー変数が未定義の間は、その行を見つけた converge が削除せずに停止する（リストを削除すると機関ホストがなくなるため）。値を変数に移すか（空文字列は「機関プロバイダーなし」を維持）、意図的に行を削除する。r4 は各ユーザーの次回ログイン時に変更を取り込む。スタンドアローンスタックでは compose ファイルが RIKEN の Rikyu を設定する。置き換えるには <code>./r4-local up</code> の前に変数を設定する</td>
+<td>未設定または空：機関ホストなし。各デプロイが明示的にオプトインする</td>
+<td>所属機関が運用する推論サービスのホスト名。カンマまたはスペースで区切る。<code>sensitive</code> プロジェクトはこれらのホストのいずれかにあるプロバイダーを使用できる。その他の公開または商用プロバイダーは、このプロジェクトではすべて拒否される。<strong>未設定または空</strong>の場合、サイトには機関プロバイダーがなく、UMRS はいずれもパッケージ化しない（2026-11-22 以降）。RIKEN のデプロイは RIKEN の Rikyu サービスを自ら宣言する。裸のホスト名を記述する（<code>llm.example.ac.jp</code>）。スキーム、ポート、パス、末尾のドットは削除され、裸のホスト名が使用される。ホストではないエントリー（<code>user:password@…</code>、クエリー、ワイルドカード、http または https 以外のスキーム）は無視され、警告がログに記録される。警告にはホストが表示され、ユーザー名、パスワード、クエリーが表示されることは決してない。照合は完全一致で、英字の大文字小文字を区別しない。リストされたホストの任意のポートが一致する。この値は<strong>両方</strong>に届かなければならない。すなわち、リモートセッション開始をチェックしてログイン時に r4 へリストを渡す UMRS サーバー、<strong>および</strong>プロキシされる各リクエストをチェックする推論プロキシ（umrs-front の <code>umrs-infer</code>）である。これを受け取らないプロセスには機関ホストがないため、チェック結果が一致しなくなる。umrs-front ではインベントリー変数 <code>umrs_front_institutional_provider_hosts</code> を設定する。converge は1つの <code>.env</code> 行を書き込み、サーバーと <code>umrs-infer</code> の両方がそれを読む。umrs-front ではその行を手動で編集してはならない。次の converge が書き換え、インベントリー変数が未定義の間は、その行を見つけた converge が削除せずに停止する（リストを削除すると機関ホストがなくなるため）。値を変数に移すか（空文字列は「機関プロバイダーなし」を維持）、意図的に行を削除する。r4 は各ユーザーの次回ログイン時に変更を取り込む。スタンドアローンスタックでは外部の機関プロバイダーはデフォルトで設定されない。オプトインするには <code>UMRS_INSTITUTIONAL_PROVIDER_HOSTS</code> を <code>./r4-local up</code> の前に設定する</td>
 </tr>
 <tr>
 <td><code>UMRS_PROJECT_DEFAULT_DATA_CLASS</code></td>
 <td><code>sensitive</code>（スタンドアローンスタック：<code>non_sensitive</code>）</td>
 <td>プロジェクトの<strong>作成時</strong>に設定されるデータクラス：<code>sensitive</code> または <code>non_sensitive</code>。その他の値は <code>sensitive</code> として扱われ、警告がログに記録される。変更しても既存プロジェクトが変わることは決してない。それらは所有者が <code>r4 project data-class set</code> で変更する。プロジェクト行を作成する UMRS サーバーが読み込む</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ja-umrs-project-creation-quota-2026-12-02">UMRS プロジェクト作成クォータ（2026-12-02）</h3>
+<table>
+<thead>
+<tr>
+<th>変数</th>
+<th>デフォルト</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UMRS_ACTIVE_PROJECTS_PER_USER_MAX</code></td>
+<td><code>30</code></td>
+<td>（2026-12-04: デフォルトを 5 から引き上げた。）1 アカウントが共有レジストリ全体で所有できるアクティブなプロジェクトの最大数。リタイア済みプロジェクトとメンバーシップはカウントしない。ユーザー名と OIDC サブジェクトの別名は共有 <code>users</code> レジストリで解決して同じ作成枠を使い、未知または競合するアイデンティティは <code>projects.unavailable</code> で拒否する。管理者による代理作成は依頼先ユーザーの枠を使う。既存 ID の再登録は上限でも冪等に成功する。上限を超える新規作成は <code>quota.active_projects_exceeded</code> (429) を返す。<code>0</code> は無制限。不正形式または負の値は警告して 30 に戻す。カウントと挿入はアカウントごとの PostgreSQL アドバイザリートランザクションロックで直列化される。umrs-front では <code>umrs_front_active_projects_per_user_max</code> を設定し、スタンドアローンの Compose でも同じ環境変数を読み込む。</td>
 </tr>
 </tbody>
 </table>
@@ -2437,11 +2420,6 @@ REPL では、次の明示的なユーザーターンだけが数／名前のリ
 <td><code>UMRS_EMBEDDINGS_STORE_BACKEND</code></td>
 <td><code>auto</code></td>
 <td>埋め込み（pgvector コサイン）</td>
-</tr>
-<tr>
-<td><code>UMRS_KNOWLEDGE_GRAPH_STORE_BACKEND</code></td>
-<td><code>auto</code></td>
-<td>ナレッジグラフのノード／エッジ</td>
 </tr>
 <tr>
 <td><code>UMRS_KNOWLEDGE_MODEL_STORE_BACKEND</code></td>
@@ -2587,12 +2565,7 @@ REPL では、次の明示的なユーザーターンだけが数／名前のリ
 <tr>
 <td><code>UMRS_RAG_EMBEDDING_MODEL</code></td>
 <td>—</td>
-<td>デフォルト埋め込みモデル</td>
-</tr>
-<tr>
-<td><code>UMRS_RAG_EMBEDDING_DIM</code></td>
-<td>—</td>
-<td>埋め込み次元数</td>
+<td>明示的な埋め込みモデル。未設定の場合はステージ済みナレッジ埋め込みモデル、次にユーザー設定を使用し、MiniLM は最終フォールバックにのみ使用。次元数は読み込んだ埋め込みモデルから導出</td>
 </tr>
 <tr>
 <td><code>UMRS_RAG_CHUNK_MAX_TOKENS</code></td>
@@ -2803,6 +2776,10 @@ REPL では、次の明示的なユーザーターンだけが数／名前のリ
 </tbody>
 </table>
 <h2 id="ja-a2l-artifact-agent-lineage">A2L（アーティファクト &amp; エージェント系譜）</h2>
+<p>現在のパスは <strong>UMRS ネイティブの台帳</strong>であり、独立した A2L パッケージ／サービス、ポーラー、
+データベース、Redis イベントバスではありません。<code>r4 run</code> と <code>r4 artifact</code> は <code>/gw/a2l/*</code>
+を呼び出し、ゲートウェイはそれらのリクエストを <code>/umrs/a2l/ledger/*</code> にリライトします。
+UMRS 直接クライアントも後者を使用します。</p>
 <table>
 <thead>
 <tr>
@@ -2813,59 +2790,14 @@ REPL では、次の明示的なユーザーターンだけが数／名前のリ
 </thead>
 <tbody>
 <tr>
-<td><code>A2L_PORT</code></td>
-<td><code>8002</code></td>
-<td>A2L サービスポート</td>
-</tr>
-<tr>
 <td><code>A2L_HOST</code></td>
-<td><code>0.0.0.0</code></td>
-<td>A2L バインドアドレス</td>
+<td>デプロイで設定</td>
+<td><code>/gw/a2l/*</code> のゲートウェイアップストリームセレクター。独立した A2L サービスではなく、UMRS サーバーを選択する必要がある</td>
 </tr>
 <tr>
-<td><code>LOG_LEVEL</code></td>
-<td><code>INFO</code></td>
-<td>A2L ログレベル</td>
-</tr>
-<tr>
-<td><code>DB_HOST</code></td>
-<td><code>postgres</code></td>
-<td>A2L 用 PostgreSQL ホスト</td>
-</tr>
-<tr>
-<td><code>DB_PORT</code></td>
-<td><code>5432</code></td>
-<td>PostgreSQL ポート</td>
-</tr>
-<tr>
-<td><code>DB_USER</code></td>
-<td><code>postgres</code></td>
-<td>データベースユーザー</td>
-</tr>
-<tr>
-<td><code>DB_PASSWORD</code></td>
-<td><code>postgres</code></td>
-<td>データベースパスワード</td>
-</tr>
-<tr>
-<td><code>DB_NAME</code></td>
-<td><code>e2e_test</code></td>
-<td>データベース名</td>
-</tr>
-<tr>
-<td><code>UMRS_BASE_URL</code></td>
-<td><code>http://umrs:8000</code></td>
-<td>UMRS URL（A2L ポーラー用）</td>
-</tr>
-<tr>
-<td><code>POLLER_INTERVAL_SEC</code></td>
-<td><code>10</code></td>
-<td>A2L 実行ステータスのポーリング間隔</td>
-</tr>
-<tr>
-<td><code>REDIS_URL</code></td>
-<td>—</td>
-<td>イベントバス用 Redis/KeyDB URL（オプション）</td>
+<td><code>A2L_PORT</code></td>
+<td>デプロイで設定</td>
+<td>その UMRS アップストリームのポート（デプロイ固有。例: 8002 または 8082）</td>
 </tr>
 </tbody>
 </table>
@@ -2875,5 +2807,5 @@ REPL では、次の明示的なユーザーターンだけが数／名前のリ
     </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
       <a href="../reference/protocol.html"><span>← 前のページ</span><strong>R4 ↔ UMRS 通信プロトコル — v1.0</strong></a>
       <a class="next" href="../functions.html"><span>次のページ →</span><strong>機能カタログ</strong></a>
-    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#r4-client">R4 Client</a><a class="toc-h3" href="#r4-local-tool-sandbox">R4 local tool sandbox</a><a class="toc-h3" href="#web-search-backend">Web search backend</a><a class="toc-h3" href="#web-console-r4-web">Web console ( r4 web )</a><a class="toc-h3" href="#r4-agent-behaviour-switches-tb-4-0-harness-fixes">R4 agent behaviour switches (TB 4.0 harness fixes)</a><a class="toc-h3" href="#session-messaging">Session messaging</a><a class="toc-h3" href="#r4-retrieval">R4 retrieval</a><a class="toc-h2" href="#knowledge-ocr">Knowledge / OCR</a><a class="toc-h2" href="#vllm">vLLM</a><a class="toc-h2" href="#litellm">LiteLLM</a><a class="toc-h2" href="#umrs-llm-and-chat-proxies">UMRS LLM and chat proxies</a><a class="toc-h2" href="#gateway">Gateway</a><a class="toc-h2" href="#nginx">NGINX</a><a class="toc-h2" href="#slurm">Slurm</a><a class="toc-h2" href="#egressguard">EgressGuard</a><a class="toc-h2" href="#minio-s3">MinIO / S3</a><a class="toc-h2" href="#postgresql">PostgreSQL</a><a class="toc-h2" href="#vision">Vision</a><a class="toc-h2" href="#umrs-server">UMRS Server</a><a class="toc-h3" href="#umrs-project-data-classes-2026-10-16">UMRS Project data classes (2026-10-16)</a><a class="toc-h3" href="#umrs-store-backends-durability-2026-08">UMRS Store Backends (durability, 2026-08)</a><a class="toc-h3" href="#umrs-storage-s3">UMRS Storage / S3</a><a class="toc-h3" href="#umrs-model-registry">UMRS Model Registry</a><a class="toc-h3" href="#umrs-rag">UMRS RAG</a><a class="toc-h3" href="#umrs-zmq-transport">UMRS ZMQ Transport</a><a class="toc-h3" href="#umrs-step-execution">UMRS Step Execution</a><a class="toc-h3" href="#umrs-janitor-auto-cleanup">UMRS Janitor (Auto-Cleanup)</a><a class="toc-h2" href="#a2l-artifact-agent-lineage">A2L (Artifact &amp; Agent Lineage)</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-r4-client">R4 クライアント</a><a class="toc-h3" href="#ja-r4-local-tool-sandbox">R4 ローカルツールサンドボックス</a><a class="toc-h3" href="#ja-web-search-backend">Web 検索バックエンド</a><a class="toc-h3" href="#ja-web-console-r4-web">Web コンソール（ r4 web ）</a><a class="toc-h3" href="#ja-r4-agent-behaviour-switches-tb-4-0-harness-fixes">R4 エージェント動作スイッチ（TB 4.0 ハーネス修正）</a><a class="toc-h3" href="#ja-session-messaging">セッションメッセージング</a><a class="toc-h3" href="#ja-r4-retrieval">R4 検索</a><a class="toc-h2" href="#ja-knowledge-ocr">ナレッジ / OCR</a><a class="toc-h2" href="#ja-vllm">vLLM</a><a class="toc-h2" href="#ja-litellm">LiteLLM</a><a class="toc-h2" href="#ja-umrs-llm-and-chat-proxies">UMRS LLM およびチャットプロキシ</a><a class="toc-h2" href="#ja-gateway">ゲートウェイ</a><a class="toc-h2" href="#ja-nginx">NGINX</a><a class="toc-h2" href="#ja-slurm">Slurm</a><a class="toc-h2" href="#ja-egressguard">EgressGuard</a><a class="toc-h2" href="#ja-minio-s3">MinIO / S3</a><a class="toc-h2" href="#ja-postgresql">PostgreSQL</a><a class="toc-h2" href="#ja-vision">ビジョン</a><a class="toc-h2" href="#ja-umrs-server">UMRS サーバー</a><a class="toc-h3" href="#ja-umrs-project-data-classes-2026-10-16">UMRS プロジェクトデータクラス（2026-10-16）</a><a class="toc-h3" href="#ja-umrs-store-backends-durability-2026-08">UMRS ストアバックエンド（永続性、2026-08）</a><a class="toc-h3" href="#ja-umrs-storage-s3">UMRS ストレージ / S3</a><a class="toc-h3" href="#ja-umrs-model-registry">UMRS モデルレジストリ</a><a class="toc-h3" href="#ja-umrs-rag">UMRS RAG</a><a class="toc-h3" href="#ja-umrs-zmq-transport">UMRS ZMQ トランスポート</a><a class="toc-h3" href="#ja-umrs-step-execution">UMRS ステップ実行</a><a class="toc-h3" href="#ja-umrs-janitor-auto-cleanup">UMRS Janitor（自動クリーンアップ）</a><a class="toc-h2" href="#ja-a2l-artifact-agent-lineage">A2L（アーティファクト &amp; エージェント系譜）</a></aside></div>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#r4-client">R4 Client</a><a class="toc-h3" href="#r4-local-tool-sandbox">R4 local tool sandbox</a><a class="toc-h3" href="#web-search-backend">Web search backend</a><a class="toc-h3" href="#web-console-r4-web">Web console ( r4 web )</a><a class="toc-h3" href="#r4-agent-behaviour-switches-tb-4-0-harness-fixes">R4 agent behaviour switches (TB 4.0 harness fixes)</a><a class="toc-h3" href="#session-messaging">Session messaging</a><a class="toc-h3" href="#r4-retrieval">R4 retrieval</a><a class="toc-h2" href="#knowledge-ocr">Knowledge / OCR</a><a class="toc-h2" href="#vllm">vLLM</a><a class="toc-h2" href="#litellm">LiteLLM</a><a class="toc-h2" href="#umrs-llm-and-chat-proxies">UMRS LLM and chat proxies</a><a class="toc-h2" href="#gateway">Gateway</a><a class="toc-h2" href="#nginx">NGINX</a><a class="toc-h2" href="#slurm">Slurm</a><a class="toc-h2" href="#egressguard">EgressGuard</a><a class="toc-h2" href="#minio-s3">MinIO / S3</a><a class="toc-h2" href="#postgresql">PostgreSQL</a><a class="toc-h2" href="#vision">Vision</a><a class="toc-h2" href="#umrs-server">UMRS Server</a><a class="toc-h3" href="#umrs-project-data-classes-2026-10-16">UMRS Project data classes (2026-10-16)</a><a class="toc-h3" href="#umrs-project-creation-quota-2026-12-02">UMRS Project creation quota (2026-12-02)</a><a class="toc-h3" href="#umrs-store-backends-durability-2026-08">UMRS Store Backends (durability, 2026-08)</a><a class="toc-h3" href="#umrs-storage-s3">UMRS Storage / S3</a><a class="toc-h3" href="#umrs-model-registry">UMRS Model Registry</a><a class="toc-h3" href="#umrs-rag">UMRS RAG</a><a class="toc-h3" href="#umrs-zmq-transport">UMRS ZMQ Transport</a><a class="toc-h3" href="#umrs-step-execution">UMRS Step Execution</a><a class="toc-h3" href="#umrs-janitor-auto-cleanup">UMRS Janitor (Auto-Cleanup)</a><a class="toc-h2" href="#a2l-artifact-agent-lineage">A2L (Artifact &amp; Agent Lineage)</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-r4-client">R4 クライアント</a><a class="toc-h3" href="#ja-r4-local-tool-sandbox">R4 ローカルツールサンドボックス</a><a class="toc-h3" href="#ja-web-search-backend">Web 検索バックエンド</a><a class="toc-h3" href="#ja-web-console-r4-web">Web コンソール（ r4 web ）</a><a class="toc-h3" href="#ja-r4-agent-behaviour-switches-tb-4-0-harness-fixes">R4 エージェント動作スイッチ（TB 4.0 ハーネス修正）</a><a class="toc-h3" href="#ja-session-messaging">セッションメッセージング</a><a class="toc-h3" href="#ja-r4-retrieval">R4 検索</a><a class="toc-h2" href="#ja-knowledge-ocr">ナレッジ / OCR</a><a class="toc-h2" href="#ja-vllm">vLLM</a><a class="toc-h2" href="#ja-litellm">LiteLLM</a><a class="toc-h2" href="#ja-umrs-llm-and-chat-proxies">UMRS LLM およびチャットプロキシ</a><a class="toc-h2" href="#ja-gateway">ゲートウェイ</a><a class="toc-h2" href="#ja-nginx">NGINX</a><a class="toc-h2" href="#ja-slurm">Slurm</a><a class="toc-h2" href="#ja-egressguard">EgressGuard</a><a class="toc-h2" href="#ja-minio-s3">MinIO / S3</a><a class="toc-h2" href="#ja-postgresql">PostgreSQL</a><a class="toc-h2" href="#ja-vision">ビジョン</a><a class="toc-h2" href="#ja-umrs-server">UMRS サーバー</a><a class="toc-h3" href="#ja-umrs-project-data-classes-2026-10-16">UMRS プロジェクトデータクラス（2026-10-16）</a><a class="toc-h3" href="#ja-umrs-project-creation-quota-2026-12-02">UMRS プロジェクト作成クォータ（2026-12-02）</a><a class="toc-h3" href="#ja-umrs-store-backends-durability-2026-08">UMRS ストアバックエンド（永続性、2026-08）</a><a class="toc-h3" href="#ja-umrs-storage-s3">UMRS ストレージ / S3</a><a class="toc-h3" href="#ja-umrs-model-registry">UMRS モデルレジストリ</a><a class="toc-h3" href="#ja-umrs-rag">UMRS RAG</a><a class="toc-h3" href="#ja-umrs-zmq-transport">UMRS ZMQ トランスポート</a><a class="toc-h3" href="#ja-umrs-step-execution">UMRS ステップ実行</a><a class="toc-h3" href="#ja-umrs-janitor-auto-cleanup">UMRS Janitor（自動クリーンアップ）</a><a class="toc-h2" href="#ja-a2l-artifact-agent-lineage">A2L（アーティファクト &amp; エージェント系譜）</a></aside></div>
 <footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="reference">CLI, SDK &amp; API reference</span></footer></body></html>

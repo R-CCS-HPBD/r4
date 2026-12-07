@@ -1,11 +1,10 @@
 """The reverse-tunnel unit runs only on the login node it was deployed to (2026-11-14).
 
 ``remote-tunnel.yaml`` writes ``umrs-reverse-tunnel-<c>.service`` into
-``~/.config/systemd/user``. On bdrt that home is shared across the nodes, so
-the unit started on spark-atom-0 as well; that copy held data0's 127.0.0.1:2202
-and the login node's copy failed to bind it about 246,000 times over two
-weeks. Gate calls through the ``nimbus-0`` alias then landed on spark-atom-0,
-where ``sacctmgr`` cannot reach the login node's slurmdbd.
+``~/.config/systemd/user``. Where that home is shared across nodes, an
+unconditioned unit can start on a second node and fight the login node for the
+same loopback forwarding address. Routing and accounting calls can then land on
+a node that does not own the tunnel or Slurm database.
 
 The unit now carries ``ConditionHost=`` with the deploying node's name, so
 every other node sharing the home skips it.
@@ -30,13 +29,13 @@ def _render(**values: str) -> str:
 
 def test_the_unit_is_conditioned_on_the_login_host() -> None:
     unit = _render(
-        _rt_cluster="bdrt",
-        _rt_repo_path="/home/u/ai4s-platform",
-        _rt_script_path="/home/u/bin/reverse_tunnel_bdrt.sh",
-        _rt_login_host="nimbus-0.r-ccs10.riken.jp",
+        _rt_cluster="alpha",
+        _rt_repo_path="/srv/code/r4",
+        _rt_script_path="/srv/ops/bin/reverse_tunnel_alpha.sh",
+        _rt_login_host="alpha-login.example.test",
     )
     unit_section = unit.split("[Service]", 1)[0]
-    assert "ConditionHost=nimbus-0.r-ccs10.riken.jp\n" in unit_section
+    assert "ConditionHost=alpha-login.example.test\n" in unit_section
 
 
 def test_the_playbook_passes_the_deploying_nodes_name() -> None:

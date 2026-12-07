@@ -29,7 +29,7 @@ const REPLY = {
 };
 
 describe("statusLines", () => {
-  it("connection, readiness, session settings, exceptions", () => {
+  it("connection, identity, session settings, operations, exceptions", () => {
     const lines = statusLines(input({ reply: REPLY, exceptions: ["umrs down"] })).map(lineText);
     expect(lines).toEqual([
       " Connection",
@@ -38,6 +38,15 @@ describe("statusLines", () => {
       "   mode            umrs-direct",
       "   database        ok",
       "   scheduler       degraded",
+      "   umrs            not reported",
+      "   hpc             not reported",
+      "   platform check  degraded",
+      "",
+      " Identity",
+      "   user            someone",
+      "   signed in with  unknown",
+      "   profile         unknown",
+      "   source          unknown",
       "",
       " Session",
       "   project         example",
@@ -47,17 +56,60 @@ describe("statusLines", () => {
       "   web access      off",
       "   sandbox         on",
       "",
+      " Operations",
+      "   endpoints ready not read here: /compute lists them",
+      "   jobs            none",
+      "   workflow runs   none",
+      "   team-ups        none",
+      "   loops           none",
+      "",
       " Exceptions",
       "   ✗ umrs down",
     ]);
   });
 
-  it("never shows the config, the credential or readiness keys outside the allowlist", () => {
+  it("never shows the gateway address, a credential value or readiness keys outside the allowlist", () => {
     const all = statusLines(input({ reply: REPLY })).map(lineText).join("\n");
     expect(all).not.toContain("SECRET");
     expect(all).not.toContain("gateway.invalid");
-    expect(all).not.toContain("someone");
     expect(all).not.toContain("should-not-show");
+  });
+
+  it("plan 2026-12-04 CN5: who the console is signed in as, the credential kind, the profile and the source", () => {
+    const reply = { state: { config: { username: "probe-user", credential: "jwt", profile: "default", source_name: "rccs", gateway_url: "https://gw.invalid" } } };
+    const lines = statusLines(input({ reply })).map(lineText);
+    const at = lines.indexOf(" Identity");
+    expect(lines.slice(at, at + 5)).toEqual([" Identity", "   user            probe-user", "   signed in with  jwt", "   profile         default", "   source          rccs"]);
+    const out = statusLines(input({ reply: { state: { config: { username: "", credential: "none" } } } })).map(lineText);
+    expect(out).toContain("   user            not signed in");
+    expect(out).toContain("   signed in with  none (signed out)");
+    expect(out.join("\n")).not.toContain("gw.invalid");
+  });
+
+  it("plan 2026-12-04 CN6: UMRS and HPC from the readiness checks, and one platform check", () => {
+    const reply = { readiness: { ready: true, components: { umrs: { status: "ok" }, hpc_slurm: "down" } } };
+    const lines = statusLines(input({ reply })).map(lineText);
+    expect(lines.filter((line) => /^ {3}(umrs|hpc)/u.test(line))).toEqual(["   umrs            ok", "   hpc_slurm       down"]);
+    expect(lines).toContain("   platform check  good");
+    expect(statusLines(input({ reply, bridge: "down" })).map(lineText)).toContain("   platform check  degraded");
+  });
+
+  it("plan 2026-12-04 O3: endpoints ready, jobs by state, team-ups, loops and runs from the session's Tasks", () => {
+    const task = (id: string, kind: string, state: string) => ({ id, sessionId: "s1", kind, title: id, state, steerable: false });
+    const rows = [task("j1", "job", "running"), task("j2", "job", "running"), task("j3", "job", "failed"), task("t1", "teamup", "running"), task("w1", "workflow", "done")];
+    const tasks = { byId: Object.fromEntries(rows.map((one) => [one.id, one])), order: rows.map((one) => one.id) };
+    const withTasks = { ...view(), tasks } as unknown as SessionView;
+    const endpoints = { endpoints: [{ id: "e1", label: "glm", status: "ready" }, { id: "e2", label: "qwen", status: "stopped" }] };
+    const lines = statusLines(input({ view: withTasks, endpoints })).map(lineText);
+    const at = lines.indexOf(" Operations");
+    expect(lines.slice(at, at + 6)).toEqual([
+      " Operations",
+      "   endpoints ready 1 of 2",
+      "   jobs            2 running · 1 failed",
+      "   workflow runs   1 done",
+      "   team-ups        1 running",
+      "   loops           none",
+    ]);
   });
 
   it("while asking, and after a failure", () => {

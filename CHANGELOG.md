@@ -2,10 +2,30 @@
 
 All notable changes to the R4 + UMRS platform. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions cover the
-parent repo, its pinned `umrs` submodule (`UMRS-org/umrs@ai4s-platform`) and
+parent repo, its pinned `umrs` submodule (`UMRS-org/umrs@main`) and
 the TUI binaries. Gap rows `D-nn` refer to
 [docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md](docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md);
 the per-wave detail is kept in the maintainers' development records.
+
+## [v0.3.1] — 2026-12-07
+
+- **R4-free UMRS core; optional R4 extension.** The core server and client install
+  without R4 distributions or import roots and keep the small
+  `jsonschema` + `umrs-protocol` runtime contract. R4 support is discovered and
+  enabled explicitly with `UMRS_EXTENSIONS=r4` (or the site's extension list).
+  The R4 extension retains plan iteration, traces, companion/host-session and
+  MCP integration without turning those into core dependencies.
+- **Independent canonical CI and separate server images.** UMRS now proves clean
+  core and R4-extension installs, the current migration inventory and archived
+  upgrades in its own hosted workflows. `docker/Dockerfile.server` builds from
+  the UMRS repository alone; `docker/Dockerfile.server-r4` builds the R4+MCP
+  variant from the parent workspace. Newer migrations and session/host APIs are
+  preserved.
+- **Lifecycle, validation and supply-chain repairs.** Cross-site drain,
+  trust-startup cleanup and MCP manifest validation received fail-first fixes.
+  The dependency refresh removes the vulnerable JWT/disk-cache families and
+  updates locked image dependencies, including `filelock` 4.3.3, without
+  growing the lint or complexity baselines.
 
 ## [v0.3.0] — 2026-11-30
 

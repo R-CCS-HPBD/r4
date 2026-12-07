@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: a43c4cb2729786efed61d8a67b4933a08cf064b2237b7434a2de440e5ad0abb4 -->
+<!-- r4-source-sha256: f852bb9d6257dccf22f62e8ea9461874495b607df2c1646330f11462e00cda8c -->
 
 # 0. アカウント作成とオンボーディング
 
@@ -12,23 +12,27 @@
 
 ## パート A — 管理者: アカウントを作成する
 
-以下の手順は UMRS サーバー上（またはサーバー側のディレクトリーを
-読み取れる任意のマシン上）で実行します。対象は `user_files/` です。
+以下の手順は、UMRS サーバーホスト上のそのサイトのサーバーコンテナー内
+（またはサーバー側の `user_files/` ディレクトリーを読み取れる別のサーバー環境）で実行します。
 
 ### A1. 管理 CLI の場所を確認する
 
+`umrs-front` では、そのサイトのコンテナーを選択し、コンテナー内で CLI を確認します。
+
 ```bash
-# SSH into the server, then activate the server environment
-ssh <umrs-host>
+ssh <umrs-front-host>
 
-# In the deployment directory:
-cd <r4-checkout>/umrs/deploy/rccs-cloud   # adjust to your site
-set -o allexport && source .env && set +o allexport
-export PYTHONPATH="$(cd ../.. && pwd)/src${PYTHONPATH:+:$PYTHONPATH}"
-
-# Verify the CLI is available
-umrs-server admin --help
+podman exec umrs-server-rccs umrs-server admin --help
+# The other fronts are:
+# podman exec umrs-server-ai4s umrs-server admin --help
+# podman exec umrs-server-bdrt umrs-server admin --help
+# podman exec umrs-server-octopus umrs-server admin --help
 ```
+
+以下の管理コマンドは、同じサイトのコンテナー内で実行します（上記のとおり
+`podman exec <server-container>` を先頭に付けます）。その他のデプロイメントでは、
+実際のデプロイメントディレクトリーと、`umrs/deploy/templates/` 配下の該当テンプレートにある
+環境設定手順を起点にしてください。`umrs-front` のパスやコンテナー名を仮定しないでください。
 
 ### A2. ユーザーを登録する
 
@@ -101,7 +105,7 @@ umrs-server admin user add USERNAME \
     eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
   Onboarding steps for the new user:
-  1. (recommended) r4 via Gateway HTTP (the token carries the gateway URL https://data0.ai.r-ccs.riken.jp/rccs, so no other flag is needed):
+  1. (recommended) r4 via Gateway HTTP (the token carries the externally configured gateway URL, so no other flag is needed):
        r4 auth login --api-key eyJhbGci...
   2. (alternative) umrs direct ZMQ — requires CURVE keys if CURVE auth is enabled:
        umrs login --host HOST --api-key eyJhbGci...
@@ -121,7 +125,7 @@ umrs-server admin user list
 umrs-server admin user show <username>
 ```
 
-### A5. （任意）クライアント設定テンプレートを生成する
+### A5. （任意）レガシーな experience/config テンプレートを生成する
 
 ```bash
 umrs-server admin user generate-template <username> \
@@ -129,8 +133,9 @@ umrs-server admin user generate-template <username> \
   -o user_<username>.json
 ```
 
-新規ユーザーには `user_<username>.json` をトークンと一緒に送ってください。ユーザーはこのファイルを
-直接インポートできます（下記 B3 を参照）。
+これは、レガシーな UMRS の experience/modality/bucket 設定を必要とするクライアント専用です
+（B3 を参照）。通常の R4 オンボーディングには不要で、ログイントークンや接続情報の検出を
+置き換えるものでもありません。
 
 ---
 
@@ -155,10 +160,15 @@ WSL2 内で動作します。アップグレードするにはインストーラ
 追加コンポーネントをインストールします。
 
 ```bash
-pip install -e "./r4[chat]"         # Chat command extras
-pip install -e "./r4[companion]"    # JS companion TUI extras
-pip install -e "./r4[umrs]"         # ZeroMQ transport (required for file/data ops)
+pip install -e "./r4[chat]"         # Rich formatting for chat
+pip install -e "./r4[companion]"    # Rich/prompt-toolkit Python REPL fallback
+pip install -e "./r4[umrs]"         # Optional pyzmq direct-ZMQ transport
+pip install -e "./umrs/src[client]" # HTTP-capable UMRS CLI
 ```
+
+Console v3 は `r4 tui install` で別途インストールし、`r4 console` で起動します。
+`r4[companion]` がインストールするものは、旧来の JS/Ink サーフェスではありません。
+Gateway HTTP はファイル/データ操作にも対応しているため、直接 ZMQ は任意です。
 
 インストールを確認します。
 
@@ -190,20 +200,26 @@ ssh -fN \
 r4 login --gateway-url http://127.0.0.1:<gateway-port> --api-key TOKEN
 ```
 
-**OIDC / Okta の例**（共有デプロイメント）:
+**OIDC / Okta の例**（共有デプロイメント。現在の RIKEN の issuer は
+`https://riken.okta.com`）:
 
 ```bash
 r4 login \
   --gateway-url http://<gateway-host>:<port> \
   --project <project-id> \
   --oidc \
-  --oidc-issuer https://<okta-domain>/oauth2/v1 \
+  --oidc-issuer https://riken.okta.com \
   --oidc-client-id <client-id>
 ```
 
-### B3. （任意）管理者から提供された設定テンプレートをインポートする
+Okta の**カスタム認可サーバー**を使う場合は、代わりにそのサーバーの issuer を指定します
+（例: `https://riken.okta.com/oauth2/default`）。`/oauth2/v1` を issuer URL に
+使用しないでください。
 
-管理者から `user_<username>.json` テンプレートが提供されている場合:
+### B3. （任意）レガシーな experience/config テンプレートをインポートする
+
+管理者から `user_<username>.json` テンプレートが提供され、そのレガシーな UMRS の
+experience/modality/bucket 設定が特に必要な場合:
 
 ```bash
 umrs config init \
@@ -211,8 +227,9 @@ umrs config init \
   --username <username>
 ```
 
-これによりサーバーエンドポイントと S3 バケットパスが事前に設定されるため、手動で
-設定する必要はありません。
+これはサーバーエンドポイントを設定**せず**、現在の R4 オンボーディングにも不要です。
+通常の `r4 login` は、トークンと connect-info から R4/UMRS のプロファイル、Gateway、
+直接 ZMQ の接続詳細を作成して同期します。
 
 ### B4. 接続を確認する
 

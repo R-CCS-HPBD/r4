@@ -5,7 +5,7 @@ for the ai4s, bdrt and octopus databases. When the check itself failed (Postgres
 still in crash recovery after the 2026-10-16 unclean host reboot, or the
 ``podman exec`` path racing the container), the pipeline fell through to
 ``CREATE DATABASE`` on a database that existed, and Postgres logged
-``ERROR: database "umrs_ai4s" already exists`` (ops-watch #468). The helper
+``ERROR: database "front_alpha" already exists`` (ops-watch #468). The helper
 ``_ensure_front_db`` now retries the check and creates only when it succeeded
 and found no row; a check that keeps failing leaves creation to the server's
 own ``_ensure_umrs_db`` at start.
@@ -22,9 +22,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from ops_fixtures import FRONT_START
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-START_SH = REPO_ROOT / "umrs/deploy/umrs-front/start.sh"
+START_SH = FRONT_START
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
@@ -37,7 +37,7 @@ def _function_source() -> str:
 
 
 def _run(check_results: list[str], tmp_path: Path) -> tuple[list[str], str]:
-    """Run _ensure_front_db umrs_ai4s; each SELECT takes the next scripted
+    """Run _ensure_front_db front_alpha; each SELECT takes the next scripted
     result ('fail' = the check command fails, otherwise its stdout). The
     function calls _pg_cmd inside $( ), a subshell, so the stub keeps its state
     in files."""
@@ -59,7 +59,7 @@ def _run(check_results: list[str], tmp_path: Path) -> tuple[list[str], str]:
         '      printf "%s\\n" "$r"; return 0 ;;\n'
         '    *"CREATE DATABASE"*) echo "create:$*" >> "$STATE/calls"; return 0 ;;\n'
         "  esac\n"
-        "}\n" + _function_source() + "_ensure_front_db umrs_ai4s\n"
+        "}\n" + _function_source() + "_ensure_front_db front_alpha\n"
     )
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
     return (tmp_path / "calls").read_text().splitlines(), out.stdout
@@ -74,7 +74,7 @@ def test_a_missing_database_is_created_once(tmp_path: Path) -> None:
     calls, _ = _run([""], tmp_path)
     assert calls[0] == "check"
     assert [c for c in calls if c.startswith("create:")] == [
-        "create:-d postgres -c CREATE DATABASE umrs_ai4s;"
+        "create:-d postgres -c CREATE DATABASE front_alpha;"
     ]
 
 
@@ -90,12 +90,11 @@ def test_a_check_that_keeps_failing_never_creates(tmp_path: Path) -> None:
     assert "WARNING" in out
 
 
-def test_the_three_front_databases_use_the_helper() -> None:
+def test_each_front_database_uses_the_helper() -> None:
     text = START_SH.read_text()
     for var, default in (
-        ("POSTGRES_DB_AI4S", "umrs_ai4s"),
-        ("POSTGRES_DB_BDRT", "front_bdrt"),
-        ("POSTGRES_DB_OCTOPUS", "front_octopus"),
+        ("POSTGRES_DB_ALPHA", "front_alpha"),
+        ("POSTGRES_DB_BETA", "front_beta"),
     ):
         assert f'_ensure_front_db "${{{var}:-{default}}}"' in text
     assert "| grep -q 1 || \\" not in text

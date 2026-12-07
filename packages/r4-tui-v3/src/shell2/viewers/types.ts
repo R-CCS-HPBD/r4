@@ -28,12 +28,13 @@
  */
 
 import type { StateKey } from "../../../../r4-console-core/src/render/index";
+import type { ServingState } from "../../lib/workflow-serving";
 
 // ── what is shown ───────────────────────────────────────────────────────────
 
 /** The viewers of this lane. A `table` artifact is shown by the file viewer;
  * a `figure` is refused (a terminal cannot draw it). */
-export type ViewerKind = "file" | "diff" | "dag" | "log" | "terminal" | "citation";
+export type ViewerKind = "file" | "diff" | "dag" | "log" | "job" | "report" | "terminal" | "citation";
 
 interface TargetBase {
   /** The session the thing belongs to. */
@@ -55,8 +56,14 @@ export type ViewerTarget =
   | (TargetBase & { kind: "diff"; path: string })
   /** A workflow run's step graph (`workflow.detail`, then `workflow.package`). */
   | (TargetBase & { kind: "dag"; executionId: string })
-  /** The tail of a job's log (`get_job_log`). */
+  /** The tail of a session-local job's log (`get_job_log`). */
   | (TargetBase & { kind: "log"; jobId: string })
+  /** A durable (UMRS) job: its attempts (`get_job`) and traces
+   * (`traces.job`), followed while it runs (shell2 parity J2, 2026-12-04). */
+  | (TargetBase & { kind: "job"; jobId: string })
+  /** A team-up's report (`teamup.report`), or a plan run's result
+   * (`team.plan_result`), as text (shell2 parity G2, G8, 2026-12-04). */
+  | (TargetBase & { kind: "report"; source: "teamup" | "plan"; id: string })
   /** A tool block's output, drawn as a terminal would leave it. */
   | (TargetBase & { kind: "terminal"; blockId: string })
   /** The passage a citation names (`citation.open { sid }`). */
@@ -92,6 +99,36 @@ export interface DagStepView {
   /** Names of steps of the same model only; empty for a root. */
   dependsOn: readonly string[];
   state: StateKey;
+  /** Run detail from the record (`../../lib/workflow-exec-detail.ts`,
+   * shell2 parity D7): `12s · gpu 3.0s · job 4711 · <error>`; absent: none. */
+  detail?: string;
+  /** The step's serve badge (ADR-123 slice 5e); absent when the run's
+   * serving block does not name the step. */
+  serve?: DagServe;
+}
+
+/** A serve badge or an endpoint row (`../../lib/workflow-serving.ts`): its
+ * state, whose glyph the renderer draws (never the spinner), and the words
+ * after the glyph. */
+export interface DagServe {
+  state: ServingState;
+  text: string;
+}
+
+/** A run's serving block as the viewer shows it (ADR-123 slice 5e). */
+export interface DagServing {
+  /** `serving 1/2 ready`; "" when no endpoint of the run's own is counted. */
+  summary: string;
+  /** One row per endpoint. */
+  rows: readonly DagServe[];
+  /** The one line when UMRS cannot say (`serving: detail unavailable (…)`); "" otherwise. */
+  note: string;
+  /** The run ended, a row outlives it and the viewer no longer reads the
+   * run again (`live` is false): the section is as of the run's end. */
+  asOfRunEnd: boolean;
+  /** A row still holds its own window, or waits for its release: an ended
+   * run is read again while this holds. */
+  live: boolean;
 }
 
 export interface DagModel {
@@ -106,6 +143,34 @@ export interface DagModel {
   linear: boolean;
   /** Where the edges came from. */
   topology: "definition" | "record";
+  /** `name@1.2.0 · 3f2a9c1d0b7e`: the version and code digest the run
+   * pinned (ADR-113 D-4); absent when the record names neither. */
+  label?: string;
+  /** The measured-cost line (`costLine`); absent when there is nothing to say. */
+  cost?: string;
+  /** The run's serving block; absent when the record has none (an older
+   * server) or an empty one. */
+  serving?: DagServing;
+}
+
+/** One attempt of a durable job (`get_job` → `job.attempts[]`). */
+export interface JobAttemptView {
+  no: string;
+  status: string;
+  backend: string;
+  startedAt: string;
+  endedAt: string;
+  detail: string;
+}
+
+/** A durable job as the job viewer shows it. */
+export interface JobView {
+  jobId: string;
+  status: string;
+  type: string;
+  attempts: readonly JobAttemptView[];
+  /** One line per trace row (`traces.job`); null when the read failed. */
+  traces: readonly string[] | null;
 }
 
 export interface CitationView {
@@ -122,6 +187,7 @@ export type ViewerContent =
   | { kind: "text"; text: string }
   | { kind: "diff"; path: string; diffText: string }
   | { kind: "dag"; model: DagModel }
+  | { kind: "job"; job: JobView }
   | { kind: "citation"; citation: CitationView };
 
 export type ViewerLoad =

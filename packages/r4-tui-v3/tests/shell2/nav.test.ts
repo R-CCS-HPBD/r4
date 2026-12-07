@@ -7,13 +7,20 @@ import { describe, expect, it } from "bun:test";
 import { ESC_INTERRUPT_WINDOW_MS, escArmedHint } from "../../src/lib/esc-interrupt";
 import { GLOBAL_CHORDS, QUIT_HINT, QUIT_WINDOW_MS, createComposerHarness, keyOf } from "../../src/shell2/composer";
 import {
+  EMPTY_DRAFT_KEYS,
+  HISTORY_MAX,
+  NEEDS_MAX_SCROLL,
   SHELL_KEYS,
   TOAST_MS,
+  WHEEL_ROWS,
   type KeyContext,
+  afterKey,
   afterSubmit,
   applyChord,
   initialNav,
+  isErrorToast,
   keyId,
+  scrollBy,
   toastAt,
   withToast,
 } from "../../src/shell2/state/nav";
@@ -96,7 +103,7 @@ describe("scrolling and restart", () => {
 
   it("the shell reads from the keyboard only what the composer leaves alone", () => {
     // Enter is the composer's alone: one press must not both restart and submit.
-    expect([...SHELL_KEYS].sort()).toEqual(["pagedown", "pageup"]);
+    expect([...SHELL_KEYS].sort()).toEqual(["ctrl+end", "ctrl+home", "pagedown", "pageup"]);
     for (const chord of GLOBAL_CHORDS) expect(SHELL_KEYS.has(chord)).toBe(false);
     // The composer has no use for the shell's keys, in a draft or without one.
     for (const draft of ["", "ab"]) {
@@ -246,5 +253,70 @@ describe("the composer's side of the seam", () => {
       expect(h.log).toEqual([`global:${chord}`]);
       expect(h.text()).toBe("ab");
     }
+  });
+});
+
+// ── lane L4 2026-12-04: plans P8, P10, S16, M1 ──────────────────────────────
+
+describe("notice history (plan P10, seam I10)", () => {
+  it("keeps every toast with its time, the last 50, oldest first", () => {
+    let nav = initialNav();
+    expect(nav.history).toEqual([]);
+    for (let n = 0; n < HISTORY_MAX + 5; n += 1) nav = withToast(nav, `toast ${n}`, T + n);
+    expect(nav.history).toHaveLength(HISTORY_MAX);
+    expect(nav.history[0]).toEqual({ at: T + 5, text: "toast 5" });
+    expect(nav.history.at(-1)).toEqual({ at: T + HISTORY_MAX + 4, text: `toast ${HISTORY_MAX + 4}` });
+  });
+
+  it("a key toast (Ctrl+O) is in the history too; an empty text is not", () => {
+    const on = applyChord(initialNav(), "ctrl+o", ctx());
+    expect(on.nav.history.map((entry) => entry.text)).toEqual(["detail on: every fold open"]);
+    expect(withToast(initialNav(), "", T).history).toEqual([]);
+  });
+});
+
+describe("an error toast stays until the next key (plan S16)", () => {
+  it("✗, Unknown slash command and failed are errors; a plain toast is not", () => {
+    expect(isErrorToast("✗ no such file")).toBe(true);
+    expect(isErrorToast("Unknown slash command: /hlep")).toBe(true);
+    expect(isErrorToast("teamup.cancel failed: unknown method")).toBe(true);
+    expect(isErrorToast("copied 12 chars")).toBe(false);
+  });
+
+  it("is still shown at t+10 s and goes after a key", () => {
+    const nav = withToast(initialNav(), "Unknown slash command: /hlep", T);
+    expect(toastAt(nav, T + 10_000)).toBe("Unknown slash command: /hlep");
+    const after = afterKey(nav);
+    expect(toastAt(after, T + 10_001)).toBe("");
+    // A plain toast is not changed by a key: the same object.
+    const plain = withToast(initialNav(), "detail off", T);
+    expect(afterKey(plain)).toBe(plain);
+    expect(toastAt(plain, T + TOAST_MS)).toBe("");
+  });
+});
+
+describe("Home, End and the wheel move the Thread (plans P8, M1)", () => {
+  it("Home goes to the top, End back to the tail; the Ctrl forms the same", () => {
+    const top = applyChord(initialNav(), "home", ctx({ maxScroll: 40 }));
+    expect(top.nav.scroll).toBe(40);
+    expect(applyChord(top.nav, "end", ctx()).nav.scroll).toBe(0);
+    expect(applyChord(initialNav(), "ctrl+home", ctx({ maxScroll: 7 })).nav.scroll).toBe(7);
+    expect(applyChord(top.nav, "ctrl+end", ctx()).nav.scroll).toBe(0);
+    expect(EMPTY_DRAFT_KEYS.has("home") && EMPTY_DRAFT_KEYS.has("end")).toBe(true);
+    for (const chord of ["pageup", "home", "ctrl+home"]) expect(NEEDS_MAX_SCROLL.has(chord)).toBe(true);
+  });
+
+  it("End at the tail keeps the same state", () => {
+    const nav = initialNav();
+    expect(applyChord(nav, "end", ctx()).nav).toBe(nav);
+  });
+
+  it("scrollBy moves WHEEL_ROWS a notch, within 0 and the top", () => {
+    const up = scrollBy(initialNav(), WHEEL_ROWS, 10);
+    expect(up.scroll).toBe(3);
+    expect(scrollBy(up, 30, 10).scroll).toBe(10);
+    expect(scrollBy(up, -30, 10).scroll).toBe(0);
+    const still = initialNav();
+    expect(scrollBy(still, -3, 10)).toBe(still);
   });
 });

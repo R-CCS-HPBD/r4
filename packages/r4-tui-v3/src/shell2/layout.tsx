@@ -6,15 +6,16 @@
  *
  * The Side region (lane UX-S4): a drawer or a dock is a second column
  * between the header and the footer, beside Thread, live line, dock and
- * composer. A Tasks page has its list in the Thread's rows and the filter
- * row in the composer's (`tasks/side-screen.ts`): the composer component
- * stays mounted, hidden, so its draft survives the page.
+ * composer. A full-width pane (`pane.ts`: a page, the Sessions inbox, the
+ * Tasks page, a viewer page, help) has its body in the Thread's rows and its
+ * own prompt row in the composer's: the composer component stays mounted,
+ * hidden, so its draft survives the pane.
  */
 
 import { type JSX, Show } from "solid-js";
 import type { Row } from "../../../r4-console-core/src/render/index";
 import { palette } from "../themes";
-import type { Screen } from "./state/screen";
+import { PANE_PROMPT, type Screen } from "./state/screen";
 import type { SideMode } from "./tasks/types";
 import { RowsView } from "./thread/row-view";
 
@@ -34,19 +35,51 @@ export interface ShellLayoutProps {
   side?: readonly Row[];
   sideMode?: SideMode;
   sideWidth?: number;
+  /** The mouse over the two columns (lane L4 2026-12-04, plans M1 and P5);
+   * absent: the layout takes no mouse event. */
+  mouse?: LayoutMouse;
+}
+
+/** What the app does with the mouse; a wheel `direction` is `up` or `down`. */
+export interface LayoutMouse {
+  threadWheel(direction: string): void;
+  sideWheel(direction: string): void;
+  sideClick(): void;
+  mainClick(): void;
+}
+
+interface WheelEvent {
+  scroll?: { direction: string };
+}
+
+/** The wheel's direction, `up` or `down`; "" for a sideways scroll. */
+function wheelDirection(event: WheelEvent): string {
+  const direction = event.scroll?.direction ?? "";
+  return direction === "up" || direction === "down" ? direction : "";
 }
 
 export function ShellLayout(props: ShellLayoutProps) {
   const measured = function (this: Sized): void {
     props.onComposerRows?.(this.height);
   };
-  const page = () => props.sideMode === "page";
+  // A pane (`pane.ts`) has its own prompt row in the composer's place.
+  const page = () => props.sideMode === "page" || props.screen[PANE_PROMPT] === true;
   const column = () => props.sideMode === "drawer" || props.sideMode === "dock";
+  const wheel = (to: (direction: string) => void) => (event: WheelEvent) => {
+    const direction = wheelDirection(event);
+    if (direction !== "") to(direction);
+  };
   return (
     <box flexDirection="column" width={props.width} height={props.height} backgroundColor={palette.bg}>
       <RowsView rows={props.screen.header} />
       <box flexDirection="row" flexGrow={1} flexShrink={1} width="100%">
-        <box flexDirection="column" flexGrow={1} flexShrink={1}>
+        <box
+          flexDirection="column"
+          flexGrow={1}
+          flexShrink={1}
+          onMouseScroll={props.mouse ? wheel(props.mouse.threadWheel) : undefined}
+          onMouseDown={props.mouse ? () => props.mouse?.mainClick() : undefined}
+        >
           <RowsView rows={props.screen.thread} />
           <RowsView rows={props.screen.live} />
           <RowsView rows={props.screen.dock} />
@@ -58,7 +91,13 @@ export function ShellLayout(props: ShellLayoutProps) {
           </box>
         </box>
         <Show when={column()}>
-          <box flexDirection="column" flexShrink={0} width={props.sideWidth}>
+          <box
+            flexDirection="column"
+            flexShrink={0}
+            width={props.sideWidth}
+            onMouseScroll={props.mouse ? wheel(props.mouse.sideWheel) : undefined}
+            onMouseDown={props.mouse ? () => props.mouse?.sideClick() : undefined}
+          >
             <RowsView rows={props.side ?? []} />
           </box>
         </Show>

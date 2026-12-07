@@ -48,6 +48,20 @@ export function turnsOf(view: SessionView, taskId?: string): Turn[] {
   return tableList(view.turns).filter((turn) => turn.taskId === taskId);
 }
 
+/** One prompt the user typed: what a rewind lists and cuts at. */
+export interface UserTurn {
+  id: string;
+  text: string;
+}
+
+/** The session's own turns that a user line started, oldest first. A turn
+ * with no user line (a note, an assistant-first history row) is left out. */
+export function userTurns(view: SessionView): UserTurn[] {
+  return turnsOf(view)
+    .filter((turn) => turn.user.trim() !== "")
+    .map((turn) => ({ id: turn.id, text: turn.user }));
+}
+
 /** The newest turn still running in that thread, if any. */
 export function runningTurn(view: SessionView, taskId?: string): Turn | undefined {
   return turnsOf(view, taskId).findLast((turn) => turn.status === "running");

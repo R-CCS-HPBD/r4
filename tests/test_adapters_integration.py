@@ -174,13 +174,18 @@ class TestProductionPath:
     """Verify the production path actually uses the new architecture."""
 
     def test_production_path_resolves_model_entry(self):
-        """Verify production code calls _resolve_model_entry()."""
+        """Verify production code calls _resolve_model_entry() for the job's caller.
+
+        ADR-122 S1 (D-5): the durable job lane resolves a model name as the
+        job's user in the job's project, so another user's same-named model
+        is never picked; a name-only call would bring that back.
+        """
         from inspect import getsource
 
         from umrs.jobs.adapters import EndpointProvisionBackend
 
         source = getsource(EndpointProvisionBackend.submit_job)
-        assert "_resolve_model_entry(model_name)" in source
+        assert "_resolve_model_entry(model_name, job.user_id, str(project_id))" in source
 
     def test_production_path_builds_deployment_spec(self):
         """Verify production code creates DeploymentSpec from registry."""

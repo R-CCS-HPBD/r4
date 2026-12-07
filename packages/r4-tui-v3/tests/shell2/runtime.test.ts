@@ -258,3 +258,309 @@ describe("shell2 runtime: a bridge that is not there", () => {
     expect(bridge.listenerCount("exit")).toBe(0);
   });
 });
+
+// ── shell2 parity (2026-12-04, lane L3) ─────────────────────────────────────
+
+/** A bridge that answers by method; a method with no answer stays pending. */
+class ScriptedBridge extends FakeBridge {
+  answers = new Map<string, (params: Record<string, unknown>) => unknown>();
+
+  override request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    const answer = this.answers.get(method);
+    if (answer === undefined) return super.request(method, params);
+    this.requests.push({ method, params, resolve: () => undefined, reject: () => undefined });
+    try {
+      return Promise.resolve(answer(params));
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
+
+  methods(): string[] {
+    return this.requests.map((request) => request.method);
+  }
+}
+
+async function scripted(session = initResult()) {
+  const bridge = new ScriptedBridge();
+  bridge.initResult = session;
+  const time = clock();
+  const runtime = new SessionRuntime({ bridge, now: time.now, remoteTiming: { turnMs: 1, idleMs: 1 }, env: {} });
+  await runtime.start();
+  return { bridge, runtime, time };
+}
+
+async function until(done: () => boolean): Promise<void> {
+  for (let wait = 0; wait < 40 && !done(); wait += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+}
+
+/** Two closed turns `t1` (`first`) and `t2` (`second`) through the runtime. */
+async function twoTurns(bridge: FakeBridge, runtime: SessionRuntime): Promise<void> {
+  for (const [id, text] of [
+    ["t1", "first"],
+    ["t2", "second"],
+  ] as const) {
+    runtime.submit(text);
+    bridge.deliver({ event: { type: "turn_opened", message: "", data: { turn_id: id } } });
+    bridge.last().resolve({ response: `answer to ${text}` });
+    await settle();
+  }
+}
+
+const CUT_STATE = {
+  session: { id: "fx-1", name: "fixture session", model: "fixture-model", interaction_mode: "chat", venue: "local" },
+  config: { project_id: "example" },
+  messages: [
+    { role: "user", content: "first", metadata: { turn_id: "t1" } },
+    { role: "assistant", content: "answer to first" },
+  ],
+};
+
+describe("shell2 runtime: rewind and undo (C5)", () => {
+  it("rewindTo sends session.truncate with the turn id and drops the later turns", async () => {
+    const { bridge, runtime } = await started();
+    await twoTurns(bridge, runtime);
+    expect(runtime.userTurns()).toEqual([
+      { id: "t1", text: "first" },
+      { id: "t2", text: "second" },
+    ]);
+    const prompt = runtime.rewindTo("t2");
+    expect(bridge.last().method).toBe("session.truncate");
+    expect(bridge.last().params).toEqual({ turn_id: "t2" });
+    bridge.last().resolve({ ok: true, removed: 2, messages: 2, state: CUT_STATE });
+    expect(await prompt).toBe("second");
+    expect(runtime.userTurns()).toEqual([{ id: "t1", text: "first" }]);
+  });
+
+  it("undoLast cuts the last prompt; nothing to undo is undefined; an unknown turn rejects", async () => {
+    const { bridge, runtime } = await started();
+    expect(await runtime.undoLast()).toBeUndefined();
+    await twoTurns(bridge, runtime);
+    const undone = runtime.undoLast();
+    expect(bridge.last().params).toEqual({ turn_id: "t2" });
+    bridge.last().resolve({ ok: true, removed: 2, messages: 2, state: CUT_STATE });
+    expect(await undone).toBe("second");
+    await expect(runtime.rewindTo("t9")).rejects.toThrow("no prompt t9");
+  });
+});
+
+describe("shell2 runtime: the submit gate (T1, C6)", () => {
+  it("a holding gate keeps the text: held, nothing sent; release sends it", async () => {
+    const { bridge, runtime } = await started();
+    let release: ((text: string) => void) | undefined;
+    runtime.setSubmitGate({
+      check: (_text, give) => {
+        release = give;
+        return "held";
+      },
+      exception: () => "armed: team hpc",
+    });
+    const before = bridge.requests.length;
+    expect(runtime.submit("find the bug")).toBe("held");
+    expect(bridge.requests.length).toBe(before);
+    expect(runtime.queued()).toEqual([]);
+    expect(runtime.exceptions()).toContain("armed: team hpc");
+    release?.("find the bug");
+    expect(bridge.last().method).toBe("send_message");
+    expect(bridge.last().params).toEqual({ text: "find the bug" });
+    runtime.setSubmitGate(null);
+    expect(runtime.exceptions()).not.toContain("armed: team hpc");
+  });
+
+  it("a passing gate sends as before", async () => {
+    const { bridge, runtime } = await started();
+    runtime.setSubmitGate({ check: () => "pass" });
+    expect(runtime.submit("hello")).toBe("sent");
+    expect(bridge.last().params).toEqual({ text: "hello" });
+  });
+
+  it("webChoiceNeeded: a session with web_access and no choice asks; a chosen one or an old bridge does not", async () => {
+    const unchosen = await started(initResult({ web_access: { mode: "", domains: [], chosen_at: "", source: "" } }));
+    expect(unchosen.runtime.webChoiceNeeded()).toBe(true);
+    const chosen = await started(initResult({ web_access: { mode: "none", domains: [], chosen_at: "x", source: "prompt" } }));
+    expect(chosen.runtime.webChoiceNeeded()).toBe(false);
+    const old = await started();
+    expect(old.runtime.webChoiceNeeded()).toBe(false);
+  });
+});
+
+describe("shell2 runtime: the footer's exceptions (CN5, CN7, C7, G6)", () => {
+  it("a snapshot with no credential says signed out", async () => {
+    const { runtime } = await started(initResult({}, { credential: "none" }));
+    expect(runtime.exceptions()).toContain("signed out");
+    const keyed = await started(initResult({}, { credential: "api-key" }));
+    expect(keyed.runtime.exceptions()).toEqual([]);
+  });
+
+  it("a local session with its sandbox off says so in the footer and in the Thread", async () => {
+    const sandbox = { mode: "off", notice: "Sandbox off: shell runs with your full permissions." };
+    const { runtime } = await started(initResult({ sandbox }));
+    expect(runtime.exceptions()).toContain("sandbox off");
+    expect(renderText(runtime.view(), 100, { now: T0 })).toContain("Sandbox off: shell runs with your full permissions.");
+    const remote = await started(initResult({ venue: "frontend", sandbox: { mode: "off", notice: "" } }));
+    expect(remote.runtime.exceptions()).not.toContain("sandbox off");
+  });
+
+  it("an armed workflow lane is an exception (G6), from a slash reply", async () => {
+    const { bridge, runtime } = await started();
+    expect(runtime.exceptions()).toEqual([]);
+    const reply = runtime.request("dispatch_slash_command", { command: "/workflow arm" });
+    bridge.last().resolve({ handled: true, output: [], state: { session: { id: "fx-1", workflow_armed: true } } });
+    await reply;
+    expect(runtime.exceptions()).toContain("workflow arm on");
+  });
+
+  it("three polls whose reads all fail say gateway unreachable; one answered read clears it", async () => {
+    const { bridge, runtime, time } = await scripted();
+    const down = (): never => {
+      throw new Error("connection refused");
+    };
+    for (const method of ["teamup.list", "loops.list", "workflow.executions.list", "jobs.durable.list", "team.runs"]) bridge.answers.set(method, down);
+    for (let poll = 0; poll < 3; poll += 1) await runtime.pollTasks();
+    expect(runtime.exceptions()).toContain("gateway unreachable");
+    // Backed off: a poll right away reads nothing.
+    const reads = bridge.requests.length;
+    expect(await runtime.pollTasks()).toBe(0);
+    expect(bridge.requests.length).toBe(reads);
+    time.state.at += 60_000;
+    bridge.answers.set("teamup.list", () => ({ sessions: [] }));
+    await runtime.pollTasks();
+    expect(runtime.exceptions()).not.toContain("gateway unreachable");
+  });
+
+  it("a bridge without the poll methods is reachable: no exception", async () => {
+    const { bridge, runtime } = await scripted();
+    const unknown = (): never => {
+      throw new Error("unknown method: teamup.list");
+    };
+    for (const method of ["teamup.list", "loops.list", "workflow.executions.list", "jobs.durable.list", "team.runs"]) bridge.answers.set(method, unknown);
+    for (let poll = 0; poll < 4; poll += 1) await runtime.pollTasks();
+    expect(runtime.exceptions()).toEqual([]);
+  });
+});
+
+describe("shell2 runtime: the web-access answer (F11)", () => {
+  it("the flat session.web_access_set reply ends the web question at once", async () => {
+    const { bridge, runtime } = await started(initResult({ web_access: { mode: "", source: "default_off" } }));
+    expect(runtime.webChoiceNeeded()).toBe(true);
+    const set = runtime.request("session.web_access_set", { mode: "none" });
+    bridge.last().resolve({ web_access: { mode: "none", domains: [], chosen_at: "2026-12-04T00:00:00Z", source: "user" } });
+    await set;
+    expect(runtime.webChoiceNeeded()).toBe(false);
+  });
+});
+
+describe("shell2 runtime: a run read by id is a Task (D5)", () => {
+  it("a workflow.detail reply through request adds a workflow Task", async () => {
+    const { bridge, runtime } = await started();
+    const read = runtime.request("workflow.detail", { execution_id: "fxwf-run-0004" });
+    bridge.last().resolve({ execution: { execution_id: "fxwf-run-0004", workflow_name: "fx-residuals", status: "running", steps: [] } });
+    await read;
+    expect(runtime.view().tasks.order.some((id) => id.includes("fxwf-run-0004"))).toBe(true);
+  });
+});
+
+describe("shell2 runtime: a remote session (C1–C3)", () => {
+  const FRONTEND = initResult({ venue: "frontend", venue_runtime: { state: "running", phase: "idle" } });
+
+  it("a queued remote turn shows the user line, is watched over venue_sync and lands", async () => {
+    const { bridge, runtime } = await scripted(FRONTEND);
+    let polls = 0;
+    const messages = [
+      { role: "user", content: "fx remote" },
+      { role: "assistant", content: "REMOTE-TURN-DONE" },
+    ];
+    bridge.answers.set("session.venue_sync", () => {
+      polls += 1;
+      if (polls < 2) return { runtime: { phase: "running", partial: "REMOTE-" } };
+      return { adopted: true, runtime: { phase: "idle" }, state: { total_messages: 2, messages } };
+    });
+    bridge.answers.set("send_message", () => ({ response: "", remote: true, queued: true, state: { total_messages: 0, messages: [] } }));
+    expect(runtime.submit("fx remote")).toBe("sent");
+    await settle();
+    expect(turnsOf(runtime.view()).at(-1)?.user).toBe("fx remote");
+    expect(runtime.busy()).toBe(true);
+    await until(() => !runtime.busy());
+    expect(runtime.busy()).toBe(false);
+    expect(renderText(runtime.view(), 100, { now: T0 })).toContain("REMOTE-TURN-DONE");
+    expect(bridge.methods().filter((method) => method === "session.venue_sync").length).toBe(2);
+  });
+
+  it("Esc Esc stops watching a remote turn: it is closed here, not cancelled", async () => {
+    const { bridge, runtime } = await scripted(FRONTEND);
+    bridge.answers.set("send_message", () => ({ response: "", remote: true, queued: true, state: { total_messages: 0 } }));
+    runtime.submit("fx remote");
+    await settle();
+    expect(runtime.stop()).toBe(true);
+    expect(runtime.busy()).toBe(false);
+    expect(bridge.sent).toEqual([]);
+    const turn = turnsOf(runtime.view()).at(-1);
+    expect(turn?.status).toBe("stopped");
+    expect(turn?.blocks.some((block) => (block.summary ?? "").startsWith("stopped watching"))).toBe(true);
+  });
+
+  it("a worker waiting on a question opens it; the answer goes to venue_answer", async () => {
+    const waiting = initResult({ venue: "frontend", venue_runtime: { state: "running", phase: "awaiting_user" } });
+    const { bridge, runtime } = await scripted(waiting);
+    const question = { question_id: "q-fx-1", session_id: "fx-1", question: "Which dataset?", options: ["dataset A"], status: "pending" };
+    const idle = { ...waiting, session: { ...(waiting.session as Record<string, unknown>), venue_runtime: { state: "running", phase: "idle" } } };
+    bridge.answers.set("session.venue_questions", () => ({ questions: [question] }));
+    bridge.answers.set("session.venue_answer", () => ({ question: { ...question, status: "answered" } }));
+    bridge.answers.set("load_session", () => idle);
+    await until(() => runtime.view().session.state === "needs_you");
+    const ask = Object.values(runtime.view().asks.byId).find((one) => one.state === "open");
+    expect(ask?.id).toBe("question:remote:q-fx-1");
+    runtime.answerQuestion("remote:q-fx-1", "dataset A");
+    await until(() => bridge.methods().includes("load_session"));
+    const answer = bridge.requests.find((request) => request.method === "session.venue_answer");
+    expect(answer?.params).toEqual({ question_id: "q-fx-1", answer: "dataset A", session_id: "fx-1" });
+    expect(bridge.methods()).toContain("load_session");
+    expect(runtime.view().session.state).toBe("idle");
+  });
+
+  it("a remote approval is answered with session.venue_decide", async () => {
+    const waiting = initResult({ venue: "frontend", venue_runtime: { state: "running", phase: "awaiting_approval" } });
+    const { bridge, runtime } = await scripted(waiting);
+    bridge.answers.set("session.venue_approvals", () => ({ approvals: [{ approval_id: "a-1", status: "pending", action: { tool: "shell_exec" } }] }));
+    bridge.answers.set("session.venue_decide", () => ({ ok: true }));
+    await until(() => runtime.view().session.state === "needs_you");
+    runtime.answerApproval("remote:a-1", "once");
+    await settle();
+    const decide = bridge.requests.find((request) => request.method === "session.venue_decide");
+    expect(decide?.params).toEqual({ approval_id: "a-1", decision: "once" });
+    expect(bridge.sent).toEqual([]);
+  });
+});
+
+describe("shell2 runtime: another session's message (C8)", () => {
+  const inbox = { session_inbox: { session_id: "fx-1", unread: 1, from: ["peer"], latest: "m-1" } };
+
+  it("an idle session is woken once per arrival, and the Thread says why", async () => {
+    const bridge = new FakeBridge();
+    bridge.initResult = initResult();
+    const runtime = new SessionRuntime({ bridge, now: () => T0, env: {} });
+    await runtime.start();
+    bridge.deliver(inbox);
+    await settle();
+    expect(bridge.last().method).toBe("send_message");
+    expect(String(bridge.last().params.text)).toContain("session_inbox");
+    expect(renderText(runtime.view(), 100, { now: T0 })).toContain("✉ 1 unread message from peer");
+    bridge.last().resolve({ response: "read them" });
+    await settle();
+    const count = bridge.requests.length;
+    bridge.deliver(inbox);
+    await settle();
+    expect(bridge.requests.length).toBe(count);
+  });
+
+  it("R4_SESSION_BUS_WAKE=0 keeps the note and wakes nothing", async () => {
+    const bridge = new FakeBridge();
+    bridge.initResult = initResult();
+    const runtime = new SessionRuntime({ bridge, now: () => T0, env: { R4_SESSION_BUS_WAKE: "0" } });
+    await runtime.start();
+    bridge.deliver(inbox);
+    await settle();
+    expect(bridge.requests.length).toBe(0);
+    expect(renderText(runtime.view(), 100, { now: T0 })).toContain("✉ 1 unread");
+  });
+});

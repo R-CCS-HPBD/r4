@@ -243,7 +243,7 @@ describe("r2 #34/#46 — tests never touch the real config home", () => {
 
 describe("r2 #66 — the tour promises no citation drill-down", () => {
   it("no step tells the user to press Ctrl+G then k on a reply", () => {
-    const text = TOUR_STEPS.map((s) => s.why).join("\n");
+    const text = TOUR_STEPS.map((s) => [s.title, ...s.body].join("\n")).join("\n");
     expect(text).not.toContain("Ctrl+G");
     expect(text).not.toMatch(/with citations/);
   });

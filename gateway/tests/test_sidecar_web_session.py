@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import jwt
 import pytest
-from jose import jwt
 
 # The sidecar is a script directory, not a package, and reads its settings at
 # import. These are the values sidecar/test_sidecar.py sets: CI runs both

@@ -15,7 +15,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { renderText } from "../../src/render";
-import { GOLDEN, SCREENS, SCREEN_STATES, WIDTHS } from "./fixtures";
+import { GOLDEN, SCREENS, SCREEN_STATES, WIDTHS, idleNewBrand } from "./fixtures";
 
 const DIR = resolve(import.meta.dir, "..", "golden", "thread");
 const UPDATE = process.env.R4_UPDATE_GOLDENS === "1";
@@ -36,14 +36,30 @@ const cases: [string, string, number, number | undefined][] = [
   ),
 ];
 
+/** The branded idle screen (shell2's welcome with the R4 logo). Not in
+ * GOLDEN: it brings its own height, which the logo's budget needs, and the
+ * web never sets `ui.brand`. */
+const brandText = (width: number, ascii = false) => (): string => {
+  const { view, ui } = idleNewBrand(ascii ? { ascii: true } : {});
+  return renderText(view, width, ui);
+};
+const extras: [string, () => string][] = [
+  ...WIDTHS.map((width): [string, () => string] => [`idle-new-brand.${width}.txt`, brandText(width)]),
+  ["idle-new-brand-ascii.80.txt", brandText(80, true)],
+];
+
 describe("thread goldens", () => {
   test.each(cases)("%s", (name, state, width, height) => {
     const { view, ui } = (GOLDEN[state] as (typeof GOLDEN)[string])();
     check(name, renderText(view, width, { ...ui, height }));
   });
 
+  test.each(extras)("%s", (name, text) => {
+    check(name, text());
+  });
+
   test("every golden file belongs to a case", () => {
-    const expected = cases.map(([name]) => name).sort();
+    const expected = [...cases.map(([name]) => name), ...extras.map(([name]) => name)].sort();
     expect(readdirSync(DIR).sort()).toEqual(expected);
   });
 

@@ -85,6 +85,9 @@ export function newThread(key: string, taskId?: string): Thread {
 export interface PendingRequest {
   method: string;
   params: Rec;
+  /** A slash command sent while a turn was in flight (review F3/F4,
+   * 2026-12-04): its reply patches the session and never ends a turn. */
+  aside?: boolean;
 }
 
 export interface TaskTrack {

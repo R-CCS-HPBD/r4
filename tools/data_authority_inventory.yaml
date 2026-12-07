@@ -57,7 +57,7 @@
       "sensitivity": ["operational"],
       "retention": "deployment lifetime with version-control review",
       "trust_boundary": "operator",
-      "source_refs": ["umrs/src/umrs/orchestrator/site_config.py", "umrs/deploy/rccs/site.yaml"],
+      "source_refs": ["umrs/src/umrs/orchestrator/site_config.py", "umrs/deploy/templates/login-node/site.yaml"],
       "optimization_note": "Keep environment-driven; validate drift and permissions rather than moving into Postgres."
     },
     {
@@ -70,7 +70,7 @@
       "sensitivity": ["secret", "operational"],
       "retention": "rotation policy; not committed to source control",
       "trust_boundary": "operator",
-      "source_refs": ["deploy/ansible/inventory/rccs-cloud/hosts.yaml", "umrs/deploy/rccs/start.sh"],
+      "source_refs": ["deploy/ansible/inventory/hosts.yaml.template", "umrs/deploy/_common/start.sh"],
       "optimization_note": "Validate permissions and redaction; derive short-lived runtime credentials where possible."
     },
     {
@@ -161,7 +161,7 @@
       "sensitivity": ["research_data", "operational"],
       "retention": "model lifecycle policy with operator-managed cleanup",
       "trust_boundary": "hpc-storage-plane",
-      "source_refs": ["umrs/src/umrs/mini-rivault-llm/serve-model.slurm", "umrs/deploy/rccs/site.yaml"],
+      "source_refs": ["umrs/src/umrs/mini-rivault-llm/serve-model.slurm", "umrs/deploy/templates/login-node/site.yaml"],
       "optimization_note": "Add immutable manifests, checksums, and symlink/writeability validation before treating paths as safe."
     },
     {
@@ -266,7 +266,7 @@
       "sensitivity": ["audit", "operational", "personal_data"],
       "retention": "operator log rotation policy",
       "trust_boundary": "operator",
-      "source_refs": ["deploy/ansible/inventory/rccs-cloud/hosts.yaml", "umrs/deploy/rccs/start.sh"],
+      "source_refs": ["deploy/ansible/inventory/hosts.yaml.template", "umrs/deploy/_common/start.sh"],
       "optimization_note": "Treat as searchable replica; security-critical events need durable DB/WAL audit first."
     },
     {

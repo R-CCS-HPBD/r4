@@ -104,8 +104,12 @@ r4 rag retriever components rerankers
 
 | Model | Description |
 |-------|-------------|
-| `sentence-transformers/all-MiniLM-L6-v2` | Default, fast, general purpose |
-| Custom model path | User-staged embedding model |
+| `intfloat/e5-base-v2` | Packaged, pre-staged default (768 dimensions) |
+| Custom model path | Another pre-staged model selected by the site |
+| `sentence-transformers/all-MiniLM-L6-v2` | Last built-in fallback when no explicit, staged knowledge or user-configured model resolves |
+
+The packaged E5 model is therefore the normal current default; MiniLM L6 v2
+is not the preferred embedder.
 
 ## Retriever Components
 
@@ -192,7 +196,7 @@ answer, see the `R4_RAG_*` variables in
 
 ## How RAG Works Internally
 
-1. **Upload:** Files are uploaded to UMRS (S3/MinIO).
+1. **Upload:** UMRS stores the objects over S3 — SeaweedFS on current fronts; the MinIO support adapter remains available.
 2. **Chunking:** Documents are split into chunks (token or sentence-based).
 3. **Embedding:** Chunks are embedded using the configured embedding model.
 4. **Storage:** Embeddings are stored in PostgreSQL with pgvector.

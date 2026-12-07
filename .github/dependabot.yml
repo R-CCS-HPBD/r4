@@ -1,0 +1,7 @@
+# GitHub Actions only: Python/image dependency updates use ADR-100's refresh path.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

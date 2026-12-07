@@ -106,33 +106,20 @@ _PROFILE_MODELS: dict[str, list[ModelManifestRef]] = {
             model_type="llm",
         ),
     ],
-    # ADR-093 MD-3 (decided 2026-10-11): rccs stages the GPU/multilingual
-    # cross-encoder for POST /rag/rerank. The entry records WHAT is staged;
-    # nothing downloads here — staging is a MODEL_DOWNLOAD job / Ansible step,
-    # and the rag service loads only a staged directory (a hub id is refused
-    # under HF_HUB_OFFLINE=1). Point RERANKER_MODEL_PATH (and the rag
-    # service's UMRS_RAG_RERANKER_MODEL) at that directory. Staged is not on:
-    # `rerank=auto` stays off (UMRS_RAG_RERANK_DEFAULT=off; S4 failed narrowly).
-    # TODO(ADR-093 MD-3): the spec names the site "rccs" but the manifest's
-    # profiles are deployment kinds; this profile lists only what MD-3 stages
-    # for rccs (its chat model and embedder are staged elsewhere). Fold it
-    # into another profile if the maintainer prefers. The hub revision is not
-    # pinned yet (version=""), and the lock's sha256 is filled by --lock
-    # after staging.
-    "rccs": [
-        ModelManifestRef(
-            "bge-reranker-v2-m3",
-            path="${RERANKER_MODEL_PATH}",
-            source="filesystem_path",
-            purpose=(
-                "Cross-encoder for POST /rag/rerank, GPU (ADR-093 D-7, MD-3); "
-                "staged from hub BAAI/bge-reranker-v2-m3; off by default "
-                "(UMRS_RAG_RERANK_DEFAULT=off)"
-            ),
-            model_type="reranker",
-        ),
-    ],
 }
+
+
+def _load_external_profiles(path: Path) -> dict[str, list[ModelManifestRef]]:
+    """Load operator-owned profile definitions from a JSON object."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("external profiles must be a JSON object of profile lists")
+    profiles = {}
+    for profile, entries in data.items():
+        if not isinstance(profile, str) or not isinstance(entries, list):
+            raise ValueError("external profiles must map names to model lists")
+        profiles[profile] = [ModelManifestRef(**entry) for entry in entries]
+    return profiles
 
 
 @dataclass
@@ -200,11 +187,12 @@ def _compute_dir_hash(path: Path) -> str:
 # ---------------------------------------------------------------------------
 
 
-def cmd_list(profile: str) -> int:
-    models = _PROFILE_MODELS.get(profile)
+def cmd_list(profile: str, *, profiles: dict[str, list[ModelManifestRef]] | None = None) -> int:
+    available = _PROFILE_MODELS if profiles is None else profiles
+    models = available.get(profile)
     if not models:
         print(f"Unknown profile: {profile}", file=sys.stderr)
-        print(f"Available: {', '.join(_PROFILE_MODELS)}", file=sys.stderr)
+        print(f"Available: {', '.join(available)}", file=sys.stderr)
         return 1
     for m in models:
         resolved = _resolve_path(m.path)
@@ -217,8 +205,14 @@ def cmd_list(profile: str) -> int:
     return 0
 
 
-def cmd_lock(profile: str) -> int:
-    models = _PROFILE_MODELS.get(profile)
+def cmd_lock(
+    profile: str,
+    *,
+    profiles: dict[str, list[ModelManifestRef]] | None = None,
+    lock_file: Path | None = None,
+) -> int:
+    available = _PROFILE_MODELS if profiles is None else profiles
+    models = available.get(profile)
     if not models:
         print(f"Unknown profile: {profile}", file=sys.stderr)
         return 1
@@ -236,14 +230,14 @@ def cmd_lock(profile: str) -> int:
         locked.append(entry)
 
     manifest = ModelManifest(profile=profile, models=locked)
-    lock_path = ROOT / "deploy" / f"model-{profile}.lock.json"
+    lock_path = lock_file or ROOT / "deploy" / f"model-{profile}.lock.json"
     lock_path.write_text(manifest.to_json())
     print(f"Wrote {lock_path}")
     return 0
 
 
-def cmd_verify(profile: str) -> int:
-    lock_path = ROOT / "deploy" / f"model-{profile}.lock.json"
+def cmd_verify(profile: str, *, lock_file: Path | None = None) -> int:
+    lock_path = lock_file or ROOT / "deploy" / f"model-{profile}.lock.json"
     if not lock_path.exists():
         print(f"Lock file not found: {lock_path}", file=sys.stderr)
         print("Run with --lock first to generate it.", file=sys.stderr)
@@ -288,11 +282,16 @@ def cmd_verify(profile: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Model manifest lock manager (COR-003)")
+    parser.add_argument("--profile", default="hpc-full", help="Deployment profile")
     parser.add_argument(
-        "--profile",
-        choices=list(_PROFILE_MODELS.keys()),
-        default="hpc-full",
-        help="Deployment profile",
+        "--profiles-json",
+        type=Path,
+        help="External JSON object of operator-owned profile model lists",
+    )
+    parser.add_argument(
+        "--lock-file",
+        type=Path,
+        help="External lock path (default: deploy/model-<profile>.lock.json)",
     )
     parser.add_argument("--list", action="store_true", help="List models for profile")
     parser.add_argument("--lock", action="store_true", help="Generate model lock file")
@@ -300,13 +299,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="JSON output")
 
     args = parser.parse_args(argv)
+    profiles = _load_external_profiles(args.profiles_json) if args.profiles_json else None
 
     if args.list:
-        return cmd_list(args.profile)
+        return cmd_list(args.profile, profiles=profiles)
     if args.lock:
-        return cmd_lock(args.profile)
+        return cmd_lock(args.profile, profiles=profiles, lock_file=args.lock_file)
     if args.verify:
-        return cmd_verify(args.profile)
+        return cmd_verify(args.profile, lock_file=args.lock_file)
 
     parser.print_help()
     return 0

@@ -1,10 +1,41 @@
 # 2. Quick Start
 
-This guide gets you from zero to chatting with a model in under 5 minutes. It assumes an administrator has already deployed Gateway, UMRS, and the backing infrastructure.
+**Goal:** chat with a working model in about 5 minutes. Have your administrator-issued token ready; the site and its model infrastructure should already be deployed.
 
-> **New user? Need an account first?** See [Chapter 0 — Account Creation & Onboarding](00-onboarding.md) for the full admin + user walkthrough.
+<ol class="doc-step-flow" aria-label="Quickstart at a glance">
+  <li data-owner="R4">
+    <a href="#step-1-install-the-client">
+      <span class="doc-step-flow__owner">Install</span>
+      <strong>Get the R4 client</strong>
+      <span>One installer for CLI, SDK and console</span>
+    </a>
+  </li>
+  <li data-owner="R4">
+    <a href="#step-2-authenticate">
+      <span class="doc-step-flow__owner">Authenticate</span>
+      <strong>Connect with your token</strong>
+      <span>Usually <code>r4 login --api-key TOKEN</code></span>
+    </a>
+  </li>
+  <li data-owner="R4">
+    <a href="#step-3-verify">
+      <span class="doc-step-flow__owner">Verify</span>
+      <strong>Check the connection</strong>
+      <span>Run health and model checks before continuing</span>
+    </a>
+  </li>
+  <li data-owner="UMRS">
+    <a href="#step-4-use-the-platform">
+      <span class="doc-step-flow__owner">Use</span>
+      <strong>Chat or build knowledge</strong>
+      <span>Start with one question; add a project when ready</span>
+    </a>
+  </li>
+</ol>
 
-> **Need to deploy infrastructure first?** See [Chapter 16 — Deployment Overview](16-deployment.md).
+> **New user? Need an account first?** See [Chapter 0 — Account Creation & Onboarding](00-onboarding.md).
+>
+> **No server yet?** Try the [stand-alone stack](../../deploy/standalone/README.md) on one machine, or ask an operator to follow [Chapter 16 — Deployment Overview](16-deployment.md).
 
 ## Step 1: Install the Client
 
@@ -68,17 +99,19 @@ Install extras from the clone, into the active virtual environment:
 ```bash
 pip install -e "./r4[chat]"              # Chat command extras
 pip install -e "./r4[jupyter]"           # Jupyter notebook integration
-pip install -e "./r4[umrs]"              # ZeroMQ transport for efficient file transfers
+pip install -e "./r4[umrs]"              # Optional direct ZMQ; gateway HTTP file/data works too
 pip install -e "./r4[mcp-use]"           # MCP protocol support (Python 3.11+)
 pip install -e "./umrs/src[client-full]" # ZMQ/CURVE + S3 transport for umrs
 ```
 
 ### No Server Yet? Run the Stand-Alone Stack
 
-To try R4 on one machine without a deployed site, run the stand-alone stack
-(the UMRS server and its gateway in containers, from the prebuilt image
-`ghcr.io/r-ccs-hpbd/r4-standalone-umrs`, with a local model server) from the clone with `./r4-local up`.
-See [the stand-alone stack](../../deploy/standalone/README.md).
+From a repository clone, `./r4-local up` starts the core UMRS services in
+containers using the prebuilt `ghcr.io/r-ccs-hpbd/r4-standalone-umrs` image.
+The model backend is Ollama: Linux defaults to a container Ollama, while
+supported macOS hosts with Ollama installed use the native host Ollama. Thus
+the model is not always another container; `STANDALONE_MODEL_HOST` records or
+overrides that choice. See [the stand-alone stack](../../deploy/standalone/README.md).
 
 ## Step 2: Authenticate
 

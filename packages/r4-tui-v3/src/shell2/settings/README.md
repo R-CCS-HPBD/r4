@@ -19,7 +19,9 @@ Lane UX-S7 of the console overhaul plan, started 2026-11-27. Plan section 1, rul
 | `types.ts` | `A11ySettings`, `DEFAULT_A11Y`, the switch and variable names |
 | `a11y.ts` | `resolveA11y(argv, env)` (pure) |
 | `active.ts` | The settings of this process: `startShell2` sets them; `../thread/styles.ts` (colour), `../state/screen.ts`, `../state/sessions.ts` and `../tasks/controller.ts` (glyph options) and `../tasks/side-screen.ts` (the verb menu's pointer) read them; since the wave-4 join (2026-11-27) also `../pages/controller.ts` (the picker's state glyphs), `../viewers/controller.ts` (the viewer's glyph options) and, through `failedMark()`, the failed rows of `/status`, the run form and the command output |
-| `glyph-width.ts` | The glyph-width check: every glyph one terminal cell, the ASCII set ASCII |
+| `glyph-width.ts` | The glyph-width check: every glyph one terminal cell, the ASCII set ASCII; `logoGlyphs()` and `blockLogoFits()` for the R4 logo of the idle welcome (2026-12-04) |
+
+The R4 logo honours the settings: ASCII (and no colour, which implies it) draws the ASCII twin; no colour keeps the logo bold without its accent colour; plain mode prints one start line and no art. A CJK terminal that draws `█` two cells wide needs `--ascii`: the console cannot measure the terminal at run time (`packages/r4-console-core/src/render/README.md`, "The R4 logo").
 
 ## Not here yet
 

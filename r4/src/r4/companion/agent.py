@@ -811,10 +811,8 @@ def _fingerprint_tool_result(result: str, *, max_chars: int = 400) -> str:
     return normalized
 
 
-# Aliases that count as a stall target on any mention (the original lane). Any
-# other host counts only when the step's result shows the ssh connection itself
-# failing, so exploratory probing of a reachable host stays open.
-_KNOWN_SSH_ALIASES = ("rccs-cloud", "ai4s", "umrs-front", "bdrt")
+# A host counts only when the step's result shows SSH connection failure;
+# there are no built-in production aliases or host-specific behavior.
 _SSH_CONNECT_FAILURE = re.compile(
     r"\bssh: |could not resolve hostname|connection closed by|connection reset by"
     r"|kex_exchange_identification|host key verification failed|permission denied \("
@@ -847,13 +845,7 @@ def _ssh_step_targets(step: dict[str, str]) -> set[str] | None:
     command = (step.get("arguments") or "").lower()
     if "ssh" not in command:
         return None
-    hits = _ssh_alias_hits(command)
-    return hits if hits else _failed_ssh_host(step)
-
-
-def _ssh_alias_hits(command: str) -> set[str]:
-    """Built-in aliases mentioned anywhere in the (lowercased) command."""
-    return {alias for alias in _KNOWN_SSH_ALIASES if alias in command}
+    return _failed_ssh_host(step)
 
 
 def _failed_ssh_host(step: dict[str, str]) -> set[str]:
@@ -867,8 +859,7 @@ def _failed_ssh_host(step: dict[str, str]) -> set[str]:
 def _stalling_ssh_target(tail: list[dict[str, str]]) -> str:
     """The repeated ssh target when EVERY step is an ssh call to the same host.
 
-    A known alias trips on any mention (unchanged); any other host trips only
-    when every step in the tail failed to connect to it.
+    Every step in the tail must have failed to connect to the same host.
     """
     per_step = [_ssh_step_targets(step) for step in tail]
     if any(targets is None for targets in per_step):
@@ -877,7 +868,7 @@ def _stalling_ssh_target(tail: list[dict[str, str]]) -> str:
     if len(merged) != 1:
         return ""
     target = next(iter(merged))
-    if target not in _KNOWN_SSH_ALIASES and not all(per_step):
+    if not all(per_step):
         return ""
     return target
 
@@ -3272,7 +3263,9 @@ class ResearchCompanion:
             "The model backend did not accept the forced close of a long deliberation; "
             "the thinking budget is off for this session.",
         )
-        return _with_finish(response, "length")
+        refused = _with_finish(response, "length")
+        refused["_r4_think_close_refused"] = True
+        return refused
 
     def _record_tool_round(
         self,
@@ -3586,7 +3579,9 @@ class ResearchCompanion:
             )
         if not _output_length_exhausted(response, content):
             return None
-        escalated = self._escalate_output_budget()
+        escalated = (
+            None if response.get("_r4_think_close_refused") else self._escalate_output_budget()
+        )
         if escalated is not None:
             return escalated
         return self._ladder_step(
@@ -4995,6 +4990,9 @@ class ResearchCompanion:
             sub = self._new_subagent()
             if execution is not None:
                 execution.attach(sub)
+            turn_cancel = getattr(self, "_turn_cancel", None)
+            if turn_cancel is not None:
+                sub.set_turn_cancel(turn_cancel)
         except BaseException:
             self._release_subagent()
             raise

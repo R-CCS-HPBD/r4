@@ -31,3 +31,7 @@ analysis §9 names them "record as decided". This ADR does the recording.
 ## Note (2026-11-24)
 
 *2026-11-24 (decisions-2026-11-24.md §2.1 SH-D1, SH-D2, SH-D8):* Session authority row: [ADR-057](057-chat-turn-identity-and-durable-chat-authority.md) is Accepted with D-6…D-9. The Postgres journal row owns a session wherever a journal is reachable (hosted, institutional and stand-alone UMRS alike), with an integer revision compare-and-swap (typed 409 `companionsessions.revision_conflict`) and queue claim/ack; SQLite is authoritative only when r4 has no journal. The second local store `r4/src/r4/chat_core/session_store.py` is retired. Metadata home row: D-18 stays an umbrella that closes with D-06, D-56 and D-72; no new store. Status unchanged.
+
+## Implementation correction (2026-11-08; synchronized 2026-12-03)
+
+*2026-11-08 ([ADR-112](112-user-hpc-accounts-gated-delegation.md) D-1/D-2):* the Identity mapping row's Slurm answer is superseded. Sites now declare service/personal access modes, one identity resolver refuses work rather than falling back to another identity, and personal runs charge the person's verified allocation; the retired optional per-user-SSH delegation is not a current execution path. The S3 attempt-scoped STS and k8s service-account answers remain unchanged. This dated correction records the accepted ADR-112 implementation truth without erasing the September baseline or changing this ADR's Accepted status.

@@ -251,7 +251,8 @@ class ConsoleCommand(CommandHandler):
             default=None,
             help=(
                 "Console shell: classic (default) or next, the rewritten shell "
-                "(a preview: chat only so far). R4_TUI_SHELL sets the same."
+                "(a preview with the classic shell's functions in a cleaner "
+                "layout). R4_TUI_SHELL sets the same."
             ),
         )
         for flag in A11Y_FLAGS:

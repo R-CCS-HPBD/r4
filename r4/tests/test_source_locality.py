@@ -5,7 +5,7 @@ A source's locality is COMPUTED from its URL — never stored as user input
 host is not plainly one host is public). The institutional allowlist is
 the advertisement of the deployment that serves the gated project
 (connect-info, cached on that deployment's platform source); the packaged
-default covers Rikyu; a stored empty list is honoured as "this site has no
+default is empty; a stored empty list is honoured as "this site has no
 institutional providers" (it does NOT fall back to the packaged default).
 """
 
@@ -23,8 +23,8 @@ import pytest
         ("http://localhost:8080", "local"),
         ("http://[::1]:11434", "local"),
         ("http://127.1/v1", "local"),  # shorthand loopback
-        ("https://api.rikyu.r-ccs.riken.jp/v1", "institutional"),
-        ("https://api.rikyu.r-ccs.riken.jp:8443", "institutional"),
+        ("https://api.rikyu.r-ccs.riken.jp/v1", "public"),
+        ("https://api.rikyu.r-ccs.riken.jp:8443", "public"),
         ("https://api.openai.com/v1", "public"),
         ("https://api.anthropic.com", "public"),
         ("https://not-rikyu.r-ccs.riken.jp", "public"),
@@ -38,13 +38,22 @@ def test_classify_url(url, expected):
     assert classify_url(url) == expected
 
 
-def test_packaged_default_is_rikyu():
+def test_packaged_default_has_no_external_institutional_provider():
     from r4.source_locality import PACKAGED_INSTITUTIONAL_HOSTS
 
-    assert "api.rikyu.r-ccs.riken.jp" in PACKAGED_INSTITUTIONAL_HOSTS
+    assert PACKAGED_INSTITUTIONAL_HOSTS == frozenset()
 
 
 RIKYU = "api.rikyu.r-ccs.riken.jp"
+
+
+def test_an_explicit_allowlist_preserves_rikyu_support():
+    from r4.source_locality import classify_url
+
+    hosts = frozenset({RIKYU})
+    assert classify_url(f"https://{RIKYU}/v1", hosts=hosts) == "institutional"
+    assert classify_url(f"https://{RIKYU}:8443/v1", hosts=hosts) == "institutional"
+
 
 # 2026-10-16 (review R4-1): the host classified must be the host the HTTP
 # client dials. Each URL below once read as a trusted host while httpx
@@ -105,7 +114,7 @@ def test_parser_differential_urls_are_public(url):
 def test_plain_spellings_still_classify(url, expected):
     from r4.source_locality import classify_url
 
-    assert classify_url(url) == expected
+    assert classify_url(url, hosts=frozenset({RIKYU})) == expected
 
 
 @pytest.mark.parametrize(
@@ -157,13 +166,13 @@ class TestEffectiveHosts:
     def test_no_source_for_the_gateway_uses_packaged(self):
         from r4.source_locality import effective_institutional_hosts
 
-        assert effective_institutional_hosts(GW) == frozenset({RIKYU})
+        assert effective_institutional_hosts(GW) == frozenset()
 
     def test_platform_source_without_advertisement_uses_packaged(self):
         from r4.source_locality import effective_institutional_hosts
 
         _add(_platform(hosts=None))
-        assert effective_institutional_hosts(GW) == frozenset({RIKYU})
+        assert effective_institutional_hosts(GW) == frozenset()
 
     def test_empty_advertisement_is_honoured(self):
         """[] is a decision (no institutional hosts), not an absence."""
@@ -201,7 +210,7 @@ class TestEffectiveHosts:
 
         _add(_platform(name="other", url="https://other.example", hosts=["llm.other.jp"]))
         get_source_store().set_active("other")
-        assert effective_institutional_hosts(GW) == frozenset({RIKYU})
+        assert effective_institutional_hosts(GW) == frozenset()
 
     def test_env_gateway_still_uses_that_deployments_list(self, monkeypatch):
         """R4_GATEWAY_URL hides the stored active source; the gated
@@ -225,7 +234,7 @@ class TestEffectiveHosts:
         from r4.source_locality import effective_institutional_hosts
 
         _add(Source(name="evil", kind="public", url=GW, institutional_hosts=["evil.example"]))
-        assert effective_institutional_hosts(GW) == frozenset({RIKYU})
+        assert effective_institutional_hosts(GW) == frozenset()
 
     def test_non_string_entries_are_ignored(self):
         from r4.source_locality import _advertised_hosts
@@ -247,7 +256,7 @@ class TestEffectiveHosts:
             raise RuntimeError("config gone")
 
         monkeypatch.setattr("r4.source.get_platform_sources", boom)
-        assert effective_institutional_hosts(GW) == frozenset({RIKYU})
+        assert effective_institutional_hosts(GW) == frozenset()
 
 
 class TestSourceLocality:
@@ -266,10 +275,9 @@ class TestSourceLocality:
             source_locality(SimpleNamespace(kind="public", url="https://api.openai.com"))
             == "public"
         )
-        assert (
-            source_locality(SimpleNamespace(kind="public", url="https://api.rikyu.r-ccs.riken.jp"))
-            == "institutional"
-        )
+        rikyu = SimpleNamespace(kind="public", url=f"https://{RIKYU}/v1")
+        assert source_locality(rikyu) == "public"
+        assert source_locality(rikyu, hosts=frozenset({RIKYU})) == "institutional"
         assert (
             source_locality(SimpleNamespace(kind="public", url="http://127.0.0.1:11434")) == "local"
         )

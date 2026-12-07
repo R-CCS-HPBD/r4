@@ -1,0 +1,465 @@
+# =============================================================================
+# converge-umrs-front — repo -> production path for the umrs-front profile
+# =============================================================================
+# R-05 (production release plan 2026-09-13): nothing scheduled the Ansible
+# converge that ships hazard fixes, and "which SHA is deployed" was only a
+# marker file on the host. This workflow is the single sanctioned way to run
+# `deploy/ansible/bootstrap.sh --profile umrs-front` from GitHub:
+#
+#   mode=check (default)  ./bootstrap.sh --profile umrs-front --check   (--check --diff)
+#   mode=apply            ./bootstrap.sh --profile umrs-front            (owner only)
+#
+# It runs on the same self-hosted runner selector as ci.yaml
+# (fromJSON(vars.CI_RUNS_ON || '["ubuntu-latest"]')). On the hosted fallback
+# the prerequisite step fails loudly: the runner must carry an SSH config
+# alias `umrs-front` (ProxyJump rccs-cloud) and ansible-core + collections,
+# exactly like an operator workstation (deploy/ansible/README.md §3).
+#
+# Rules (see .github/instructions/deployment-operations.instructions.md):
+#   - Ansible only, main cadence, no sudo: this workflow never passes
+#     --ask-become-pass and never runs the privileged tags.
+#   - bootstrap.sh now fails when the PLAY RECAP shows failed>0/unreachable>0,
+#     and rescued>0 for the main cadence; the recap is uploaded as an artifact.
+#   - apply refuses unless github.actor == github.repository_owner.
+#   - Deploy control (plan H-2, 2026-10-18; logic in
+#     deploy/ansible/scripts/converge-guard.sh, tested by
+#     tests/test_converge_workflow_contract.py):
+#       sha        the superproject commit to deploy (default: the dispatched
+#                  github.sha). The play fetches it and checks it out
+#                  DETACHED with its recorded umrs pin — never the branch
+#                  tip. Refused unless it is on main (allow_non_main_sha),
+#                  and refused by the play when it does not contain the
+#                  host's current commit (a rewind: allow_downgrade +
+#                  reason) or pins a umrs commit behind the deployed
+#                  migrations. The playbook itself always runs from the
+#                  dispatched ref; the r4-web console is built from `sha`.
+#       CI gate    apply refuses unless the newest completed 'AI Platform CI'
+#                  (ci.yaml) run on `sha` concluded success (a push to main
+#                  outranks any other push, which outranks a PR run; a
+#                  skipped PR-closed run is no verdict; converge-guard.sh
+#                  ci_deciding_run); escape hatch
+#                  allow_red_ci=true + a non-empty reason (job summary + an
+#                  `ops` issue). A rollback (rollback_umrs_sha) moves only the
+#                  umrs checkout to a kept image and skips the gate.
+#       check      read-only for the host checkouts: git fetch + the pending
+#                  diff, never a checkout (roles/front_end/tasks/umrs-front.yaml).
+#       stage      converge the shared front for ALL clusters (one image, one
+#                  start.sh, every cluster's S3 tunnel) plus the per-cluster
+#                  legs (login-node code sync, delegation) for ONE cluster,
+#                  then gate on scripts/e2e-canary.sh (STRICT=1) for it and
+#                  print an Ops Watch dry-run report; a failure stops the
+#                  rollout. Order: bdrt -> rccs -> ai4s -> octopus
+#                  (deployment-operations.instructions.md).
+#       extra_args may not set the deploy-control vars above (a later -e
+#                  wins in Ansible); converge-guard.sh inputs refuses them.
+#     Runbook for rollback: docs/operations/rollback-runbook.md.
+#
+# Schedule: enabled 2026-09-15 — the nightly check is proven live by runs
+# 34792061778 / 34792212408 / 34792695860 (all reached front-end,
+# unreachable=0; blocked on genuine host drift, which the playbook now
+# names and prints into the recap artifact). Failure semantics: a single
+# open issue is opened or updated; a second consecutive red night does
+# not duplicate it.
+# =============================================================================
+name: Converge umrs-front
+
+on:
+  schedule:
+    - cron: '30 18 * * *'   # 03:30 JST nightly check (mode defaults to check)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = --check --diff (safe); apply = real converge (repository owner only)"
+        type: choice
+        required: true
+        default: check
+        options:
+          - check
+          - apply
+      sha:
+        description: "Superproject commit to deploy, full 40-hex (empty = the dispatched commit). Checked out detached on the host, never the branch tip"
+        type: string
+        required: false
+        default: ""
+      stage:
+        description: "Staged rollout: shared front for all clusters + this cluster's login-node sync/delegation, then canary-gate it (order bdrt -> rccs -> ai4s -> octopus). none = use clusters"
+        type: choice
+        required: false
+        default: none
+        options:
+          - none
+          - bdrt
+          - rccs
+          - ai4s
+          - octopus
+      clusters:
+        description: "Comma-separated umrs_front_clusters override (empty = inventory default: rccs,ai4s,bdrt,octopus); not with stage"
+        type: string
+        required: false
+        default: ""
+      allow_red_ci:
+        description: "apply only: deploy although CI on sha is not green (needs reason; files an ops issue)"
+        type: boolean
+        required: false
+        default: false
+      reason:
+        description: "Required with allow_red_ci: why a red/absent CI run is acceptable (echoed to the job summary)"
+        type: string
+        required: false
+        default: ""
+      allow_non_main_sha:
+        description: "Allow a sha that is not on main (deliberate off-main deploy)"
+        type: boolean
+        required: false
+        default: false
+      allow_downgrade:
+        description: "Allow a sha that does not contain the host's current commit (rewind; needs reason). Rolling back umrs code: use rollback_umrs_sha"
+        type: boolean
+        required: false
+        default: false
+      rollback_umrs_sha:
+        description: "Rollback (docs/operations/rollback-runbook.md): full 40-hex umrs sha of a kept image; moves only the umrs checkout, skips the CI gate"
+        type: string
+        required: false
+        default: ""
+      allow_unprovisioned_canary:
+        description: "stage apply only: accept a canary gate that is NOT PROVISIONED (no probe token for the stage's cluster; exit 3) — needs reason; recorded in the summary and an ops issue. A failing canary is never excused"
+        type: boolean
+        required: false
+        default: false
+      extra_args:
+        description: "Extra ansible-playbook args passed through bootstrap.sh (e.g. --tags backups, -e umrs_front_confirm_roll_forward=true). Deploy-control vars are refused: use sha, rollback_umrs_sha, stage, clusters"
+        type: string
+        required: false
+        default: ""
+
+# One converge at a time: two applies racing on front-end would fight over the
+# same containers and the same .deployed.json record.
+concurrency:
+  group: converge-umrs-front
+  cancel-in-progress: false
+
+permissions:
+  actions: read     # CI gate: gh run list --workflow ci.yaml (read-only)
+  contents: read
+  issues: write
+
+env:
+  GIT_CONFIG_GLOBAL: ${{ github.workspace }}/../r4-global-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}.gitconfig
+
+jobs:
+  converge:
+    name: "umrs-front ${{ inputs.mode || 'check' }}"
+    runs-on: ${{ fromJSON(vars.OPS_RUNS_ON || vars.CI_RUNS_ON || '["ubuntu-latest"]') }}  # host-bound: front-end (see docs/operations/ci-runners.md)
+    timeout-minutes: 90
+    env:
+      # Schedule events carry no inputs; without the || 'check' fallback the
+      # nightly actually ran bootstrap.sh WITHOUT --check (apply mode) while
+      # the job name printed "umrs-front check" — observed changed=2 on the
+      # 2026-09-15 nightly. Nightly must be read-only by construction.
+      MODE: ${{ inputs.mode || 'check' }}
+      # H-2.1: the superproject commit this run deploys (schedule: the
+      # default branch tip at trigger time, as github.sha).
+      TARGET_SHA: ${{ inputs.sha || github.sha }}
+      STAGE: ${{ inputs.stage || 'none' }}
+      # OPS-20261019-001 follow-up: the self-hosted runner has no gh at
+      # all; converge-guard.sh honors GH_BIN — vendored static binary in the
+      # runner user's home (installed 2026-10-20 via the release tarball).
+      GH_BIN: /home/operator/.local/bin/gh
+      CLUSTERS: ${{ inputs.clusters }}
+      EXTRA_ARGS: ${{ inputs.extra_args }}
+      ALLOW_RED_CI: ${{ inputs.allow_red_ci || false }}
+      REASON: ${{ inputs.reason }}
+      ALLOW_NON_MAIN_SHA: ${{ inputs.allow_non_main_sha || false }}
+      ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade || false }}
+      ALLOW_UNPROVISIONED_CANARY: ${{ inputs.allow_unprovisioned_canary || false }}
+      ROLLBACK_UMRS_SHA: ${{ inputs.rollback_umrs_sha }}
+      EVENT_NAME: ${{ github.event_name }}
+      # GH_TOKEN is set per step (on-main, CI gate, Ops Watch, failure
+      # issue), never job-wide: the r4-web build installs the deploy
+      # target's dependencies and bootstrap.sh runs the play (review,
+      # 2026-10-18).
+      ANSIBLE_FORCE_COLOR: "0"
+      ANSIBLE_NOCOLOR: "1"
+    steps:
+      - name: Refuse apply unless the actor is the repository owner
+        if: inputs.mode == 'apply' && github.actor != github.repository_owner
+        run: |
+          echo "::error::mode=apply is restricted to the repository owner (${{ github.repository_owner }}); actor=${{ github.actor }}"
+          exit 1
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          submodules: false   # the umrs-front playbook needs only deploy/ansible from this checkout
+
+      # Same PATH shim as ci.yaml on the self-hosted Rocky 9 runner (uv python).
+      - name: Self-hosted PATH (skip when hosted)
+        if: vars.CI_RUNS_ON != ''
+        run: |
+          PYBIN="$("$HOME/.local/bin/python3.11" -c 'import sys,os;print(os.path.dirname(sys.executable))' 2>/dev/null || true)"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          [ -n "$PYBIN" ] && echo "$PYBIN" >> "$GITHUB_PATH"
+          if [ -d "$HOME/.local/pipx/venvs/ansible/bin" ]; then echo "$HOME/.local/pipx/venvs/ansible/bin" >> "$GITHUB_PATH"; fi
+          true
+
+      - name: Validate inputs (sha, stage vs clusters, red-CI reason, schedule = check)
+        run: bash deploy/ansible/scripts/converge-guard.sh inputs
+
+      - name: Refuse a sha that is not on main (read-only compare)
+        id: onmain
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/ansible/scripts/converge-guard.sh on-main
+
+      # H-2.2: before any apply. Read-only gh query with this run's GITHUB_TOKEN.
+      - name: CI gate — refuse apply unless ci.yaml succeeded on sha
+        if: env.MODE == 'apply' && env.ROLLBACK_UMRS_SHA == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/ansible/scripts/converge-guard.sh ci-gate
+
+      # The deployed console must match the deployed commit: build r4-web
+      # from `sha`, not from the dispatched ref the playbook runs from.
+      - name: Check out the deploy target (r4-web source)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          path: target-src
+          fetch-depth: 1
+          submodules: false
+
+      - name: Assert deploy prerequisites (inventory, ansible, ssh alias, remote .env)
+        working-directory: deploy/ansible
+        run: |
+          set -u
+          fail=0
+          note() { echo "::error::$1"; fail=1; }
+          [ -f inventory/umrs-front/hosts.yaml ] || note "inventory/umrs-front/hosts.yaml missing from the checkout"
+          command -v ansible-playbook >/dev/null 2>&1 || note "ansible-playbook not on PATH on this runner — install ansible-core + collections (deploy/ansible/README.md §5-Minute Quick Start)"
+          if ! ssh -o BatchMode=yes -o ConnectTimeout=15 umrs-front true 2>/tmp/ssh.err; then
+            note "SSH alias 'umrs-front' unreachable from this runner: $(tr '\n' ' ' </tmp/ssh.err)."
+            note "Configure ~/.ssh/config (ProxyJump rccs-cloud) on the runner, or run locally: cd deploy/ansible && ./bootstrap.sh --profile umrs-front --check"
+          fi
+          if [ "$fail" -eq 0 ]; then
+            # Read-only: the remote .env is the secrets file start.sh loads; converging without it seeds a template.
+            if ! ansible -i inventory/umrs-front/hosts.yaml front_end -m ansible.builtin.stat \
+                 -a "path={{ umrs_front_deploy_dir }}/.env" -e ansible_become=false | grep -q '"exists": true'; then
+              note "remote .env missing at umrs_front_deploy_dir — first-time bring-up must be done by an operator (deploy/ansible/README.md §3 Prerequisites)"
+            fi
+          fi
+          [ "$fail" -eq 0 ] || { echo "Runbook: cd deploy/ansible && ./bootstrap.sh --profile umrs-front --check"; exit 1; }
+
+      # r4-web console (/app/): the r4_web role copies packages/r4-web/dist
+      # from this checkout — build it here (same toolchain as ci.yaml) so the
+      # converge serves the console instead of skipping the role.
+      - name: Set up Bun (r4-web build)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Build r4-web
+        working-directory: target-src/packages/r4-web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          test -f dist/index.html
+
+      # The native R4 Workspace is mirrored by the same r4_web role from the
+      # sibling target-SHA dist. Its package build invokes Node and requires >=22.
+      - name: Set up Node (r4-app build)
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Build r4-app (R4 Workspace)
+        working-directory: target-src/packages/r4-app
+        env:
+          R4_APP_BASE: /app/next/
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          test -f dist/index.html
+          find dist/assets -maxdepth 1 -type f -name 'index-*.js' -print -quit | grep -q .
+          find dist/assets -maxdepth 1 -type f -name 'index-*.css' -print -quit | grep -q .
+
+      - name: Build bootstrap argument list
+        id: args
+        run: |
+          args=()
+          if [ "$MODE" = "check" ]; then args+=(--check); fi
+          # H-2.1: deploy exactly TARGET_SHA (validated 40-hex above).
+          args+=(-e "umrs_front_target_sha=$TARGET_SHA"
+                 -e "r4_web_local_build_dir=${{ github.workspace }}/target-src/packages/r4-web/dist")
+          if [ "$ALLOW_NON_MAIN_SHA" = "true" ]; then args+=(-e umrs_front_allow_non_main_sha=true); fi
+          if [ "$ALLOW_DOWNGRADE" = "true" ]; then args+=(-e umrs_front_allow_superproject_downgrade=true); fi
+          # Login-node checkouts still fast-forward to their branch tip
+          # (hpc-code-sync-cluster.yaml): off when the target is not main's
+          # tip, so they never run newer code than the front deploys.
+          if [ "${{ steps.onmain.outputs.main_tip }}" != "true" ]; then
+            args+=(-e umrs_front_hpc_code_sync_enabled=false)
+          fi
+          if [ -n "$ROLLBACK_UMRS_SHA" ]; then
+            # Rollback moves only the front's umrs checkout to a kept image:
+            # the console and the login-node checkouts stay where they are.
+            args+=(-e "umrs_front_rollback_to_umrs_sha=$ROLLBACK_UMRS_SHA" -e r4_web_enabled=false
+                   -e umrs_front_hpc_code_sync_enabled=false)
+          fi
+          # Nightly baseline: owner-side gaps only (production enablement plan
+          # 2026-09-25). r4-web is built above, so its role runs. Still off
+          # until the owner steps land: login-node code sync + delegation
+          # re-assert (dirty RCCS login-node checkout / AI4S reachability from
+          # front-end). Default MCP needs no override any more: the main cadence
+          # never runs its privileged install and launches only when the
+          # runtime exists (systemd --user unit).
+          # umrs_front_sync_superproject is deliberately NOT set: host-checkout
+          # drift must stay a visible nightly finding.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            args+=(-e umrs_front_hpc_code_sync_enabled=false
+                   -e umrs_front_slurm_delegation_enabled=false)
+          fi
+          if [ -n "$EXTRA_ARGS" ]; then
+            # shellcheck disable=SC2206
+            args+=($EXTRA_ARGS)
+          fi
+          printf 'bootstrap args:'; printf ' %q' "${args[@]}"; echo
+          { echo 'args<<EOF'; printf '%s\n' "${args[@]}"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+
+      - name: "Run bootstrap.sh --profile umrs-front (${{ inputs.mode || 'check' }})"
+        working-directory: deploy/ansible
+        env:
+          BOOTSTRAP_RECAP_LOG: ${{ github.workspace }}/converge-recap.log
+          UMRS_FRONT_GRAFANA_ADMIN_PASSWORD: ${{ secrets.UMRS_FRONT_GRAFANA_ADMIN_PASSWORD }}
+        run: |
+          mapfile -t args <<< "${{ steps.args.outputs.args }}"
+          # mapfile yields one empty element when the list is empty
+          if [ "${#args[*]}" -eq 1 ] && [ -z "${args[0]}" ]; then args=(); fi
+          # Cluster scope built HERE (not through the GITHUB_OUTPUT heredoc):
+          # that channel stripped the JSON quotes and ansible received
+          # '{umrs_front_clusters:[rccs]}' ("read neither as JSON nor
+          # YAML"), breaking every clusters-scoped apply (L-1 proof: run
+          # 36284297646 vs 36284015124, 2026-09-27). clusters narrows
+          # umrs_front_clusters; stage (H-2.4) narrows only the per-cluster
+          # legs and keeps the shared front (tunnels) on every cluster.
+          mapfile -t scope < <(bash scripts/converge-guard.sh scope-args)
+          args+=("${scope[@]}")
+          set -o pipefail
+          ./bootstrap.sh --profile umrs-front "${args[@]}" 2>&1 | tee "${{ github.workspace }}/converge-output.log"
+
+      # H-2.4 stage gate: the converged cluster must pass the tier-3 canary
+      # (health, workflow list, smoke workflow) in STRICT mode, or the
+      # rollout stops here. Probe credentials are read from the runner's
+      # TOKEN_DIR (vars.CANARY_TOKEN_DIR; default ~/.config/umrs/connections).
+      # Verdicts (2026-10-21): a failing probe is red; a missing token is a
+      # distinct "gate NOT PROVISIONED" (canary exit 3) — red too, unless the
+      # dispatch set allow_unprovisioned_canary=true with a reason, which
+      # converge-guard.sh records (summary + ops issue). The issue is filed by
+      # the next step: this one runs without GH_TOKEN.
+      - name: "Stage gate — e2e canary for ${{ env.STAGE }} (STRICT)"
+        id: canary
+        if: env.MODE == 'apply' && env.STAGE != 'none'
+        env:
+          BASE: ${{ vars.CANARY_BASE_URL || 'https://gateway.example.test' }}
+          TOKEN_DIR: ${{ vars.CANARY_TOKEN_DIR }}
+        run: |
+          [ -n "$TOKEN_DIR" ] || unset TOKEN_DIR
+          set +e
+          CLUSTERS="$STAGE" STRICT=1 CANARY_LOG="${{ github.workspace }}/canary.jsonl" \
+            bash scripts/e2e-canary.sh 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "rc=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: "Stage gate — canary verdict for ${{ env.STAGE }}"
+        id: canary_gate
+        if: env.MODE == 'apply' && env.STAGE != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}   # files the opt-out issue only
+        run: bash deploy/ansible/scripts/converge-guard.sh canary-gate "${{ steps.canary.outputs.rc }}"
+
+      # Report-only (ADR-089): firing alerts + container error lines after the
+      # stage, for the maintainer to read before dispatching the next stage.
+      # Never the gate (the canary is): continue-on-error, and a per-run local
+      # port, because the hourly ops-watch.yaml holds 19090 on the same
+      # runner pool (review, 2026-10-18).
+      - name: "Stage gate — Ops Watch report (dry run, read-only)"
+        if: env.MODE == 'apply' && env.STAGE != 'none'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}   # dry run: reads open issues only
+          TUNNEL_SOCKET: /tmp/converge-ops-watch-${{ github.run_id }}.sock
+        run: |
+          set -o pipefail
+          port=$((20000 + GITHUB_RUN_ID % 10000))
+          ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -f -N -M -S "$TUNNEL_SOCKET" \
+            -L "$port:127.0.0.1:50190" umrs-front
+          trap 'ssh -S "$TUNNEL_SOCKET" -O exit umrs-front 2>/dev/null || true' EXIT
+          python3 -m tools.ops_watch --host umrs-front --prometheus "http://127.0.0.1:$port" \
+            --window-minutes 30 --dry-run | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Stage summary — next stage
+        if: env.MODE == 'apply' && env.STAGE != 'none'
+        run: |
+          next="$(bash deploy/ansible/scripts/converge-guard.sh next-stage "$STAGE")"
+          if [ "${{ steps.canary_gate.outputs.canary }}" = "passed" ]; then
+            verdict="passed the canary"
+          else
+            verdict="did NOT run an authenticated canary (gate not provisioned; opt-out recorded)"
+          fi
+          echo "Stage $STAGE converged and $verdict at $TARGET_SHA. Next stage: $next (dispatch with the same sha)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Extract PLAY RECAP
+        if: always()
+        run: |
+          out="${{ github.workspace }}/converge-output.log"
+          recap="${{ github.workspace }}/converge-recap.txt"
+          if [ -f "$out" ]; then
+            sed -n '/^PLAY RECAP/,$p' "$out" | sed 's/\x1b\[[0-9;]*m//g' > "$recap" || true
+          fi
+          [ -s "$recap" ] || echo "(no PLAY RECAP found — the play did not reach the recap)" > "$recap"
+          { echo '## PLAY RECAP'; echo '```'; cat "$recap"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$recap"
+
+      - name: Upload converge output + PLAY RECAP
+        if: always()
+        # The recap is already in the job summary and log (step above); this
+        # artifact is a convenience. A full account artifact quota failed the
+        # bdrt check of 2026-11-21 (run 44796789094) after every Ansible step
+        # had passed, which stopped the rollout.
+        continue-on-error: true
+        uses: actions/upload-artifact@v5
+        with:
+          name: converge-umrs-front-${{ inputs.mode || 'check' }}-${{ github.run_id }}
+          path: |
+            ${{ github.workspace }}/converge-output.log
+            ${{ github.workspace }}/converge-recap.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Nightly check: on failure, open-or-update exactly one issue.
+      # Scheduled runs never use apply mode (inputs.mode unset -> defaults
+      # to check), so no mode guard narrows below 'not explicitly apply'.
+      - name: File or update converge-failure issue
+        if: failure() && inputs.mode != 'apply'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          title="Converge check failed @ ${TARGET_SHA:0:8}"
+          issue_url=$(gh issue list --state open --search "in:title \"Converge check failed\"" --json url -q '.[0].url' || true)
+          {
+            echo "mode=all entries follow $(date -u '+%Y-%m-%d %H:%M UTC'); run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo '### PLAY RECAP'
+            echo '```'
+            cat converge-recap.txt 2>/dev/null || echo '(no recap)'
+            echo '```'
+          } > issue-body.md
+          if [ -n "$issue_url" ]; then
+            gh issue comment "$issue_url" --body-file issue-body.md
+            echo "commented on $issue_url"
+          else
+            # The repo had no `ops` label, so `--label ops` failed and this
+            # issue was never filed; file-issue creates the label first
+            # (review, 2026-10-18).
+            bash deploy/ansible/scripts/converge-guard.sh file-issue "$title" issue-body.md \
+              || gh issue create --title "$title" --body-file issue-body.md
+          fi

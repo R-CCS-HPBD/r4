@@ -22,6 +22,8 @@ import {
   syncRunState,
   text,
 } from "./state";
+import { forgetNotes, sandboxNote } from "./notes";
+import { forgetRemote, isQueuedRemote, remoteQueued } from "./remote";
 import { addError, appendText, closeTurn, ensureTurn, openTurn, takeUser } from "./turn";
 
 const MODES = ["chat", "plan", "autopilot"];
@@ -216,6 +218,8 @@ function resetFor(p: Projection, sid: string): void {
   p.pendingUser = null;
   p.stopped = false;
   p.failed = false;
+  forgetNotes(p);
+  forgetRemote(p);
   const memory = planMemory(p);
   memory.ask = null;
   memory.open = false;
@@ -253,6 +257,39 @@ export function sessionReply(p: Projection, at: number, result: Rec): void {
     asks,
     artifacts: [],
   });
+  // ADR-101 D-1: a local session whose sandbox is off says so, in the bridge's words.
+  sandboxNote(p, at, state);
+}
+
+/** The session block of a reply's state: `state.session` (or `state`
+ * itself, for a bridge that answers the session fields flat). */
+function replySession(result: Rec): Rec {
+  const state = rec(result.state);
+  return isRecord(state.session) ? state.session : state;
+}
+
+function presentMode(session: Rec): string | undefined {
+  const raw = session.interaction_mode ?? session.mode;
+  return typeof raw === "string" && MODES.includes(raw) ? raw : undefined;
+}
+
+function presentText(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * A slash command answered (gap S2, 2026-12-04): `/mode plan` and
+ * `/models x` change the session, and the reply's `state` says how. Its
+ * mode and model are patched on every ok reply, so the footer does not
+ * wait for the next turn. A state of another session is not this one's.
+ * The project is not a patchable field of the view contract
+ * (`SESSION_PATCH_KEYS`): a project change needs a fresh snapshot, which
+ * the shell asks for (shell2 `state/runtime.ts`).
+ */
+export function slashStatePatch(p: Projection, at: number, result: Rec): void {
+  const session = replySession(result);
+  if (session.id !== undefined && session.id !== p.sid) return;
+  patchSession(p, at, { mode: presentMode(session), model: presentText(session.model) || undefined });
 }
 
 /** Any other reply that carries this session's read-model keeps title,
@@ -375,12 +412,19 @@ function stopConfirmed(p: Projection, at: number, result: Rec): void {
   settlePlan(p, at, result);
 }
 
+function remoteStarted(p: Projection, at: number, result: Rec): void {
+  remoteQueued(p, at, result);
+  patchFromReply(p, at, result);
+}
+
 /** A turn method answered `ok: true`. A reply to a turn that streamed
  * nothing carries the whole answer in `response`. */
 export function turnDone(p: Projection, at: number, result: Rec): void {
   const stopped = p.stopped || result.cancelled === true;
   p.stopped = false;
   if (stopped) return stopConfirmed(p, at, result);
+  // A frontend-venue turn was only queued: the sync watch closes it.
+  if (isQueuedRemote(result)) return remoteStarted(p, at, result);
   const response = text(result.response);
   // No turn to close: the method ran none at all.
   if (p.main.turnId === null && response === "") {

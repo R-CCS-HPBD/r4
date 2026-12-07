@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from r4_contracts.workflow_params import check_workflow_params
 from r4_contracts.workflows import WORKFLOW_TOOL_HELP, WorkflowStructuredError
 
+from ..workflow_serving import serving_fields
 from .workflow_policy import load_workflow_policy, policy_denied_error
 
 if TYPE_CHECKING:
@@ -155,6 +156,9 @@ def _workflow_status_extras(client: "Client", execution_id: str) -> dict[str, ob
         extras["steps"] = steps
     if detail.get("artifacts"):
         extras["artifacts"] = detail["artifacts"]
+    # Slice 5c: the run's serving block as the server sent it, and its
+    # one-line summary; nothing from an older server.
+    extras.update(serving_fields(detail))
     return extras
 
 

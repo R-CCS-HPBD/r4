@@ -1,6 +1,6 @@
 {
   "name": "r4-complex-dag-demo",
-  "version": "1.0",
+  "version": "1.0.0",
   "description": "R4 demo workflow with parallel analysis branches and fan-in synthesis.",
   "parameter_schema": {
     "type": "object",

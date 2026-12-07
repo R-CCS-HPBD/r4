@@ -10,12 +10,23 @@ import { rowsOf, runsState, scenario, sectionsOf } from "./fixtures";
 const SETTINGS: readonly TasksSetting[] = ["auto", "docked", "off"];
 
 describe("sidePlacement", () => {
-  test("under 120 columns Tasks is a full page, and only when open", () => {
+  test("under 100 columns Tasks is a full page, and only when open", () => {
     for (const setting of SETTINGS) {
       expect(sidePlacement(80, setting, true)).toEqual({ mode: "page", sideWidth: 80, threadWidth: 0 });
-      expect(sidePlacement(119, setting, true)).toEqual({ mode: "page", sideWidth: 119, threadWidth: 0 });
+      expect(sidePlacement(99, setting, true)).toEqual({ mode: "page", sideWidth: 99, threadWidth: 0 });
       expect(sidePlacement(80, setting, false)).toEqual({ mode: "none", sideWidth: 0, threadWidth: 80 });
     }
+  });
+
+  test("lane L4 (plan P6): the drawer starts at 100 columns, 38 % of the width up to 40", () => {
+    // The table of the plan: 99 / 100 / 119 / 120 / 159 / 160.
+    expect(sidePlacement(99, "auto", true).mode).toBe("page");
+    expect(sidePlacement(100, "auto", true)).toEqual({ mode: "drawer", sideWidth: 38, threadWidth: 62 });
+    expect(sidePlacement(110, "auto", true)).toEqual({ mode: "drawer", sideWidth: 40, threadWidth: 70 });
+    expect(sidePlacement(119, "off", true)).toEqual({ mode: "drawer", sideWidth: 40, threadWidth: 79 });
+    expect(sidePlacement(105, "auto", false).mode).toBe("none");
+    expect(sidePlacement(100, "docked", false)).toEqual({ mode: "drawer", sideWidth: 38, threadWidth: 62 });
+    expect(sidePlacement(160, "auto", true)).toEqual({ mode: "dock", sideWidth: 44, threadWidth: 116 });
   });
 
   test("from 120 to 159 columns it is a drawer of 40", () => {
@@ -44,7 +55,7 @@ describe("sidePlacement", () => {
     expect(sidePlacement(Number.NaN, "auto", false)).toEqual({ mode: "none", sideWidth: 0, threadWidth: 0 });
     expect(sidePlacement(-5, "auto", true)).toEqual({ mode: "page", sideWidth: 0, threadWidth: 0 });
     expect(sidePlacement(Number.POSITIVE_INFINITY, "auto", true).mode).toBe("page");
-    expect(sidePlacement(119.9, "auto", true)).toEqual({ mode: "page", sideWidth: 119, threadWidth: 0 });
+    expect(sidePlacement(99.9, "auto", true)).toEqual({ mode: "page", sideWidth: 99, threadWidth: 0 });
     expect(sidePlacement(160.7, "auto", false)).toEqual({ mode: "dock", sideWidth: 44, threadWidth: 116 });
   });
 });

@@ -42,7 +42,14 @@
  *
  * ## `jobItems(reply)`: `list_jobs` → `{ jobs: [...] }`
  *
- * - `id` `jobs:<text(id)>`; `group` "jobs"; an entry whose `text(id)` is ""
+ * (2026-12-04: these are the session's background jobs, group `bg`,
+ * `Background jobs (this session)`, not enterable; the UMRS jobs of the
+ * `Jobs` group are `durableJobItems` of `jobs.durable.list`. Endpoint and
+ * machine rows are not enterable either; endpoints and UMRS jobs offer
+ * actions on `.`. The models are `mergedModelItems`: `list_models` merged
+ * with `list_up_models`, `../../lib/models-merge.ts`.)
+ *
+ * - `id` `bg:<text(id)>`; `group` "bg"; an entry whose `text(id)` is ""
  *   is skipped.
  * - `title`: `text(task_description)`, else (when "") `text(id)`.
  * - `state`: `statusState(text(status))`.
@@ -81,6 +88,7 @@
  */
 
 import { SEP, type StateKey } from "../../../../r4-console-core/src/render/index";
+import { mergeModels } from "../../lib/models-merge";
 import { oneLine } from "../sessions/entry";
 import type { PickerGroup, PickerItem } from "./types";
 
@@ -88,6 +96,7 @@ export const COMPUTE_GROUPS: readonly PickerGroup[] = [
   { key: "models", title: "Models" },
   { key: "endpoints", title: "Endpoints" },
   { key: "jobs", title: "Jobs" },
+  { key: "bg", title: "Background jobs (this session)" },
   { key: "resources", title: "This machine" },
 ];
 export const MODEL_GROUPS: readonly PickerGroup[] = [{ key: "models", title: "Models" }];
@@ -101,10 +110,26 @@ export const STOPPED_STATES: ReadonlySet<string> = new Set(["stopped", "cancelle
 
 export interface ComputeReplies {
   models?: unknown;
+  /** `list_up_models`: merged into the models (`mergeModels`, O4). */
+  up?: unknown;
   endpoints?: unknown;
+  /** `jobs.durable.list`: the UMRS jobs (group `jobs`). */
+  durable?: unknown;
+  /** `list_jobs`: this session's background jobs (group `bg`). */
   jobs?: unknown;
   resources?: unknown;
 }
+
+/** The actions a durable job row offers (`.` on the row): stop while it
+ * has not ended, retry once it failed or stopped, logs always. */
+export function durableJobActions(status: string): JobAction[] {
+  const state = statusState(status);
+  const ended = state === "done" || state === "failed" || state === "stopped";
+  const retry = state === "failed" || state === "stopped";
+  return [...(ended ? [] : (["stop"] as const)), ...(retry ? (["retry"] as const) : []), "logs"];
+}
+
+export type JobAction = "stop" | "retry" | "logs";
 
 type RecordValue = Record<string, unknown>;
 
@@ -189,6 +214,8 @@ function endpointItem(entry: unknown): PickerItem | null {
     state: statusState(text(entry.status)),
     detail: label === "" ? "" : id,
     right: text(entry.status),
+    enterable: false,
+    actions: ["stop"],
   };
 }
 
@@ -205,12 +232,13 @@ function jobItem(entry: unknown): PickerItem | null {
   if (id === "") return null;
   const description = text(entry.task_description);
   return {
-    id: `jobs:${id}`,
-    group: "jobs",
+    id: `bg:${id}`,
+    group: "bg",
     title: description === "" ? id : description,
     state: statusState(text(entry.status)),
     detail: description === "" ? "" : id,
     right: text(entry.status),
+    enterable: false,
   };
 }
 
@@ -219,6 +247,42 @@ export function jobItems(reply: unknown): PickerItem[] {
   const seen = new Set<string>();
   for (const entry of listOf(reply, "jobs")) addItem(items, seen, jobItem(entry));
   return items;
+}
+
+function durableItem(entry: unknown): PickerItem | null {
+  if (!isObject(entry)) return null;
+  const id = text(entry.job_id);
+  if (id === "") return null;
+  const status = text(entry.status);
+  return {
+    id: `jobs:${id}`,
+    group: "jobs",
+    title: id,
+    state: statusState(status),
+    detail: joinParts([text(entry.job_type), text(entry.venue)]),
+    right: status,
+    actions: durableJobActions(status),
+  };
+}
+
+/** The rows of `jobs.durable.list` (`{ jobs: [{ job_id, job_type, venue,
+ * status }] }`): Enter opens the job's viewer (attempts and traces), `.`
+ * its actions (2026-12-04, O1). */
+export function durableJobItems(reply: unknown): PickerItem[] {
+  const items: PickerItem[] = [];
+  const seen = new Set<string>();
+  for (const entry of listOf(reply, "jobs")) addItem(items, seen, durableItem(entry));
+  return items;
+}
+
+/** The job id of a durable job row (`jobs:<id>`), else null. */
+export function durableJobOf(id: string): string | null {
+  return id.startsWith("jobs:") && id.length > "jobs:".length ? id.slice("jobs:".length) : null;
+}
+
+/** The endpoint id of an endpoint row (`endpoints:<id>`), else null. */
+export function endpointOf(id: string): string | null {
+  return id.startsWith("endpoints:") && id.length > "endpoints:".length ? id.slice("endpoints:".length) : null;
 }
 
 function cpuItem(value: unknown): PickerItem | null {
@@ -274,13 +338,20 @@ export function resourceItems(reply: unknown): PickerItem[] {
   addItem(items, seen, memoryItem(field(resources, "memory")));
   for (const gpu of listOf(resources, "gpu")) addItem(items, seen, gpuItem(gpu));
   for (const job of listOf(resources, "slurm_jobs")) addItem(items, seen, schedulerItem(job));
-  return items;
+  // A machine row only informs: Enter is not named for it (2026-12-04, PG1).
+  return items.map((item) => ({ ...item, enterable: false }));
+}
+
+/** The model rows of `list_models` merged with `list_up_models` (O4). */
+export function mergedModelItems(models: unknown, up: unknown): PickerItem[] {
+  return modelItems(mergeModels({ models, up }));
 }
 
 export function computeItems(replies: ComputeReplies): PickerItem[] {
   return [
-    ...modelItems(replies.models),
+    ...mergedModelItems(replies.models, replies.up),
     ...endpointItems(replies.endpoints),
+    ...durableJobItems(replies.durable),
     ...jobItems(replies.jobs),
     ...resourceItems(replies.resources),
   ];

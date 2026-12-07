@@ -89,7 +89,7 @@ class TestResult:
 def create_test_jwt(project_id: str, secret: str) -> str:
     """Create a simple JWT for testing."""
     try:
-        from jose import jwt as jose_jwt
+        import jwt as jose_jwt
 
         payload = {
             "project_id": project_id,

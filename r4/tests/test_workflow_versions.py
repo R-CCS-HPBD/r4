@@ -334,13 +334,15 @@ def test_cli_upload_prints_version_digest_and_warnings(capsys):
 
 def test_cli_status_and_results_print_name_at_version(capsys):
     wf = MagicMock()
-    wf.status.return_value = WorkflowStatus(
+    # Slice 5c: status and the record come from one GET.
+    status = WorkflowStatus(
         execution_id="e1",
         workflow_name="seg",
         status="running",
         workflow_version="1.2.0",
         source_sha256=DIGEST,
     )
+    wf.status_with_detail.return_value = (status, {})
     cli._cmd_status(wf, Namespace(execution_id="e1", as_json=False))
     out = capsys.readouterr().out
     assert "workflow     : seg@1.2.0" in out

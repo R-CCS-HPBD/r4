@@ -116,6 +116,15 @@ that renaming a play is not mistaken for a behavioral change.
 `./scripts/capture-baselines.sh --check` passing, or ship a regenerated baseline
 whose diff is explained in the commit message.
 
+> **ADR-107 O-3 update (2026-12-04).** The comparison rule is unchanged, but
+> the executable no longer packages a production inventory matrix or a default
+> `.baselines` destination. Both are operations inputs. Invoke it as
+> `./scripts/capture-baselines.sh --config /path/to/manifest.txt --baseline-dir
+> /path/to/baselines [--check]`; the manifest format is documented in the
+> script header. Missing configuration or inventories fail rather than silently
+> shrinking the comparison. Commands without those arguments below describe the
+> original pre-split interface.
+
 This phase is what made the Phase 1 drift measurable rather than a matter of
 opinion, and it is the reason the remaining phases can be verified instead of
 merely reviewed.

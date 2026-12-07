@@ -18,11 +18,12 @@ import re
 from pathlib import Path
 
 import yaml
+from ops_fixtures import GROUP_VARS
 
 ROOT = Path(__file__).resolve().parents[1]
 GATEWAY_NGINX = ROOT / "gateway" / "nginx"
 VENUE_TASKS = ROOT / "deploy/ansible/roles/front_end/tasks/frontend-venue.yaml"
-FRONT_VARS = ROOT / "deploy/ansible/inventory/umrs-front/group_vars/umrs_front.yaml"
+FRONT_VARS = GROUP_VARS
 
 # First releases carrying the 2026-11-18 fixes, per branch (major, minor) → patch.
 FIXED = {(1, 30): 7, (1, 31): 9}

@@ -1,0 +1,7 @@
+name: alpha-front
+step_executor:
+  remote_enabled: true
+  image_archive_dir: /srv/fixture/step-images
+  helper_path: /srv/fixture/code/umrs/deploy/_common/umrs_step_helper.py
+  venue_script: /srv/fixture/code/umrs/src/umrs/mini-rivault-llm/venue.sh
+  image_digests: /etc/umrs/step-digests/image-digests.json

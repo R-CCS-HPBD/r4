@@ -2442,15 +2442,15 @@ def test_register_names_another_owner_of_the_project(tmp_path):
 
 @pytest.mark.parametrize("klass", ["non_sensitive", "sensitive"])
 def test_register_names_the_institutional_list_the_stack_uses(tmp_path, klass):
-    """The stack's list is the packaged one: nothing passes a site's list to
-    its umrs, and register never logs r4 in to fetch one, so the message
-    names that list instead of promising 'your institution's provider'."""
+    """The stack trusts no external provider by default, and register never
+    logs r4 in to fetch a site's list, so the message says the list is
+    configured explicitly instead of promising 'your institution's provider'."""
     reply = _PROJECT_REPLY % ("default", "scientist", klass)
     proc, _ = _register(tmp_path, STUB_PROJECT_REPLY=reply)
     assert proc.returncode == 0, proc.stderr
     out = " ".join(proc.stdout.split())
     assert "your institution's provider" not in out
-    assert "the institutional provider list (RIKEN's Rikyu)" in out
+    assert "the configured institutional provider list (empty by default)" in out
 
 
 def test_the_stack_defaults_new_projects_to_non_sensitive(monkeypatch):
@@ -2932,10 +2932,11 @@ def test_the_client_never_calls_an_institutional_provider_public():
 # A project made only with `r4 project create` has no server row, so no class
 # and no refusal; a loopback address cannot show what it forwards to; the
 # appendix must read allowlist entries as the server does; and the stand-alone
-# stack can only use the packaged list.
+# stack must make its empty default and explicit opt-in clear.
 
-STANDALONE_LIST_LIMIT = (  # U3 S6e: the compose file declares the list
-    "On a stand-alone stack the compose file sets RIKEN's Rikyu; set the variable before `./r4-local up` to replace it."
+STANDALONE_LIST_LIMIT = (
+    "On a stand-alone stack no external institutional provider is configured by "
+    "default; set `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` before `./r4-local up` to opt in."
 )
 
 
@@ -2970,13 +2971,11 @@ def test_the_appendix_reads_allowlist_entries_as_the_server_does(monkeypatch):
         assert fact in text, fact
 
 
-def test_the_stand_alone_institutional_list_is_the_packaged_one_and_said_so():
+def test_the_stand_alone_institutional_list_is_empty_by_default_and_said_so():
     umrs = _compose()["services"]["umrs"]
-    # U3 S6e: UMRS packages no list, so compose passes RIKEN's Rikyu through
-    # (overridable; "" = none) and these pages say so.
-    assert (
-        umrs["environment"]["UMRS_INSTITUTIONAL_PROVIDER_HOSTS"]
-        == "${UMRS_INSTITUTIONAL_PROVIDER_HOSTS-api.rikyu.r-ccs.riken.jp}"
+    # No external provider is trusted unless the self-hoster opts in.
+    assert umrs["environment"]["UMRS_INSTITUTIONAL_PROVIDER_HOSTS"] == (
+        "${UMRS_INSTITUTIONAL_PROVIDER_HOSTS-}"
     )
     assert "env_file" not in umrs
     for page in (STANDALONE / "README.md", MANUAL, ENV_APPENDIX):
@@ -3082,7 +3081,12 @@ def test_building_is_an_opt_in_overlay_with_the_old_local_name():
         "image": "ai4s-standalone-umrs:latest",
         "pull_policy": "never",
     }
-    assert overlay["umrs"]["build"]["dockerfile"] == "umrs/docker/Dockerfile.server"
+    assert overlay["umrs"]["build"] == {
+        "context": "../..",
+        "dockerfile": "umrs/docker/Dockerfile.server-r4",
+        "args": overlay["umrs"]["build"]["args"],
+    }
+    assert overlay["umrs"]["build"]["args"]["UMRS_R4_MCP"] == "${UMRS_R4_MCP:-0}"
     assert "download.pytorch.org/whl/cpu" in overlay["umrs"]["build"]["args"]["TORCH_INDEX_URL"]
     assert overlay["rag"]["pull_policy"] == "never"
 
@@ -3095,6 +3099,28 @@ def test_lean_mode_skips_docmodels_and_its_model_bundles(tmp_path):
 def test_the_local_build_overlay_supports_the_lean_image_variant():
     overlay = _compose("compose.build.yaml")["services"]
     assert overlay["umrs"]["build"]["args"]["UMRS_LEAN"] == "${STANDALONE_MINIMAL:-0}"
+
+
+def test_dev_mounts_live_r4_extension_and_optional_mcp_for_every_umrs_service():
+    services = _compose("compose.dev.yaml")["services"]
+    expected = {
+        "../../umrs/packages/umrs-r4:/app/umrs-r4:ro,z",
+        "../../mcp-servers:/app/r4-mcp:ro,z",
+    }
+    for name in ("umrs", "rag", "umrs-docmodels"):
+        volumes = services[name]["volumes"]
+        assert expected <= set(volumes), name
+        targets = [volume.split(":", 1)[1].rsplit(":", 2)[0] for volume in volumes]
+        assert len(targets) == len(set(targets)), f"duplicate mount target in {name}: {targets}"
+
+
+def test_the_standalone_image_workflow_builds_the_r4_variant_from_parent_root():
+    steps = yaml.safe_load((ROOT / ".github/workflows/standalone-image.yaml").read_text())["jobs"][
+        "build"
+    ]["steps"]
+    build = next(step for step in steps if step.get("name") == "Build and push")
+    assert build["with"]["context"] == "."
+    assert build["with"]["file"] == "umrs/docker/Dockerfile.server-r4"
 
 
 def test_the_optional_multilingual_setup_declares_its_own_embedding_space():

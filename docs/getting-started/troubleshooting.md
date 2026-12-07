@@ -1,7 +1,7 @@
 # R4 Platform — Troubleshooting Guide
 
 > **Audience:** End users, operators, administrators
-> **Status:** Command examples refreshed 2026-11-20; deployment/topology notes remain dated 2026-06-07 and require site verification
+> **Status:** Command examples and container/topology notes refreshed 2026-12-03; verify site-specific names and ports against your deployment
 
 This guide covers common problems, their causes, and solutions. For operational
 error codes and diagnostics, see Operations: Errors and
@@ -117,8 +117,14 @@ r4 auth login --gateway-url <url>
 
 **Solutions:**
 ```bash
-# Check project membership
-r4 project member list <project>
+# Projects adopted on this machine / visible after login
+r4 project list
+
+# Authoritative account membership (admin, inside the site's server container)
+umrs-server admin user show <username>
+
+# A circle roster is a different audience list, not account membership
+r4 circle members <project> <circle>
 
 # Check available models (scope-limited)
 r4 model list
@@ -299,9 +305,12 @@ r4 job describe <job-id> --json
 # Check for long-running steps
 r4 job describe <job-id> --json
 
-# Cancel and retry
+# Cancel and retry a definition directory or .zip bundle
 r4 job cancel <job-id>
-r4 workflow run <workflow> --params '{"input": "data.csv"}'
+r4 workflow run <workflow-dir-or-zip> --params-json '{"input": "data.csv"}'
+
+# Or retry a registered workflow by name; repeat --param for more values
+r4 workflow trigger <registered-name> --param input=data.csv
 
 # Admin: check UMRS logs for reconciler issues
 ```
@@ -316,21 +325,24 @@ r4 workflow run <workflow> --params '{"input": "data.csv"}'
 
 **Solutions:**
 ```bash
-# Check environment
+# Check environment without printing the JWT secret value
 echo $GATEWAY_ENVIRONMENT
-
-# Check JWT secret presence without printing its value
 test -n "${JWT_SECRET:-}" || echo "JWT_SECRET is unset"
 
-# Check NGINX config
-nginx -t
+# Per-site front (RCCS example); use the matching -ai4s/-bdrt/-octopus names
+podman exec umrs-front-rccs-gateway-nginx nginx -t
+podman logs --tail 50 umrs-front-rccs-gateway-sidecar
+podman logs --tail 50 umrs-server-rccs
 
-# Check auth sidecar logs
-journalctl -u r4-gateway-sidecar -n 50
-
-# Check port availability
-lsof -i :8080
+# Stand-alone checkout: inspect its NGINX and UMRS services instead
+./r4-local logs gateway-nginx
+./r4-local logs umrs
 ```
+
+On `umrs-front`, host Apache on 443 forwards each site to its loopback NGINX
+listener (RCCS 50080, AI4S 50082, BDRT 50084, Octopus 50086); Apache logs are
+separate from the NGINX container logs. Stand-alone NGINX listens on 8080. Use
+the listeners configured by the relevant profile, not 8080 as a global port.
 
 ### UMRS can't connect to PostgreSQL
 
@@ -444,11 +456,13 @@ r4 --verbose chat "test"
 
 ### Log Locations
 
-| Component | Log Path |
+| Component | Log Path / Command |
 |-----------|----------|
-| Gateway NGINX | `/var/log/r4-gateway/access.log`, `error.log` |
-| Auth Sidecar | `journalctl -u r4-gateway-sidecar` |
-| UMRS | `journalctl -u umrs-server` |
+| Gateway NGINX | Inside the site's gateway container: `/var/log/nginx/access.log`, `/var/log/nginx/error.log`, `/var/log/nginx/audit.json.log` |
+| Auth sidecar, per-site front | `podman logs umrs-front-rccs-gateway-sidecar` (RCCS example; substitute `-ai4s`, `-bdrt` or `-octopus`) |
+| UMRS, per-site front | `podman logs umrs-server-rccs` (RCCS example; substitute `umrs-server-ai4s`, `umrs-server-bdrt` or `umrs-server-octopus`) |
+| Stand-alone edge / UMRS | `./r4-local logs gateway-nginx`; `./r4-local logs umrs` |
+| Apache, `umrs-front` | Separate host logs: `/var/log/httpd/umrs-gateway-ssl_access.log` and `/var/log/httpd/umrs-gateway-ssl_error.log` |
 | Mini-RiVault | `r4 endpoint logs <id> --tail 100` (no follow mode; the response identifies job attempts and log objects) |
 | Slurm jobs | `/var/log/slurm/` or `sacct` |
 

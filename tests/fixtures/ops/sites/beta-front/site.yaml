@@ -1,0 +1,3 @@
+name: beta-front
+step_executor:
+  remote_enabled: false

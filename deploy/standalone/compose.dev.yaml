@@ -17,9 +17,8 @@
 # the only form that works in BOTH profiles.
 services:
   umrs:
-    # Live source. The image COPYs umrs/src to /app/umrs-src and r4-contracts to
-    # /app/r4-contracts, then installs both EDITABLE (Dockerfile.server:129-134;
-    # from umrs U-A1 also umrs/protocol to /app/umrs-protocol, U2.0, ADR-117 D-2),
+    # Live source. Dockerfile.server-r4 installs the core, protocol, contracts
+    # and R4 extension EDITABLE from their /app paths (U2.0, ADR-117 D-2),
     # so mounting the checkout over the same paths makes a code change a
     # `./standalone.sh restart umrs` instead of an image rebuild. That matters
     # most on macOS, where every rebuild costs ~16 GB of transient layers the
@@ -28,6 +27,8 @@ services:
       - ../../umrs/src:/app/umrs-src:ro,z
       - ../../umrs/protocol:/app/umrs-protocol:ro,z
       - ../../r4-contracts:/app/r4-contracts:ro,z
+      - ../../umrs/packages/umrs-r4:/app/umrs-r4:ro,z
+      - ../../mcp-servers:/app/r4-mcp:ro,z
     environment:
       # `--env-file` only interpolates `${...}`, so profile.dev.env's step
       # settings never reached the container. It ran site.yaml's podman executor
@@ -56,11 +57,15 @@ services:
       - ../../umrs/src:/app/umrs-src:ro,z
       - ../../umrs/protocol:/app/umrs-protocol:ro,z
       - ../../r4-contracts:/app/r4-contracts:ro,z
+      - ../../umrs/packages/umrs-r4:/app/umrs-r4:ro,z
+      - ../../mcp-servers:/app/r4-mcp:ro,z
   umrs-docmodels:
     volumes:
       - ../../umrs/src:/app/umrs-src:ro,z
       - ../../umrs/protocol:/app/umrs-protocol:ro,z
       - ../../r4-contracts:/app/r4-contracts:ro,z
+      - ../../umrs/packages/umrs-r4:/app/umrs-r4:ro,z
+      - ../../mcp-servers:/app/r4-mcp:ro,z
   postgres:
     ports:
       - "127.0.0.1:${STANDALONE_POSTGRES_PORT:-5432}:5432"

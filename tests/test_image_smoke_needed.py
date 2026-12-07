@@ -112,7 +112,29 @@ def test_an_r4_contracts_pyproject_change_builds(repos: Repos):
     assert reason == "parent dependency files changed"
 
 
-def test_an_r4_contracts_source_change_alone_does_not_build(repos: Repos):
+@pytest.mark.parametrize(
+    "path",
+    ["r4-contracts/src/r4_contracts/x.py", "mcp-servers/src/r4_mcp/x.py"],
+)
+def test_an_r4_local_package_source_change_builds_the_r4_image(repos: Repos, path: str):
     base = _base(repos)
-    head = repos.parent_commit(rel="r4-contracts/src/r4_contracts/x.py", text="y = 1\n")
-    assert repos.verdict(base, head)[0] == "false"
+    head = repos.parent_commit(rel=path, text="y = 1\n")
+    verdict, reason = repos.verdict(base, head)
+    assert verdict == "true"
+    assert reason == "parent dependency files changed"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docker/Dockerfile.server",
+        "docker/Dockerfile.server-r4",
+        "packages/umrs-r4/src/umrs_r4/x.py",
+    ],
+)
+def test_a_pointer_move_that_touches_either_image_builds(repos: Repos, path: str):
+    base = _base(repos)
+    head = repos.parent_commit(pin=repos.umrs_commit(path, "# image input\n"))
+    verdict, reason = repos.verdict(base, head)
+    assert verdict == "true", reason
+    assert "changes the image's dependency files" in reason

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from argparse import ArgumentParser, Namespace
+from typing import Any
 
 from ._helpers import (
     _die,
@@ -19,6 +20,15 @@ from ._helpers import (
     _prompt_max_model_len,
     _run_with_provision_progress,
     _wait_for_endpoint_ready,
+)
+from ._serve_window import (
+    extend_result_lines,
+    format_duration,
+    keep_result_lines,
+    parse_duration_sec,
+    serve_remaining_cell,
+    serve_window_lines,
+    window_request_lines,
 )
 from .base import CommandHandler
 from .registry import command
@@ -50,6 +60,9 @@ class EndpointCommand(CommandHandler):
                 "Examples:\n"
                 "  r4 endpoint up                  # interactive model picker\n"
                 "  r4 endpoint up --model Qwen/... # explicit model\n"
+                "  r4 endpoint up --model Qwen/... --for 2h  # serving window from READY\n"
+                "  r4 endpoint extend <instance-id> --by 30m\n"
+                "  r4 endpoint keep <instance-id>   # a run-started endpoint outlives its run\n"
                 "  r4 endpoint list\n"
                 "  r4 endpoint describe <instance-id>"
             ),
@@ -112,8 +125,24 @@ class EndpointCommand(CommandHandler):
             default=None,
             metavar="N",
             help=(
-                "Endpoint time-to-live in seconds (0 = no expiry / manual teardown). "
-                "(default: server-side TTL, typically 3600)"
+                "Endpoint time-to-live in seconds (0 = no expiry / manual teardown; "
+                "default: server-side TTL, typically 3600). On a site with a serving "
+                "window this is not a free TTL: 0 and 3600 mean the site's "
+                "default window, a shorter value is raised to the site minimum and a "
+                "longer one than the ceiling is refused. Prefer --for there."
+            ),
+        )
+        ep_up.add_argument(
+            "--for",
+            dest="serve_for",
+            type=parse_duration_sec,
+            default=None,
+            metavar="DURATION",
+            help=(
+                "Serving window, counted from READY (e.g. 30m, 2h, 90s or seconds). "
+                "On a site with a serving window the endpoint stops at the deadline; "
+                "`r4 endpoint extend` adds time up to the site ceiling. "
+                "(default: the site's default window)"
             ),
         )
         ep_up.add_argument(
@@ -311,6 +340,50 @@ class EndpointCommand(CommandHandler):
             ),
         )
 
+        ep_extend = sub.add_parser(
+            "extend",
+            help="Add serving time to a hard-deadline endpoint (up to the site ceiling)",
+        )
+        ep_extend.add_argument("instance_id", help="Endpoint ID")
+        ep_extend.add_argument(
+            "--by",
+            dest="by_sec",
+            type=parse_duration_sec,
+            required=True,
+            metavar="DURATION",
+            help="Time to add (e.g. 30m, 2h, 90s or seconds); capped at the site ceiling",
+        )
+        ep_extend.add_argument(
+            "--source",
+            "-s",
+            metavar="NAME",
+            help=(
+                "Endpoint source that owns the instance (see `r4 source list`). "
+                "If omitted, auto-detects across all registered sources."
+            ),
+        )
+        ep_extend.add_argument(
+            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
+
+        ep_keep = sub.add_parser(
+            "keep",
+            help="Keep a run-started endpoint serving to its window after its run ends",
+        )
+        ep_keep.add_argument("instance_id", help="Endpoint ID")
+        ep_keep.add_argument(
+            "--source",
+            "-s",
+            metavar="NAME",
+            help=(
+                "Endpoint source that owns the instance (see `r4 source list`). "
+                "If omitted, auto-detects across all registered sources."
+            ),
+        )
+        ep_keep.add_argument(
+            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
+
         ep_list = sub.add_parser("list", help="List active endpoints")
         ep_list.add_argument(
             "--source",
@@ -444,7 +517,8 @@ def cmd_endpoint(args):
     handler = _endpoint_command_handlers().get(args.endpoint_command)
     if handler is None:
         print(
-            "Unknown endpoint command. Use: up, down, list, status, logs, access", file=sys.stderr
+            "Unknown endpoint command. Use: up, down, extend, keep, list, status, logs, access",
+            file=sys.stderr,
         )
         sys.exit(1)
     return handler(args, client)
@@ -661,6 +735,8 @@ def _print_endpoint_up_request(args, model: str, max_model_len: int | None, info
         info(f"  Backend: {args.serving_backend}")
     if getattr(args, "service_kind", None):
         info(f"  Service Kind: {args.service_kind}")
+    if getattr(args, "serve_for", None):
+        info(f"  Serving window: {format_duration(args.serve_for)} from READY")
 
 
 def _parse_mount_pair(value: str, *, option: str, hint: str) -> tuple[str, str]:
@@ -767,6 +843,7 @@ def _provision_endpoint(
             container_image=getattr(args, "container_image", None),
             vision_adapter=getattr(args, "vision_adapter", None),
             ttl_sec=ttl_sec,
+            serve_sec=getattr(args, "serve_for", None),
             vision_task=getattr(args, "vision_task", None),
             env_vars=env_vars,
             access=getattr(args, "access", None),
@@ -795,6 +872,10 @@ def _print_endpoint_up_response(args, client, response: dict, *, as_json: bool) 
     print(f"  Status: {response.get('status', 'pending')}")
     if response.get("endpoint_url"):
         print(f"  URL: {response['endpoint_url']}")
+    for line in serve_window_lines(response, instance_id):
+        print(line)
+    for line in window_request_lines(response, getattr(args, "serve_for", None)):
+        print(line)
     if args.wait:
         _wait_for_endpoint_ready(client, instance_id, timeout=args.timeout, action="endpoint up")
         return 0
@@ -856,7 +937,7 @@ def _cmd_endpoint_down(args, client):
         _die(str(error), action="endpoint down", hint=hint)
 
 
-def _source_owning_instance(candidate, instance_id: str):
+def _source_owning_instance(candidate: Any, instance_id: str) -> Any:
     """``candidate`` when its endpoint list holds ``instance_id`` (best-effort probe)."""
     try:
         response = candidate.list_endpoints(include_stopped=True)
@@ -868,7 +949,7 @@ def _source_owning_instance(candidate, instance_id: str):
     return None
 
 
-def _resolve_down_client_for_instance(args, client):
+def _resolve_down_client_for_instance(args: Namespace, client: Any) -> Any:
     """Return the Client whose source actually owns ``args.instance_id``.
 
     ``r4 endpoint list`` aggregates endpoints across every registered source,
@@ -926,6 +1007,13 @@ def _endpoint_status_value(endpoint: dict) -> str:
     return "expired" if exp_dt < datetime.now(timezone.utc) else status
 
 
+def _endpoint_status_cell(endpoint: dict[str, Any]) -> str:
+    """The STATUS cell: the status plus, on a hard-deadline row, the time left."""
+    status = _endpoint_status_value(endpoint)
+    remaining = serve_remaining_cell(endpoint)
+    return f"{status} {remaining}" if remaining else status
+
+
 def _print_endpoint_list_table(endpoints: list[dict]) -> None:
     if not endpoints:
         print("No active endpoints")
@@ -939,7 +1027,7 @@ def _print_endpoint_list_table(endpoints: list[dict]) -> None:
             endpoint.get("model") or endpoint.get("served_model_name"),
             "",
         )[:23]
-        status = _endpoint_status_value(endpoint)
+        status = _endpoint_status_cell(endpoint)
         url = _endpoint_list_cell(endpoint.get("endpoint_url"), "")
         print(f"{instance_id:<30} {tier:<10} {model:<25} {status:<10} {url}")
 
@@ -1071,7 +1159,7 @@ def _print_endpoint_list_table_multi_source(endpoints: list[dict]) -> None:
             endpoint.get("model") or endpoint.get("served_model_name"),
             "",
         )[:23]
-        status = _endpoint_status_value(endpoint)
+        status = _endpoint_status_cell(endpoint)
         url = _endpoint_list_cell(endpoint.get("endpoint_url"), "")
         print(f"{instance_id:<28} {source:<14} {tier:<10} {model:<25} {status:<10} {url}")
 
@@ -1104,6 +1192,8 @@ def _print_endpoint_status_response(args, response: dict) -> None:
         if value:
             print(f"  {label}: {value}")
     _print_endpoint_expiration(response)
+    for line in serve_window_lines(response, args.instance_id):
+        print(line)
 
 
 def _cmd_endpoint_status(args, client):
@@ -1120,6 +1210,59 @@ def _cmd_endpoint_status(args, client):
         if _is_http_404(error):
             hint = _endpoint_reference_hint(client, args.instance_id, command=args.endpoint_command)
         _die(str(error), action="endpoint status", hint=hint)
+
+
+def _cmd_endpoint_extend(args: Namespace, client: Any) -> int:
+    """``r4 endpoint extend <id> --by 30m``: add serving time, capped at the ceiling.
+
+    The server decides: a refusal (409 no hard deadline / co-served / already
+    at the ceiling; 403 not a manager) is printed whole, never rewritten.
+    """
+    import json
+
+    client = _resolve_down_client_for_instance(args, client)
+    try:
+        response = client.extend_endpoint(args.instance_id, args.by_sec)
+    except Exception as error:
+        hint = (
+            _endpoint_reference_hint(client, args.instance_id, command="extend")
+            if _is_http_404(error)
+            else None
+        )
+        _die(str(error), action="endpoint extend", hint=hint)
+    if getattr(args, "as_json", False):
+        print(json.dumps(response, indent=2))
+        return 0
+    for line in extend_result_lines(response, args.instance_id):
+        print(line)
+    return 0
+
+
+def _cmd_endpoint_keep(args: Namespace, client: Any) -> int:
+    """``r4 endpoint keep <id>``: a run-started endpoint serves on to its window.
+
+    ADR-123 D-5: owner or admin; the server answers 409 for a co-served row,
+    one no run started, one without a window or one already being released,
+    and its explanation is printed whole.
+    """
+    import json
+
+    client = _resolve_down_client_for_instance(args, client)
+    try:
+        response = client.keep_endpoint(args.instance_id)
+    except Exception as error:
+        hint = (
+            _endpoint_reference_hint(client, args.instance_id, command="keep")
+            if _is_http_404(error)
+            else None
+        )
+        _die(str(error), action="endpoint keep", hint=hint)
+    if getattr(args, "as_json", False):
+        print(json.dumps(response, indent=2))
+        return 0
+    for line in keep_result_lines(response, args.instance_id):
+        print(line)
+    return 0
 
 
 def _cmd_endpoint_logs(args, client):
@@ -1202,6 +1345,8 @@ def _endpoint_command_handlers():
     return {
         "up": _cmd_endpoint_up,
         "down": _cmd_endpoint_down,
+        "extend": _cmd_endpoint_extend,
+        "keep": _cmd_endpoint_keep,
         "upgrade": _cmd_endpoint_upgrade,
         "list": _cmd_endpoint_list,
         "status": _cmd_endpoint_status,

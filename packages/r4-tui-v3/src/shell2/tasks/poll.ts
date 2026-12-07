@@ -15,6 +15,7 @@ import {
   type LoopSource,
   type TaskSources,
   type TaskUpsert,
+  type TeamRunSource,
   type TeamSource,
   type WorkflowSource,
   changedUpserts,
@@ -22,6 +23,7 @@ import {
   projectLoop,
   projectTasks,
   projectTeam,
+  projectTeamRun,
   projectWorkflow,
   taskEnded,
   taskIds,
@@ -204,7 +206,27 @@ function foldDurableJob(sources: TaskSources, result: Rec): TaskSources {
   return job ? { ...sources, jobs: mergeJob(sources.jobs, job) } : sources;
 }
 
+/** One `team.runs` row that is a plan or spec run: a team-up (`kind: "team"`)
+ * is `teamup.list`'s, as in the classic store (`stores/teams.ts`). */
+function planRow(row: unknown): TeamRunSource | undefined {
+  if (!isRec(row) || row.kind === "team") return undefined;
+  return typeof row.run_id === "string" && row.run_id !== "" ? (row as unknown as TeamRunSource) : undefined;
+}
+
+/** Fold `team.runs` (ADR-092, shell2 parity G8 2026-12-04): the rows replace
+ * the plan runs; `runs` not an array leaves them. */
+function foldPlans(sources: TaskSources, result: Rec): TaskSources {
+  if (!Array.isArray(result.runs)) return sources;
+  const plans = new Map<string, TeamRunSource>();
+  for (const row of result.runs) {
+    const plan = planRow(row);
+    if (plan && !plans.has(plan.run_id)) plans.set(plan.run_id, plan);
+  }
+  return { ...sources, plans: [...plans.values()] };
+}
+
 const FOLDERS: Readonly<Record<string, (sources: TaskSources, result: Rec) => TaskSources>> = {
+  "team.runs": foldPlans,
   "teamup.list": (sources, result) => foldList(sources, "teams", "sessions", "session_id", result),
   "loops.list": (sources, result) => foldList(sources, "loops", "loops", "loop_id", result),
   "teamup.status": (sources, result) => foldRow(sources, "teams", "session_id", result),
@@ -226,6 +248,8 @@ export function listRequests(): PollRequest[] {
     request("loops.list"),
     request("workflow.executions.list", { limit: OWNER_LIST_LIMIT }),
     request("jobs.durable.list", { limit: OWNER_LIST_LIMIT }),
+    // Last, so the earlier order stays (2026-12-04, G8): TeamService plan runs.
+    request("team.runs"),
   ];
 }
 
@@ -300,13 +324,14 @@ function polledTasks(sources: TaskSources): TaskUpsert[] {
   const { teams, loops, workflows, jobs } = sources;
   const parents = jobParents(workflows);
   const jobTasks = (jobs ?? []).map((job) => projectJob(job, parents.get(job.id)));
-  return [...projectTasks({ teams, loops, workflows }), ...jobTasks];
+  const planTasks = (sources.plans ?? []).map(projectTeamRun);
+  return [...projectTasks({ teams, loops, workflows }), ...jobTasks, ...planTasks];
 }
 
 /**
  * `sources` with the reply to `request` folded in. Never changes its
  * arguments. Returns the SAME `sources` object when the method is not one
- * of the eight below, when `result` is not a plain object, or when the
+ * of the nine below, when `result` is not a plain object, or when the
  * reply lacks what its row says.
  *
  * | Method | Reply | Effect |
@@ -319,6 +344,7 @@ function polledTasks(sources: TaskSources): TaskUpsert[] {
  * | `jobs.durable.list` | a complete raw `{ jobs }` page | Replaces and normalizes `jobs`, retaining raw fields; a non-empty cursor leaves them unchanged. |
  * | `workflow.detail` | `{ execution: run }` | `execution` merged over the run with the same `execution_id` in `workflows`, or appended. `execution` not an object, or without a non-empty string `execution_id`: unchanged. |
  * | `get_job` | `{ job: row }` | The durable or session-local job is normalized and merged by `job_id`/`id`. Invalid or id-less rows are unchanged. |
+ * | `team.runs` | `{ runs: row[] }` | `plans` becomes the rows with a non-empty string `run_id` whose `kind` is not `team` (a team-up is `teamup.list`'s), the first of a repeated id. Each is a `teamup` Task `teamrun:<run_id>` with `external.runId` (2026-12-04, G8). `runs` not an array: unchanged. |
  *
  * `agents` are never touched here; the wire projection owns them.
  */

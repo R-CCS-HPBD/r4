@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { testRender } from "@opentui/solid";
 import { WorkflowDefOverlay } from "../src/components/workflow-def-overlay";
+import { workflowCardRows } from "../src/lib/workflow-card-rows";
 import { WorkRoute } from "../src/routes/work";
 import { overlayCloseSweep } from "../src/keymap";
 import { actions, resetWorkspace, setWorkspace, workspace } from "../src/stores";
@@ -210,5 +211,47 @@ describe("WorkflowDefOverlay", () => {
     actions.setWorkflowDefId("vision-pipe");
     actions.closeAllOverlays();
     expect(workspace.workflowDefId).toBeNull();
+  });
+});
+
+/** ADR-123 slice 5d (2026-12-05): a step's `endpoint` block on the card. */
+describe("workflow card: serve policy row", () => {
+  const card = (steps: unknown[]): string[] =>
+    workflowCardRows({ ...(DEF as Record<string, unknown>), steps } as never, { width: 100, expanded: null, cursor: 0 }).map((row) => row.text);
+
+  it("card shows serve policy row", () => {
+    const rows = card([
+      { name: "segment", model: "sam3.1", endpoint: { serve: 7200, start: "after_gate", lead: "10m", keep: "run", variant: "fp16" } },
+      { name: "report", requires: ["llm"], endpoint: { keep: "window" }, depends_on: ["segment"] },
+    ]);
+    expect(rows).toContain("      serve · sam3.1/fp16 · window 2h00m · start after_gate · lead 10m · keep run");
+    expect(rows).toContain("      serve · any llm model · keep window");
+  });
+
+  it("no endpoint no row", () => {
+    const rows = card((DEF as { steps: unknown[] }).steps);
+    expect(rows.some((text) => text.includes("serve ·"))).toBe(false);
+  });
+
+  it("control characters in the block are dropped", () => {
+    const rows = card([{ name: "s", model: "m\x1b[31m", endpoint: { start: "at\x07_trigger" } }]);
+    expect(rows).toContain("      serve · m[31m · start at_trigger");
+  });
+
+  it("a requires-only step reads as the run badge does (review 2026-12-05)", () => {
+    const rows = card([
+      { name: "look", model_type: "llm", requires: ["vision"], endpoint: { keep: "run" } },
+      { name: "chat", model_type: "llm", endpoint: { keep: "run" } },
+    ]);
+    expect(rows).toContain("      serve · any vision model · keep run");
+    expect(rows).toContain("      serve · any llm model · keep run");
+  });
+
+  it("the step name and its after names are cleaned (review 2026-12-05)", () => {
+    const rows = card([{ name: "a\x1b[2J" }, { name: "b\x07", depends_on: ["a\x1b[2J"] }]);
+    const heads = rows.filter((text) => text.startsWith("  ● "));
+    expect(heads.filter((text) => /[\x00-\x1f]/.test(text))).toEqual([]);
+    expect(heads).toContain("  ● a[2J");
+    expect(rows).toContain("  ● b  (after a[2J)");
   });
 });

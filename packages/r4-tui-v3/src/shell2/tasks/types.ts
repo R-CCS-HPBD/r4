@@ -30,24 +30,33 @@ import type { GlyphOptions, TaskRowRef, TaskSections } from "../../../../r4-cons
 /** The user's `tasks:` setting. */
 export type TasksSetting = "auto" | "docked" | "off";
 
-/** `none`: no side region. `page`: Tasks takes the Thread's rows (under 120
- * columns). `drawer`: a right column of 40 (120 to 159 columns). `dock`: a
- * right column of 44 (160 columns and wider). */
+/** `none`: no side region. `page`: Tasks takes the Thread's rows (under 100
+ * columns). `drawer`: a right column of `drawerCols(width)` (100 to 159
+ * columns: 38 % of the width, at most 40). `dock`: a right column of 44
+ * (160 columns and wider). Lane L4 2026-12-04: the drawer starts at 100, as
+ * the classic pane does (plan P6); it started at 120. */
 export type SideMode = "none" | "page" | "drawer" | "dock";
 
 export interface Placement {
   mode: SideMode;
-  /** Columns of the Tasks region: the whole width for a page, 40 for a
-   * drawer, 44 for a dock, 0 for none. */
+  /** Columns of the Tasks region: the whole width for a page,
+   * `drawerCols(width)` for a drawer, 44 for a dock, 0 for none. */
   sideWidth: number;
   /** Columns left for the Thread: `width - sideWidth`; 0 for a page. */
   threadWidth: number;
 }
 
-export const PAGE_BELOW = 120;
+export const PAGE_BELOW = 100;
 export const DOCK_FROM = 160;
+/** The widest drawer; a narrower terminal gets `DRAWER_SHARE` of its width. */
 export const DRAWER_COLS = 40;
+export const DRAWER_SHARE = 0.38;
 export const DOCK_COLS = 44;
+
+/** The drawer's columns at `width` (100 to 159): `min(40, floor(0.38 * width))`. */
+export function drawerCols(width: number): number {
+  return Math.min(DRAWER_COLS, Math.floor(DRAWER_SHARE * width));
+}
 
 // ── the list ────────────────────────────────────────────────────────────────
 

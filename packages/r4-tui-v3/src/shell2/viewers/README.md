@@ -8,7 +8,7 @@ Lane UX-S6b of the console overhaul plan (sections 2.2, 2.4, 2.6), started 2026-
 
 | Width | Viewer |
 |---|---|
-| under 120 | a page in place of the Thread; the composer row reads `› viewer · esc back` |
+| under 120 | a page in place of the Thread, as a pane (`../pane.ts`, since 2026-12-04): `project › File` (Diff, Graph, Log, Terminal, Citation) in the header, `read-only` in the composer's place, `pgup pgdn scroll · f5 reload · esc close · f1 help` in the footer (a log names `end follow`; a failed read `f5 retry`) |
 | 120 to 159 | the drawer of 40, in place of Tasks |
 | 160 and wider | below Tasks in the dock's column of 44 (Tasks keeps about 2/5 of the rows); with `tasks: off`, the column alone |
 
@@ -43,9 +43,14 @@ The app hands the controller out through `Shell2Props.onViewers`. A viewer belon
 | file, table | the local workspace, confined: a regular file inside the root after symlinks, at most 1 MB, no binary (`file-source.ts`) |
 | diff | `get_session_changes`, the last change of the path |
 | dag | `workflow.detail`, then `workflow.package` for the edges (declaration order when there is no definition) |
-| log | `get_job_log { tail_lines: 500 }` |
+| dag: serving (2026-12-05, ADR-123 slice 5e) | the record's `execution.serving` block, read with the same `workflow.detail` (`../../lib/workflow-serving.ts`, `workflow-serving-tui.ts`): `serving 1/2 ready` in the summary, `⇢ <serve badge>` on each step it names, a `serving` section before the cost line, or its one notice. No key or an empty block adds nothing. An ended run is read again while a `keep:window` row with a real endpoint is live or a release is pending or releasing (planned, refused and unknown rows never count); `(as of run end)` shows only once those reads stop. The fixture bridge sends it with `R4_PTY_FIXTURE_SERVING=1` |
+| log | `get_job_log { tail_lines: 500 }` (a session artifact's log) |
+| job | `get_job { job_id }`, then `traces.job { job_id }`: a UMRS job's status, attempts and traces (`render-job.ts`; the `logs` verb of a job Task or of a step with a job, 2026-12-04, J2) |
+| report | `teamup.report { session_id }`; a plan run's `team.plan_result { run_id }` (the `report` verb, and `logs` of a plan run) |
 | terminal | the body of the tool block, as the terminal left it after `\r` |
 | citation | `citation.open { sid }` |
+
+Following (2026-12-04, D2): a log follows its tail; a run graph and a job are read again every 3 s while the last read says they have not ended (`followed` in `controller.ts`), keeping their scroll. `openRun("" | "latest" | prefix | id)` picks the run as the classic `/workflow graph` does (`run-pick.ts`: the newest live run, a unique prefix, the classic hint word for word when none is tracked). The graph's summary counts the steps by state, step rows carry wall time, GPU seconds, the Slurm job and the error, and the cost line closes it (`../../lib/workflow-exec-detail.ts`, D7).
 
 Every text off the wire passes `clean.ts` before a renderer sees it: no escape sequence (OSC, DCS, CSI, …) and no control but the newline reaches the terminal. A figure is refused with a toast.
 
@@ -55,7 +60,8 @@ Every text off the wire passes `clean.ts` before a renderer sees it: no escape s
 
 ## Not here yet
 
-- Traces (`traces` verb): no viewer; the verb keeps its toast.
+- Traces (`traces` verb) of a workflow: no viewer; the verb keeps its toast. A job's traces are in its `logs` view.
+- A plan run's live team events: shell2 has no team_event ring, so its `logs` shows `team.plan_result` (2026-12-04).
 - Opening an artifact from the Thread: Thread focus is not assigned.
 - A figure: refused (no image in the terminal).
 - Two viewers at once, or a history of viewers: one at a time.

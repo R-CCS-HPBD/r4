@@ -62,11 +62,26 @@ def test_makefile_installs_umrs_protocol_before_r4_contracts():
     assert all('-e "./umrs/protocol" -e "./r4-contracts"' in ln for ln in installs)
 
 
+STANDALONE_DEV_SOURCE_MOUNTS = {
+    "../../umrs/src:/app/umrs-src:ro,z",
+    "../../umrs/protocol:/app/umrs-protocol:ro,z",
+    "../../r4-contracts:/app/r4-contracts:ro,z",
+    "../../umrs/packages/umrs-r4:/app/umrs-r4:ro,z",
+    "../../mcp-servers:/app/r4-mcp:ro,z",
+}
+
+
 @pytest.mark.parametrize("service", ["umrs", "rag", "umrs-docmodels"])
-def test_standalone_dev_mounts_umrs_protocol(service: str):
+def test_standalone_dev_mounts_every_editable_source_without_conflicts(service: str):
     dev = yaml.safe_load(_read("deploy/standalone/compose.dev.yaml"))
     volumes = dev["services"][service]["volumes"]
-    assert "../../umrs/protocol:/app/umrs-protocol:ro,z" in volumes
+    assert len(volumes) == len(set(volumes))
+    assert set(volumes) == STANDALONE_DEV_SOURCE_MOUNTS
+
+    base = yaml.safe_load(_read("deploy/standalone/compose.yaml"))
+    combined = base["services"][service].get("volumes", []) + volumes
+    targets = [volume.split(":")[1] for volume in combined]
+    assert len(targets) == len(set(targets))
 
 
 def _stub(path: Path, body: str) -> None:
@@ -148,17 +163,10 @@ def test_client_setup_fetches_the_submodule_and_stops_without_it(tmp_path: Path)
     assert not (tmp_path / "pip.log").exists(), "nothing may be installed by name"
 
 
-def test_client_and_watchdog_setup_fetch_the_submodule_anonymously():
-    for rel in ("scripts/setup_r4_client.sh", "ops/watchdog/setup.sh"):
-        text = _read(rel)
-        assert "-c 'url.https://github.com/.insteadOf=git@github.com:'" in text, rel
-        assert "submodule update --init --depth 1 umrs" in text, rel
-    watchdog = _read("ops/watchdog/setup.sh")
-    assert _before(
-        watchdog,
-        '-e "$STATE_DIR/ai4s-platform/umrs/protocol"',
-        '-e "$STATE_DIR/ai4s-platform/r4-contracts"',
-    )
+def test_client_setup_fetches_the_submodule_anonymously():
+    text = _read("scripts/setup_r4_client.sh")
+    assert "-c 'url.https://github.com/.insteadOf=git@github.com:'" in text
+    assert "submodule update --init --depth 1 umrs" in text
 
 
 def _e2e_setup(tmp_path: Path, *, protocol: bool) -> tuple[subprocess.CompletedProcess[str], Path]:

@@ -1,36 +1,55 @@
-<!-- r4-source-sha256: dd6c54ff5824fdab753ecab4b1bf350ff1a02639b7ea1230815a58ce27aeebed -->
+<!-- r4-source-sha256: 429a6b512060fc8265a4050e27df77a89948fecc205051d08ab5b45a9e799c32 -->
 
 # 16. デプロイ概要
 
 本章では、R4 プラットフォームを運用するための前提条件、デプロイモード、サイトプロファイルについて説明します。
 
+> **2026-12-03 訂正：** 汎用的な Slurm + Singularity デプロイは廃止されました
+> （[ADR-061](../adr/061-mini-rivault-sandbox-profiles.md)）。現在の HPC の例では
+> Podman サンドボックスを使用します。個別に範囲を限定した AI4S Apptainer レーンと
+> SGLang Singularity サービスランナーの直接実行は例外であり、汎用的なデプロイ
+> オプションではありません。これらのドキュメント訂正は、新たに本番検証を実施したことを
+> 示すものではありません。
+
 ## 前提条件
 
 | コンポーネント | バージョン | 目的 |
 |-----------|---------|---------|
-| Python | ≥ 3.10 | UMRS、Gateway、r4 |
+| Python — リポジトリ全体／サーバー開発 | ≥ 3.11 | ワークスペース全体、UMRS、エッジ、r4 の開発 |
+| Python — インストール可能な r4 クライアント | ≥ 3.10 | ユーザー向け CLI と SDK |
 | PostgreSQL | ≥ 15（pgvector 付き） | メタデータ、RAG 埋め込み、永続ジョブ |
-| MinIO または S3 | 任意 | ファイルストレージ、モデルアーティファクト |
-| コンテナーランタイム | Docker、Podman、または Singularity | Mini-RiVault コンテナー |
-| GPU ドライバー | CUDA ≥ 12.0 | vLLM 推論 |
+| オブジェクトストレージ | SeaweedFS またはその他の S3 互換サービス | ファイルストレージとモデルアーティファクト。MinIO アダプターも引き続きサポート |
+| コンテナーランタイム | HPC では Podman + Compose、ローカルでは Docker/Podman、K8s では containerd | サンドボックスと mini-RiVault コンテナー |
+| GPU ドライバー | 必要な環境では CUDA ≥ 12.0 | vLLM などの GPU 推論 |
 | uv | 最新 | Python パッケージ管理 |
 
 ### デプロイモード別の追加要件
 
 | モード | 追加要件 |
 |------|------------------------|
-| HPC | Slurm、Munge、Singularity/Apptainer、CDI |
-| Kubernetes | K8s クラスター、Helm 3、GPU Operator |
-| Docker Compose | Docker Compose v2、NVIDIA Container Toolkit |
+| HPC | Slurm、Munge、Podman + Compose、CDI。サイト固有の AI4S Apptainer の例外には独自の要件があります |
+| Kubernetes | K8s クラスター、範囲を限定した RiVault チャート用の Helm 3、必要に応じて GPU Operator |
+| Docker/Podman Compose | Compose v2 と[第 29 章](29-standalone-deployment.md)のスタンドアロン前提条件 |
 
 ## デプロイモード
 
-| モード | オーケストレーター | ランタイム | 用途 |
-|------|-------------|---------|----------|
-| **HPC** | Slurm | Singularity | HPC クラスターでの本番研究 |
-| **Kubernetes** | K8s | containerd/Docker | マルチテナント本番環境 |
-| **Docker Compose** | Compose | Docker/Podman | ローカル開発およびテスト |
-| **スタンドアロン** | Compose（`scheduler.kind: compose`） | Podman/Docker | 1 人の研究者のためにプラットフォーム全体を 1 台のホストで運用（[第 29 章](29-standalone-deployment.md)） |
+| モード | スケジューラー構成 | ランタイム | 用途 |
+|------|-------------------------|---------|----------|
+| **フロントエンドからの HPC** | `scheduler.kind: slurm-remote` | アロケーション上の Podman サンドボックス | サイトで宣言された SSH アクセスを介してフロントエンドから Slurm に接続 |
+| **Slurm ログインホスト上の HPC** | `scheduler.kind: slurm-podman` | Podman Compose | ログインホストからローカルに Slurm ジョブを投入 |
+| **Kubernetes** | `scheduler.kind: k8s` | K8s Jobs/containerd | 個別に構成する Kubernetes アセット。[第 19 章](19-k8s-deployment.md)を参照 |
+| **Docker Compose** | `scheduler.kind: compose` | Docker/Podman | ローカル開発およびテスト |
+| **スタンドアロン** | `scheduler.kind: compose` | Podman/Docker | 1 人の研究者のためにプラットフォーム全体を 1 台のホストで運用（[第 29 章](29-standalone-deployment.md)） |
+
+オーケストレーター名だけの `slurm` と `SingularityWrapper` は廃止されました。
+新しいサイトプロファイルでは使用しないでください。残っている Singularity 系の例外は、
+次の 2 つに限定されます。
+
+- **AI4S Apptainer：** 既存の AI4S `runtime.kind: singularity` レーンは、
+  Podman への移行が完了するまで、このサイトに限定して維持されます。
+- **SGLang Singularity の直接実行：** 個別に管理される SGLang サービスドライバーは、
+  指定されたレシピで Singularity を選択できます。これにより、汎用的な
+  Slurm + `SingularityWrapper` パスが再有効化されることはありません。
 
 ## コンポーネントアーキテクチャ
 
@@ -38,40 +57,43 @@
 ┌─────────────────────────────────────────────────────┐
 │  Login / Frontend Node                              │
 │  ┌──────────┐  ┌──────────┐  ┌──────────────────┐  │
-│  │ Gateway  │  │  UMRS    │  │  PostgreSQL      │  │
-│  │ (NGINX + │  │  Server  │  │  + pgvector      │  │
-│  │ Sidecar) │  │          │  │                  │  │
+│  │ NGINX +  │  │  UMRS    │  │  PostgreSQL      │  │
+│  │ auth     │  │  Server  │  │  + pgvector      │  │
+│  │ sidecar  │  │          │  │                  │  │
 │  └──────────┘  └──────────┘  └──────────────────┘  │
-│  ┌──────────┐                                       │
-│  │  MinIO   │                                       │
-│  └──────────┘                                       │
+│  ┌──────────────────────────────┐                   │
+│  │ SeaweedFS / S3 object store  │                   │
+│  └──────────────────────────────┘                   │
 └─────────────────────────────────────────────────────┘
-         │
-         │ (Slurm / K8s / Compose)
-         ▼
+          │
+          │ (Slurm / K8s / Compose)
+          ▼
 ┌─────────────────────────────────────────────────────┐
 │  Compute Node(s)                                    │
 │  ┌──────────────────────────────────────────────┐   │
 │  │         Mini-RiVault (per endpoint)          │   │
 │  │  ┌────────┐  ┌─────────┐  ┌──────────────┐  │   │
-│  │  │  vLLM  │  │ LiteLLM │  │ MCP Servers  │  │   │
-│  │  │ :8000  │  │ :11434  │  │              │  │   │
+│  │  │  vLLM  │  │ LiteLLM │  │ MCP/RAG as   │  │   │
+│  │  │        │  │         │  │ configured   │  │   │
 │  │  └────────┘  └─────────┘  └──────────────┘  │   │
 │  │  Pre-staged models (read-only mount)         │   │
 │  └──────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────┘
 ```
 
+MinIO はサポート対象の S3 アダプターであり、`mc` ツールもサポート用の手段として残っていますが、
+現在の例でデフォルトのオブジェクトストアというわけではありません。
+
 ## サイトプロファイル
 
 | プロファイル | クラスター | 説明 |
 |---------|---------|-------------|
-| `rccs-cloud` | RCCS Cloud | Podman + Slurm を使用する本番 HPC |
-| `umrs-front` | RCCS Frontend | デュアルクラスターブリッジ（RCCS + AI4S） |
-| `hpbd-atom` | HPBD ATOM | Singularity + Slurm を使用する HPC クラスター |
-| `ai4s` | AI4S | AI4S インフラストラクチャ |
+| `rccs-cloud` | RCCS Cloud | Podman + Slurm を使用する HPC |
+| `umrs-front` | RCCS Frontend | マルチクラスターブリッジ（RCCS + AI4S および宣言されたその他のサイト） |
+| `hpbd-atom` | HPBD ATOM | サイト固有のプロファイル。2026-12-03 時点では、スケジューラー／ランタイムのサポート整理は別途実施する所有者対応であり、汎用的な Singularity レシピではありません |
+| `ai4s` | AI4S | AI4S インフラストラクチャ。範囲を限定した Apptainer の例外を含みます |
 | `compose-dev` | ローカル | Docker Compose 開発環境 |
-| `k8s-cluster` | 任意の K8s | Kubernetes 本番環境 |
+| `k8s-cluster` | 任意の K8s | Kubernetes の実行権限。パッケージ化されたフルスタックデプロイではありません |
 
 ## パッケージレイアウト
 
@@ -79,37 +101,45 @@
 |---------|-----------------|---------|
 | `r4` | ユーザーマシン | CLI および SDK |
 | `r4-contracts` | ユーザーおよびサーバー | 共有 DTO とバリデーター |
-| `umrs` | サーバーのみ | オーケストレーションとデータプレーン |
-| `gateway` | サーバーのみ | 認証、ルーティング、ポリシー |
+| `umrs` | サーバーおよび診断クライアント | オーケストレーションとデータプレーン |
+| `gateway` | サーバーのみ | NGINX + auth-sidecar エッジ、ルーティング、ポリシー |
 | `mcp-servers` | サーバーのみ | プラットフォーム MCP ツール |
 
 ### サーバー側のインストール
+
+チェックアウト全体には Python 3.11 以降を使用してください。
 
 ```bash
 python -m pip install -e ./umrs/protocol -e ./r4-contracts -e ./packages/r4-teamengine-spi \
   -e ./science -e ./r4 -e ./umrs/src
 ```
 
-（2026-11-14：`umrs/protocol` を最初に指定し、ファーストパーティーの関連パッケージを明示します。umrs-protocol、r4-teamengine-spi、r4-science はいずれのパッケージインデックスにも存在しないため、pip が名前で解決してはいけません。U2.0、ADR-117 D-2。）
+（2026-11-14：`umrs/protocol` を最初に指定し、ファーストパーティーの関連パッケージを明示します。
+umrs-protocol、r4-teamengine-spi、r4-science はいずれのパッケージインデックスにも存在しないため、
+pip が名前で解決してはいけません。U2.0、ADR-117 D-2。）
 
 ### クライアント側のインストール
 
+インストール可能な r4 クライアントは Python 3.10 以降をサポートします。これらのパッケージは
+スタンドアロンの `pip install r4` ディストリビューションとして公開されていません。
+[第 2 章](02-quickstart.md)の説明に従って、リリースインストーラーまたはローカルクローンを使用してください。例：
+
 ```bash
-pip install r4
-# or
 ./scripts/setup_r4_client.sh
 ```
 
 ## クイックデプロイパス
 
-- **Docker Compose（開発）：** [第 17 章](17-docker-deployment.md)
-- **Slurm を使用する HPC：** [第 18 章](18-hpc-deployment.md)
-- **Kubernetes：** [第 19 章](19-k8s-deployment.md)
-- **スタンドアロン（1 台のホスト、1 人の研究者）：** [第 29 章](29-standalone-deployment.md)
+- **スタンドアロン／ローカル評価：** `./r4-local up`。詳細は[第 29 章](29-standalone-deployment.md)を参照
+- **Docker Compose の境界とレガシーフィクスチャ：** [第 17 章](17-docker-deployment.md)
+- **Slurm + Podman を使用する HPC：** [第 18 章](18-hpc-deployment.md)
+- **Kubernetes アセットの範囲：** [第 19 章](19-k8s-deployment.md)
 
 ## 環境設定
 
-すべての構成は環境によって制御されます。変数の完全なリファレンスについては、[付録 B — 環境変数](appendix-b-env-vars.md)を参照してください。
+構成は環境によって制御されます。リファレンスについては、
+[付録 B — 環境変数](appendix-b-env-vars.md)を参照してください。
+シークレットは、コミットされた `site.yaml` ファイルではなく、サイトのシークレット環境に配置してください。
 
 ## 次のステップ
 

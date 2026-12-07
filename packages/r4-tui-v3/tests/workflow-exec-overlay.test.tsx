@@ -4,8 +4,12 @@
  * unmeasured steps counted separately, absent steps honest.
  */
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { testRender } from "@opentui/solid";
-import { WorkflowExecOverlay, mapExecutionSteps, costSummary } from "../src/components/workflow-exec-overlay";
+import { WorkflowExecOverlay, mapExecutionSteps, costSummary, servingLines, withServe } from "../src/components/workflow-exec-overlay";
+import { parseServing } from "../src/lib/workflow-serving";
+import { displayWidth } from "../src/lib/markdown-wrap";
 import { actions, resetWorkspace } from "../src/stores";
 import { umrsWorkflowStore, setUmrsWorkflowStore } from "../src/stores/umrs-workflow";
 
@@ -144,5 +148,167 @@ describe("WorkflowExecOverlay render", () => {
     expect(frame).toContain("[ ✔ prep ]");
     expect(frame).toContain("[ ◐ train ]");
     setup.renderer.destroy();
+  });
+});
+
+/** ADR-123 slice 5d (2026-12-05): the run's serving block in the overlay.
+ * The serving records are the shared wording fixture's views. */
+const SERVING_CASES = JSON.parse(
+  readFileSync(join(import.meta.dir, "../../../contracts/workflow-serving/v1/cases.json"), "utf8"),
+) as { views: Record<string, Record<string, unknown>> };
+
+function servingRun(id: string, view: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    execution_id: id,
+    workflow_name: "cell-seg",
+    status: "running",
+    results: { steps: { segment: { status: "running" }, measure: { status: "running" }, fetch: { status: "completed" } } },
+    ...SERVING_CASES.views[view],
+    ...extra,
+  };
+}
+
+async function overlayFrame(record: Record<string, unknown>, width = 120): Promise<string> {
+  const id = String(record.execution_id);
+  setUmrsWorkflowStore("activeExecutions", { [id]: record as never });
+  actions.setExecDetailId(id);
+  const setup = await testRender(() => <WorkflowExecOverlay />, { width, height: 50 });
+  await setup.renderOnce();
+  const frame = setup.captureCharFrame();
+  setup.renderer.destroy();
+  return frame;
+}
+
+describe("WorkflowExecOverlay: serving (ADR-123 slice 5d)", () => {
+  const savedNoColor = process.env.NO_COLOR;
+  beforeEach(() => {
+    resetWorkspace();
+    setUmrsWorkflowStore("activeExecutions", {});
+    delete process.env.NO_COLOR;
+  });
+  afterEach(async () => {
+    await new Promise((r) => setTimeout(r, 120));
+    actions.setExecDetailId(null);
+    resetWorkspace();
+    setUmrsWorkflowStore("activeExecutions", {});
+    if (savedNoColor === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = savedNoColor;
+  });
+
+  it("serving section lists endpoints", async () => {
+    const frame = await overlayFrame(servingRun("sv-1", "mock", { execution_id: "sv-1" }));
+    expect(frame).toContain("serving (1/2 ready)");
+    expect(frame).toContain("● READY sam3.1/fp16 1h12m left · keep:run");
+    expect(frame).toContain("◦ PROVISIONING qwen3-32b window@ready · keep:run (default)");
+    expect(frame).toContain("graph (3 steps · ✔ 1 ◐ 2 · serving 1/2 ready · linear (no definition))");
+  });
+
+  it("step tail starts with serve badge", async () => {
+    const frame = await overlayFrame(servingRun("sv-2", "mock", { execution_id: "sv-2" }));
+    expect(frame).toContain("segment · running · ● READY sam3.1/fp16 1h12m left");
+    expect(frame).toContain("measure · running · ◦ WAITING qwen3-32b · PROVISIONING · gives up in 40m");
+    expect(frame).toContain("fetch · completed");
+    expect(frame).not.toContain("fetch · completed ·");
+  });
+
+  it("no serving key renders no section", async () => {
+    const frame = await overlayFrame(servingRun("sv-3", "absent", { execution_id: "sv-3" }));
+    expect(frame).not.toContain("serving");
+    expect(frame).toContain("segment · running");
+    expect(frame).not.toContain("segment · running ·");
+  });
+
+  it("an empty block renders no section", async () => {
+    const frame = await overlayFrame(servingRun("sv-3b", "empty", { execution_id: "sv-3b" }));
+    expect(frame).not.toContain("serving");
+  });
+
+  it("unavailable renders one notice line", async () => {
+    const frame = await overlayFrame(servingRun("sv-4", "not_in_memory", { execution_id: "sv-4" }));
+    expect(frame).toContain("serving: detail unavailable (run record not in memory)");
+    expect(frame).not.toContain("serving (");
+  });
+
+  it("ESC in model/error stripped", async () => {
+    const serving = {
+      v: 1,
+      run_terminal: false,
+      endpoints: [
+        { key: "e1", model: "sam\x1b[31m3.1", origin: "started", visibility: "full", status: "failed", error: "boom\x1b]0;x\x07", steps: ["segment"] },
+      ],
+      steps: { segment: { endpoint: "e1", phase: "routed" } },
+    };
+    const frame = await overlayFrame(servingRun("sv-5", "absent", { execution_id: "sv-5", serving }));
+    expect(frame).toContain("✗ FAILED sam[31m3.1");
+    expect(frame).not.toContain("\x1b");
+  });
+
+  it("as of run end label on terminal run", async () => {
+    const frame = await overlayFrame(servingRun("sv-6", "terminal", { execution_id: "sv-6", status: "completed" }));
+    expect(frame).toContain("serving (1/2 ready) (as of run end)");
+    expect(frame).toContain("● READY sam3.1 idle 10m · keep:window (kept)");
+  });
+
+  it("ascii glyphs under NO_COLOR", async () => {
+    process.env.NO_COLOR = "1";
+    const frame = await overlayFrame(servingRun("sv-7", "mock", { execution_id: "sv-7" }));
+    expect(frame).toContain("* READY sam3.1/fp16 1h12m left · keep:run");
+    expect(frame).toContain("o WAITING qwen3-32b · PROVISIONING");
+    expect(frame).not.toContain("● READY");
+  });
+});
+
+/** Review of slice 5d (2026-12-05): steps the serving block names before
+ * they start, and endpoint lines cut by display cells. */
+describe("WorkflowExecOverlay: serving review fixes (2026-12-05)", () => {
+  const savedNoColor = process.env.NO_COLOR;
+  beforeEach(() => {
+    resetWorkspace();
+    setUmrsWorkflowStore("activeExecutions", {});
+    delete process.env.NO_COLOR;
+  });
+  afterEach(async () => {
+    await new Promise((r) => setTimeout(r, 120));
+    actions.setExecDetailId(null);
+    resetWorkspace();
+    setUmrsWorkflowStore("activeExecutions", {});
+    if (savedNoColor === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = savedNoColor;
+  });
+
+  it("a planned step with no record row shows its badge", async () => {
+    const frame = await overlayFrame(servingRun("sv-8", "mock", { execution_id: "sv-8" }));
+    expect(frame).toContain("report · pending · ◦ PLANNED any llm model");
+    expect(frame).toContain("annotate · pending · ◦ DEFERRED glm-5.3 · after review, qa");
+  });
+
+  it("unrecorded steps follow the definition order, then the block's", () => {
+    const view = parseServing((SERVING_CASES.views.mock as { serving: unknown }).serving);
+    if (view === null) throw new Error("no view");
+    const rows = withServe([{ name: "segment", status: "running" }], view, false, ["plot", "segment", "report"]);
+    expect(rows.map((row) => row.name).slice(0, 4)).toEqual(["segment", "plot", "report", "measure"]);
+    expect(rows[2]).toEqual({ name: "report", status: "pending", serve: "◦ PLANNED any llm model" });
+    expect(new Set(rows.map((row) => row.name)).size).toBe(rows.length);
+  });
+
+  it("a planned keep:window row has no endpoint and marks nothing as of run end; a releasing one does", () => {
+    const planned = { key: "e1", model: "m", origin: "planned", visibility: "full", keep: "window", keep_source: "policy", steps: ["late"] };
+    const stopped = { key: "e2", model: "n", origin: "started", visibility: "full", status: "terminated", keep: "run", steps: ["early"] };
+    const view = (rows: unknown[]) => parseServing({ v: 1, run_terminal: true, endpoints: rows, steps: {} });
+    expect(servingLines(view([planned, stopped]), 80)[0]).toBe("serving (0/2 ready)");
+    expect(servingLines(view([{ ...planned, origin: "refused" }]), 80)[0]).toBe("serving (0/1 ready)");
+    expect(servingLines(view([{ ...stopped, status: "ready", release: "releasing" }]), 80)[0]).toBe("serving (1/1 ready) (as of run end)");
+  });
+
+  it("endpoint lines are cut by display cells, not code points", () => {
+    const view = parseServing({
+      v: 1,
+      endpoints: [{ key: "e1", model: "日本語の大きなモデル", variant: "全精度", origin: "started", visibility: "full", status: "ready", keep: "run", steps: [] }],
+      steps: {},
+    });
+    if (view === null) throw new Error("no view");
+    const line = servingLines(view, 30)[1] ?? "";
+    expect(displayWidth(line)).toBeLessThanOrEqual(30);
+    expect(line.endsWith("…")).toBe(true);
   });
 });

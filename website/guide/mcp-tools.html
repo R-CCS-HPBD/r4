@@ -33,42 +33,50 @@
 </tr>
 </tbody>
 </table>
-<h2 id="platform-managed-mcp-servers">Platform-Managed MCP Servers</h2>
-<p>Curated tools running inside the platform:</p>
+<h2 id="registered-and-optional-mcp-servers">Registered and Optional MCP Servers</h2>
+<p>Installed server and tool names are deployment-specific. The frontend default
+bootstrap registers its selected Hatch packages as <code>default-&lt;package&gt;</code>;
+<code>hatch-&lt;package&gt;</code> names come from separately connecting and registering a
+package through the canonical Hatch path. Neither is a universal
+<code>filesystem</code>/<code>database</code>/<code>webfetch</code>/<code>code</code> set. Discover the current
+installation with <code>r4 mcp list --servers</code>.</p>
+<p>The <code>r4-mcp</code> package also provides the following <strong>optional</strong> servers. They
+require configuration and are not deployment defaults:</p>
 <table>
 <thead>
 <tr>
-<th>Tool</th>
+<th>Server</th>
 <th>Capability</th>
-<th>Security</th>
+<th>Configuration and limits</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>filesystem</code></td>
-<td>Read files in project S3 bucket</td>
-<td>Project-scoped, read-only</td>
+<td>Read files beneath a configured local root</td>
+<td>Paths must stay under <code>--root</code>; read-only mode is optional, and this is not project S3 access</td>
 </tr>
 <tr>
 <td><code>database</code></td>
-<td>Query PostgreSQL (read-only)</td>
-<td>Parameterized queries</td>
+<td>Query PostgreSQL</td>
+<td>Read-only mode and parameterized queries</td>
 </tr>
 <tr>
 <td><code>webfetch</code></td>
 <td>Fetch URLs</td>
-<td>Domain allowlist enforced</td>
+<td>Domain allowlist</td>
 </tr>
 <tr>
 <td><code>code</code></td>
 <td>Python sandbox execution</td>
-<td>Isolated, no network, resource limits</td>
+<td>Configured isolation and resource limits</td>
 </tr>
 </tbody>
 </table>
-<blockquote>
-<p>MCP servers run INSIDE Mini-RiVault containers. All external access goes through EgressGuard.</p>
-</blockquote>
+<p>Runtime security follows the registration path: mounted custom servers,
+remote-registered servers and frontend Hatch packages do not all run in one
+Mini-RiVault container or share one blanket EgressGuard rule. The mounted
+custom-manifest requirements below are specific to that path.</p>
 <h2 id="mcp-commands">MCP Commands</h2>
 <pre><code class="language-bash"># List registered MCP servers
 r4 mcp list --servers
@@ -87,10 +95,29 @@ r4 mcp info &lt;server-id&gt;
 </code></pre>
 <h2 id="registering-custom-mcp-servers">Registering Custom MCP Servers</h2>
 <h3 id="remote-registration">Remote Registration</h3>
-<pre><code class="language-bash">r4 mcp register my-tool \
-  --url https://my-lab-vm:8080/mcp \
-  --description &quot;Lab internal data tool&quot;
+<p>During <code>r4 mcp register</code>, the registering client calls <code>discover_tools()</code> to
+request <code>GET &lt;url&gt;/tools</code>, then includes the discovered definitions in the
+registration. UMRS later invokes tools with JSON-RPC
+<code>POST &lt;url&gt;/tools/call</code>. The URL must therefore be reachable from both the
+registering client and UMRS. A generic streamable-HTTP <code>/mcp</code> endpoint is not
+that contract. Bridge a standard remote MCP server with the R4/Hatch remote
+proxy, or provide it through a supported mount/Hatch runtime instead:</p>
+<pre><code class="language-bash"># Run the proxy somewhere both your client and UMRS can reach:
+r4-mcp remote-proxy \
+  --name context7 \
+  --url https://mcp.context7.com/mcp \
+  --port 50800
+
+# Register the path-prefixed proxy URL, not the upstream /mcp URL:
+r4 mcp register context7 \
+  --url http://&lt;proxy-host&gt;:50800/context7 \
+  --description &quot;Up-to-date library documentation (bridged)&quot;
 </code></pre>
+<p><code>localhost</code> works only when both the registering client and UMRS can reach the
+proxy at that address (for example, when all three run on the same host).
+Otherwise, use an address both can reach. The bridge exposes each upstream's
+<code>GET /&lt;name&gt;/tools</code> and <code>POST /&lt;name&gt;/tools/call</code> behavior while translating
+standard MCP to and from the upstream.</p>
 <h3 id="mount-based-registration">Mount-Based Registration</h3>
 <p>Mount a custom MCP server when provisioning an endpoint:</p>
 <pre><code class="language-bash">r4 endpoint up --model my-qwen \
@@ -146,7 +173,7 @@ r4 mcp hatch uninstall my-tool
 </code></pre>
 <h2 id="security-model">Security Model</h2>
 <h3 id="capability-declarations">Capability Declarations</h3>
-<p>Custom MCP servers must declare capabilities:</p>
+<p>Mounted custom MCP server manifests must declare capabilities:</p>
 <ul>
 <li><code>tools</code>: List of tool names provided</li>
 <li><code>tool_capabilities</code>: Required permission flags per tool</li>
@@ -172,14 +199,13 @@ servers = client.mcp.list_servers()
 # List tools
 tools = client.mcp.list_tools()
 
-# Invoke a tool
-result = client.mcp.invoke(&quot;filesystem&quot;, &quot;read_file&quot;, {&quot;path&quot;: &quot;/data/results.json&quot;})
+# Invoke a registered tool by its unqualified name; arguments are keywords
+result = client.mcp.invoke(&quot;read_file&quot;, path=&quot;/data/results.json&quot;)
 
-# Chat with MCP tools available
-response = client.mcp.chat_with_tools(
-    &quot;Search the database for protein structures&quot;,
-    tools=[&quot;database.query&quot;, &quot;filesystem.read_file&quot;],
-)
+# Direct invocation above is supported. The current chat_with_tools() helper is
+# incomplete: it forwards an unsupported tools argument to Client.chat() and
+# expects a dictionary response. Use R4 console/companion chat for agent-tool
+# selection, with exact unqualified tool names such as query and read_file.
 </code></pre>
 <h2 id="next-steps">Next Steps</h2>
 <ul>
@@ -210,42 +236,51 @@ response = client.mcp.chat_with_tools(
 </tr>
 </tbody>
 </table>
-<h2 id="ja-platform-managed-mcp-servers">プラットフォーム管理の MCP サーバー</h2>
-<p>プラットフォーム内で実行される選定済みツールは次のとおりです。</p>
+<h2 id="ja-registered-and-optional-mcp-servers">登録済みおよびオプションの MCP サーバー</h2>
+<p>インストールされているサーバー名とツール名は、デプロイ環境によって異なります。
+フロントエンドのデフォルトブートストラップは、選択した Hatch パッケージを
+<code>default-&lt;package&gt;</code> として登録します。<code>hatch-&lt;package&gt;</code> という名前は、正準の
+Hatch パスを通じてパッケージを個別に接続・登録した場合に付けられます。
+どちらも、普遍的な <code>filesystem</code>／<code>database</code>／<code>webfetch</code>／<code>code</code> のセットでは
+ありません。現在のインストール内容は <code>r4 mcp list --servers</code> で検出してください。</p>
+<p><code>r4-mcp</code> パッケージには、次の<strong>オプション</strong>サーバーも用意されています。
+これらには設定が必要で、デプロイ環境のデフォルトではありません。</p>
 <table>
 <thead>
 <tr>
-<th>ツール</th>
+<th>サーバー</th>
 <th>機能</th>
-<th>セキュリティ</th>
+<th>設定と制限</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>filesystem</code></td>
-<td>プロジェクト S3 バケット内のファイルを読み取り</td>
-<td>プロジェクトスコープ、読み取り専用</td>
+<td>設定されたローカルルート配下のファイルを読み取り</td>
+<td>パスは <code>--root</code> 配下に限定。読み取り専用モードはオプションであり、プロジェクト S3 へのアクセスではありません</td>
 </tr>
 <tr>
 <td><code>database</code></td>
-<td>PostgreSQL へのクエリ（読み取り専用）</td>
-<td>パラメーター化クエリ</td>
+<td>PostgreSQL へのクエリ</td>
+<td>読み取り専用モードとパラメーター化クエリ</td>
 </tr>
 <tr>
 <td><code>webfetch</code></td>
 <td>URL の取得</td>
-<td>ドメイン許可リストを強制</td>
+<td>ドメイン許可リスト</td>
 </tr>
 <tr>
 <td><code>code</code></td>
 <td>Python サンドボックス実行</td>
-<td>分離、ネットワークなし、リソース制限</td>
+<td>設定された分離とリソース制限</td>
 </tr>
 </tbody>
 </table>
-<blockquote>
-<p>MCP サーバーは Mini-RiVault コンテナー内で実行されます。すべての外部アクセスは EgressGuard を経由します。</p>
-</blockquote>
+<p>実行時のセキュリティは登録パスに従います。マウントされたカスタムサーバー、
+リモート登録されたサーバー、フロントエンドの Hatch パッケージのすべてが、
+1 つの Mini-RiVault コンテナー内で実行されるわけではなく、共通の包括的な
+EgressGuard ルールを共有するわけでもありません。以下のマウントされた
+カスタムマニフェストの要件は、そのパスに固有のものです。</p>
 <h2 id="ja-mcp-commands">MCP コマンド</h2>
 <pre><code class="language-bash"># List registered MCP servers
 r4 mcp list --servers
@@ -264,10 +299,29 @@ r4 mcp info &lt;server-id&gt;
 </code></pre>
 <h2 id="ja-registering-custom-mcp-servers">カスタム MCP サーバーの登録</h2>
 <h3 id="ja-remote-registration">リモート登録</h3>
-<pre><code class="language-bash">r4 mcp register my-tool \
-  --url https://my-lab-vm:8080/mcp \
-  --description &quot;Lab internal data tool&quot;
+<p><code>r4 mcp register</code> の実行中、登録側のクライアントは <code>discover_tools()</code> を呼び出して
+<code>GET &lt;url&gt;/tools</code> をリクエストし、検出した定義を登録内容に含めます。その後 UMRS は、
+JSON-RPC の <code>POST &lt;url&gt;/tools/call</code> でツールを呼び出します。したがってこの URL は、
+登録側のクライアントと UMRS の両方から到達可能でなければなりません。一般的な
+streamable-HTTP の <code>/mcp</code> エンドポイントは、この契約ではありません。標準的な
+リモート MCP サーバーは R4/Hatch リモートプロキシでブリッジするか、サポートされる
+マウント／Hatch ランタイムを通じて提供してください。</p>
+<pre><code class="language-bash"># Run the proxy somewhere both your client and UMRS can reach:
+r4-mcp remote-proxy \
+  --name context7 \
+  --url https://mcp.context7.com/mcp \
+  --port 50800
+
+# Register the path-prefixed proxy URL, not the upstream /mcp URL:
+r4 mcp register context7 \
+  --url http://&lt;proxy-host&gt;:50800/context7 \
+  --description &quot;Up-to-date library documentation (bridged)&quot;
 </code></pre>
+<p><code>localhost</code> が使えるのは、登録側のクライアントと UMRS の両方がそのアドレスで
+プロキシへ到達できる場合（例えば、3 つすべてが同じホスト上で動作している場合）
+だけです。それ以外の場合は、両方から到達できるアドレスを使用してください。
+このブリッジは、標準 MCP をアップストリームとの間で相互変換しながら、各
+アップストリームの <code>GET /&lt;name&gt;/tools</code> と <code>POST /&lt;name&gt;/tools/call</code> の動作を公開します。</p>
 <h3 id="ja-mount-based-registration">マウントベースの登録</h3>
 <p>エンドポイントをプロビジョニングする際に、カスタム MCP サーバーをマウントします。</p>
 <pre><code class="language-bash">r4 endpoint up --model my-qwen \
@@ -323,7 +377,7 @@ r4 mcp hatch uninstall my-tool
 </code></pre>
 <h2 id="ja-security-model">セキュリティモデル</h2>
 <h3 id="ja-capability-declarations">機能宣言</h3>
-<p>カスタム MCP サーバーは、機能を宣言する必要があります。</p>
+<p>マウントされたカスタム MCP サーバーのマニフェストは、機能を宣言する必要があります。</p>
 <ul>
 <li><code>tools</code>：提供するツール名のリスト</li>
 <li><code>tool_capabilities</code>：ツールごとに必要な権限フラグ</li>
@@ -349,14 +403,13 @@ servers = client.mcp.list_servers()
 # List tools
 tools = client.mcp.list_tools()
 
-# Invoke a tool
-result = client.mcp.invoke(&quot;filesystem&quot;, &quot;read_file&quot;, {&quot;path&quot;: &quot;/data/results.json&quot;})
+# Invoke a registered tool by its unqualified name; arguments are keywords
+result = client.mcp.invoke(&quot;read_file&quot;, path=&quot;/data/results.json&quot;)
 
-# Chat with MCP tools available
-response = client.mcp.chat_with_tools(
-    &quot;Search the database for protein structures&quot;,
-    tools=[&quot;database.query&quot;, &quot;filesystem.read_file&quot;],
-)
+# Direct invocation above is supported. The current chat_with_tools() helper is
+# incomplete: it forwards an unsupported tools argument to Client.chat() and
+# expects a dictionary response. Use R4 console/companion chat for agent-tool
+# selection, with exact unqualified tool names such as query and read_file.
 </code></pre>
 <h2 id="ja-next-steps">次のステップ</h2>
 <ul>
@@ -369,5 +422,5 @@ response = client.mcp.chat_with_tools(
     </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
       <a href="../guide/endpoints.html"><span>← 前のページ</span><strong>6. エンドポイント</strong></a>
       <a class="next" href="../guide/workflows-jobs.html"><span>次のページ →</span><strong>9. ワークフローとジョブ</strong></a>
-    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#overview">Overview</a><a class="toc-h2" href="#platform-managed-mcp-servers">Platform-Managed MCP Servers</a><a class="toc-h2" href="#mcp-commands">MCP Commands</a><a class="toc-h2" href="#registering-custom-mcp-servers">Registering Custom MCP Servers</a><a class="toc-h3" href="#remote-registration">Remote Registration</a><a class="toc-h3" href="#mount-based-registration">Mount-Based Registration</a><a class="toc-h3" href="#unregistering">Unregistering</a><a class="toc-h2" href="#hatchling-mcp-packages">Hatchling MCP Packages</a><a class="toc-h3" href="#create-a-new-mcp-package">Create a New MCP Package</a><a class="toc-h3" href="#install-from-registry">Install from Registry</a><a class="toc-h3" href="#share-packages">Share Packages</a><a class="toc-h3" href="#search-list-connect-disconnect">Search, List, Connect, Disconnect</a><a class="toc-h2" href="#security-model">Security Model</a><a class="toc-h3" href="#capability-declarations">Capability Declarations</a><a class="toc-h3" href="#restrictions">Restrictions</a><a class="toc-h2" href="#python-sdk">Python SDK</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-overview">概要</a><a class="toc-h2" href="#ja-platform-managed-mcp-servers">プラットフォーム管理の MCP サーバー</a><a class="toc-h2" href="#ja-mcp-commands">MCP コマンド</a><a class="toc-h2" href="#ja-registering-custom-mcp-servers">カスタム MCP サーバーの登録</a><a class="toc-h3" href="#ja-remote-registration">リモート登録</a><a class="toc-h3" href="#ja-mount-based-registration">マウントベースの登録</a><a class="toc-h3" href="#ja-unregistering">登録解除</a><a class="toc-h2" href="#ja-hatchling-mcp-packages">Hatchling MCP パッケージ</a><a class="toc-h3" href="#ja-create-a-new-mcp-package">新しい MCP パッケージの作成</a><a class="toc-h3" href="#ja-install-from-registry">レジストリからのインストール</a><a class="toc-h3" href="#ja-share-packages">パッケージの共有</a><a class="toc-h3" href="#ja-search-list-connect-disconnect">検索、一覧表示、接続、切断</a><a class="toc-h2" href="#ja-security-model">セキュリティモデル</a><a class="toc-h3" href="#ja-capability-declarations">機能宣言</a><a class="toc-h3" href="#ja-restrictions">制限</a><a class="toc-h2" href="#ja-python-sdk">Python SDK</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#overview">Overview</a><a class="toc-h2" href="#registered-and-optional-mcp-servers">Registered and Optional MCP Servers</a><a class="toc-h2" href="#mcp-commands">MCP Commands</a><a class="toc-h2" href="#registering-custom-mcp-servers">Registering Custom MCP Servers</a><a class="toc-h3" href="#remote-registration">Remote Registration</a><a class="toc-h3" href="#mount-based-registration">Mount-Based Registration</a><a class="toc-h3" href="#unregistering">Unregistering</a><a class="toc-h2" href="#hatchling-mcp-packages">Hatchling MCP Packages</a><a class="toc-h3" href="#create-a-new-mcp-package">Create a New MCP Package</a><a class="toc-h3" href="#install-from-registry">Install from Registry</a><a class="toc-h3" href="#share-packages">Share Packages</a><a class="toc-h3" href="#search-list-connect-disconnect">Search, List, Connect, Disconnect</a><a class="toc-h2" href="#security-model">Security Model</a><a class="toc-h3" href="#capability-declarations">Capability Declarations</a><a class="toc-h3" href="#restrictions">Restrictions</a><a class="toc-h2" href="#python-sdk">Python SDK</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-overview">概要</a><a class="toc-h2" href="#ja-registered-and-optional-mcp-servers">登録済みおよびオプションの MCP サーバー</a><a class="toc-h2" href="#ja-mcp-commands">MCP コマンド</a><a class="toc-h2" href="#ja-registering-custom-mcp-servers">カスタム MCP サーバーの登録</a><a class="toc-h3" href="#ja-remote-registration">リモート登録</a><a class="toc-h3" href="#ja-mount-based-registration">マウントベースの登録</a><a class="toc-h3" href="#ja-unregistering">登録解除</a><a class="toc-h2" href="#ja-hatchling-mcp-packages">Hatchling MCP パッケージ</a><a class="toc-h3" href="#ja-create-a-new-mcp-package">新しい MCP パッケージの作成</a><a class="toc-h3" href="#ja-install-from-registry">レジストリからのインストール</a><a class="toc-h3" href="#ja-share-packages">パッケージの共有</a><a class="toc-h3" href="#ja-search-list-connect-disconnect">検索、一覧表示、接続、切断</a><a class="toc-h2" href="#ja-security-model">セキュリティモデル</a><a class="toc-h3" href="#ja-capability-declarations">機能宣言</a><a class="toc-h3" href="#ja-restrictions">制限</a><a class="toc-h2" href="#ja-python-sdk">Python SDK</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
 <footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="guide">Researcher guide</span></footer></body></html>

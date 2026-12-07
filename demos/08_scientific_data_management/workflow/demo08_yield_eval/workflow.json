@@ -1,6 +1,6 @@
 {
   "name": "demo08_yield_eval",
-  "version": "1.0",
+  "version": "1.0.0",
   "description": "Demo 08 YieldPredictor vs batch-3 lab yields (durable research experiment).",
   "source": {
     "type": "local_path",

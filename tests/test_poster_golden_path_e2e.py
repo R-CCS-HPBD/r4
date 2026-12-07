@@ -10,7 +10,8 @@ Validates every link of the story told by the two SC26 posters:
     → knowledge/RAG query → LLM answer (optional when endpoint available)
 
 Environment:
-    GATEWAY_URL      gateway base (default: https://data0.ai.r-ccs.riken.jp/rccs)
+    GATEWAY_URL      required external gateway base
+    R4_PROFILE       optional explicit profile used for its configured token
     PROJECT_ID       test project (default: poster-golden-path)
     TJ_TIMEOUT       per-request timeout seconds (default 60)
     GP_POLL_MAX      max wait iterations (default 30, 15s each)
@@ -37,7 +38,7 @@ try:
 except ImportError:
     httpx = None
 
-GATEWAY_URL = os.getenv("GATEWAY_URL", "https://data0.ai.r-ccs.riken.jp/rccs").rstrip("/")
+GATEWAY_URL = os.getenv("GATEWAY_URL", "").rstrip("/")
 PROJECT_ID = os.getenv("PROJECT_ID", "poster-golden-path")
 TJ_TIMEOUT = int(os.getenv("TJ_TIMEOUT", "60"))
 GP_POLL_MAX = int(os.getenv("GP_POLL_MAX", "30"))
@@ -66,7 +67,8 @@ def _config_api_key() -> str:
 
     try:
         cfg = _json.loads(_Path.home().joinpath(".config/r4/config.json").read_text())
-        return str(cfg.get("profiles", {}).get("rccs-cloud", {}).get("api_key", ""))
+        profile = os.environ.get("R4_PROFILE", "")
+        return str(cfg.get("profiles", {}).get(profile, {}).get("api_key", ""))
     except Exception:
         return ""
 
@@ -86,6 +88,8 @@ def _post(path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def _require_gateway() -> None:
+    if not GATEWAY_URL:
+        pytest.skip("set GATEWAY_URL to an explicitly selected live deployment")
     if httpx is None:
         pytest.skip("httpx unavailable")
     try:

@@ -6,6 +6,7 @@
   - users' custom models (for example HMAE) run in a self-service image ([ADR-110](110-self-service-step-images.md));
   - include the `ai-pro6000` partition.
 - **Agent's part.** The agent drafted this ADR and chose the details under the standing delegation, marked *(agent decision)*.
+- **Amended 2026-12-04.** HMAE may be served by the vision service through its `hmae` adapter; D-1's last sentence and D-6's second bullet become the fallback. See [Amendment (2026-12-04)](#amendment-2026-12-04-hmae-may-be-served-by-the-vision-service).
 
 **Date:** 2026-11-04
 **Relates to:**
@@ -89,6 +90,7 @@ Verified 2026-11-04 at parent `f954dede2`, umrs pin `f14aaf34`. Code lines were 
   - The router honours ADR-078 sharing (`select_shared_endpoint`). It treats PROVISIONING/STARTING as "wait", not "fail".
   - Each step waits up to a bounded clock (default 45 min: queue plus model load; site override `step_endpoint_wait_sec`), then fails by name.
 - **Lifetime is unchanged.** An endpoint started by a trigger runs until the user's `r4 endpoint down` or its Slurm `--time`. It is not tied to the run's end, so a following run reuses it warm. Its metadata records `started_by_run=<execution_id>` so `r4 endpoint list` shows why it exists.
+  - *(2026-12-04, [ADR-122 amendment 2](122-own-model-serving-and-owner-access.md#amendment-2-2026-12-04-a-users-endpoint-has-a-bounded-serving-window-on-a-capped-site)):* on a site with `scheduler.serve_max_sec > 0` the handler's `ttl_sec=0` resolves to the site's default serving window, so a trigger-started endpoint stops at that window (1 h on RIKYU), not at its Slurm `--time`. Uncapped sites are unchanged.
 
 **D-5. Uploaded steps reach their routed endpoint through a socket (ADR-074 D-5 phase 2).**
 - **The pod.** It keeps `--network=none`.
@@ -204,6 +206,33 @@ Nothing landed yet. The slices, each its own wave:
 - **Image.** `umrs-step-torch:<platform sha12>-<lock sha8>` (torch cu130, COPY-only on the platform step image) is allow-listed on rccs (umrs `4187cc05`), until ADR-110 user images open there (I0).
 - **Receipts.** Local CPU run on the project's six test slices: the masked loss matches the training loss. The rccs receipt in `example-project-c` is recorded in wave ledger (240).
 - **The segmentation workflow half** still waits for the V3 live leg (the vision image staged, `svc-vision2` serving); its workflows are owner-only until then.
+
+## Amendment (2026-12-04): HMAE may be served by the vision service
+
+**Maintainer direction.** The maintainer asked that the demo project's vision models be served with BentoML: its workflows ran HMAE inside the step, and its segmentation workflow still called a literal BentoML URL. The agent wrote this block and chose the details under the standing delegation, marked *(agent decision)*. Code lines were read at umrs `2655f7a7` (`UMRS-org/umrs` `main`).
+
+**What changes.** D-1's last sentence ("HMAE is not a service model; it runs in the user's step image") and D-6's second bullet stop being the only way. They stay valid as the fallback (A-3).
+
+**A-1. HMAE may be co-served by the vision service through its `hmae` adapter.**
+- The BentoML vision service registers every adapter file under its adapter directories at start; the key is the file stem without `_adapter` (`vision_service/adapters/__init__.py`). The shipped `default_adapters/hmae_adapter.py` is therefore `model_type: "hmae"` on any running vision sidecar, next to `sam3`.
+- A step reaches it like SAM3 (D-5): it declares `requires: [vision]`, `model_type: vision`, `model: svc-vision2` and calls `ctx.endpoint_vision().submit_and_wait("hmae", "s3://<bucket>/<key>", {"task": ...})`. Tasks: `reconstruction`, `mae_reconstruction`, `feature_extraction`.
+- No second BentoML service and no new alias *(agent decision)*: a job runs one sidecar, and `co_serve` refuses a second vision serving in one job (`orchestrator/co_serve.py`, `_accept`).
+
+**A-2. What a site needs to serve HMAE.**
+- **A vision serving.** The roster entry that starts the sidecar: today the `sam3.1` co-serving of `svc-vision` (D-2), still commented in `deploy/rccs/pool-rccs.yaml` until the V3 live leg.
+- **A staged checkpoint and config.** The adapter loads `HMAE_CHECKPOINT` and `HMAE_CONFIG_PATH`; the sidecar's compose file sets them to `/models/hmae/latest_checkpoint.pth` and `/models/hmae/infer_hmae_vit_b.yaml` (`mini-rivault-llm/serve-model.yaml`), so the site stages both under `<models-dir>/hmae/`. The service loads the checkpoint with `torch.load(weights_only=False)` (`inference/hmae_inference.py`): it must be a file the site put there itself, never a user upload.
+- **A roster entry with `adapter: hmae`** (a dedicated HMAE serving, in its own job) is the intended shape for a site that wants HMAE without SAM3. It does not work yet: a co-served row turns READY only after the `segment` role probe, and the `hmae` adapter has no `probe` (`service.run_probe` answers "no probe for model_type 'hmae'"). Until an `hmae` probe exists, HMAE rides on the `sam3` serving's sidecar.
+
+**A-3. The in-step variant stays as the fallback.** A site without a vision endpoint that serves HMAE keeps running the model inside the step from an allow-listed image (D-6, ADR-110). The demo project keeps both: the served workflow version and the in-step one.
+
+**A-4. Open on the platform side** (found while rewriting the demo workflows; none is fixed here).
+- **Image input (extends the 2026-11-06 "SAM3 image input" item; it holds for SAM3 and HMAE alike).** The sidecar defaults to `VISION_REQUIRE_PRESIGNED_URLS=true` (`api/endpoints.py`, `_apply_vision_env`; `serve-model.yaml`) and then refuses a request without `presigned_input_url` and presigned output URLs. A staged step has no credential and cannot presign, and the forwarder adds nothing to the body. A served step fails by name until the platform presigns for the step or the service takes image bytes.
+- **Torch in the result.** The HMAE adapter pickles torch tensors into its result and `VisionClient.result` unpickles it, so the calling step needs an image with torch although it runs no model. A JSON-safe result would remove that.
+- **Service-written objects.** The adapters upload their panels and pickles themselves, beside the image key in the output bucket. These objects are not step outputs: no `runs/<run>/<step>/` key, no `step_output` provenance row, and a staged step cannot read them back.
+- **Result content.** The HMAE result has no per-patch errors (target patches and quadtree coordinates are only in the uploaded pickle), no seed for the masked pass and no checkpoint epoch, so a served run reports less than the in-step one.
+- **Memory.** A co-served sidecar runs with `MAX_VISION_MODELS=1` and a 16 GiB budget (D-2; `co_serve.VISION_ENV_DEFAULTS`). SAM3 and HMAE then evict each other whenever calls alternate. A site that serves both should raise the cache to 2 in the roster's co_serve `env` after measuring the budget.
+
+**Rollout-status (2026-12-04).** Docs and the private demo repository only; nothing deployed and nothing run on a cluster. The demo workflows were rewritten on a wave branch of the private repository: the segmentation workflow (SAM3 and HMAE both through `ctx.endpoint_vision()`), a served HMAE workflow version, and the in-step HMAE version kept as the fallback. Their first run waits for the V3 live leg, the staged HMAE checkpoint and the image-input item above.
 
 ## Related
 

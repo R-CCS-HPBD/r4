@@ -1,10 +1,8 @@
 """The ssh-stall guard works for any ssh host, not only the built-in aliases.
 
-Public-release review (2026-11-07): the guard only fired for a fixed list of
-site aliases, so a user chasing an unreachable host of their own retried
-forever. Any host now trips the guard when every step in the window failed to
-connect to it; a reachable host being probed stays open, and the built-in
-aliases keep their old behaviour.
+Every host follows the same rule: the guard trips only when every step in the
+window failed to connect to that one host. There is no built-in production
+alias list and no special behavior for particular deployment names.
 """
 
 from __future__ import annotations
@@ -14,7 +12,6 @@ import json
 import pytest
 
 from r4.companion.agent import (
-    _KNOWN_SSH_ALIASES,
     TOOL_SSH_TARGET_STALL_WINDOW,
     _should_switch_to_answer_mode,
     _ssh_host,
@@ -67,12 +64,9 @@ def test_two_failing_hosts_do_not_trip() -> None:
     assert _should_switch_to_answer_mode(steps) is None
 
 
-def test_built_in_alias_keeps_its_old_behaviour() -> None:
-    alias = _KNOWN_SSH_ALIASES[0]
-    steps = [_shell(f"ssh {flag} {alias} hostname", "") for flag in ("-v", "-vv", "-4", "-6")]
-    reason = _should_switch_to_answer_mode(steps)
-    assert reason is not None
-    assert f"ssh target ({alias})" in reason
+def test_successful_empty_results_do_not_trip_any_host() -> None:
+    steps = [_shell(f"ssh {flag} example-host hostname", "") for flag in ("-v", "-vv", "-4", "-6")]
+    assert _should_switch_to_answer_mode(steps) is None
 
 
 @pytest.mark.parametrize(

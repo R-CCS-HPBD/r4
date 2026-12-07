@@ -7,11 +7,11 @@
     "functions": 112,
     "slides": 130
   },
-  "builtOn": "2026-11-29",
-  "verifiedOn": "2026-11-20",
+  "builtOn": "2026-12-05",
+  "verifiedOn": "2026-12-03",
   "sourceTree": {
-    "parent": "6241ab751",
-    "umrs": "29924694"
+    "parent": "21d5984da",
+    "umrs": "dbee04d9f"
   },
   "statusNotice": "Statuses describe repository evidence, not a universal live-deployment claim. Check STATE.md and the newest ADR rollout before an operational demo.",
   "sections": [
@@ -81,7 +81,7 @@
             "Key authority + ZAP",
             "CURVE session"
           ],
-          "surface": "r4 auth login · umrs zmq keygen / revoke",
+          "surface": "r4 auth login · umrs-server admin zmq keygen / revoke-curve-key",
           "qualifier": ""
         },
         {
@@ -450,7 +450,7 @@
             "Registry + policy",
             "Agent tool call"
           ],
-          "surface": "r4 mcp register / list / tools",
+          "surface": "r4 mcp register · r4 mcp list --tools",
           "qualifier": ""
         },
         {
@@ -797,7 +797,7 @@
             "Proposal + evidence",
             "Human establish"
           ],
-          "surface": "knowledge_graph_decide · /umrs/knowledge/proposals",
+          "surface": "knowledge_graph_decide · POST /umrs/knowledge/proposals/{proposal_id}/decision · /umrs/knowledge/graphs/{graph_id}/proposals",
           "qualifier": ""
         },
         {
@@ -818,7 +818,7 @@
             "Measured time / GPU",
             "Stop + notify"
           ],
-          "surface": "r4 project budget · ADR-067",
+          "surface": "GET|PUT /gw/projects/{project_id}/budget · ADR-067",
           "qualifier": ""
         },
         {
@@ -1359,22 +1359,22 @@
           "id": "D-61",
           "title": "AI-assisted Security Watch",
           "owner": "UMRS",
-          "status": "Absent",
-          "summary": "A planned watcher will detect and triage suspicious audit patterns, with deterministic guards remaining the only enforcement points.",
+          "status": "Partial",
+          "summary": "Security Watch correlates audit telemetry into durable incidents and shadow triage, with deterministic guards remaining the only enforcement points.",
           "now": [
-            "Edge, CURVE/ZAP, access, egress and sandbox guards already enforce policy and emit portions of the audit stream.",
-            "No service currently consumes the full security audit stream or performs governed containment."
+            "W0/W1/W2/W4a provide versioned read-only detection, deduplicated incidents, ids/counts-only notices, shadow-only T1 proposals and bounded model-assisted triage.",
+            "Post-admission MCP registration emits ids/codes/tool-count-only telemetry; watch failure does not change admission, no containment callback exists, and W4a is not a verdict."
           ],
           "next": [
-            "Build telemetry first, then T0 notify, shadow T1 containment, in-site triage and finally a restrictive admission reviewer."
+            "Complete owner DSN/migration/converge and live T0/model/Loki acceptance; implement W3 only after measured shadow precision, with explicit evidence/hold/resume contracts for inline W4."
           ],
           "flow": [
             "Audit telemetry",
-            "Rules + in-site triage",
-            "Notify / governed contain"
+            "Durable incidents + shadow triage",
+            "Notify; containment still open"
           ],
-          "surface": "ADR-088 · accepted design; implementation absent",
-          "qualifier": "Planned — no Security Watch service implementation"
+          "surface": "ADR-088 · W0/W1/W2/W4a; UMRS #173/#175",
+          "qualifier": "Partial — telemetry and shadow review; no W3 containment or W4 verdict"
         },
         {
           "id": "D-62",
@@ -1521,18 +1521,18 @@
           "status": "Partial",
           "summary": "Researchers register their own cluster login and allocations once, then run signed work charged to their own allocation.",
           "now": [
-            "Gate v3, signed grants, canonical manifests, usage ledger, recovery and witness slices are implemented and deployed in stages.",
-            "A restricted transport key cannot run arbitrary commands as the user; platform lanes remain on the platform login."
+            "Signed grants, canonical manifests and usage/deployment slices exist; restricted keys cannot run arbitrary commands, platform lanes stay on the platform login, and currently deployed personal registration is bdrt-only.",
+            "#1068 deployed wildcard/default admission and five-active quota; #1062/#1073 merged all-front gate-v4 registration preparation, but cutover/apply and signed production release are open, with Octopus execution closed."
           ],
           "next": [
-            "Verify gate-v3/re-enrolment and complete first non-maintainer grant, direct cancel, witness and older-grant reissue receipts."
+            "Complete O-2 cutover/staged apply and matching gate-v4/profile installs, then first non-maintainer grant, direct cancel, witness and older-grant reissue receipts."
           ],
           "flow": [
             "Person + allocation",
             "Signed gate / grant",
             "Own HPC usage ledger"
           ],
-          "surface": "ADR-112 · hpcaccess.* · D-68",
+          "surface": "ADR-112 · #1068 deployed; O-2 #1062/#1073 merged, rollout open",
           "qualifier": ""
         },
         {
@@ -1833,14 +1833,15 @@
           "id": "F-02",
           "title": "Batch inference and model evaluation",
           "owner": "UMRS",
-          "status": "Implemented",
-          "summary": "Dedicated durable job classes run larger inference batches and deterministic model evaluations separately from interactive chat.",
+          "status": "Partial",
+          "summary": "Admission and backend slices for batch inference and deterministic model evaluation exist, but durable completion and cancellation need verification before this capability is called complete.",
           "now": [
-            "Batch inference writes per-row outputs or errors with cancellation; model evaluation applies exact, substring or regex scoring.",
-            "Inputs, model venue and outputs remain under the same UMRS identity and storage rules as other jobs."
+            "Job types, adapters and row-scoring helpers exist for batch inference and model evaluation, including per-row outputs or errors.",
+            "Adapter exit currently deletes the attempt's in-memory result, so the normal completion route can lose result context; cancellation also needs end-to-end proof.",
+            "Preserve the deterministic scorer contracts without treating them as learned qualitative judging or approval to fine-tune."
           ],
           "next": [
-            "These are deterministic metrics, not learned qualitative judging or approval to fine-tune; fine-tuning remains separately gated."
+            "Keep results durable until consumed and demonstrate cancellation and submit-to-terminal behavior before promoting this record to Implemented."
           ],
           "flow": [
             "Dataset + model",
@@ -1868,7 +1869,7 @@
             "Fingerprint + redaction",
             "GitHub issue lifecycle"
           ],
-          "surface": "tools/ops_watch.py · .github/workflows/ops-watch.yaml",
+          "surface": "tools/ops_watch.py · ops-watch.yaml (private r4-ops)",
           "qualifier": ""
         },
         {

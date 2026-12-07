@@ -43,6 +43,10 @@ def normalize_endpoint_record(data: dict[str, Any]) -> dict[str, Any]:
         "ready_at": data.get("ready_at"),
         "last_used_at": data.get("last_used_at"),
         "expires_at": data.get("expires_at"),
+        # ADR-122 Slice 3: the serving window of a hard-deadline endpoint.
+        "hard_deadline": bool(data.get("hard_deadline")),
+        "serve_remaining_sec": data.get("serve_remaining_sec"),
+        "serve_ceiling_at": data.get("serve_ceiling_at"),
         "error": data.get("error_message"),
         "message": data.get("message"),
         "detail": data.get("detail") or data.get("status_detail"),

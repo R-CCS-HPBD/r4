@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="26. Autonomous Research — Project → Knowledge → Loop · R4 + UMRS documentation manual"><title>26. Autonomous Research — Project → Knowledge → Loop · R4 + UMRS Manual</title>
-<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../vendor/mermaid-11.12.0.min.js" defer></script><script src="../diagrams.js" defer></script><script src="../manual.js" defer></script></head>
 <body data-root=".." data-title-en="26. Autonomous Research — Project → Knowledge → Loop" data-title-ja="26. 自律的研究 — プロジェクト → ナレッジ → ループ"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
@@ -39,7 +39,21 @@ knowledge graph, checks whether it understands enough to act, proposes a
 research plan, and — once you approve — runs an autonomous loop that generates
 hypotheses, designs and runs experiments, analyzes results, and updates its own
 knowledge.</p>
-<pre><code class="language-mermaid">flowchart LR
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="en" data-diagram-label="Mental model — Mermaid diagram">
+  <div class="diagram-toolbar"><strong>Diagram</strong><span id="en-mermaid-help-1">Scroll horizontally · source below</span><button class="diagram-fit" type="button" hidden>Fit width</button><button class="diagram-expand" type="button" hidden>Full screen</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="Mental model — Mermaid diagram; Scroll horizontally · source below" aria-describedby="en-mermaid-help-1" aria-controls="en-mermaid-source-1" tabindex="0"><p class="mermaid-loading">Diagram rendering needs JavaScript. Open Diagram source below to read it.</p></div>
+  <details class="mermaid-details" id="en-mermaid-source-1"><summary>Diagram source</summary><pre><code class="language-mermaid mermaid-source">flowchart LR
+    A[create project] --&gt; B[ingest&lt;br/&gt;initial knowledge]
+    B --&gt; C[understand&lt;br/&gt;build knowledge graph]
+    C --&gt; D[verify&lt;br/&gt;sanity-check evidence]
+    D --&gt; E[readiness&lt;br/&gt;gap report]
+    E --&gt; F[plan&lt;br/&gt;hypotheses + experiments]
+    F --&gt; G{approve?}
+    G -- yes --&gt; H[run&lt;br/&gt;autonomous loop]
+    H --&gt; I[findings update&lt;br/&gt;knowledge, repeat]
+    I --&gt; H
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart LR
     A[create project] --&gt; B[ingest&lt;br/&gt;initial knowledge]
     B --&gt; C[understand&lt;br/&gt;build knowledge graph]
     C --&gt; D[verify&lt;br/&gt;sanity-check evidence]
@@ -50,6 +64,8 @@ knowledge.</p>
     H --&gt; I[findings update&lt;br/&gt;knowledge, repeat]
     I --&gt; H
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript is off. Open Diagram source to read this Mermaid diagram.</p></noscript>
+</figure>
 <p>Each stage maps to one command:</p>
 <table>
 <thead>
@@ -549,7 +565,21 @@ ask ポリシーのステージ）。<strong>2026-11-20 にライフサイクル
 皆さんが承認すると、自律ループが仮説を生成し、
 実験を設計・実行して結果を分析し、自身の
 ナレッジを更新します。</p>
-<pre><code class="language-mermaid">flowchart LR
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="ja" data-diagram-label="メンタルモデル — Mermaid 図">
+  <div class="diagram-toolbar"><strong>図</strong><span id="ja-mermaid-help-1">横にスクロール · ソースは下</span><button class="diagram-fit" type="button" hidden>幅に合わせる</button><button class="diagram-expand" type="button" hidden>全画面</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="メンタルモデル — Mermaid 図; 横にスクロール · ソースは下" aria-describedby="ja-mermaid-help-1" aria-controls="ja-mermaid-source-1" tabindex="0"><p class="mermaid-loading">図の描画には JavaScript が必要です。下の「図のソース」を開いて確認できます。</p></div>
+  <details class="mermaid-details" id="ja-mermaid-source-1"><summary>図のソース</summary><pre><code class="language-mermaid mermaid-source">flowchart LR
+    A[create project] --&gt; B[ingest&lt;br/&gt;initial knowledge]
+    B --&gt; C[understand&lt;br/&gt;build knowledge graph]
+    C --&gt; D[verify&lt;br/&gt;sanity-check evidence]
+    D --&gt; E[readiness&lt;br/&gt;gap report]
+    E --&gt; F[plan&lt;br/&gt;hypotheses + experiments]
+    F --&gt; G{approve?}
+    G -- yes --&gt; H[run&lt;br/&gt;autonomous loop]
+    H --&gt; I[findings update&lt;br/&gt;knowledge, repeat]
+    I --&gt; H
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart LR
     A[create project] --&gt; B[ingest&lt;br/&gt;initial knowledge]
     B --&gt; C[understand&lt;br/&gt;build knowledge graph]
     C --&gt; D[verify&lt;br/&gt;sanity-check evidence]
@@ -560,6 +590,8 @@ ask ポリシーのステージ）。<strong>2026-11-20 にライフサイクル
     H --&gt; I[findings update&lt;br/&gt;knowledge, repeat]
     I --&gt; H
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript が無効です。「図のソース」を開いて Mermaid 図を確認してください。</p></noscript>
+</figure>
 <p>各ステージは 1 つのコマンドに対応します。</p>
 <table>
 <thead>

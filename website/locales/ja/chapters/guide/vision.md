@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: aa5fe1b0bcf938eab2b134f679591bb68b4c458ee456f6b6485ef2a2de0d682a -->
+<!-- r4-source-sha256: 917e1e2564be6601fb9354cd7b19ea63a60d6fb1afa3f593b8b27037f76b42b2 -->
 
 # 10. ビジョン
 
@@ -127,7 +127,7 @@ results = client.vision.get(task_id, model="sam3")
 ブラウザーからタスクを送信し、結果を確認できます。
 
 ```bash
-r4 vision ui --model sam3
+r4 vision ui --model sam3 --adapter sam3  # the default adapter is hmae
 ```
 
 ## 次のステップ

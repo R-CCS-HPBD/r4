@@ -72,10 +72,10 @@ describe("settingsItems", () => {
     const items = settingsItems(snap({ model: "glm-5.3", mode: "chat", venue: "local", project: "example", webAccess: "off", sandbox: "on (bwrap)" }));
     expect(items).toEqual([
       { id: "settings:model", group: "session", title: "Model", detail: "glm-5.3", right: "enter picks" },
-      { id: "settings:mode", group: "session", title: "Mode", detail: "chat", right: "shift+tab cycles" },
-      { id: "settings:web", group: "session", title: "Web access", detail: "off", right: "/web changes" },
-      { id: "settings:sandbox", group: "session", title: "Local sandbox", detail: "on (bwrap)", right: "/sandbox changes" },
-      { id: "settings:venue", group: "session", title: "Venue", detail: "local", right: "" },
+      { id: "settings:mode", group: "session", title: "Mode", detail: "chat", right: "shift+tab cycles", enterable: false },
+      { id: "settings:web", group: "session", title: "Web access", detail: "off", right: "/web changes", enterable: false },
+      { id: "settings:sandbox", group: "session", title: "Local sandbox", detail: "on (bwrap)", right: "/sandbox changes", enterable: false },
+      { id: "settings:venue", group: "session", title: "Venue", detail: "local", right: "", enterable: false },
       { id: "settings:project", group: "session", title: "Project", detail: "example", right: "enter picks" },
       { id: "settings:accessibility:plain", group: "accessibility", title: "Plain", detail: "r4 console --plain", right: "enter shows" },
       { id: "settings:accessibility:no-color", group: "accessibility", title: "No colour", detail: "NO_COLOR=1 r4 console --shell next", right: "enter shows" },
@@ -104,6 +104,21 @@ describe("settingsItems", () => {
       "/theme high-contrast",
     ]);
     expect(settingsItems(snap())[0]?.detail).toBe("auto");
+  });
+});
+
+describe("the console rows (shell2 parity O5, 2026-12-04)", () => {
+  it("theme, rules and the status line run their command when the host can run a line", () => {
+    const rows = settingsItems(snap(), true).filter((one) => one.group === "console");
+    expect(rows.map((one) => [one.title, one.right, one.enterable])).toEqual([
+      ["Theme", "enter opens", undefined],
+      ["Rules", "enter opens", undefined],
+      ["Status line", "enter opens", undefined],
+    ]);
+    // A host that cannot run a line is offered no such row.
+    expect(settingsItems(snap()).some((one) => one.group === "console")).toBe(false);
+    expect(settingAction("settings:console:theme")).toEqual({ kind: "command", line: "/theme" });
+    expect(settingAction("settings:console:statusline")).toEqual({ kind: "command", line: "/statusline" });
   });
 });
 

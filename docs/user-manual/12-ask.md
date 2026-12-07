@@ -36,7 +36,7 @@ r4 agent create "daily sync of the lab S3 bucket"   # build without running
 ```bash
 r4 agent sessions
 r4 agent tools [--search rag]
-r4 agent scan ./notes.md      # Scan content for sensitive data
+r4 agent scan --file ./notes.md      # Scan content for sensitive data
 r4 agent audit                # Your egress audit trail
 ```
 
@@ -128,7 +128,7 @@ r4 team report <session-id>
 ```bash
 r4 team engines               # List installed team engines
 r4 team hardware              # List hardware profiles
-r4 team launch --spec spec.yaml   # Spec-driven run; supersedes create+run
+r4 team launch code-review --spec spec.yaml   # Spec-driven run; supersedes create+run
 ```
 
 ## Summary
@@ -175,12 +175,14 @@ non-alphanumerics as `_`).
 
 ## Project status at a glance
 
-Ask the Companion "show project status" (tool `project_status`) or type
-`/overview` [PROJECT] in the TUI. One read-only snapshot: platform health,
-endpoints, model registry, registered workflows + running jobs, MCP servers
-and tool counts, knowledge graphs, research loops/sessions, RAG documents,
-and the scientific catalog. Individual sections degrade independently when a
-surface is unavailable (`/status` remains the live dashboard alias).
+Ask the Companion "show project status" (tool `project_status`), or type
+`/overview <project-id>` in the Console for one read-only platform snapshot:
+platform health, endpoints, model registry, registered workflows + running
+jobs, MCP servers and tool counts, knowledge graphs, research loops/sessions,
+RAG documents, and the scientific catalog. Individual sections degrade
+independently when a surface is unavailable. Bare `/overview` instead opens
+the small **Context** pane; `/dashboard` or `/status` remains the backend
+dashboard command.
 
 ## Next Steps
 

@@ -33,7 +33,7 @@ r4 agent create &quot;daily sync of the lab S3 bucket&quot;   # build without ru
 <h3 id="agent-sessions-tools-audit">Agent Sessions, Tools &amp; Audit</h3>
 <pre><code class="language-bash">r4 agent sessions
 r4 agent tools [--search rag]
-r4 agent scan ./notes.md      # Scan content for sensitive data
+r4 agent scan --file ./notes.md      # Scan content for sensitive data
 r4 agent audit                # Your egress audit trail
 </code></pre>
 <blockquote>
@@ -144,7 +144,7 @@ r4 team report &lt;session-id&gt;
 <h3 id="engines-and-hardware">Engines and Hardware</h3>
 <pre><code class="language-bash">r4 team engines               # List installed team engines
 r4 team hardware              # List hardware profiles
-r4 team launch --spec spec.yaml   # Spec-driven run; supersedes create+run
+r4 team launch code-review --spec spec.yaml   # Spec-driven run; supersedes create+run
 </code></pre>
 <h2 id="summary">Summary</h2>
 <pre><code>r4 agent              # Legacy agentic workflow builder
@@ -183,12 +183,14 @@ Env knobs when demo assets live outside the repo checkout:
 <code>&lt;NAME&gt;_BUNDLE_DIR</code> / <code>&lt;NAME&gt;_VIDEO_DIR</code> (the demo name upper-cased,
 non-alphanumerics as <code>_</code>).</p>
 <h2 id="project-status-at-a-glance">Project status at a glance</h2>
-<p>Ask the Companion &quot;show project status&quot; (tool <code>project_status</code>) or type
-<code>/overview</code> [PROJECT] in the TUI. One read-only snapshot: platform health,
-endpoints, model registry, registered workflows + running jobs, MCP servers
-and tool counts, knowledge graphs, research loops/sessions, RAG documents,
-and the scientific catalog. Individual sections degrade independently when a
-surface is unavailable (<code>/status</code> remains the live dashboard alias).</p>
+<p>Ask the Companion &quot;show project status&quot; (tool <code>project_status</code>), or type
+<code>/overview &lt;project-id&gt;</code> in the Console for one read-only platform snapshot:
+platform health, endpoints, model registry, registered workflows + running
+jobs, MCP servers and tool counts, knowledge graphs, research loops/sessions,
+RAG documents, and the scientific catalog. Individual sections degrade
+independently when a surface is unavailable. Bare <code>/overview</code> instead opens
+the small <strong>Context</strong> pane; <code>/dashboard</code> or <code>/status</code> remains the backend
+dashboard command.</p>
 <h2 id="next-steps">Next Steps</h2>
 <ul>
 <li><a href="../reference/cli.html">Chapter 13 — CLI Reference</a></li>
@@ -218,7 +220,7 @@ r4 agent create &quot;daily sync of the lab S3 bucket&quot;   # build without ru
 <h3 id="ja-agent-sessions-tools-audit">エージェントセッション、ツール、監査</h3>
 <pre><code class="language-bash">r4 agent sessions
 r4 agent tools [--search rag]
-r4 agent scan ./notes.md      # Scan content for sensitive data
+r4 agent scan --file ./notes.md      # Scan content for sensitive data
 r4 agent audit                # Your egress audit trail
 </code></pre>
 <blockquote>
@@ -329,7 +331,7 @@ r4 team report &lt;session-id&gt;
 <h3 id="ja-engines-and-hardware">エンジンとハードウェア</h3>
 <pre><code class="language-bash">r4 team engines               # List installed team engines
 r4 team hardware              # List hardware profiles
-r4 team launch --spec spec.yaml   # Spec-driven run; supersedes create+run
+r4 team launch code-review --spec spec.yaml   # Spec-driven run; supersedes create+run
 </code></pre>
 <h2 id="ja-summary">概要</h2>
 <pre><code>r4 agent              # Legacy agentic workflow builder
@@ -369,11 +371,13 @@ r4 team               # Multi-agent collaboration
 英数字以外を <code>_</code> に置き換えたもの）。</p>
 <h2 id="ja-project-status-at-a-glance">プロジェクトステータスの概要</h2>
 <p>Companion に「プロジェクトステータスを表示して」と依頼するか（ツール <code>project_status</code>）、
-<code>/overview</code> [PROJECT] を TUI で入力します。1 つの読み取り専用スナップショットには、プラットフォームの健全性、
-エンドポイント、モデルレジストリ、登録済みワークフローと実行中のジョブ、MCP サーバー
-とツール数、ナレッジグラフ、研究ループ／セッション、RAG ドキュメント、
-科学カタログを、1 つの読み取り専用スナップショットで確認できます。一部の機能が利用できない場合でも、
-各セクションは独立して縮退動作します（<code>/status</code> は引き続きライブダッシュボードのエイリアスです）。</p>
+Console で <code>/overview &lt;project-id&gt;</code> を入力すると、プラットフォームの読み取り専用
+スナップショットを 1 つ取得できます。内容は、プラットフォームの健全性、
+エンドポイント、モデルレジストリ、登録済みワークフローと実行中のジョブ、
+MCP サーバーとツール数、ナレッジグラフ、研究ループ／セッション、RAG ドキュメント、
+科学カタログです。一部の機能を利用できない場合でも、各セクションは独立して
+縮退動作します。引数なしの <code>/overview</code> は、代わりに小さな <strong>Context</strong> ペインを開きます。
+<code>/dashboard</code> または <code>/status</code> は、引き続きバックエンドダッシュボードのコマンドです。</p>
 <h2 id="ja-next-steps">次のステップ</h2>
 <ul>
 <li><a href="../reference/cli.html">第 13 章 — CLI リファレンス</a></li>

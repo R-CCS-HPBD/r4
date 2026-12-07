@@ -6,7 +6,25 @@
 import { describe, expect, test } from "bun:test";
 
 import { navigationRows } from "../../src/shell2/commands";
-import { GLOBAL_KEYS, helpLines, helpSections, openPage, pageKey, pageScreen, textLines, wrapWords } from "../../src/shell2/help";
+import { routedHelp } from "../../src/shell2/composer/slash-adapter";
+import {
+  type CatalogEntry,
+  FOCUS_KEYS,
+  GETTING_STARTED,
+  GLOBAL_KEYS,
+  WHERE_MOVED,
+  catalogSection,
+  helpLines,
+  helpPageLines,
+  helpSections,
+  openPage,
+  pageKey,
+  pageScreen,
+  textLines,
+  topicLine,
+  typesText,
+  wrapWords,
+} from "../../src/shell2/help";
 import { OBJECT_KEY_BINDINGS } from "../../src/shell2/objects";
 import { rowText } from "../../src/shell2/sessions/render-kit";
 import type { Screen } from "../../src/shell2/state/screen";
@@ -102,6 +120,86 @@ describe("help sections", () => {
   });
 });
 
+describe("shell2 parity: the whole help page (lane L2, S6)", () => {
+  const CATALOG: CatalogEntry[] = [
+    { name: "theme", help: "switch the colour theme", takesArgs: true, argsHint: "<name>" },
+    { name: "models", help: "the model list", takesArgs: true, aliases: ["model"] },
+    { name: "project", help: "projects", takesArgs: true, subcommands: ["list", "switch"] },
+    { name: "secret", help: "hidden", takesArgs: false, hidden: true },
+  ];
+  const page = (catalog: CatalogEntry[], width = 120): string[] =>
+    helpPageLines({
+      version: "0.3.0",
+      sections: [...helpSections("composer"), FOCUS_KEYS, WHERE_MOVED, GETTING_STARTED],
+      commands,
+      catalog: catalogSection(catalog),
+      width,
+    }).map((line) => rowText(line));
+
+  test("the version first, then the keys, then every catalog command with its aliases and subcommands", () => {
+    const lines = page(CATALOG);
+    expect(lines[0]).toBe(" r4 console v0.3.0");
+    expect(lines[1]).toBe(" THE COMPOSER");
+    const all = lines.join("\n");
+    expect(all).toContain("ALL COMMANDS");
+    expect(all).toMatch(/\/theme <name> +switch the colour theme/u);
+    expect(all).toMatch(/\/models … +the model list \(also \/model\)/u);
+    expect(all).toContain("projects · list switch");
+    expect(all).not.toContain("/secret");
+    // The catalog is last: after the commands that take you somewhere.
+    expect(all.indexOf("ALL COMMANDS")).toBeGreaterThan(all.indexOf("COMMANDS THAT TAKE YOU SOMEWHERE"));
+  });
+
+  test("before the catalog has loaded the section says so", () => {
+    expect(page([]).join("\n")).toContain("loading the command catalog");
+  });
+
+  test("where things moved, getting started, and lane L4's key words", () => {
+    const all = page(CATALOG).join("\n");
+    expect(all).toContain("WHERE THINGS MOVED");
+    for (const key of ["F2", "F9", "F12", "Alt+W", "Ctrl+Q", "/log", "Tab, Esc"]) expect(all).toContain(key);
+    expect(all).toContain("Getting started: a guided tour");
+    expect(all).toContain("/tour, /tour map");
+    for (const words of ["tab chat", "tab tasks", "tab pane", "copy selection", "mouse on/off", "Thread top/tail", "wheel scroll", "click focus"]) {
+      expect(all).toContain(words);
+    }
+    for (const key of ["Ctrl+Y", "Ctrl+Alt+M", "Home, End"]) expect(all).toContain(key);
+  });
+
+  test("K1 and C5 rows: Ctrl+C stops a turn; Esc Esc idle rewinds; Ctrl+N a new session", () => {
+    const all = page(CATALOG).join("\n");
+    expect(all).toContain("during a turn, stop it");
+    expect(all).toContain("rewind to an earlier prompt");
+    expect(all).toContain("Ctrl+N");
+  });
+
+  test("S-topic: the first catalog row of a topic", () => {
+    const lines = helpPageLines({ version: "0", sections: [], commands, catalog: catalogSection(CATALOG), width: 120 });
+    const at = topicLine(lines, "theme");
+    expect(rowText(lines[at]!)).toMatch(/^ {2}\/theme <name>/u);
+    expect(topicLine(lines, "/models")).toBeGreaterThan(0);
+    expect(topicLine(lines, "nothing-like-it")).toBe(-1);
+  });
+
+  test("R9: a navigation verb's catalog row says where shell2 goes, not the classic pane", () => {
+    const classic: CatalogEntry[] = [
+      { name: "infra", help: "Open detail pane → infrastructure", takesArgs: false },
+      { name: "theme", help: "switch theme", takesArgs: true },
+    ];
+    const rows = catalogSection(classic, routedHelp).rows;
+    expect(rows.find((row) => row.keys.startsWith("/infra"))?.action).toBe("→ Compute (/infra)");
+    expect(rows.find((row) => row.keys.startsWith("/theme"))?.action).toBe("switch theme");
+    expect(helpSections("composer").flatMap((section) => section.rows).some((row) => row.keys === "!cmd")).toBe(true);
+  });
+
+  test("at 80 columns the catalog wraps under its column", () => {
+    const long: CatalogEntry[] = [{ name: "worktree", help: "word ".repeat(40).trim(), takesArgs: false }];
+    const lines = page(long, 80);
+    const at = lines.findIndex((line) => line.startsWith("  /worktree"));
+    expect(lines[at + 1]?.startsWith(" ".repeat(26))).toBe(true);
+  });
+});
+
 describe("wrapWords", () => {
   test("lines of at most the width; a long word stands alone", () => {
     expect(wrapWords("one two three four", 9)).toEqual(["one two", "three", "four"]);
@@ -123,13 +221,22 @@ describe("the text page", () => {
     expect(pageKey(page, "x", 10)).toBe(page);
   });
 
+  test("S15: a key that types (not a close key, not a named key) is one the output page hands on", () => {
+    for (const chord of ["/", "a", "Z", "1"]) expect(typesText(chord)).toBe(true);
+    for (const chord of ["?", "escape", "down", "pagedown", "ctrl+t", "enter", "space"]) expect(typesText(chord)).toBe(false);
+  });
+
   test("the frame: a crumb, the lines in the Thread's rows, the range and keys in the footer", () => {
     const screen = pageScreen(frame(10), { ...page, top: 5 }, "example", 80, "");
     expect(rowText(screen.header[0]!)).toBe(" example › /teamup list");
     expect(screen.thread).toHaveLength(10);
     expect(rowText(screen.thread[0]!)).toBe(" line 6");
-    expect(rowText(screen.footer[0]!)).toBe(" 6–15 of 30 · ↑↓ PgUp PgDn scroll · esc close");
+    // Lane ux (2026-12-04): the pane frame. The range stands in the prompt
+    // row (the composer's place); the footer has the keys, at the right.
+    expect(rowText(screen.footer[0]!)).toMatch(/^ +↑↓ scroll · esc close$/u);
+    expect(rowText(screen.footer[0]!)).toHaveLength(80);
     expect(screen.composer).toHaveLength(1);
+    expect(rowText(screen.composer[0]!)).toBe("   read-only · 6–15 of 30");
   });
 
   test("a short page is padded; a toast takes the footer", () => {
@@ -137,6 +244,10 @@ describe("the text page", () => {
     const screen = pageScreen(frame(4), short, "", 40, "copied");
     expect(screen.thread.map((row) => rowText(row))).toEqual([" one", "", "", ""]);
     expect(rowText(screen.header[0]!)).toBe(" › Help");
-    expect(rowText(screen.footer[0]!)).toBe(" copied");
+    expect(rowText(screen.footer[0]!)).toMatch(/^ copied +↑↓ scroll · esc close$/u);
+    expect(rowText(screen.composer[0]!)).toBe("   read-only");
+    // A toast is kept whole: the keys yield to it.
+    const long = "copied 2,304 characters to the clipboard";
+    expect(rowText(pageScreen(frame(4), short, "", 50, long).footer[0]!)).toBe(` ${long}`);
   });
 });

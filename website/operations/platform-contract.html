@@ -22,8 +22,9 @@ For egress infrastructure details see <a href="../../docs/admin/security/EGRESS_
 by clients, one UMRS hub per institution, universal Podman sandboxes) the
 gap row is in <a href="../status/gap-analysis.html">docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md</a>.
 Rows below that name &quot;Gateway&quot;, &quot;MinIO&quot; or &quot;Singularity/Apptainer&quot; describe
-today's edge, the pre-ADR-055 object store on non-front profiles, and the
-legacy compute path respectively.</p>
+today's edge, an alternate S3-compatible adapter/support lane, and scoped
+exception compute paths respectively. Current supported deployment profiles
+use SeaweedFS; MinIO is not the non-front-profile default.</p>
 </blockquote>
 <h2 id="purpose">Purpose</h2>
 <p>This document lists what the R4 platform guarantees, what requires site
@@ -111,8 +112,8 @@ infrastructure work.</p>
 </tr>
 <tr>
 <td>2.4</td>
-<td>Model names are static (<code>rivault-gpt-oss-static</code>); dynamic model naming is not supported.</td>
-<td>Unconditional</td>
+<td>Model selection uses registered source/model mappings, including <code>model@source</code>, and UMRS's registered <code>svc-*</code> role aliases. Service-provided <code>connect-info.default_models</code> fills source defaults when no explicit choice exists. Legacy identifiers such as <code>rivault-gpt-oss-static</code> may remain only where configured for compatibility; they are not universal defaults. Unregistered concrete model names, or aliases outside the active role/source mappings, are unsupported.</td>
+<td>Site-dependent</td>
 </tr>
 </tbody>
 </table>
@@ -169,12 +170,12 @@ bypass the proxy by connecting directly to an external IP.</p>
 <tbody>
 <tr>
 <td>4.1</td>
-<td>All user traffic enters through the Platform Gateway. Users never connect directly to vLLM, LiteLLM, or UMRS.</td>
+<td>HTTPS control traffic enters through the NGINX + auth-sidecar edge. Eligible ZeroMQ operations instead use direct authenticated ZMQ connections to UMRS; users never connect directly to inference servers, including vLLM or LiteLLM listeners. SSH-tunnel deployments carry ZMQ over their configured tunnel.</td>
 <td>Unconditional</td>
 </tr>
 <tr>
 <td>4.2</td>
-<td>The Gateway validates JWT tokens on every request. Invalid or expired tokens are rejected with 401.</td>
+<td>The edge validates JWTs on authenticated routes and rejects invalid or expired tokens with 401. Reviewed anonymous health, login and status exceptions do not require a caller JWT; these include <code>/health/backend</code> and <code>/status/models.json</code>.</td>
 <td>Unconditional</td>
 </tr>
 <tr>
@@ -184,12 +185,12 @@ bypass the proxy by connecting directly to an external IP.</p>
 </tr>
 <tr>
 <td>4.4</td>
-<td>Gateway is stateless. All retries happen in the <code>r4</code> SDK. Gateway never retries requests internally.</td>
+<td>Gateway is stateless and never retries requests internally. Client retries belong to the <code>r4</code> SDK; UMRS separately implements the bounded inference failover described in 4.5.</td>
 <td>Unconditional</td>
 </tr>
 <tr>
 <td>4.5</td>
-<td>UMRS never calls LiteLLM for user inference — it only provisions, probes readiness, and registers endpoints.</td>
+<td>UMRS provisions endpoints, probes readiness and registers endpoints, and proxies <code>/umrs/llm/v1/*</code> to the selected LiteLLM endpoint with catalog/service-alias rewriting, service-key injection and pre-first-byte failover where eligible.</td>
 <td>Unconditional</td>
 </tr>
 </tbody>
@@ -233,28 +234,28 @@ bypass the proxy by connecting directly to an external IP.</p>
 <tbody>
 <tr>
 <td>6.1</td>
-<td>Files are accessed only via presigned S3 URLs. vLLM/LiteLLM never receive direct file uploads.</td>
+<td>Ordinary user uploads and downloads may stream through UMRS over HTTP or ZeroMQ. Presigned S3 URLs are used for appropriate internal compute paths, not for every file access. vLLM/LiteLLM never receive direct user file uploads.</td>
 <td>Unconditional</td>
 </tr>
 <tr>
 <td>6.2</td>
-<td>Presigned URLs are never issued to external clients. They exist solely so compute nodes can reach S3 without holding MinIO credentials.</td>
+<td>Presigned URLs are not part of ordinary UMRS-streamed user upload/download responses. Appropriate internal compute paths use them so compute nodes can reach the configured S3-compatible object store without holding its administrative credentials.</td>
 <td>Unconditional</td>
 </tr>
 <tr>
 <td>6.3</td>
-<td>Gateway performs presigned URL fetches to centralize auditing, size enforcement, and PII control.</td>
+<td>Ordinary user downloads stream through UMRS (<code>/umrs/files/download/*</code> behind the edge), including Range handling. The legacy sidecar-presign plus <code>X-Accel-Redirect</code> download chain is removed; the edge does not universally fetch presigned URLs.</td>
 <td>Unconditional</td>
 </tr>
 <tr>
 <td>6.4</td>
-<td>RAG indexing and retrieval run <strong>inside sandboxed containers</strong> (mini-RiVault pattern). The sandbox may be co-located with inference on compute nodes OR a standalone sandboxed service on the frontend/login node. See ADR-013.</td>
-<td>Unconditional</td>
+<td>Universal sandboxing of RAG indexing and retrieval is an <strong>open residual</strong>, not a current guarantee. Existing placements include inference-mounted or standalone RAG services and frontend/server-side execution; some configured lanes run in server or host processes. See ADR-013, ADR-061 and the D-12/D-13 gap rows.</td>
+<td>Site-dependent</td>
 </tr>
 <tr>
 <td>6.5</td>
-<td>MCP servers run <strong>inside sandboxed containers</strong> (mini-RiVault pattern). Same deployment flexibility as RAG. See ADR-013.</td>
-<td>Unconditional</td>
+<td>Universal sandboxing of MCP servers is an <strong>open residual</strong>, not a current guarantee. Existing placements include mounted servers, local and frontend Hatch runtimes, and UMRS server-side placements; some defaults run as host processes. See ADR-013, ADR-061 and the D-22/D-24 gap rows.</td>
+<td>Site-dependent</td>
 </tr>
 </tbody>
 </table>
@@ -270,26 +271,29 @@ bypass the proxy by connecting directly to an external IP.</p>
 <tbody>
 <tr>
 <td>7.1</td>
-<td>The platform abstracts container runtime (<code>docker</code> | <code>podman</code> | <code>singularity</code>). Runtime selection is environment-driven.</td>
+<td>Scheduler and container-runtime selection are configuration-driven. The generic <code>SingularityWrapper</code> and bare <code>slurm</code> scheduler are retired by ADR-061 and refuse use; they are not a universal Singularity/Apptainer abstraction.</td>
 <td>Unconditional</td>
 </tr>
 <tr>
 <td>7.2</td>
-<td>Default runtime on HPC is Singularity/Apptainer. Docker is for development only.</td>
-<td>Unconditional</td>
+<td>Normal Slurm deployments select <code>scheduler.kind: slurm-remote</code> (front-end over the site's SSH path) or <code>slurm-podman</code> (UMRS on a Slurm login host) and run Podman sandboxes on the allocation. Docker and Podman are supported for appropriate Compose/single-host deployments; Docker is not development-only.</td>
+<td>Site-dependent</td>
 </tr>
 <tr>
 <td>7.3</td>
-<td><strong>Singularity/Apptainer is installed and available on compute nodes.</strong></td>
+<td><strong>The runtime declared by each backend is installed and available on the relevant login/front-end and compute nodes.</strong> Singularity/Apptainer is required only for the scoped AI4S Apptainer and direct-SGLang Singularity exceptions, not as a blanket operator prerequisite.</td>
 <td><strong>Site-dependent</strong></td>
 </tr>
 </tbody>
 </table>
 <blockquote>
-<p><strong>Operator action for 7.3:</strong> UMRS submits <code>singularity exec</code> commands
-inside Slurm job scripts. If Singularity is not available, endpoint
-provisioning will fail. Operators must ensure the container runtime
-is installed and the SIF image is pre-staged.</p>
+<p><strong>Operator action for 7.3:</strong> For normal Slurm sites, install Podman and
+its Compose support and pre-stage the images and wrapper assets required by
+the selected <code>slurm-remote</code> or <code>slurm-podman</code> lane. Do not substitute the
+retired generic <code>slurm</code> + <code>SingularityWrapper</code> path. The existing AI4S
+Apptainer render path and named direct-SGLang Singularity recipes retain
+their own scoped runtime and image prerequisites until their separate
+migrations; they do not reopen generic Singularity support.</p>
 </blockquote>
 <h3 id="8-zmq-connectivity-and-transport-security">8. ZMQ Connectivity and Transport Security</h3>
 <table>
@@ -396,8 +400,8 @@ assumed:</p>
 <td>Violates invariant 2.3 and 3.1. KNOWLEDGE_INGEST and MODEL_DOWNLOAD jobs have egress via EgressGuard only (ADR-015).</td>
 </tr>
 <tr>
-<td>Dynamic model naming</td>
-<td>Violates invariant 2.4.</td>
+<td>Unregistered model names or unmapped aliases</td>
+<td>Concrete names must resolve to registered models/endpoints; aliases must resolve through the current role/source mappings. Registering additional concrete models and configured mappings is supported (invariant 2.4).</td>
 </tr>
 <tr>
 <td>Direct file uploads to vLLM</td>
@@ -544,8 +548,8 @@ The abbreviated list below covers the minimum:</p>
 <li>[ ] <code>JWT_SECRET</code> is set to a strong, unique value (not the dev default).</li>
 <li>[ ] <code>GATEWAY_ENVIRONMENT</code> is set to <code>production</code>.</li>
 <li>[ ] Model weights are pre-staged at the configured <code>VLLM_MODEL_PATH</code>.</li>
-<li>[ ] Container runtime (Singularity/Podman/Docker) is installed on compute nodes.</li>
-<li>[ ] S3/MinIO is reachable from compute nodes.</li>
+<li>[ ] The installed container runtime matches each declared backend (Podman Compose for normal Slurm lanes; Singularity/Apptainer only for its scoped exceptions).</li>
+<li>[ ] SeaweedFS is reachable from UMRS and from compute paths that require object-store access; another S3-compatible store, including the MinIO adapter, is checked only when explicitly configured.</li>
 <li>[ ] PostgreSQL is reachable and migrations are applied.</li>
 <li>[ ] (Slurm sites) Direct TCP egress from compute nodes is blocked or audited.</li>
 <li>[ ] (K8s sites) CNI supports NetworkPolicy enforcement (Calico/Cilium).</li>
@@ -620,8 +624,9 @@ The abbreviated list below covers the minimum:</p>
 機関ごとに1つの UMRS ハブ、すべてに適用される Podman サンドボックス）については、
 <a href="../status/gap-analysis.html">docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md</a> にギャップ行があります。
 以下で「Gateway」、「MinIO」、「Singularity/Apptainer」という名前を挙げる行は、
-それぞれ現在のエッジ、front 以外のプロファイルにおける ADR-055 以前のオブジェクトストア、
-レガシーの計算経路を表します。</p>
+それぞれ現在のエッジ、代替の S3 互換アダプター／サポート経路、範囲を限定した例外の
+計算経路を表します。現在サポートされるデプロイプロファイルでは SeaweedFS を使用し、
+MinIO は front 以外のプロファイルのデフォルトではありません。</p>
 </blockquote>
 <h2 id="ja-purpose">目的</h2>
 <p>この文書は、R4 プラットフォームが保証すること、サイト設定があって初めて成立すること、
@@ -708,8 +713,8 @@ The abbreviated list below covers the minimum:</p>
 </tr>
 <tr>
 <td>2.4</td>
-<td>モデル名は固定です（<code>rivault-gpt-oss-static</code>）。動的なモデル命名はサポートされません。</td>
-<td>無条件</td>
+<td>モデルの選択には、<code>model@source</code> を含む登録済みのソース／モデルマッピングと、UMRS に登録された <code>svc-*</code> ロールエイリアスを使用します。明示的な選択がない場合、サービスが提供する <code>connect-info.default_models</code> がソースのデフォルトを設定します。<code>rivault-gpt-oss-static</code> などのレガシー識別子は、互換性のために設定された場所にのみ残る場合があり、普遍的なデフォルトではありません。登録されていない具体的なモデル名や、アクティブなロール／ソースマッピング外のエイリアスはサポートされません。</td>
+<td>サイト依存</td>
 </tr>
 </tbody>
 </table>
@@ -766,12 +771,12 @@ The abbreviated list below covers the minimum:</p>
 <tbody>
 <tr>
 <td>4.1</td>
-<td>すべてのユーザートラフィックは Platform Gateway を通って入ります。ユーザーが vLLM、LiteLLM、UMRS に直接接続することは決してありません。</td>
+<td>HTTPS 制御トラフィックは、NGINX + auth-sidecar エッジを通って入ります。対象となる ZeroMQ 操作では、代わりに UMRS への直接の認証済み ZMQ 接続を使用します。ユーザーは、vLLM や LiteLLM のリスナーを含む推論サーバーに直接接続することは決してありません。SSH トンネルデプロイでは、設定済みのトンネル上で ZMQ を転送します。</td>
 <td>無条件</td>
 </tr>
 <tr>
 <td>4.2</td>
-<td>Gateway はすべてのリクエストで JWT トークンを検証します。無効または期限切れのトークンは 401 で拒否されます。</td>
+<td>エッジは認証付きルートで JWT を検証し、無効または期限切れのトークンを 401 で拒否します。レビュー済みの匿名のヘルス、ログイン、ステータスの例外では、呼び出し元の JWT は不要です。対象には <code>/health/backend</code> と <code>/status/models.json</code> が含まれます。</td>
 <td>無条件</td>
 </tr>
 <tr>
@@ -781,12 +786,12 @@ The abbreviated list below covers the minimum:</p>
 </tr>
 <tr>
 <td>4.4</td>
-<td>Gateway はステートレスです。すべての再試行は <code>r4</code> SDK で行われます。Gateway が内部でリクエストを再試行することは決してありません。</td>
+<td>Gateway はステートレスであり、内部でリクエストを再試行することは決してありません。クライアント側の再試行は <code>r4</code> SDK が担当します。UMRS は別に、4.5 で説明する制限付きの推論フェイルオーバーを実装します。</td>
 <td>無条件</td>
 </tr>
 <tr>
 <td>4.5</td>
-<td>UMRS がユーザー推論のために LiteLLM を呼び出すことは決してありません。エンドポイントのプロビジョニング、準備状態のプローブ、登録だけを行います。</td>
+<td>UMRS は、エンドポイントのプロビジョニング、準備状態のプローブ、登録を行い、カタログ／サービスエイリアスの書き換え、サービスキーの注入、対象となる場合の最初のバイト到達前のフェイルオーバーとともに、<code>/umrs/llm/v1/*</code> を選択された LiteLLM エンドポイントへプロキシーします。</td>
 <td>無条件</td>
 </tr>
 </tbody>
@@ -830,28 +835,28 @@ The abbreviated list below covers the minimum:</p>
 <tbody>
 <tr>
 <td>6.1</td>
-<td>ファイルには事前署名済み S3 URL 経由でのみアクセスします。vLLM/LiteLLM が直接のファイルアップロードを受け取ることは決してありません。</td>
+<td>通常のユーザーのアップロードとダウンロードは、HTTP または ZeroMQ を介して UMRS からストリーミングできます。事前署名済み S3 URL は、すべてのファイルアクセスではなく、適切な内部の計算パスで使用されます。vLLM/LiteLLM がユーザーのファイルを直接アップロードとして受け取ることは決してありません。</td>
 <td>無条件</td>
 </tr>
 <tr>
 <td>6.2</td>
-<td>事前署名済み URL が外部クライアントに発行されることは決してありません。これらは、計算ノードが MinIO の認証情報を保持せずに S3 へ到達できるようにするためだけに存在します。</td>
+<td>通常の UMRS ストリームによるユーザーのアップロード／ダウンロードの応答には、事前署名済み URL は含まれません。適切な内部の計算パスでは、計算ノードが管理用認証情報を保持せずに、設定済みの S3 互換オブジェクトストアへ到達できるようにするために使用します。</td>
 <td>無条件</td>
 </tr>
 <tr>
 <td>6.3</td>
-<td>Gateway は事前署名済み URL の取得を実行し、監査、サイズ制限の強制、PII 管理を一元化します。</td>
+<td>通常のユーザーのダウンロードは、Range 処理を含め、UMRS（エッジ背後の <code>/umrs/files/download/*</code>）を通じてストリーミングします。レガシーなサイドカーによる事前署名と <code>X-Accel-Redirect</code> を組み合わせたダウンロードチェーンは削除されました。エッジが一律に事前署名済み URL を取得するわけではありません。</td>
 <td>無条件</td>
 </tr>
 <tr>
 <td>6.4</td>
-<td>RAG のインデックス作成と取得は、<strong>サンドボックス化されたコンテナー内</strong>で実行されます（mini-RiVault パターン）。サンドボックスは計算ノード上の推論と同じ場所に配置しても、フロントエンド／ログインノード上の独立したサンドボックス化サービスとして配置してもかまいません。ADR-013 を参照してください。</td>
-<td>無条件</td>
+<td>RAG のインデックス作成と取得を普遍的にサンドボックス化することは、現在の保証ではなく、<strong>未解決の残存課題</strong>です。既存の配置には、推論にマウントされた RAG サービスまたは独立した RAG サービスと、フロントエンド／サーバー側の実行が含まれます。一部の設定済みレーンは、サーバーまたはホストのプロセスで実行されます。ADR-013、ADR-061、ギャップ行 D-12/D-13 を参照してください。</td>
+<td>サイト依存</td>
 </tr>
 <tr>
 <td>6.5</td>
-<td>MCP サーバーは<strong>サンドボックス化されたコンテナー内</strong>で実行されます（mini-RiVault パターン）。RAG と同じデプロイの柔軟性があります。ADR-013 を参照してください。</td>
-<td>無条件</td>
+<td>MCP サーバーを普遍的にサンドボックス化することは、現在の保証ではなく、<strong>未解決の残存課題</strong>です。既存の配置には、マウントされたサーバー、ローカルおよびフロントエンドの Hatch ランタイム、UMRS サーバー側の配置が含まれます。一部のデフォルトはホストプロセスとして実行されます。ADR-013、ADR-061、ギャップ行 D-22/D-24 を参照してください。</td>
+<td>サイト依存</td>
 </tr>
 </tbody>
 </table>
@@ -867,26 +872,29 @@ The abbreviated list below covers the minimum:</p>
 <tbody>
 <tr>
 <td>7.1</td>
-<td>プラットフォームはコンテナーランタイム（<code>docker</code> | <code>podman</code> | <code>singularity</code>）を抽象化します。ランタイムの選択は環境によって決まります。</td>
+<td>スケジューラーとコンテナーランタイムの選択は構成によって決まります。汎用的な <code>SingularityWrapper</code> と名前だけの <code>slurm</code> スケジューラーは ADR-061 により廃止され、使用を拒否します。これらは普遍的な Singularity/Apptainer の抽象化ではありません。</td>
 <td>無条件</td>
 </tr>
 <tr>
 <td>7.2</td>
-<td>HPC のデフォルトランタイムは Singularity/Apptainer です。Docker は開発専用です。</td>
-<td>無条件</td>
+<td>通常の Slurm デプロイでは、<code>scheduler.kind: slurm-remote</code>（サイトの SSH パスを介するフロントエンド）または <code>slurm-podman</code>（Slurm ログインホスト上の UMRS）を選択し、アロケーション上で Podman サンドボックスを実行します。適切な Compose／単一ホストデプロイでは Docker と Podman がサポートされ、Docker は開発専用ではありません。</td>
+<td>サイト依存</td>
 </tr>
 <tr>
 <td>7.3</td>
-<td><strong>Singularity/Apptainer が計算ノードにインストールされ、利用可能である。</strong></td>
+<td><strong>各バックエンドが宣言するランタイムは、関連するログイン／フロントエンドおよび計算ノードにインストールされ、利用可能である。</strong> Singularity/Apptainer が必要なのは、範囲を限定した AI4S Apptainer と直接 SGLang Singularity の例外だけであり、すべての運用者に一律の前提条件ではありません。</td>
 <td><strong>サイト依存</strong></td>
 </tr>
 </tbody>
 </table>
 <blockquote>
-<p><strong>7.3 に関する運用者の対応:</strong> UMRS は Slurm ジョブスクリプト内で
-<code>singularity exec</code> コマンドを投入します。Singularity が利用できない場合、
-エンドポイントのプロビジョニングは失敗します。運用者は、コンテナーランタイムが
-インストールされ、SIF イメージが事前ステージングされていることを確認しなければなりません。</p>
+<p><strong>7.3 に関する運用者の対応:</strong> 通常の Slurm サイトでは、Podman と
+その Compose サポートをインストールし、選択した <code>slurm-remote</code> または
+<code>slurm-podman</code> レーンで必要なイメージとラッパーアセットを事前ステージングしてください。
+廃止された汎用 <code>slurm</code> + <code>SingularityWrapper</code> パスに置き換えてはいけません。
+既存の AI4S Apptainer レンダリングパスと、指定された直接 SGLang Singularity レシピは、
+個別の移行が完了するまで、それぞれ範囲を限定した独自のランタイムとイメージの前提条件を
+維持します。これらによって汎用的な Singularity サポートが再開されることはありません。</p>
 </blockquote>
 <h3 id="ja-8-zmq-connectivity-and-transport-security">8. ZMQ 接続とトランスポートセキュリティ</h3>
 <table>
@@ -993,8 +1001,8 @@ The abbreviated list below covers the minimum:</p>
 <td>不変条件 2.3 および 3.1 に違反します。KNOWLEDGE_INGEST ジョブと MODEL_DOWNLOAD ジョブは、EgressGuard 経由の下り通信だけを持ちます（ADR-015）。</td>
 </tr>
 <tr>
-<td>動的なモデル命名</td>
-<td>不変条件 2.4 に違反します。</td>
+<td>未登録のモデル名またはマッピングされていないエイリアス</td>
+<td>具体的なモデル名は登録済みのモデル／エンドポイントに解決される必要があり、エイリアスは現在のロール／ソースマッピングを通じて解決される必要があります。具体的なモデルと設定済みマッピングの追加登録はサポートされます（不変条件 2.4）。</td>
 </tr>
 <tr>
 <td>vLLM への直接ファイルアップロード</td>
@@ -1139,8 +1147,8 @@ postgres/seaweedfs は gateway 経由で到達する front ホストのサービ
 <li>[ ] <code>JWT_SECRET</code> が強固で一意の値に設定されている（開発用デフォルトではない）。</li>
 <li>[ ] <code>GATEWAY_ENVIRONMENT</code> が <code>production</code> に設定されている。</li>
 <li>[ ] モデルの重みが設定された <code>VLLM_MODEL_PATH</code> に事前ステージングされている。</li>
-<li>[ ] コンテナーランタイム（Singularity/Podman/Docker）が計算ノードにインストールされている。</li>
-<li>[ ] 計算ノードから S3/MinIO に到達できる。</li>
+<li>[ ] インストール済みのコンテナーランタイムが、宣言された各バックエンドと一致している（通常の Slurm レーンでは Podman Compose、Singularity/Apptainer は範囲を限定した例外のみ）。</li>
+<li>[ ] UMRS と、オブジェクトストアへのアクセスを必要とする計算パスから SeaweedFS に到達できる。MinIO アダプターを含む別の S3 互換ストアは、明示的に設定された場合にのみ確認する。</li>
 <li>[ ] PostgreSQL に到達でき、マイグレーションが適用されている。</li>
 <li>[ ] （Slurm サイト）計算ノードからの直接の TCP 下り通信が遮断または監査されている。</li>
 <li>[ ] （K8s サイト）CNI が NetworkPolicy の強制をサポートしている（Calico/Cilium）。</li>

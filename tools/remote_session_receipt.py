@@ -264,7 +264,7 @@ def main(argv: list[str]) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("source", nargs="?", default="rikyu")
+    parser.add_argument("source", help="explicit registered source name")
     parser.add_argument("model", nargs="?", default="")
     parser.add_argument("--keep", action="store_true", help="leave the sandbox up (no venue/stop)")
     parser.add_argument("--wait", type=int, default=MAX_WAIT_SEC, help="turn poll deadline (s)")

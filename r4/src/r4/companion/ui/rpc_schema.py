@@ -521,6 +521,9 @@ class WorkflowStepDefinition:
     depends_on: Optional[List[str]] = absent(None)
     model_type: str = absent("")
     requires: List[str] = absent(factory=list)
+    step_type: str = absent("")
+    # The endpoint-policy block ({serve, start, lead, keep, ...}) when declared.
+    endpoint: Optional[Dict[str, Any]] = absent(None)
 
 
 @dataclass(frozen=True)

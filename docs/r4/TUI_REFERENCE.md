@@ -638,7 +638,7 @@ exist today.
 | `/teamup on plan:<template> [name=value …]` · `/teamup plans` | Arm one-shot team **plan** (ADR-092, 2026-10-11): the template is checked first; your next chat message becomes its goal (the template's first required text parameter), its approval card asks you, and the run streams live into Work. `/teamup plans` lists the templates and what each needs |
 | `/sweep [list\|preview <name>]` | HPC sweep templates inventory + dry render (2026-09-27) |
 | `/evidence [status]` | Evidence plane rows: claims/retractions, caller-scoped (2026-09-27) |
-| `/job <job-id>` · `/traces [<job-id> \| get <trace-id>]` · `/provenance <job-id> [lineage]` · `/loops [list \| status <id> \| detail <id> \| stop\|pause\|resume <id>]` · `/checkpoint save\|list` | Job attempt timeline · execution traces · provenance · research loops (detail = recent iterations — auto-follows a live loop, 2026-09-27) · manual checkpoints |
+| `/job <job-id>` · `/traces [<job-id> \| get <trace-id>]` · `/provenance <job-id> [lineage]` · `/loops [list \| status <id> \| detail <id> \| stop\|pause\|resume <id>]` | Job attempt timeline · execution traces · provenance · research loops (detail = recent iterations — auto-follows a live loop, 2026-09-27). For durable-run inspection use `/job` and `/traces`. The legacy job-checkpoint `/checkpoint list\|latest\|show\|delete` surface is retired and unavailable. |
 | `/rag <question> [top_k=<n>] [project=<id>]` · `/admin …` | RAG corpus query · operator rows |
 | `/undo` · `/compact` | Restore the last prompt into the draft · compress history |
 | `/teamup …` (`/team`, `/teams`) | Multi-agent team sessions: `create`, `list`, `status`, `run`, `pause`, `resume`, `cancel`, `logs`, `report`, `hardware`, `engines`, `crews` (rows live in Work) |

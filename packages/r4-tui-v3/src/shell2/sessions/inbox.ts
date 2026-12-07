@@ -47,6 +47,12 @@
  * term is found, ignoring case, in `title + " " + project + " " + question`.
  * A blank filter keeps every row.
  *
+ * Three kinds of term are not text (2026-12-04, gap C9, the classic
+ * Sessions pane's `s`, `v` and `A` filters): `state:<word>` keeps the
+ * entries whose state starts with the word, `venue:<word>` those whose
+ * venue starts with it, and `archived` lists the archived entries instead
+ * of the others (no open session is archived).
+ *
  * ## Order
  *
  * Groups in `GROUP_ORDER`. Inside a group the sort is stable:
@@ -153,9 +159,31 @@ function filterTerms(filter: string | undefined): string[] {
     .map((term) => term.toLowerCase());
 }
 
-function rowMatches(row: InboxRow, terms: readonly string[]): boolean {
+interface FilterSpec {
+  text: string[];
+  state: string[];
+  venue: string[];
+  archived: boolean;
+}
+
+function prefixed(terms: readonly string[], prefix: string): string[] {
+  return terms.filter((term) => term.startsWith(prefix) && term.length > prefix.length).map((term) => term.slice(prefix.length));
+}
+
+function filterSpec(filter: string | undefined): FilterSpec {
+  const terms = filterTerms(filter);
+  const text = terms.filter((term) => term !== "archived" && !term.startsWith("state:") && !term.startsWith("venue:"));
+  return { text, state: prefixed(terms, "state:"), venue: prefixed(terms, "venue:"), archived: terms.includes("archived") };
+}
+
+function fieldMatches(value: string, wanted: readonly string[]): boolean {
+  return wanted.length === 0 || wanted.some((word) => value.toLowerCase().startsWith(word));
+}
+
+function rowMatches(row: InboxRow, entry: SessionEntry | undefined, spec: FilterSpec): boolean {
   const text = `${row.title} ${row.project} ${row.question}`.toLowerCase();
-  return terms.every((term) => text.includes(term));
+  if (!spec.text.every((term) => text.includes(term))) return false;
+  return fieldMatches(entry?.state ?? "", spec.state) && fieldMatches(entry?.venue ?? "", spec.venue);
 }
 
 /** Compare times without subtraction: equal infinities and NaN stay ties. */
@@ -182,19 +210,19 @@ function sortGroup(rows: readonly RankedRow[], group: GroupKey): RankedRow[] {
  * this file). */
 export function inboxRows(input: InboxInput): InboxRow[] {
   const entriesById = new Map(input.entries.map((entry) => [entry.id, entry] as const));
+  const spec = filterSpec(input.filter);
   const liveIds = new Set<string>();
   const ranked: RankedRow[] = [];
   for (const live of input.live) {
     if (live.id === "") continue;
     liveIds.add(live.id);
-    ranked.push({ row: liveRow(live, entriesById.get(live.id), input.currentId), rank: 0 });
+    if (!spec.archived) ranked.push({ row: liveRow(live, entriesById.get(live.id), input.currentId), rank: 0 });
   }
   for (const entry of input.entries) {
-    if (liveIds.has(entry.id) || entry.archived) continue;
+    if (liveIds.has(entry.id) || entry.archived !== spec.archived) continue;
     ranked.push({ row: entryRow(entry, input.currentId), rank: entryRank(entry) });
   }
-  const terms = filterTerms(input.filter);
-  const matching = ranked.filter((item) => rowMatches(item.row, terms));
+  const matching = ranked.filter((item) => rowMatches(item.row, entriesById.get(item.row.id), spec));
   return GROUP_ORDER.flatMap((group) =>
     sortGroup(
       matching.filter((item) => item.row.group === group),

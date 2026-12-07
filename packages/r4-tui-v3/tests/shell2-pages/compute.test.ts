@@ -1,7 +1,20 @@
 /** The Compute page's rows (task ux-s6a-04, src/shell2/pages/compute.ts). */
 
 import { describe, expect, it } from "bun:test";
-import { computeItems, endpointItems, jobItems, modelItems, modelOf, resourceItems, statusState } from "../../src/shell2/pages/compute";
+import {
+  computeItems,
+  durableJobActions,
+  durableJobItems,
+  durableJobOf,
+  endpointItems,
+  jobItems,
+  mergedModelItems,
+  modelItems,
+  modelOf,
+  resourceItems,
+  statusState,
+} from "../../src/shell2/pages/compute";
+import { mergeModels } from "../../src/lib/models-merge";
 
 
 describe("statusState", () => {
@@ -53,8 +66,8 @@ describe("endpointItems", () => {
       ],
     };
     expect(endpointItems(reply)).toEqual([
-      { id: "endpoints:ep-1", group: "endpoints", title: "glm on gpu", state: "running", detail: "ep-1", right: "running" },
-      { id: "endpoints:ep-2", group: "endpoints", title: "ep-2", state: "stopped", detail: "", right: "stopped" },
+      { id: "endpoints:ep-1", group: "endpoints", title: "glm on gpu", state: "running", detail: "ep-1", right: "running", enterable: false, actions: ["stop"] },
+      { id: "endpoints:ep-2", group: "endpoints", title: "ep-2", state: "stopped", detail: "", right: "stopped", enterable: false, actions: ["stop"] },
     ]);
   });
 });
@@ -68,8 +81,8 @@ describe("jobItems", () => {
       ],
     };
     expect(jobItems(reply)).toEqual([
-      { id: "jobs:j1", group: "jobs", title: "fit the data", state: "done", detail: "j1", right: "completed" },
-      { id: "jobs:j2", group: "jobs", title: "j2", state: "running", detail: "", right: "running" },
+      { id: "bg:j1", group: "bg", title: "fit the data", state: "done", detail: "j1", right: "completed", enterable: false },
+      { id: "bg:j2", group: "bg", title: "j2", state: "running", detail: "", right: "running", enterable: false },
     ]);
   });
 });
@@ -86,19 +99,19 @@ describe("resourceItems", () => {
       },
     };
     expect(resourceItems(reply)).toEqual([
-      { id: "resources:cpu", group: "resources", title: "CPU", detail: "12.5% · 64 cores", right: "" },
-      { id: "resources:memory", group: "resources", title: "Memory", detail: "41.7 / 503.2 GB", right: "" },
-      { id: "resources:gpu0", group: "resources", title: "GPU 0", detail: "87% · 1024 / 81920 MiB", right: "" },
-      { id: "resources:gpu1", group: "resources", title: "GPU 1", detail: "", right: "" },
-      { id: "resources:slurm:468124", group: "resources", title: "fit_array", detail: "job 468124", right: "R" },
-      { id: "resources:slurm:7", group: "resources", title: "7", detail: "job 7", right: "PD" },
+      { id: "resources:cpu", group: "resources", title: "CPU", detail: "12.5% · 64 cores", right: "", enterable: false },
+      { id: "resources:memory", group: "resources", title: "Memory", detail: "41.7 / 503.2 GB", right: "", enterable: false },
+      { id: "resources:gpu0", group: "resources", title: "GPU 0", detail: "87% · 1024 / 81920 MiB", right: "", enterable: false },
+      { id: "resources:gpu1", group: "resources", title: "GPU 1", detail: "", right: "", enterable: false },
+      { id: "resources:slurm:468124", group: "resources", title: "fit_array", detail: "job 468124", right: "R", enterable: false },
+      { id: "resources:slurm:7", group: "resources", title: "7", detail: "job 7", right: "PD", enterable: false },
     ]);
   });
 
   it("missing or wrong parts give no row", () => {
     expect(resourceItems({ resources: { gpu: [], cpu: null, memory: null, slurm_jobs: [], hostname: "h" } })).toEqual([]);
     expect(resourceItems({ resources: { cpu: { percent: "12" }, memory: { used: 1 } } })).toEqual([]);
-    expect(resourceItems({ resources: { cpu: { percent: 5 } } })).toEqual([{ id: "resources:cpu", group: "resources", title: "CPU", detail: "5%", right: "" }]);
+    expect(resourceItems({ resources: { cpu: { percent: 5 } } })).toEqual([{ id: "resources:cpu", group: "resources", title: "CPU", detail: "5%", right: "", enterable: false }]);
     expect(resourceItems(undefined)).toEqual([]);
     expect(resourceItems({ resources: [] })).toEqual([]);
   });
@@ -112,7 +125,7 @@ describe("computeItems", () => {
       jobs: { jobs: [{ id: "j" }] },
       resources: { resources: { cpu: { percent: 1 } } },
     });
-    expect(items.map((one) => one.id)).toEqual(["models:m", "jobs:j", "resources:cpu"]);
+    expect(items.map((one) => one.id)).toEqual(["models:m", "bg:j", "resources:cpu"]);
     expect(computeItems({})).toEqual([]);
   });
 });
@@ -123,5 +136,25 @@ describe("modelOf", () => {
     expect(modelOf("models:a:b")).toBe("a:b");
     expect(modelOf("models:")).toBeNull();
     expect(modelOf("jobs:j1")).toBeNull();
+  });
+});
+
+describe("the UMRS jobs, the merged models (shell2 parity O1, O4; 2026-12-04)", () => {
+  it("a durable job row is enterable and offers stop while it runs, retry once it failed, logs always", () => {
+    const reply = { jobs: [{ job_id: "fx-job-1", job_type: "step", venue: "rccs", status: "running" }, { job_id: "j2", status: "failed" }, { job_id: "" }] };
+    expect(durableJobItems(reply)).toEqual([
+      { id: "jobs:fx-job-1", group: "jobs", title: "fx-job-1", state: "running", detail: "step · rccs", right: "running", actions: ["stop", "logs"] },
+      { id: "jobs:j2", group: "jobs", title: "j2", state: "failed", detail: "", right: "failed", actions: ["retry", "logs"] },
+    ]);
+    expect(durableJobActions("succeeded")).toEqual(["logs"]);
+    expect(durableJobOf("jobs:fx-job-1")).toBe("fx-job-1");
+    expect(durableJobOf("bg:j")).toBeNull();
+  });
+
+  it("a model served right now (list_up_models) is offered beside list_models; the current one first", () => {
+    const models = { models: [{ name: "glm-5.3", source: "gateway", status: "ready" }, { name: "openai/kimi", source: "gateway" }], current: "" };
+    const up = { models: [{ name: "fixture-model", label: "fx", running: true }, { name: "kimi", running: true }], session_model: "fixture-model" };
+    expect(mergedModelItems(models, up).map((one) => one.id)).toEqual(["models:fixture-model", "models:glm-5.3", "models:openai/kimi"]);
+    expect(mergeModels({ models: { models: [], problems: ["gateway down"] } })).toEqual({ models: [], current: "", empty: "gateway down" });
   });
 });

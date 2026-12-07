@@ -35,6 +35,6 @@
 
 
 
+
  › type to filter
- › Message R4…
- enter open · ^N new · ^R rename · ^E project · esc close
+ fixture-model · chat · ctx 0%                                                        enter open · ^R rename · esc close

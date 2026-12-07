@@ -126,6 +126,20 @@ export interface JobSource {
   terminalReason?: string;
 }
 
+/** A TeamService plan or spec run as `team.runs` lists it (`TeamRunRow` in
+ * the TUI's `src/lib/plan-live.ts`; ADR-092). A `kind: "team"` row is a
+ * team-up and is listed by `teamup.list`, not here. */
+export interface TeamRunSource {
+  run_id: string;
+  kind?: string;
+  name?: string | null;
+  status?: string;
+  phase?: string | null;
+  error?: string | null;
+  /** ISO 8601. */
+  updated_at?: string | null;
+}
+
 /** Everything the stores hold after one fetch. */
 export interface TaskSources {
   agents?: readonly AgentSource[];
@@ -133,4 +147,6 @@ export interface TaskSources {
   loops?: readonly LoopSource[];
   workflows?: readonly WorkflowSource[];
   jobs?: readonly JobSource[];
+  /** TeamService plan runs (`team.runs`), 2026-12-04. */
+  plans?: readonly TeamRunSource[];
 }

@@ -10,7 +10,8 @@
  *
  * | Kind | What exists | Hence |
  * |---|---|---|
- * | teamup | `teamup.cancel`, `.pause`, `.resume`, `.logs` | stop, pause, resume, logs |
+ * | teamup | `teamup.cancel`, `.pause`, `.resume`, `.run` (the next iteration), `.report`, `.logs` | stop, pause, resume, run (live or sleeping), report (every phase), logs |
+ * | teamup plan run (`external.runId`, from `team.runs`) | `team.plan_cancel`, `team.plan_result` | stop (live), logs |
  * | loop | `loops.stop`, `.pause`, `.resume` (`/loop pause <id>`), the loop detail | stop, pause, resume, logs |
  * | workflow | `workflow.cancel`, `workflow.detail`, `traces.execution`, the DAG view | stop, logs, traces, open DAG. No retry: the shell can only trigger a new run |
  * | job | cancel, retry and logs of the job rows (`infra.cancel`, `infra.retry`, `infra.logs`) | stop, retry, logs |
@@ -25,11 +26,19 @@
  *
  * Wiring a verb to its RPC or owner route is the client's part (lane UX-S4);
  * this table decides what is offered.
+ *
+ * 2026-12-04 (shell2 parity, lane L5): a team-up row gains `run` (the next
+ * iteration, `teamup.run`) and `report` (`teamup.report`), the classic Team
+ * detail's `r` and `o`. `tailor` and opening one role's agent stay typed
+ * (`/teamup tailor <sid>`): they take arguments a menu cannot ask for. A
+ * TeamService plan run (`team.runs`) is a `teamup` Task carrying
+ * `external.runId`: it can be stopped (`team.plan_cancel`) and read, not
+ * paused or stepped.
  */
 
 import type { Task, TaskState } from "../view/types";
 
-export const VERB_IDS = ["stop", "pause", "resume", "retry", "logs", "traces", "dag", "diff", "copy_id"] as const;
+export const VERB_IDS = ["stop", "pause", "resume", "run", "retry", "report", "logs", "traces", "dag", "diff", "copy_id"] as const;
 export type VerbId = (typeof VERB_IDS)[number];
 
 export interface Verb {
@@ -55,12 +64,21 @@ type Row = Readonly<Record<Phase, readonly VerbId[]>>;
 const LOGS: Row = { active: ["logs"], sleeping: ["logs"], done: ["logs"], ended: ["logs"] };
 const PAUSABLE: Row = { active: ["stop", "pause", "logs"], sleeping: ["stop", "resume", "logs"], done: ["logs"], ended: ["logs"] };
 const TRACED: Row = { active: ["logs", "traces"], sleeping: ["logs", "traces"], done: ["logs", "traces"], ended: ["logs", "traces"] };
+/** A team-up: pausable, steps one iteration at a time, reports at any phase. */
+const TEAMUP: Row = {
+  active: ["stop", "pause", "run", "report", "logs"],
+  sleeping: ["stop", "resume", "run", "report", "logs"],
+  done: ["report", "logs"],
+  ended: ["report", "logs"],
+};
+/** A TeamService plan run (a `teamup` Task with `external.runId`). */
+const PLAN_RUN: Row = { active: ["stop", "logs"], sleeping: ["stop", "logs"], done: ["logs"], ended: ["logs"] };
 
 /** Kind → phase → verbs, in menu order. `copy_id` is added to every list. */
 const TABLE: Readonly<Record<string, Row>> = {
   agent: LOGS,
   role: LOGS,
-  teamup: PAUSABLE,
+  teamup: TEAMUP,
   loop: PAUSABLE,
   iteration: LOGS,
   workflow: {
@@ -89,7 +107,9 @@ const LABELS: Readonly<Record<VerbId, string>> = {
   stop: "stop",
   pause: "pause",
   resume: "resume",
+  run: "run iteration",
   retry: "retry",
+  report: "report",
   logs: "logs",
   traces: "traces",
   dag: "open DAG",
@@ -113,10 +133,16 @@ function carriedVerbs(task: VerbTask, phase: Phase): VerbId[] {
   return viaJob ? ["stop"] : [];
 }
 
+/** The verb row of a Task: a plan run has its own; else its kind's. */
+function rowOf(task: VerbTask): Row | undefined {
+  if (task.kind === "teamup" && task.external?.runId !== undefined) return PLAN_RUN;
+  return Object.hasOwn(TABLE, task.kind) ? TABLE[task.kind] : undefined;
+}
+
 /** The verb ids of a Task, in menu order. A kind this client does not know
  * can only be copied. */
 export function taskVerbIds(task: VerbTask): VerbId[] {
-  const row = Object.hasOwn(TABLE, task.kind) ? TABLE[task.kind] : undefined;
+  const row = rowOf(task);
   if (!row) return ["copy_id"];
   const phase = verbPhase(task.state);
   return [...carriedVerbs(task, phase), ...row[phase], "copy_id"];

@@ -47,6 +47,10 @@ r4 -p "Summarize this project"
 ```
 
 The Console v3 launch path does not consume root `--mode`, `--allow-all-tools`/`--yolo`, `--fs-root`, `--secure`, or interactive `--model` flags. Configure these concerns inside the session. The headless launcher does not consume the tool/filesystem/security flags either.
+Console v3 likewise discards `--resume` and `--skill` supplied through `r4
+chat --companion` or `r4 companion`: resume sessions and activate skills inside
+the console instead. Those two flags apply only when `--legacy-tui` explicitly
+selects the Rich REPL fallback.
 
 ### Interaction Modes
 
@@ -110,8 +114,9 @@ Sessions persist conversation history locally.
 # List sessions
 r4 session list
 
-# Resume a session
-r4 chat --resume <session-id>
+# Resume a session: start Console v3, then enter this command inside it
+r4 console
+/sessions resume <session-id>
 
 # Show session details
 r4 session show <session-id>
@@ -123,11 +128,16 @@ r4 session delete <session-id>
 ### Companion Sessions
 
 ```bash
-r4 companion sessions            # List companion sessions
-r4 companion --resume <session-id>   # Resume a companion session
-r4 companion export <session-id>     # Export a session transcript
-r4 session show <session-id>         # Show companion session details
+r4 companion sessions                 # List companion sessions
+r4 companion export <session-id>      # Export a session transcript
+r4 session show <session-id>          # Show companion session details
+
+# Inside Console v3:
+/sessions resume <session-id>
 ```
+
+For the Rich REPL fallback specifically, `r4 companion --legacy-tui --resume
+<session-id>` resumes at launch. Console v3 uses `/sessions resume` instead.
 
 ## Saved Memory
 
@@ -187,13 +197,13 @@ r4 skill install md-analyzer  # Install a skill
 r4 skill info md-analyzer     # Show skill details
 r4 skill update               # Update installed skills from sources
 r4 skill scan ./my-skill      # Security-scan a skill directory
-r4 skill github org/repo      # Install from any GitHub repository
+r4 skill github install org/repo  # Install from any GitHub repository
 ```
 
-Use skills in chat:
+Activate a skill inside Console v3 before chatting:
 
-```bash
-r4 chat "Analyze this molecule" --skill chemistry
+```text
+/skills on chemistry
 ```
 
 ## Python SDK
@@ -220,14 +230,14 @@ response = client.chat(
     system="You are a systems expert",
 )
 
-# Multi-turn with chat_completion
-from r4 import Client
-
-client = Client()
-response = client.chat_completion([
-    {"role": "system", "content": "You are helpful."},
-    {"role": "user", "content": "What is R4?"},
-])
+# Multi-turn with message dictionaries
+response = client.chat(
+    messages=[
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "What is R4?"},
+    ]
+)
+print(response.content)
 ```
 
 ## Next Steps

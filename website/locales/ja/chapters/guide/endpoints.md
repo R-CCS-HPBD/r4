@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: df14ddcbccd771d5076bb17ae4772d81af4c110c8344f1fc3f66961cde0b3cb2 -->
+<!-- r4-source-sha256: a95ae9fa527d1f765f5fcd91c9859bfa2f224241970efad3e7e9c24586e009bd -->
 
 # 6. エンドポイント
 
@@ -37,9 +37,10 @@ r4 endpoint up --model sam3 --backend bentoml --service-kind bentoml_vision
 ### 短縮形式
 
 ```bash
-r4 up --model my-qwen --wait     # Shorthand for r4 endpoint up
-r4 up                            # Interactive model picker
-r4 down <endpoint-id>            # Shorthand for r4 endpoint down
+r4 up --model my-qwen                 # Shorthand; already waits for readiness
+r4 endpoint up --model my-qwen --wait # Explicit equivalent
+r4 up                                # Interactive model picker
+r4 down <endpoint-id>                # Shorthand for r4 endpoint down
 r4 down --all                    # Stop all active endpoints
 r4 down --force <endpoint-id>    # Force stop without graceful shutdown
 ```
@@ -106,6 +107,41 @@ r4 endpoint logs <endpoint-id> --tail 100
 r4 endpoint down <endpoint-id>
 r4 endpoint down <endpoint-id> --force
 ```
+
+### 提供時間枠
+
+> **状況（2026-12-04）：** ADR-122 改訂 2（D-13：`--for` はすべてのサイトで有効）とともにリポジトリ側で実装済み。新しい UMRS が動いているサイトで適用される。サイトの上限（後述）が適用されるのは、そのサイトの設定に上限値が書かれ、デプロイされた後である。
+
+`--for` はエンドポイントに提供時間枠を与える。時間枠が終わるとエンドポイントは自動的に停止するので、止め忘れたエンドポイントが GPU を占有し続けることはない。すべてのサイトで使える。
+
+```bash
+r4 endpoint up --model my-qwen --for 2h    # also 30m, 90s, or plain seconds
+r4 up --model my-qwen --for 30m
+r4 endpoint extend <endpoint-id> --by 30m  # more time, up to the ceiling
+r4 endpoint status <endpoint-id>           # time left and the ceiling
+```
+
+- **時計はエンドポイントが READY になった時点で動き始める。** キューでの待ち時間とモデルの読み込み時間は時間枠に数えない。
+- **上限**は、サイトが上限を設けている場合はその値（後述）、そうでなければサイトの Slurm の時間制限である。上限を超える時間枠は拒否され、そのエラーには上限が示される。
+- **`extend --by`** は、READY から数えた上限まで時間を追加する。上限を超える要求は上限までに切り詰められる（応答に、実際に追加された時間が示される）。エンドポイントがすでに上限に達している場合は延長が拒否されるので、新しいエンドポイントを起動する。延長できるのは、エンドポイントの所有者、そのプロジェクトの管理者、または管理者（admin）である。
+- **期限が来るとエンドポイントは停止し**、その Slurm ジョブは取り消される。処理中のリクエストは、そのエンドポイントを使うワークフローステップも含めて失敗する。それより前に止めるには `r4 endpoint down` を使う。
+- **`r4 endpoint status` と `r4 endpoint list`** は、期限のあるエンドポイントについて残り時間と上限を表示する。
+- **実行中のエンドポイントは再利用される。** 同じモデルがすでにあなたのために提供中であれば、`up` はそれをそのまま返す。それが時間枠を持たない場合、`up --for` はその旨を示し、`r4 endpoint down` を案内する。
+- **上限のないサイトで `--for` を付けない場合**、エンドポイントはこれまでどおり、`r4 endpoint down` またはサイトの時間制限まで提供を続ける。
+
+**提供時間に上限を設けたサイト（RIKYU）。** サイトは、ユーザーのエンドポイントが提供を続けられる時間に上限を設けることがある。そこでは GPU 時間が 1 時間単位で課金されるためである。ai4s（RIKYU）では、既定の時間枠は 1 時間、上限は 4 時間である。そのサイトでは：
+
+- **`--for` を付けない場合**は、サイトの既定の時間枠になる。5 分より短い時間枠は 5 分に引き上げられる。
+- **`--ttl-sec`** も時間枠を決める。0 または 3600 は既定の時間枠になり、それ以外の値は時間枠として使われる（最小値に引き上げられ、上限を超えると拒否される）。`--for` を使うほうがよい。
+- **ワークフローがステップのために起動するエンドポイント**は既定の時間枠を受け取り、その後停止する。
+- **管理者には上限がない。** プールと常時稼働のサービスモデルは、サイトの通常の上限のままである。管理者が `--for` で指定した時間枠は、それでも守られる。
+
+ワークフロー実行のエンドポイント（2026-12-05）：`r4 workflow status <execution-id>`
+は、実行のステップが使う各エンドポイントについて、その状態、あとどれだけ提供するか、
+保持モードを一覧表示します（`keep:run` は実行の終了時に解放され、`keep:window`
+はウィンドウが終わるまで提供します）。まだ起動中のハードデッドライン付きエンドポイントは
+`window@ready` と表示されます。ウィンドウは準備完了時に始まります。
+[実行のサービング状態](09-workflows-jobs.md#serving-status-of-a-run)を参照してください。
 
 ### エンドポイントの階層
 
@@ -186,11 +222,15 @@ UMRS インフラストラクチャなしで、任意の OpenAI 互換クラウ�
 | OpenAI | `r4 up --public openai --api-key sk-xxxx --model gpt-4o` |
 | Google Gemini | `r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash` |
 | AWS Bedrock | `r4 up --public bedrock --model anthropic.claude-sonnet-4-6` |
-| Groq | `r4 up --public groq --api-key gsk_xxxx --model llama-3.3-70b` |
-| Together AI | `r4 up --public together --api-key xxxx --model meta-llama/Meta-Llama-3-70B` |
+| Groq | `r4 up --public groq --api-key gsk_xxxx --model openai/gpt-oss-120b` |
+| Together AI | `r4 up --public together --api-key xxxx --model Qwen/Qwen3.5-9B` |
 | DeepSeek | `r4 up --public deepseek --api-key xxxx --model deepseek-chat` |
 | Mistral | `r4 up --public mistral --api-key xxxx --model mistral-large-latest` |
 | OpenRouter | `r4 up --public openrouter --api-key xxxx --model anthropic/claude-sonnet-4-6` |
+
+実際に利用できるモデルは、プロバイダーとアカウントの利用権限によって決まります。
+例を使用する前に、プロバイダーの `/v1/models` の一覧でモデル ID を確認してください。
+名前付きソースの場合は、`r4 model list --source NAME` を使用します。
 
 ### カスタムエンドポイント URL
 

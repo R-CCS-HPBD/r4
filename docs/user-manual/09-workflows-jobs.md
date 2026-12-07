@@ -2,6 +2,37 @@
 
 R4 supports declarative workflows and durable job tracking for complex, multi-step tasks.
 
+## The mental model
+
+**Author in R4. Execute through UMRS. Inspect the run in R4.**
+
+<ol class="doc-step-flow" aria-label="Workflow ownership and execution path">
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">R4 · define</span>
+    <strong>Describe the steps</strong>
+    <span>Entry points, dependencies, inputs and resources</span>
+  </li>
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">R4 · submit</span>
+    <strong>Lint and upload</strong>
+    <span>Catch definition errors before creating a durable run</span>
+  </li>
+  <li data-owner="UMRS">
+    <span class="doc-step-flow__owner">UMRS · execute</span>
+    <strong>Schedule and track</strong>
+    <span>Sandboxed work, retries and recorded attempts</span>
+  </li>
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">R4 · inspect</span>
+    <strong>Review the outcome</strong>
+    <span>Status, logs and outputs remain available after disconnect</span>
+  </li>
+</ol>
+
+**Workflow versus job:** a workflow is the reusable definition; a run creates a
+durable job whose attempts and outputs UMRS tracks. You do not need to keep the
+client connected while that job runs.
+
 ## Workflows
 
 Workflows are reusable, multi-step task definitions stored in UMRS.
@@ -118,7 +149,7 @@ r4 workflow run ./my-workflow/ --param data_path=/projects/team/data.csv --wait
     "properties": {"data_path": {"type": "string", "description": "CSV of protein measurements."}},
     "required": ["data_path"]
   },
-  "execution_mode": "in_process",
+  "execution_mode": "slurm",
   "steps": [
     {"name": "preprocess", "entrypoint": "preprocess:Preprocess", "depends_on": []},
     {"name": "analyze", "entrypoint": "analyze:Analyze",
@@ -143,6 +174,21 @@ Declare the run parameters in `parameter_schema` too (recommended). Its
 workflow card shows them as the line to trigger with. Enum values are
 lowercase (`local_path`, `in_process`, `slurm`, …). Workflows registered
 before this rule keep running unchanged.
+
+For uploaded step code, `execution_mode: in_process` does **not normally** run
+the step inside UMRS. Under [ADR-074](../adr/074-uploaded-step-code-runs-sandboxed.md),
+UMRS redirects a non-HPC request to the site's connected-HPC lane when that
+lane is open; otherwise, it refuses the uploaded-code run by name. Use
+`execution_mode: slurm`, as above, when explicitly targeting that lane.
+
+An operator can instead select the explicit legacy transition
+`step_executor.uploaded_code: legacy_in_process` (or
+`UMRS_STEP_UPLOADED_CODE=legacy_in_process`). This preserves the pre-ADR-074
+manifest/deployment-selected lane, including in-process execution when the
+selected lane is `inproc`. Enable it only with operator consent as a legacy
+transition, never as a new deployment default or a per-user bypass of the
+uploaded-code lane policy. Outside that transition, `in_process` remains
+available for local-only Pipeline SDK development.
 
 See [demos/06_complex_workflow/workflow.json](../../demos/06_complex_workflow/workflow.json)
 for a complete example.
@@ -355,6 +401,148 @@ If the workflow's definition cannot be read, the graph links the reported
 steps in order and its header says `linear (no definition)`. Details:
 [TUI reference](../r4/TUI_REFERENCE.md).
 
+### Serving status of a run
+
+`r4 workflow status` (2026-12-05) also shows, for each step that runs on a
+model endpoint, which endpoint the step uses, its state, and how long it
+still serves. UMRS computes every fact, remaining times included; `r4`
+formats them and reads no clock of its own.
+
+```text
+$ r4 workflow status 3f9c2a61
+execution_id : 3f9c2a61
+status       : running
+workflow     : cell-seg@1.4.0
+progress     : 40.0%
+
+L0 ● [STEP] fetch
+L1 ◐ [STEP] segment ← fetch
+     └ serve: ● READY sam3.1/fp16 1h12m left
+L1 ◐ [STEP] measure ← fetch
+     └ serve: ◦ WAITING qwen3-32b · PROVISIONING · gives up in 40m
+L2 ○ [STEP] report ← segment, measure
+     └ serve: ◦ PLANNED any llm model
+
+serving (2 endpoints · 1/2 ready)
+  STATE           MODEL        REMAINING     KEEP           ORIGIN   ENDPOINT  STEPS
+  ● READY         sam3.1/fp16  1h12m left    run            started  ep-7f3a   segment
+  ◦ PROVISIONING  qwen3-32b    window@ready  run (default)  started  ep-91bc   measure
+  extend: r4 endpoint extend ep-7f3a --by 30m
+```
+
+**How a badge reads.** `<glyph> <STATE> <model>[/<variant>] [<time>]`. The
+state comes first, so a narrow terminal cuts the model name, never the
+state. The time is one of:
+
+- `1h12m left`: a hard-deadline endpoint whose window is running;
+- `window@ready`: a hard-deadline endpoint that is still starting; its
+  window starts when it is ready;
+- `idle 40m`: an endpoint without a hard deadline, which expires after that
+  much idle time;
+- nothing, once the endpoint no longer serves.
+
+A step that waits for its endpoint reads
+`◦ WAITING <model> · <endpoint state> · gives up in 40m`. A step that only
+asks for a capability reads `◦ PLANNED any llm model`. An endpoint line
+adds, joined by ` · `: `keep:run`, `keep:window` or `keep:service`
+(`(default)` when the workflow did not choose, `(kept)` once someone kept
+it), `shared`, `reused`, and `release pending` or `releasing`.
+
+**States.**
+
+| Glyph | States | Meaning |
+|---|---|---|
+| `◦` | PENDING, PROVISIONING, STARTING, QUEUED, PLANNED, WAITING, DEFERRED | not serving yet |
+| `●` | READY | serving |
+| `⊘` | DEGRADED, NOT VISIBLE | serving badly, or not yours to see |
+| `■` | DRAINING, EXPIRED, STOPPED, GONE, NOT RUN | no longer serving, or the step never ran |
+| `✗` | FAILED, REFUSED, NO ROUTE, GAVE UP | the endpoint failed the step |
+| `✓` | HOSTED | an external endpoint this run did not start |
+
+A deferred step adds `· after <gate>`, the gates its endpoint waits for.
+
+**Origin and visibility.** ORIGIN says what happened: `started` (this run
+started the endpoint), `reused` (it was already serving), `planned`,
+`refused`, `external`, `gone` or `unknown`. What you see of a row depends on
+the run's rights over that endpoint:
+
+- **full**: an endpoint of the run's project that the run's user may manage.
+  Every field shows, the endpoint id and its error included.
+- **shared**: an endpoint the run may use but does not own (another user's,
+  or a service replica). Only its state and remaining time show; ORIGIN
+  reads `shared` and ENDPOINT reads `-`.
+- **hidden**: an endpoint the run may not use. Only the model name shows,
+  as `⊘ NOT VISIBLE`.
+
+An administrator sees what the run saw, never more. `r4` applies these rules
+itself as well: if a server sent an endpoint id or an error on a shared or
+hidden row, `r4` would still not print it.
+
+**Table width.** At 100 columns or more the table has seven columns. From
+70 to 99 it drops ORIGIN and ENDPOINT, and the KEEP cell then also says
+`shared` or `reused`. Below 70 each endpoint takes two lines. At every
+width the KEEP cell ends with `release pending` or `releasing` when that
+applies (`run · release pending`). The error of a full row prints on an
+indented `error:` line under it. The title counts the endpoints the run
+serves and how many are ready; hosted (external) endpoints are counted
+apart: `serving (2 endpoints · 1/2 ready · 1 hosted)`.
+
+**Hints.** For your own hard-deadline endpoint whose window is running, the
+table prints `extend: r4 endpoint extend <endpoint-id> --by 30m`. When the
+run has ended and a row still has `keep:window` or a pending release, the
+title ends in `(as of run end)` and `now: r4 endpoint list` follows: the
+endpoint may still serve, and [Endpoint Lifecycle](06-endpoints.md#endpoint-lifecycle)
+shows its state now. Every other serving line is cut to the terminal width;
+the hint lines are not, so the command you copy from them is whole.
+
+**Overrides at run time (2026-12-05).** `r4 workflow run|trigger` take two
+flags for the endpoints the run starts. `--serve-for 2h` sets their serving
+window, replacing each step's `serve`; a site with a cap refuses a window
+above its ceiling when you trigger. `--keep-endpoints` makes them
+`keep:window`: they serve until their window ends instead of stopping after
+the run. To keep a single endpoint after the run has started, the endpoint's
+owner (or an admin) runs `r4 endpoint keep <endpoint-id>`; it then serves to
+its window and you can still `extend` or `down` it. A run never stops an
+endpoint it did not start.
+
+**The notices.** On a server that reports the view, a run with no serving
+step prints no serving lines. Otherwise one line replaces the table when
+the view is missing:
+
+- `serving: not reported by this server`: the UMRS predates this view; the
+  header and the DAG still print. Such a server never reports the view, so
+  this line follows every `status`, serving run or not.
+- `serving: newer format (v2), update r4`: the UMRS sends a newer form of
+  the view than this `r4` reads.
+- `serving: detail unavailable (run record not in memory)`: the run's record
+  has left the UMRS memory.
+- `serving: detail unavailable (server error)`: the UMRS failed to build the
+  view; the rest of the status still prints.
+
+**Restart limit.** The view is built from the run's record in UMRS memory.
+After a UMRS restart, a run restored from the database shows
+`run record not in memory`. The endpoints it started keep their windows;
+`r4 endpoint list` shows them.
+
+**Other commands.**
+
+- `r4 workflow status --json` keeps its keys and adds `serving` (the server's
+  block as sent, `null` from an older server) and `steps` (`name`,
+  `status`, `depends_on`, `layer`, `serving`); a step's `status` is the
+  server's word for it (`succeeded`, `running`, …).
+- `r4 workflow status --watch` (or `r4 workflow watch`) re-renders the DAG
+  with its badges and prints the serving table once, when the run ends.
+  With `--no-graph` it lists the serving steps and their badges instead.
+  `--json` prints one JSON object per poll (NDJSON).
+- `r4 workflow logs` prints `endpoint for <model>: NO ROUTE`, `GAVE UP` or
+  `REFUSED` under a step whose endpoint failed it, and one line on the
+  step's wait for its endpoint: `waited 12m for an endpoint` when the step
+  gave up waiting; `waited for an endpoint (the step time includes the wait)`
+  when the endpoint came (the record keeps no end time for that wait);
+  `waiting for an endpoint` while the step still waits.
+- `r4 workflow show --graph` prints a step's endpoint policy under it:
+  `└ serve: sam3.1 · serve:2h00m · start:after_gate lead:10m · keep:run`.
+
 ## Jobs
 
 Jobs are the individual units of work tracked by UMRS's durable job system. Workflows create jobs, but jobs can also be standalone.
@@ -386,11 +574,14 @@ r4 job describe <job-id>
 
 # Cancel a running job
 r4 job cancel <job-id>
-r4 job cancel <job-id> --force
 
 # Retry a failed job
 r4 job retry <job-id>
 ```
+
+There is no separate force-cancelling capability. `r4 job cancel --force` is
+parsed for CLI compatibility but ignored; use the normal `r4 job cancel
+<job-id>` command.
 
 ### Job States
 
@@ -508,11 +699,16 @@ execution = client.workflows.trigger("my-pipeline@1.2.0", parameters={"key": "va
 status = client.workflows.status(execution.execution_id)
 print(status.workflow_version, status.source_sha256)
 
-# Jobs
+# Jobs: choose an ID only when the corresponding list contains a match
 jobs = client.jobs.list(status="running")
-job = client.jobs.get(job_id)
-client.jobs.cancel(job_id)
-client.jobs.retry(job_id)
+if jobs:
+    job_id = jobs[0].job_id
+    job = client.jobs.get(job_id)
+    client.jobs.cancel(job_id)
+
+failed_jobs = client.jobs.list(status="failed")
+if failed_jobs:
+    client.jobs.retry(failed_jobs[0].job_id)
 ```
 
 ## UMRS Monitor TUI

@@ -10,7 +10,7 @@
  * TASK ux-s7-05 implements both functions; the doc comments are the spec.
  */
 
-import { MARK, SPINNER_FRAMES, STATE_GLYPHS, STATE_GLYPHS_ASCII } from "../../../../r4-console-core/src/render/index";
+import { MARK, R4_LOGO, SPINNER_FRAMES, STATE_GLYPHS, STATE_GLYPHS_ASCII } from "../../../../r4-console-core/src/render/index";
 import { MENU_POINTER, MENU_POINTER_ASCII } from "../menu/render";
 
 /**
@@ -35,6 +35,24 @@ export function consoleGlyphs(): string[] {
       MENU_POINTER_ASCII,
     ]),
   ];
+}
+
+/**
+ * The characters of the R4 logo of the idle welcome (`R4_LOGO`, the core's
+ * `render/brand.ts`) other than the blank, each once: `█ ╗ ╔ ═ ╝ ╚ ║`. A
+ * terminal that draws them two cells wide (an East Asian ambiguous-width
+ * setting) breaks the art; `--ascii` draws `R4_LOGO_ASCII` there
+ * (render/README.md). Kept apart from `consoleGlyphs`: the logo is art, not
+ * a mark a row is laid out around.
+ */
+export function logoGlyphs(): string[] {
+  return [...new Set([...R4_LOGO.join("")].filter((glyph) => glyph !== " "))];
+}
+
+/** Whether the block logo draws right where `widthOf` measures: every
+ * logo glyph is one cell. False: the ASCII twin is the one to draw. */
+export function blockLogoFits(widthOf: (glyph: string) => number): boolean {
+  return wideGlyphs(logoGlyphs(), widthOf).length === 0;
 }
 
 /**

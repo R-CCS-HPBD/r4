@@ -642,6 +642,17 @@ rows:
     notes: "list/show/stop any user's venue session (H-12 live-catch-all row, issue #594, 2026-10-27). Every route takes require_session_admin (admin JWT, or the gateway-signed X-Verified-* admin tuple + HMAC; strict and mvp alike): no credential 401, non-admin or disabled account 403 audited as venue.admin.denied. POST /{session_id}/stop runs the owner stop path (FrontendVenueService.admin_stop -> stop) and writes venue.session.stop with cause=admin; show/list write venue.admin.show/list"
     review: "2026-10-27"
 
+  - id: admin-security-watch
+    path_prefix: /umrs/admin/security
+    methods: [GET]
+    mutating: false
+    gateway_auth: exclude
+    umrs_authz: ops-admin
+    ux_gate: none
+    verification_exempt: "not edge-exposed: the operator CLI calls UMRS directly; server-side non-admin 403 and admin-only ids/counts reads are pinned by umrs/tests/test_security_incidents_api.py (ADR-088 S-D61b, 2026-12-02)"
+    notes: "Security Watch incident list/show and shadow-action reads. Both routes take require_session_admin; no execute/acknowledge/containment route exists. Admin responses contain only persisted ids, enum codes, timestamps and counts; no request content, address, credential or model text"
+    review: "2026-12-02"
+
   - id: admin-session-policy
     path_prefix: /umrs/admin/session-policy
     methods: [GET, PUT, DELETE]

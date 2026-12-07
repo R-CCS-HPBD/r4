@@ -8,7 +8,13 @@ R4 supports multiple authentication modes depending on your deployment.
 |------|------|-----------------|-------------------|
 | **API Key / JWT** | Dev, HPC, automation | Yes | `r4 auth login --api-key TOKEN` |
 | **OIDC** | Shared deployments | Yes | `r4 auth login --oidc` (browser-based) |
-| **HPC Internal** | Login nodes, compute jobs | No | mTLS / reverse proxy / SSH boundary provides identity |
+
+User clients authenticate with an administrator-issued JWT or OIDC. For secure
+direct ZeroMQ, that same login registers a **session-CURVE** keypair with UMRS;
+there is no HPC-internal, no-login mTLS mode. Admin-managed long-lived account
+CURVE keys, opaque admin tokens and admin JWTs are alternatives for
+administered clients, not a user authentication bypass. SSH reachability only
+provides a network path to a host; it does not establish platform identity.
 
 ## API-Key Authentication
 
@@ -33,7 +39,7 @@ your username, project, gateway URL, and expiry. Explicit flags override JWT cla
 
 Tokens minted by a server whose deployment sets `UMRS_PUBLIC_GATEWAY_URL`
 carry the site's public gateway URL (e.g.
-`https://data0.ai.r-ccs.riken.jp/rccs`): the minting commands embed
+`https://gateway.example.test/front`): the minting commands embed
 `UMRS_PUBLIC_GATEWAY_URL`, which your deployment sets in each site's server
 container, unless `--gateway-url URL` overrides it or `--no-gateway-url`
 leaves it out. Older tokens never carry it and need `--gateway-url`. The
@@ -44,9 +50,9 @@ TOKEN` when the URL is embedded.
 
 | Token Type | Creator | Lifetime | Use Case |
 |------------|---------|----------|----------|
-| **Admin token** | `umrs-server admin token generate` | Configurable | UMRS admin operations |
-| **JWT** | `umrs-server admin token generate-jwt` | 1–365 days | User authentication via Gateway |
-| **API key** | Environment variable | Permanent | CI/CD automation |
+| **Opaque admin token** | `umrs-server admin token generate` | 90 days in the current CLI | Privileged direct-ZMQ admin operations; not r4/Gateway login |
+| **JWT** | `umrs-server admin token generate-jwt` | Default 30 days, or `UMRS_JWT_DEFAULT_DAYS`; integer `--days` override | User authentication via Gateway |
+| **Environment-provided credential** | Deployment secret manager / environment | Inherits that credential's own issuer and expiry | CI/CD automation |
 
 ### Obtaining a Token
 

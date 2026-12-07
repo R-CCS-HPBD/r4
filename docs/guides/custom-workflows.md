@@ -69,7 +69,7 @@ Create `workflow.json`:
 ```json
 {
     "name": "my-workflow",
-    "version": "1.0",
+    "version": "1.0.0",
     "description": "My custom workflow",
     "source": {
         "type": "uploaded",

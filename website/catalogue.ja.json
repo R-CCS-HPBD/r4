@@ -7,11 +7,11 @@
     "functions": 112,
     "slides": 130
   },
-  "builtOn": "2026-11-29",
-  "verifiedOn": "2026-11-20",
+  "builtOn": "2026-12-05",
+  "verifiedOn": "2026-12-03",
   "sourceTree": {
-    "parent": "6241ab751",
-    "umrs": "29924694"
+    "parent": "21d5984da",
+    "umrs": "dbee04d9f"
   },
   "statusNotice": "ステータスはリポジトリ上の根拠を示すもので、すべての稼働環境で利用可能であるとは限りません。運用デモの前に STATE.md と最新の ADR ロールアウトを確認してください。",
   "sections": [
@@ -81,7 +81,7 @@
             "キー管理機関 + ZAP",
             "CURVE セッション"
           ],
-          "surface": "r4 auth login · umrs zmq keygen / revoke",
+          "surface": "r4 auth login · umrs-server admin zmq keygen / revoke-curve-key",
           "qualifier": ""
         },
         {
@@ -450,7 +450,7 @@
             "レジストリ + ポリシー",
             "エージェントのツール呼び出し"
           ],
-          "surface": "r4 mcp register / list / tools",
+          "surface": "r4 mcp register · r4 mcp list --tools",
           "qualifier": ""
         },
         {
@@ -797,7 +797,7 @@
             "提案 + 根拠",
             "人間が確立"
           ],
-          "surface": "knowledge_graph_decide · /umrs/knowledge/proposals",
+          "surface": "knowledge_graph_decide · POST /umrs/knowledge/proposals/{proposal_id}/decision · /umrs/knowledge/graphs/{graph_id}/proposals",
           "qualifier": ""
         },
         {
@@ -818,7 +818,7 @@
             "実測時間 / GPU",
             "停止 + 通知"
           ],
-          "surface": "r4 project budget · ADR-067",
+          "surface": "GET|PUT /gw/projects/{project_id}/budget · ADR-067",
           "qualifier": ""
         },
         {
@@ -1359,22 +1359,22 @@
           "id": "D-61",
           "title": "AI 支援型セキュリティ監視",
           "owner": "UMRS",
-          "status": "Absent",
-          "summary": "計画されている監視サービスは、不審な監査パターンを検出してトリアージする。ポリシーを強制するのは、引き続き決定論的なガードのみとする。",
+          "status": "Partial",
+          "summary": "Security Watch は監査テレメトリーを永続インシデントとシャドウトリアージへ相関付ける。ポリシーを強制するのは、引き続き決定論的なガードのみとする。",
           "now": [
-            "エッジ、CURVE/ZAP、アクセス、外部通信、サンドボックスの各ガードは、すでにポリシーを強制し、監査ストリームの一部を出力している。",
-            "現時点では、セキュリティ監査ストリーム全体を処理するサービスも、統制された封じ込めを実行するサービスも存在しない。"
+            "W0／W1／W2／W4a は、バージョン付き読み取り専用検出、重複排除されたインシデント、ID／件数のみの通知、shadow-only の T1 提案、境界付きモデル支援トリアージを提供する。",
+            "admission 後の MCP 登録は ID／コード／ツール数のみのテレメトリーを出力する。監視の失敗は admission を変更せず、封じ込めコールバックは存在せず、W4a は verdict ではない。"
           ],
           "next": [
-            "まずテレメトリーを構築し、次に T0 通知、シャドウモードの T1 封じ込め、サイト内トリアージを実装し、最後に、制限を厳しくする方向にのみ働く受入レビューアーを導入する。"
+            "所有者側の DSN／migration／converge と live の T0／モデル／Loki 受け入れを完了する。W3 は測定した shadow 精度を確認してから実装し、inline W4 には明示的な evidence／hold／resume 契約を定める。"
           ],
           "flow": [
             "監査テレメトリー",
-            "ルール + サイト内トリアージ",
-            "通知 / 統制された封じ込め"
+            "永続インシデント + シャドウトリアージ",
+            "通知。封じ込めは未実装"
           ],
-          "surface": "ADR-088 · accepted design; implementation absent",
-          "qualifier": "計画段階 — Security Watch サービスの実装は存在しない"
+          "surface": "ADR-088 · W0/W1/W2/W4a; UMRS #173/#175",
+          "qualifier": "一部実装 — テレメトリーとシャドウレビュー。W3 封じ込めと W4 verdict は未実装"
         },
         {
           "id": "D-62",
@@ -1521,18 +1521,18 @@
           "status": "Partial",
           "summary": "研究者は自分のクラスターログインとアロケーションを一度登録すれば、その後は署名付きの作業を実行し、その利用を自分のアロケーションへ計上できる。",
           "now": [
-            "Gate v3、署名付きグラント、正準マニフェスト、使用状況台帳、復旧、立ち会い確認の各スライスが実装され、段階的にデプロイされている。",
-            "制限付きトランスポートキーでは、ユーザーとして任意のコマンドを実行できない。プラットフォームのレーンは、引き続きプラットフォームログインで実行される。"
+            "署名付き grant、正準 manifest、使用台帳とデプロイの各スライスが存在する。制限付きキーでは任意のコマンドを実行できず、プラットフォームレーンはプラットフォームログインのままで、現在デプロイ済みの個人登録は bdrt のみである。",
+            "#1068 はワイルドカード／default admission とアクティブ所有 5 件の quota をデプロイ済み。#1062／#1073 は全フロントの gate-v4 登録準備をマージ済みだが、cutover／apply と署名付き本番リリースは未完了で、Octopus の実行は閉じたままである。"
           ],
           "next": [
-            "gate-v3／再登録を検証し、メンテナー以外への最初のグラント、直接キャンセル、立ち会い、旧グラント再発行の各レシートを完成させる。"
+            "O-2 cutover／段階的 apply と対応する gate-v4／プロファイルのインストールを完了し、その後に非保守担当者による初回 grant、直接 cancel、witness、旧 grant 再発行の各レシートを取得する。"
           ],
           "flow": [
             "本人 + アロケーション",
             "署名付きゲート / グラント",
             "本人の HPC 利用台帳"
           ],
-          "surface": "ADR-112 · hpcaccess.* · D-68",
+          "surface": "ADR-112 · #1068 deployed; O-2 #1062/#1073 merged, rollout open",
           "qualifier": ""
         },
         {
@@ -1833,14 +1833,15 @@
           "id": "F-02",
           "title": "バッチ推論とモデル評価",
           "owner": "UMRS",
-          "status": "Implemented",
-          "summary": "専用の永続ジョブクラスが、対話型チャットとは別に、大規模な推論バッチと決定論的なモデル評価を実行する。",
+          "status": "Partial",
+          "summary": "バッチ推論と決定論的なモデル評価には、アドミッションとバックエンドの部分的な実装が存在するが、終端処理でメモリ内の結果が破棄され、永続的な完了とキャンセルは未検証であるため、この機能を完了済みとは呼べない。",
           "now": [
-            "バッチ推論は、キャンセルに対応しながら行単位の出力またはエラーを書き出し、モデル評価では完全一致、部分文字列、正規表現による採点を適用する。",
-            "入力、モデルの実行場所、出力は、他のジョブと同じ UMRS のアイデンティティとストレージのルールに従う。"
+            "バッチ推論とモデル評価用のジョブタイプ、アダプター、行単位の採点ヘルパーが存在し、行ごとの出力またはエラーを扱う。",
+            "現在、アダプターの終了時に試行のメモリ内結果が削除されるため、通常の完了経路では結果のコンテキストが失われる可能性がある。キャンセルについても、エンドツーエンドの実証が必要である。",
+            "決定論的な採点器の契約を維持し、それを学習型の定性的判定やファインチューニングの承認とみなさない。"
           ],
           "next": [
-            "これらは決定論的な指標であり、学習型の定性的判定やファインチューニングの承認ではない。ファインチューニングは引き続き別個のゲートで制御される。"
+            "このレコードを Implemented（実装済み）に昇格する前に、消費されるまで結果を永続化し、キャンセルと、投入から終端状態に至るまでの動作を実証する。"
           ],
           "flow": [
             "データセット + モデル",
@@ -1868,7 +1869,7 @@
             "フィンガープリント + 秘匿情報除去",
             "GitHub Issue のライフサイクル"
           ],
-          "surface": "tools/ops_watch.py · .github/workflows/ops-watch.yaml",
+          "surface": "tools/ops_watch.py · ops-watch.yaml (private r4-ops)",
           "qualifier": ""
         },
         {

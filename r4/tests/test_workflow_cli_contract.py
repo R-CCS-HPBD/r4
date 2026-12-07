@@ -9,10 +9,13 @@ unit tests rather than silently breaking against a live deployment.
 
 from __future__ import annotations
 
+import json
 from argparse import Namespace
 from unittest.mock import MagicMock
 
-from r4._cli.workflow import _cmd_run, _cmd_trigger, _cmd_upload
+from r4_contracts.workflows import WorkflowStatus
+
+from r4._cli.workflow import _cmd_run, _cmd_status, _cmd_trigger, _cmd_upload, _status_to_dict
 
 
 def test_cmd_upload_uses_workflow_path_kwarg():
@@ -206,3 +209,23 @@ def test_cmd_run_stops_when_upload_is_not_accepted(capsys):
     wf.trigger.assert_not_called()
     captured = capsys.readouterr()
     assert "lint error" in captured.err
+
+
+def test_status_json_additive(capsys):
+    """Slice 5c: ``status --json`` keeps every key it printed before (the
+    ``_status_to_dict`` contract) and only adds ``steps`` and ``serving``;
+    the CLI reads status and record from one ``status_with_detail`` GET."""
+    status = WorkflowStatus(execution_id="exec-1", workflow_name="wf", status="running")
+    wf = MagicMock()
+    wf.status_with_detail.return_value = (status, {"execution_id": "exec-1"})
+
+    rc = _cmd_status(wf, Namespace(execution_id="exec-1", as_json=True))
+
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    old = json.loads(json.dumps(_status_to_dict(status), default=str))
+    assert old.items() <= payload.items()
+    assert set(payload) - set(old) == {"steps", "serving"}
+    assert payload["serving"] is None
+    wf.status.assert_not_called()
+    wf.get_execution_detail.assert_not_called()

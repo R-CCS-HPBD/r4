@@ -40,14 +40,19 @@ export interface MenuResult {
   run?: string;
 }
 
+/** The views a verb opens (lane UX-S6b's viewers). */
+export type VerbView = "logs" | "traces" | "dag" | "report";
+
 /** What running a verb on a Task means. The mount executes it; nothing here
  * talks to a bridge. */
 export type VerbCommand =
   /** A bridge RPC. `done` is the toast once it answered. */
   | { kind: "rpc"; method: string; params: Readonly<Record<string, string>>; done: string }
-  /** An action of the platform adapter (jobs have no bridge RPC). */
+  /** A durable job's cancel or retry: `run-verb.ts` sends `/job cancel <id>`
+   * or `/job retry <id>` through `dispatch_slash_command` (2026-12-04). */
   | { kind: "adapter"; action: "cancelJob" | "retryJob"; id: string; done: string }
   | { kind: "copy"; text: string; done: string }
-  /** Show something of the Task: its Thread (`logs`), its traces, its DAG. */
-  | { kind: "view"; view: "logs" | "traces" | "dag"; taskId: string }
+  /** Show something of the Task: its Thread or log (`logs`), its traces, its
+   * DAG, a team-up's report (`report`, 2026-12-04). */
+  | { kind: "view"; view: VerbView; taskId: string }
   | { kind: "refused"; reason: string };

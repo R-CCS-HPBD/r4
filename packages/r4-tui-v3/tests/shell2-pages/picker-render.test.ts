@@ -137,14 +137,14 @@ describe("pickerLines", () => {
   it("an empty page: the empty words, blanks, the prompt", () => {
     const rows = pickerLines(input({ height: 4 }));
     expect(rows).toHaveLength(4);
-    expect(rows[0]?.spans).toEqual([{ text: " nothing here", style: "dim" }]);
+    expect(rows[0]?.spans).toEqual([{ text: " " }, { text: "· ", style: "dim" }, { text: "nothing here", style: "dim" }]);
     expect(rows[1]).toEqual({ region: "thread", spans: [] });
     expect(texts(rows)[3]).toBe(` › ${PICKER_FILTER_HINT}`);
   });
 
   it("an empty filter result names the filter", () => {
     const rows = pickerLines(input({ height: 3, filter: "zz" }));
-    expect(rows[0]?.spans).toEqual([{ text: ' nothing matches "zz"', style: "dim" }]);
+    expect(texts(rows)[0]).toBe(' · nothing matches "zz"');
     expect(texts(rows)[2]).toBe(" › zz");
   });
 

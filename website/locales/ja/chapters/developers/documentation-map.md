@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 6052725845b333a69db549cc02ac40c9c603a681ff98dd0322def135e2f7d22b -->
+<!-- r4-source-sha256: a9fe2e2fc2fec62234c6038df425dc0f67d0e140a129a22fbff3ab90cba0d7dd -->
 
 # ドキュメントマップ — R4 + UMRS
 
@@ -24,7 +24,7 @@ living-documentation ポリシー、[development/README.md](development/README.m
 | 2 | [CONSTITUTION.md](../CONSTITUTION.md) | 譲歩できない不変条件、禁止パターン、バリデーター |
 | 3 | [R4-UMRS-DESIGN.md](R4-UMRS-DESIGN.md) | 目標。これへの変更は ADR で行う |
 | 4 | [R4-UMRS-GAP-ANALYSIS-2026-09-22.md](R4-UMRS-GAP-ANALYSIS-2026-09-22.md) | 設計とコードの対比を、ファイルパス付きで行（`D-nn`）ごとに示す |
-| 5 | [R4-UMRS-PLATFORM-OVERVIEW.md](R4-UMRS-PLATFORM-OVERVIEW.md) | 現在稼働しているもの、コードの所在、テストのベースライン |
+| 5 | [R4-UMRS-PLATFORM-OVERVIEW.md](R4-UMRS-PLATFORM-OVERVIEW.md) | 日付のある実装スナップショット（2026-09-22）。コードレイアウト、永続プレーン、テストのベースラインを把握するのに有用ですが、現在の本番インベントリーの権威ある情報源ではありません。現在の状態は、実際のコード／バリデーター、日付の最も新しい ADR ロールアウト、プライベート運用プロファイルとデプロイレシートに従います |
 | 6 | [../STATE.md](../STATE.md) + [../ROADMAP.md](../ROADMAP.md) | リリーストラックとエスカレーション。ギャップを解消する順序（ROADMAP の「Next up」は 2026-09-24 時点。現在の優先順位はステップ 8） |
 | 7 | [adr/README.md](adr/README.md) | 決定事項。ADR 内の日付付きロールアウトブロックが現在の正準情報 |
 | 8 | [development/README.md](development/README.md) | 現行かつ有効な計画。**現在の優先順位（2026-10-18）:** ACTIVE の[プラットフォーム強化計画](development/platform-hardening-onboarding-plan-2026-10-17.md)（メンテナー指示 2026-10-17）と[リポジトリクリーンアップ計画](development/repo-cleanup-plan-2026-10-16.md)。その後、自分の wave の対象となっている計画 |
@@ -45,10 +45,12 @@ AI エージェントは [AGENTS.md](../AGENTS.md) と [onboarding/agent.md](onb
 | 人間のワークフロー（ブランチ、所有権確認、文書、PR、リリース） | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | 目標設計 | [R4-UMRS-DESIGN.md](R4-UMRS-DESIGN.md) |
 | 設計との距離（行のステータス） | [R4-UMRS-GAP-ANALYSIS-2026-09-22.md](R4-UMRS-GAP-ANALYSIS-2026-09-22.md) |
-| 本番で稼働しているもの | [R4-UMRS-PLATFORM-OVERVIEW.md](R4-UMRS-PLATFORM-OVERVIEW.md) |
+| 現在の実装とデプロイ済みサイトの状態 | 実際のコードとバリデーターの出力、日付の最も新しい ADR ロールアウトブロック、プライベート運用プロファイルとデプロイレシート |
+| 日付のある実装スナップショット（2026-09-22） | [R4-UMRS-PLATFORM-OVERVIEW.md](R4-UMRS-PLATFORM-OVERVIEW.md) — 後から追加された日付付き注記を含むコードレイアウト、永続プレーン、テストのベースライン。現在の本番インベントリーの権威ある情報源ではありません |
 | 作業の順序 | [../ROADMAP.md](../ROADMAP.md) |
 | リリーストラック、エスカレーション、自動化モード | [../STATE.md](../STATE.md) |
 | 決定事項とそのロールアウト | [adr/](adr/README.md) |
+| 運用設定、コードピン、デプロイ、ホスト情報 | プライベート `mnagaso/r4-ops`：`versions.yaml`、`sites/`、`fronts/`、`ansible/`、`runbooks/`、`ops/`、`STATE.md`（ADR-107）。O-3 では実サイトのプロファイル、ロースター、インベントリー、ベースライン、ライブ運用ワークフローをコードから除去し、汎用ロール／テンプレートと閉じたフィクスチャだけを残す。O-2（`r4-ops` からのデプロイ）はまだ実行されていない（2026-12-05 訂正：この欄は ledger 464 で完了したと書いていたが、464 は従来の converge を使っていた）。この O-3 lane では本番操作を行わず、ソースのマージを本番反映の証跡とはみなさない |
 | 計画とその進捗表 | [development/](development/README.md) |
 | 各 wave で行ったこと（追記専用） | [development/wave-ledger.md](development/wave-ledger.md) |
 | 文書の鮮度に関する規則 | [living-documentation.instructions.md](../.github/instructions/living-documentation.instructions.md) |
@@ -57,8 +59,9 @@ AI エージェントは [AGENTS.md](../AGENTS.md) と [onboarding/agent.md](onb
 | R4 プロダクトエージェントに読み込まれるブリーフィング | [../R4.md](../R4.md)（AGENTS.md および CLAUDE.md とともに、`r4/src/r4/briefing.py`） |
 
 **2つの情報源が状態について一致しない場合**（何が存在し、何が稼働しているか）:
-コードとバリデーターの出力が優先されます。次に日付が最も新しい ADR のロールアウトブロック、
-次にギャップ分析の行、次に概要、最後に計画の順です。
+コードとバリデーターの出力が優先されます。次に日付が最も新しい ADR のロールアウトブロックが
+優先され、デプロイに関する主張はプライベート運用プロファイルとデプロイレシートで
+判断します。次にギャップ分析の行、日付のある概要、最後に計画の順です。
 
 **2つの情報源が規則について一致しない場合:** CONSTITUTION.md が拘束力を持ちます。
 AGENTS.md、`.github/instructions/`、R4.md は、その短縮形またはパス限定の形であり、

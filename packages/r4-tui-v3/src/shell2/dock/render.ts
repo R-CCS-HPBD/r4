@@ -15,6 +15,7 @@ import {
   rowText,
 } from "../../../../r4-console-core/src/render/index";
 import { askCardScroll } from "../../../../r4-console-core/src/render/dock";
+import { KEY, choiceKeys } from "../keys-vocab";
 import {
   type Ask,
   type DockFace,
@@ -190,25 +191,22 @@ function confirmAsk(ask: Ask): Ask {
  *   also names `"Pg↑↓ card"` to distinguish evidence from Thread scrolling
  * - `card`, stage `note`: `["enter send", "esc back"]`
  * - `card`, stage `confirm`: `["enter confirm", "esc back"]`
+ *
+ * Every label is the vocabulary's (`../keys-vocab.ts`): a stage of the card
+ * is a step inside it, so its Esc is `back`; on the choose stage Esc asks
+ * to reject (or to revise a plan) and says so.
  */
 export function dockFooterKeys(face: DockFace): string[] | undefined {
   if (face.mode === "none") return undefined;
-  if (face.mode === "row") return ["^G answer"];
+  if (face.mode === "row") return [KEY.answer];
   const keys = Object.hasOwn(STAGE_KEYS, face.stage) ? STAGE_KEYS[face.stage] : undefined;
   if (keys !== undefined) return [...keys];
-  const escape = face.ask?.kind === "plan" ? "esc revise" : "esc reject";
-  return [choiceKeys(face.ask?.options.length ?? 0), "Pg↑↓ card", escape];
-}
-
-/** Only 1 to 9 answer by digit (`keys.ts`): a card of 12 options says
- * `1-9`, so nobody types `1` meaning 12. One option: `1 or enter`. */
-function choiceKeys(count: number): string {
-  if (count <= 1) return "1 or enter";
-  return `1-${Math.min(count, 9)} or ↑↓ enter`;
+  const escape = face.ask?.kind === "plan" ? KEY.revise : KEY.reject;
+  return [choiceKeys(face.ask?.options.length ?? 0), KEY.cardPage, escape];
 }
 
 /** The footer keys of the stages that do not list options. */
 const STAGE_KEYS: Record<string, readonly string[]> = {
-  note: ["enter send", "esc back"],
-  confirm: ["enter confirm", "esc back"],
+  note: [KEY.send, KEY.back],
+  confirm: [KEY.confirm, KEY.back],
 };

@@ -58,6 +58,16 @@ def _scratch_tempdir_per_test(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _in_memory_usage_ledger_per_test():
+    """Match UMRS core: no budget or ledger rows leak into the next test."""
+    from umrs.hpc_accounts import usage_ledger
+
+    usage_ledger.set_usage_ledger(usage_ledger.InMemoryUsageLedger())
+    yield
+    usage_ledger.set_usage_ledger(None)
+
+
+@pytest.fixture(autouse=True)
 def _no_process_sandbox_after_test():
     """No test leaves a process-global sandbox context installed (2026-11-24).
 

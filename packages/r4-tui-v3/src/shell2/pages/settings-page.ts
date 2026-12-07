@@ -44,6 +44,12 @@
  * | `settings:accessibility:reduced-motion` | `Reduced motion` | `r4 console --shell next --reduced-motion` | `enter shows` |
  * | `settings:accessibility:high-contrast` | `High contrast` | `/theme high-contrast` | `enter shows` |
  *
+ * 2026-12-04 (O5, PG1): between the two groups, three `console` rows
+ * (`CONSOLE_COMMANDS`: Theme, Rules, Status line) that run their command
+ * through the host; absent when the host cannot run a line. The rows
+ * whose Enter is only a hint (mode, web, sandbox, venue) are
+ * `enterable: false`; an accessibility row's Enter shows its invocation.
+ *
  * ## `settingAction(id)`
  *
  * `settings:model` → `{ kind: "page", page: "models" }`;
@@ -108,7 +114,27 @@ function sandboxOf(session: Obj): string {
 
 /** One Settings row: the value as detail, the hint on the right. */
 function settingRow(id: string, title: string, detail: string, right: string, group = "session"): PickerItem {
-  return { id: `settings:${id}`, group, title, detail, right };
+  const item: PickerItem = { id: `settings:${id}`, group, title, detail, right };
+  // A row whose Enter only names a command is not enterable (2026-12-04, PG1).
+  return HINT_ROWS.has(id) ? { ...item, enterable: false } : item;
+}
+
+/** The session rows whose Enter only names a command (a hint toast). */
+const HINT_ROWS: ReadonlySet<string> = new Set(["mode", "web", "sandbox", "venue"]);
+
+/** The rows that open another surface of the console through its command
+ * (2026-12-04, O5: the classic Settings dialog had theme, rules and the
+ * status line). Enter runs the command (`PagesHost.runCommand`). */
+export const CONSOLE_COMMANDS: readonly { id: string; title: string; line: string }[] = [
+  { id: "theme", title: "Theme", line: "/theme" },
+  { id: "rules", title: "Rules", line: "/settings rules" },
+  { id: "statusline", title: "Status line", line: "/statusline" },
+];
+
+/** No rows when the host cannot run a line: a row that does nothing is not offered. */
+function consoleRows(runnable: boolean): PickerItem[] {
+  if (!runnable) return [];
+  return CONSOLE_COMMANDS.map((one) => ({ id: `settings:console:${one.id}`, group: "console", title: one.title, detail: one.line, right: "enter opens" }));
 }
 
 /** The model row's detail: the model, or `auto` with the profile default. */
@@ -138,6 +164,7 @@ function projectItem(entry: Obj, id: string, current: string): PickerItem {
 
 export const SETTINGS_GROUPS: readonly PickerGroup[] = [
   { key: "session", title: "This session" },
+  { key: "console", title: "Console" },
   { key: "accessibility", title: "Accessibility" },
 ];
 export const PROJECT_GROUPS: readonly PickerGroup[] = [{ key: "projects", title: "Projects" }];
@@ -171,7 +198,8 @@ export function parseSettings(reply: unknown): SettingsSnapshot {
   };
 }
 
-export function settingsItems(snap: SettingsSnapshot): PickerItem[] {
+/** `runnable`: the host can run a typed line (the Console rows are enterable). */
+export function settingsItems(snap: SettingsSnapshot, runnable = false): PickerItem[] {
   return [
     settingRow("model", "Model", modelDetail(snap), "enter picks"),
     settingRow("mode", "Mode", orWord(snap.mode, "unknown"), "shift+tab cycles"),
@@ -179,6 +207,7 @@ export function settingsItems(snap: SettingsSnapshot): PickerItem[] {
     settingRow("sandbox", "Local sandbox", orWord(snap.sandbox, "unknown"), "/sandbox changes"),
     settingRow("venue", "Venue", orWord(snap.venue, "unknown"), ""),
     settingRow("project", "Project", orWord(snap.project, "none"), "enter picks"),
+    ...consoleRows(runnable),
     ...ACCESSIBILITY_OPTIONS.map((option) =>
       settingRow(`accessibility:${option.id}`, option.title, option.invocation, "enter shows", "accessibility"),
     ),
@@ -188,6 +217,8 @@ export function settingsItems(snap: SettingsSnapshot): PickerItem[] {
 export function settingAction(id: string): SettingAction {
   if (id === "settings:model") return { kind: "page", page: "models" };
   if (id === "settings:project") return { kind: "page", page: "projects" };
+  const command = CONSOLE_COMMANDS.find((one) => id === `settings:console:${one.id}`);
+  if (command !== undefined) return { kind: "command", line: command.line };
   const hint = Object.hasOwn(SETTING_TOASTS, id) ? (SETTING_TOASTS[id] as string) : UNKNOWN_SETTING;
   return { kind: "toast", text: hint };
 }

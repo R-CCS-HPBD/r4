@@ -14,8 +14,29 @@ import { type Component, createComponent, createSignal } from "solid-js";
 import type { SlashBackend } from "../composer/slash-adapter";
 import type { ComposerKey, SlashPort } from "../composer/types";
 import { chordOf } from "../composer/keys";
-import { type HelpFocus, type TextPage, helpLines, helpSections, openPage, pageKey, pageRoom, pageScreen, textLines } from "../help";
+import {
+  type CatalogEntry,
+  FOCUS_KEYS,
+  GETTING_STARTED,
+  type HelpFocus,
+  type TextPage,
+  WHERE_MOVED,
+  catalogSection,
+  helpPageLines,
+  helpSections,
+  openPage,
+  pageKey,
+  pageRoom,
+  pageScreen,
+  textLines,
+  topicLine,
+  typesText,
+} from "../help";
+import type { Line } from "../sessions/render-kit";
+import { SHELL_VERSION } from "../brand";
+import { routedHelp } from "../composer/slash-adapter";
 import { type MigratedOverrides, SHELL2_ACTIONS, loadMigratedOverrides, migrationToast, overrideTarget, removedKeyToast } from "../keymap";
+import type { PaneChrome } from "../pane";
 import type { Screen } from "../state/screen";
 import { type Classic, type ClassicHost, type ClassicRail, loadClassic } from "./classic";
 import { CommandOverlays, type OverlayEntry, openOverlays } from "./overlays";
@@ -34,6 +55,9 @@ export interface CommandHost {
   openSessions(): void;
   /** A message: a command hands one back as a turn, or a `/path …` line is prose. True: taken. */
   submit(text: string): boolean;
+  /** A command's follow-up turn (`/retry`, `/code edit`, `/search`): a
+   * relay, which never takes an armed team-up (review F5); absent: submit. */
+  relay?(text: string): boolean;
   /** A command answered with a draft. */
   setDraft(text: string): void;
   /** A view key by name, as the composer hands it over (`ctrl+t`, …). */
@@ -42,10 +66,21 @@ export interface CommandHost {
   focus(): HelpFocus;
   /** The header's project. */
   project(): string;
+  /** The session's chrome for the pane frame of the help and output page
+   * (`../pane.ts`); absent: the project alone. */
+  chrome?(): PaneChrome;
   /** Something on screen changed. */
   onChange(): void;
   /** Lane UX-S6a: show one of its pages; absent or false while it is not mounted. */
   openPage?(page: PageName, target?: string): boolean;
+  /** Shell2 parity (2026-12-04, interface I5; the integrator wires them).
+   * `/undo`, `/rewind` (and Esc Esc on an idle, empty composer),
+   * `/resume <id>`: absent, the typed line goes to the frozen code. */
+  undo?(): void;
+  rewind?(): void;
+  resume?(id: string): void;
+  /** Ctrl+N, `/new`, `/tab new`; absent: Sessions open with a hint. */
+  newSession?(): void;
   /** Tests replace the loaders and the overrides file. */
   loadClassic?(host: ClassicHost): Promise<Classic>;
   loadOverlays?(): Promise<readonly OverlayEntry[]>;
@@ -60,6 +95,9 @@ export interface CommandLayer {
   port: SlashPort;
   /** A page or a setup overlay has the keys: the composer is not focused. */
   hasKeys(): boolean;
+  /** The text page (help, a command's output) is on screen. It is a pane
+   * (`../pane.ts`): the frame under it has one composer row (`paneBase`). */
+  pageOpen(): boolean;
   /** A key, before the rest of the shell: "used" (prevent it), "overlay"
    * (the overlay's input takes it: stop here, do not prevent it), "none". */
   keyboard(key: ComposerKey): KeyVerdict;
@@ -75,6 +113,8 @@ export interface CommandLayer {
 }
 
 const OVERLAY_ESCAPE = "escape";
+/** What Ctrl+N says while the host has no `newSession` (lane L3 adds it). */
+export const NEW_SESSION_HINT = "^N starts a new session";
 /** View keys that close the page and then do their job. */
 const THROUGH_PAGE: ReadonlySet<string> = new Set(["ctrl+t", "ctrl+g", "ctrl+o", "ctrl+p", "ctrl+k", "ctrl+c"]);
 
@@ -90,6 +130,18 @@ const always =
     return true;
   };
 
+/** A route of an optional host member: false (the frozen code runs the
+ * typed line) while the host does not have it. */
+function optional(has: boolean, run: () => void): boolean {
+  if (has) run();
+  return has;
+}
+
+/** The help page's first line at `topic` (`/help teamup`); 0 without one. */
+function topicTop(lines: readonly Line[], topic: string | undefined): number {
+  return Math.max(0, topic ? topicLine(lines, topic) : 0);
+}
+
 export function createCommandLayer(host: CommandHost): CommandLayer {
   const [page, setPage] = createSignal<TextPage | null>(null);
   const [entries, setEntries] = createSignal<readonly OverlayEntry[]>([]);
@@ -101,15 +153,45 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
 
   const show = (shown: Shown): void => {
     if (shown.kind === "toast") host.toast(shown.text);
-    if (shown.kind === "page") setPage(openPage("output", shown.title, textLines(shown.lines)));
+    if (shown.kind === "page") setPage(openPage("output", shown.title, textLines(shown.lines, width)));
     host.onChange();
   };
   const output = new OutputCollector(show);
 
-  const openHelp = (): void => {
-    const commands = { title: "Commands that take you somewhere", rows: navigationRows() };
-    setPage(openPage("help", "Help", helpLines(helpSections(host.focus()), commands, width)));
+  // The help page: the keys, where the verbs go, every catalog command.
+  let catalog: readonly CatalogEntry[] = [];
+  let catalogAsked = false;
+  const helpText = (focus: HelpFocus): Line[] =>
+    helpPageLines({
+      version: SHELL_VERSION,
+      sections: [...helpSections(focus), FOCUS_KEYS, WHERE_MOVED, GETTING_STARTED],
+      commands: { title: "Commands that take you somewhere", rows: navigationRows() },
+      catalog: catalogSection(catalog, routedHelp),
+      width,
+    });
+  const showHelp = (topic: string | undefined, focus: HelpFocus): void => {
+    const lines = helpText(focus);
+    setPage({ ...openPage("help", "Help", lines), top: topicTop(lines, topic) });
     host.onChange();
+  };
+  /** The catalog came: an open help page shows it, where it was. */
+  const helpCatalog = (entries: readonly CatalogEntry[], topic: string | undefined, focus: HelpFocus): void => {
+    catalog = entries;
+    const current = page();
+    if (current?.kind !== "help") return;
+    const lines = helpText(focus);
+    setPage({ ...current, lines, top: topic ? topicTop(lines, topic) : current.top });
+    host.onChange();
+  };
+  const openHelp = (topic?: string): void => {
+    const focus = host.focus();
+    showHelp(topic, focus);
+    if (catalogAsked) return;
+    catalogAsked = true;
+    void backend()
+      .then((loaded) => loaded.loadCatalog())
+      .then((entries) => helpCatalog(entries, topic, focus))
+      .catch(() => (catalogAsked = false));
   };
 
   const ready = async (): Promise<Classic> => {
@@ -130,15 +212,25 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
     });
   };
 
+  const newSession = (): void => {
+    if (host.newSession) return host.newSession();
+    host.openSessions();
+    host.toast(NEW_SESSION_HINT);
+  };
+
   const ROUTES: Readonly<Record<Route["kind"], (route: Route) => boolean>> = {
     tasks: always(() => host.openTasks()),
     sessions: always(() => host.openSessions()),
-    help: always(openHelp),
+    help: (one) => one.kind === "help" && always(() => openHelp(one.topic))(),
     palette: always(openPalette),
     quit: always(() => host.quit()),
     graph: (one) => one.kind === "graph" && always(() => (host.openGraph ? host.openGraph(one.id) : host.openTasks()))(),
     page: (one) => one.kind === "page" && (host.openPage?.(one.page, one.target) ?? false),
     toast: (one) => one.kind === "toast" && always(() => host.toast(one.text))(),
+    "new-session": always(newSession),
+    resume: (one) => one.kind === "resume" && optional(host.resume !== undefined, () => host.resume?.(one.id)),
+    undo: () => optional(host.undo !== undefined, () => host.undo?.()),
+    rewind: () => optional(host.rewind !== undefined, () => host.rewind?.()),
   };
   const route = (one: Route): boolean => ROUTES[one.kind](one);
   /** A route of the frozen code: a page that is not mounted says so. */
@@ -151,6 +243,7 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
     route: sayRoute,
     toast: (text: string) => host.toast(text),
     submit: (text: string) => void host.submit(text),
+    relay: (text: string) => void (host.relay ? host.relay(text) : host.submit(text)),
     setDraft: (text: string) => host.setDraft(text),
   };
 
@@ -158,6 +251,13 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
   const overlayOpen = (): boolean => openOverlays(entries()).length > 0;
 
   const pageChord = (current: TextPage, chord: string): KeyVerdict => {
+    // A typed key over a command's output closes it and types on (`/usage`
+    // over `/theme list`): the composer, focused again, takes the key.
+    if (current.kind === "output" && typesText(chord)) {
+      setPage(null);
+      host.onChange();
+      return "none";
+    }
     if (!THROUGH_PAGE.has(chord)) {
       setPage(pageKey(current, chord, room));
       return "used";
@@ -170,7 +270,20 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
     return "used";
   };
 
-  const GLOBAL_RUNS: Readonly<Record<string, () => void>> = { "ctrl+p": openPalette, f1: openHelp };
+  /** Ctrl+/ and Ctrl+. (classic `slash.open`, `openCommandPalette("/")`,
+   * whose seed is dropped): the palette; the draft stays. */
+  const slashOpen = openPalette;
+  const GLOBAL_RUNS: Readonly<Record<string, () => void>> = {
+    "ctrl+p": openPalette,
+    f1: () => openHelp(),
+    "ctrl+n": newSession,
+    // Alt+W: the newest workflow run's DAG (lane L5 picks it for "").
+    "alt+w": () => void route({ kind: "graph", id: "" }),
+    "ctrl+/": slashOpen,
+    "ctrl+slash": slashOpen,
+    "ctrl+.": slashOpen,
+    "ctrl+period": slashOpen,
+  };
   const globalKey = (chord: string): boolean => {
     const run = Object.hasOwn(GLOBAL_RUNS, chord) ? GLOBAL_RUNS[chord] : undefined;
     run?.();
@@ -189,14 +302,15 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
    * of an action. */
   const freeChord = (chord: string): KeyVerdict => {
     if (globalKey(chord)) return "used";
-    const removed = removedKeyToast(chord);
-    if (removed !== undefined) {
-      host.toast(removed);
+    // A saved chord of an action wins over a removed key's toast.
+    const target = overrideTarget(overrides, chord);
+    if (target !== undefined) {
+      runTarget(target);
       return "used";
     }
-    const target = overrideTarget(overrides, chord);
-    if (target === undefined) return "none";
-    runTarget(target);
+    const removed = removedKeyToast(chord);
+    if (removed === undefined) return "none";
+    host.toast(removed);
     return "used";
   };
 
@@ -218,7 +332,7 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
     const current = page();
     if (!current) return base;
     room = pageRoom(base);
-    return pageScreen(base, current, host.project(), columns, toast);
+    return pageScreen(base, current, host.project(), columns, toast, host.chrome?.());
   };
 
   const migrated = migrationToast(overrides);
@@ -227,6 +341,7 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
   return {
     port,
     hasKeys: () => page() !== null || overlayOpen(),
+    pageOpen: () => page() !== null,
     keyboard,
     globalKey,
     screen,

@@ -99,7 +99,7 @@ authoritative, and does not require R4 or any upper-layer client to function.
 | Job/Attempt tables | PostgreSQL | UMRS exclusively | No |
 | Model registry | PostgreSQL | UMRS exclusively | No |
 | Context/Memory | PostgreSQL + pgvector | UMRS exclusively | No |
-| Status cache | DiskCache (local) | UMRS process | No |
+| Status cache | `EphemeralStore` (in-memory JSON/LRU, 2026-12-06) | UMRS process | No |
 | S3 object storage | MinIO/S3-compatible | UMRS manages; shared reads | Object-level ACL |
 
 ---

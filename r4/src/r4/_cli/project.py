@@ -34,6 +34,7 @@ from .project_knowledge import (
     project_verify,
     project_verify_job,
 )
+from .project_retire import add_retire_parsers, project_owned, project_retire
 from .project_storage import add_storage_parser, project_storage
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -76,6 +77,8 @@ class ProjectCommand(CommandHandler):
                 '  r4 project ask "Literature on a topic"\n'
                 "  r4 project loop start --approve\n"
                 "  r4 project data-class get\n"
+                "  r4 project owned\n"
+                "  r4 project retire old-demo\n"
                 "\n"
                 "Note: <project-id> is optional on all subcommands. When omitted, "
                 "the command uses the project set by 'r4 project switch'."
@@ -124,8 +127,12 @@ class ProjectCommand(CommandHandler):
 
         sub.add_parser("current", help="Show current project")
 
-        project_delete = sub.add_parser("delete", help="Delete project")
+        project_delete = sub.add_parser(
+            "delete",
+            help="Forget a project on this machine (platform: r4 project retire)",
+        )
         project_delete.add_argument("project_id", help="Project ID")
+        add_retire_parsers(sub)
 
         project_import_parser = sub.add_parser(
             "import",
@@ -695,7 +702,8 @@ def cmd_project(args):
         return
 
     print(
-        "Unknown project command. Use: list, create, register, switch, current, delete, "
+        "Unknown project command. Use: list, create, register, owned, retire, switch, "
+        "current, delete, "
         "import, init, verify, verify_job, status, findings, approve, transition, "
         "readiness, plan, ask, export, loop, sessions, data-class "
         "(research runs: loop start)",
@@ -712,6 +720,8 @@ def _project_handlers():
         "switch": _project_switch,
         "current": _project_current,
         "delete": _project_delete,
+        "retire": project_retire,
+        "owned": project_owned,
         "ingest": _deprecated_handler("ingest", "import", project_import),
         "import": project_import,
         "understand": _deprecated_handler("understand", "init", project_init),

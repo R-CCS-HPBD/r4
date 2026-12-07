@@ -17,6 +17,8 @@
 <p>All administrative tasks use <code>umrs-server admin</code> on the UMRS host:</p>
 <pre><code class="language-bash">umrs-server admin --help
 </code></pre>
+<p>A full development checkout requires Python 3.11 or newer. The installable r4
+client supports Python 3.10 or newer.</p>
 <h2 id="user-lifecycle">User Lifecycle</h2>
 <h3 id="add-a-user">Add a User</h3>
 <pre><code class="language-bash"># Basic user creation
@@ -79,9 +81,12 @@ umrs-server admin user set-role alice user
 </code></pre>
 <h2 id="token-management">Token Management</h2>
 <h3 id="generate-admin-token">Generate Admin Token</h3>
-<p>For UMRS direct access (umrs):</p>
-<pre><code class="language-bash">umrs-server admin token generate
+<p>For UMRS direct access (umrs), <code>generate</code> requires a token <code>NAME</code>:</p>
+<pre><code class="language-bash">umrs-server admin token generate ops-token
 </code></pre>
+<p>The token command supports <code>generate NAME</code>, <code>generate-jwt</code>, <code>list</code>, and
+<code>revoke NAME</code>. Opaque tokens created with <code>generate</code> are for the ZMQ control
+plane; use <code>generate-jwt</code> for Gateway/r4 HTTP authentication.</p>
 <h3 id="generate-jwt">Generate JWT</h3>
 <p>For Gateway/r4 authentication:</p>
 <pre><code class="language-bash">umrs-server admin token generate-jwt \
@@ -94,7 +99,7 @@ umrs-server admin user set-role alice user
 <code>user add --issue-token</code> embed the public gateway URL as the <code>gateway_url</code>
 claim: <code>--gateway-url URL</code> when given, else <code>UMRS_PUBLIC_GATEWAY_URL</code>, which
 your deployment sets in each site's server container (e.g.
-<code>https://data0.ai.r-ccs.riken.jp/rccs</code>). Mint inside the site's container —
+<code>https://gateway.example.test/front</code>). Mint inside the site's container —
 <code>podman exec &lt;server-container&gt; umrs-server admin token generate-jwt ...</code> — and
 the user needs only <code>r4 auth login --api-key TOKEN</code>; the printed login line
 says so. <code>--no-gateway-url</code> leaves the claim out; the login line then carries
@@ -126,8 +131,11 @@ warning names the set lines and asks for <code>--gateway-url https://HOST/SITE</
 single URL was always used.</p>
 <h3 id="list-and-revoke-tokens">List and Revoke Tokens</h3>
 <pre><code class="language-bash">umrs-server admin token list
-umrs-server admin token revoke &lt;token-id&gt;
+umrs-server admin token revoke &lt;token-name&gt;
 </code></pre>
+<p><code>revoke</code> names an opaque token created with <code>generate NAME</code>; it does not revoke
+a stateless JWT by its contents. Keep distributing JWTs with deliberate expiry
+and use the account/session controls above when access must end immediately.</p>
 <h2 id="slurm-account-binding">Slurm Account Binding</h2>
 <p>Every user who provisions endpoints needs a Slurm account:</p>
 <pre><code class="language-bash"># Set user's Slurm account
@@ -140,7 +148,7 @@ umrs-server admin slurm accounts
 <p><strong>Important:</strong> Users cannot provision endpoints without a configured Slurm account. The Gateway forwards <code>X-User-ID</code> to UMRS, which resolves the user's account and passes <code>--account=</code> to sbatch.</p>
 </blockquote>
 <blockquote>
-<p><strong>Note (2026-11-08):</strong> the Slurm account is <em>attribution</em> (which allocation is charged). It does not choose the login a job runs under. That is now declared per site in <code>scheduler.hpc_access</code> (<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a> D-1, D-2), and the older per-user SSH delegation (<code>slurm_delegation: per_user_ssh</code>) is retired. There is no fallback from one login to another: work that cannot run under the site's declared identity is refused with an <code>hpcaccess.*</code> code. On a site whose login belongs to the operator, user work (staged steps, <code>hpc_script</code>, cluster loops) runs only for admins and listed projects:</p>
+<p><strong>Note (2026-11-08; admission amended 2026-12-02):</strong> the Slurm account is <em>attribution</em> (which allocation is charged). It does not choose the login a job runs under. That is now declared per site in <code>scheduler.hpc_access</code> (<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a> D-1, D-2), and the older per-user SSH delegation (<code>slurm_delegation: per_user_ssh</code>) is retired. There is no fallback from one login to another: work that cannot run under the site's declared identity is refused with an <code>hpcaccess.*</code> code. The current personal-service-account fronts admit every verified project plus the default bucket:</p>
 <pre><code class="language-yaml">scheduler:
   hpc_access:
     modes_allowed: [service_account]
@@ -149,9 +157,19 @@ umrs-server admin slurm accounts
       login: &lt;operator-account&gt;     # must equal extra.ssh_user
       personal: true
       consent_ref: &quot;&quot;               # empty = interim
-      allowed_projects: [&lt;project&gt;] # empty list = admins only
+      allowed_projects: [&quot;*&quot;, &quot;default&quot;]
 </code></pre>
-<p>Registering your own HPC account, and what UMRS can and cannot do with it: <a href="../research/hpc-accounts.html">chapter 31</a>.</p>
+<p><code>*</code> is a reserved entry for every verified project, including projects
+created later; it is not general glob matching. Keep <code>default</code> explicit for
+the default bucket. An empty list remains admins-only when consent is empty.
+Admission does not activate a missing uploaded-code lane or change artifact
+ACLs. Growth is bounded at registration by ADR-051 D-1a: <strong>30 active owned
+projects per account</strong> (five until 2026-12-04) across the shared registry (see chapter 5).</p>
+<p>Registering your own HPC account, and what UMRS can and cannot do with it: <a href="../research/hpc-accounts.html">chapter 31</a>. On a site that offers <code>user_account</code>, use the ADR-112 gate flow rather than the retired per-user SSH enrolment:</p>
+<pre><code class="language-bash">r4 hpc add &lt;site&gt;
+r4 hpc verify &lt;site&gt; --login &lt;login&gt;
+r4 hpc link --project &lt;project&gt; --site &lt;site&gt; --account &lt;allocation&gt;
+</code></pre>
 </blockquote>
 <h2 id="project-membership">Project Membership</h2>
 <pre><code class="language-bash"># Add user to a project
@@ -255,9 +273,148 @@ admitting (the row is kept for audit). Retired circles cannot grow.</li>
 decision (at worst a minute on the LLM routing cache); no converge.</li>
 <li>Only an <strong>admin</strong> creates a circle for another user (<code>--for-user</code>).</li>
 </ul>
+<h2 id="the-demo-account-2026-12-04">The demo account (2026-12-04)</h2>
+<p>Each front (rccs, ai4s, bdrt, octopus) keeps one shared account named
+<code>demo_user</code> for demonstrations and for checking the platform the way a normal
+user sees it. The converge creates it; nobody adds it by hand.</p>
+<p><strong>What it is.</strong></p>
+<ul>
+<li>Role <code>user</code>, never <code>admin</code>. The converge sets any other stored role back to
+<code>user</code>, and it never mints a token with a role override.</li>
+<li>A member of one project of its own, <code>demo-commons</code>
+(<code>umrs_front_demo_user_project</code>), and not of <code>default</code>. The converge
+creates no row in the projects table: a project id listed on the user
+record is a live membership without one. That leaves the id unowned until
+someone registers it; see &quot;Limits of the demo project&quot; below.</li>
+<li>One record per front. The four records are separate; disabling one does not
+disable the others.</li>
+</ul>
+<p><strong>What it may do.</strong> What any role-user account may do in its project:</p>
+<ul>
+<li>list and run the system workflows;</li>
+<li>upload its own workflows (user scope) and run them where the site's
+uploaded-code lane is on (rccs, ai4s and bdrt today; not octopus);</li>
+<li>create buckets named <code>demo_user.demo-commons.&lt;alias&gt;</code>;</li>
+<li>start its own inference endpoints (system-tier endpoints need an admin).</li>
+</ul>
+<p>It cannot administer users or publish system-scope workflows, and the converge
+gives it no other membership. It can register new projects of its own (next
+paragraph).</p>
+<p><strong>Limits of the demo project.</strong> <code>demo-commons</code> groups the account's work; it
+is not a security boundary.</p>
+<ul>
+<li>The id is unowned until someone registers it. Any signed-in account can
+register a free id (<code>r4 project register</code>, <code>POST /umrs/projects</code>) and
+becomes its owner, and that includes whoever holds the demo token. The owner
+of <code>demo-commons</code> can retire it, which ends <code>demo_user</code>'s membership on
+every front (the four fronts share one projects table), and can change its
+data class.</li>
+<li><code>demo_user</code> can register further projects, up to the per-account limit
+(<code>umrs_front_active_projects_per_user_max</code>, 30 on umrs-front), own them and
+act in them.</li>
+<li>The converge reads the user record only. It does not see the projects
+table, so it still passes when the row exists, whoever owns it, and when the
+row is retired.</li>
+</ul>
+<p>To close the first point, the maintainer registers the id once from an admin
+account, before the first token is handed out. One registration covers the
+four fronts:</p>
+<pre><code class="language-bash">r4 project register demo-commons --name &quot;Demo commons&quot;
+</code></pre>
+<p>Run again from the same admin account, the command returns the existing
+project; an account that is neither its owner, a member nor an admin gets
+&quot;already taken&quot;. The row counts toward the registering account's project limit
+and takes the deployment's default data class (<code>sensitive</code> unless
+<code>UMRS_PROJECT_DEFAULT_DATA_CLASS</code> says otherwise). The converge does not do
+this step: it would need an admin credential for the API, and a converge mints
+none.</p>
+<p><strong>Risk — read before handing out a token.</strong> The token is shared, so it
+identifies nobody. Anyone who holds it can:</p>
+<ul>
+<li>upload code that then runs on the cluster under the site's service account
+(on rccs that is the operator's own login), because the service account
+admits every project. On ai4s (RIKYU), where everyone else must use their
+own account, <code>demo-commons</code> is the one listed project: its work runs under
+the site's platform login and is charged to the site's Slurm account
+(since 2026-12-04);</li>
+<li>start GPU endpoints. There is no per-user cap on endpoints or GPUs.</li>
+</ul>
+<p>So keep tokens short (the default is 7 days, the converge refuses more than
+30), hand them to named people only, and disable the account when no
+demonstration is running. A governance quota on <code>demo-commons</code> limits its
+workflows and endpoints; none is set by default.</p>
+<p><strong>How the converge keeps it</strong> (<code>deploy/ansible/roles/front_end/tasks/demo-user.yaml</code>).
+On every converge, for each front in <code>umrs_front_clusters</code>: read the account
+(<code>user show</code>), create it only when it is missing, put its role back to <code>user</code>,
+and add <code>demo-commons</code> when it is not listed. Check mode only reads and reports.
+A converge never mints a token and never re-enables a disabled account.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>umrs-front value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>umrs_front_demo_user_enabled</code></td>
+<td><code>true</code> (role default <code>false</code>)</td>
+<td><code>false</code> stops the converge from touching the account. It does not remove or disable it.</td>
+</tr>
+<tr>
+<td><code>umrs_front_demo_user_project</code></td>
+<td><code>demo-commons</code></td>
+<td>The account's project. <code>default</code> is refused.</td>
+</tr>
+<tr>
+<td><code>umrs_front_demo_user_token_days</code></td>
+<td><code>7</code></td>
+<td>Lifetime of a minted token, 1 to 30 days.</td>
+</tr>
+<tr>
+<td><code>umrs_front_demo_user_fronts</code></td>
+<td>unset (= <code>umrs_front_clusters</code>)</td>
+<td>The fronts that get the account.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Mint a short token (operator, explicit).</strong> Both the tag and the variable are
+needed; a normal converge skips these tasks.</p>
+<pre><code class="language-bash">cd deploy/ansible
+./bootstrap.sh --profile umrs-front --tags demo_user_token \
+  -e umrs_front_demo_user_mint_token=true
+# a shorter one:
+./bootstrap.sh --profile umrs-front --tags demo_user_token \
+  -e umrs_front_demo_user_mint_token=true -e umrs_front_demo_user_token_days=1
+</code></pre>
+<p>This writes one token per front to
+<code>~/.config/umrs/gateway/demo-user/&lt;front&gt;.token</code> on the front-end host (mode
+0600, directory 0700). Nothing prints the token. Read the file on the host and
+pass the token on over a private channel. A token is refused when the account
+is missing, disabled, not role <code>user</code>, or not in <code>demo-commons</code>. Minting again
+replaces the file; the earlier token stays valid until it expires.</p>
+<p>The same by hand, inside one front's container:</p>
+<pre><code class="language-bash">podman exec umrs-server-rccs umrs-server admin token generate-jwt \
+  --user demo_user --project demo-commons --days 7
+</code></pre>
+<p>Never add <code>--roles</code>: the token would carry that role instead of the stored one.</p>
+<p>The receiver logs in with <code>r4 auth login --api-key &lt;token&gt;</code>; the token carries
+its front's gateway URL.</p>
+<p><strong>Switch it off.</strong> Per front, on the front-end host:</p>
+<pre><code class="language-bash">podman exec umrs-server-rccs umrs-server admin user disable demo_user
+</code></pre>
+<p>This ends the account's leases, sessions and jobs on that front (see
+<a href="#disable--enable--delete">Disable / Enable / Delete</a>) and its tokens stop
+working at the gateway within 30 s under the deploy default
+<code>GATEWAY_PROJECT_MEMBERSHIP=live</code>; under <code>token</code> they work until they expire,
+which is the second reason to keep them short. The next converge leaves the
+account disabled. <code>user enable demo_user</code> switches it back on. To stop the
+converge from managing the account at all, set
+<code>umrs_front_demo_user_enabled: false</code> in the inventory.</p>
 <h2 id="user-configuration-template">User Configuration Template</h2>
 <p>Generate a config template for new users:</p>
-<pre><code class="language-bash">umrs-server admin user config-template alice
+<pre><code class="language-bash">umrs-server admin user generate-template alice
 </code></pre>
 <p>This outputs the configuration the user needs to save.</p>
 <h2 id="user-onboarding-flow">User Onboarding Flow</h2>
@@ -278,8 +435,8 @@ umrs-server admin token generate-jwt \
 # 4. Give the user the token and the login line the command printed
 </code></pre>
 <h3 id="user-side">User Side</h3>
-<pre><code class="language-bash"># 1. Install client
-pip install r4
+<pre><code class="language-bash"># 1. Install client (Python 3.10+; from the repository checkout)
+./scripts/setup_r4_client.sh
 
 # 2. Authenticate (the token carries the gateway URL and project)
 r4 auth login --api-key TOKEN
@@ -319,6 +476,8 @@ umrs-server admin reload
 <p>すべての管理タスクでは、UMRS ホスト上で <code>umrs-server admin</code> を使用します。</p>
 <pre><code class="language-bash">umrs-server admin --help
 </code></pre>
+<p>開発リポジトリの全チェックアウトには Python 3.11 以降が必要です。インストール可能な r4
+クライアントは Python 3.10 以降をサポートします。</p>
 <h2 id="ja-user-lifecycle">ユーザーライフサイクル</h2>
 <h3 id="ja-add-a-user">ユーザーの追加</h3>
 <pre><code class="language-bash"># Basic user creation
@@ -381,9 +540,12 @@ umrs-server admin user set-role alice user
 </code></pre>
 <h2 id="ja-token-management">トークン管理</h2>
 <h3 id="ja-generate-admin-token">管理者トークンの生成</h3>
-<p>UMRS への直接アクセス（umrs）用：</p>
-<pre><code class="language-bash">umrs-server admin token generate
+<p>UMRS への直接アクセス（umrs）では、<code>generate</code> にトークンの <code>NAME</code> が必要です。</p>
+<pre><code class="language-bash">umrs-server admin token generate ops-token
 </code></pre>
+<p>トークンコマンドは、<code>generate NAME</code>、<code>generate-jwt</code>、<code>list</code>、<code>revoke NAME</code> をサポートします。
+<code>generate</code> で作成する不透明トークンは ZMQ 制御プレーン用です。
+Gateway/r4 の HTTP 認証には <code>generate-jwt</code> を使用してください。</p>
 <h3 id="ja-generate-jwt">JWT の生成</h3>
 <p>Gateway/r4 認証用：</p>
 <pre><code class="language-bash">umrs-server admin token generate-jwt \
@@ -396,7 +558,7 @@ umrs-server admin user set-role alice user
 <code>user add --issue-token</code> はどちらも、公開ゲートウェイ URL を <code>gateway_url</code>
 クレームとして埋め込みます。<code>--gateway-url URL</code> が指定されていればその値、なければ <code>UMRS_PUBLIC_GATEWAY_URL</code> を使用します。
 後者はデプロイによって各サイトのサーバーコンテナーに設定されます（例：
-<code>https://data0.ai.r-ccs.riken.jp/rccs</code>）。サイトのコンテナー内で発行してください。
+<code>https://gateway.example.test/front</code>）。サイトのコンテナー内で発行してください。
 <code>podman exec &lt;server-container&gt; umrs-server admin token generate-jwt ...</code> を実行すれば、
 ユーザーは <code>r4 auth login --api-key TOKEN</code> だけを実行すればよくなり、出力されたログイン行にも
 その旨が示されます。<code>--no-gateway-url</code> を指定するとクレームは含まれません。その場合、ログイン行には
@@ -428,8 +590,9 @@ URL を 1 つだけ持つスタンドアロン環境では従来どおり発行�
 その 1 つの URL が常に使用されるとされていました。</p>
 <h3 id="ja-list-and-revoke-tokens">トークンの一覧表示と取り消し</h3>
 <pre><code class="language-bash">umrs-server admin token list
-umrs-server admin token revoke &lt;token-id&gt;
+umrs-server admin token revoke &lt;token-name&gt;
 </code></pre>
+<p><code>revoke</code> は <code>generate NAME</code> で作成した不透明トークンを名前で指定します。これは、ステートレス JWT をその内容で取り消すものではありません。JWT は意図した有効期限を設定して配布し続け、アクセスを直ちに終了する必要がある場合は、アカウント／セッション制御を使用してください。</p>
 <h2 id="ja-slurm-account-binding">Slurm アカウントの関連付け</h2>
 <p>エンドポイントをプロビジョニングするすべてのユーザーには、Slurm アカウントが必要です。</p>
 <pre><code class="language-bash"># Set user's Slurm account
@@ -442,7 +605,7 @@ umrs-server admin slurm accounts
 <p><strong>重要：</strong> Slurm アカウントが設定されていないユーザーは、エンドポイントをプロビジョニングできません。Gateway は <code>X-User-ID</code> を UMRS に転送し、UMRS はユーザーのアカウントを解決して <code>--account=</code> を sbatch に渡します。</p>
 </blockquote>
 <blockquote>
-<p><strong>注記（2026-11-08）：</strong> Slurm アカウントは<em>帰属先</em>（どのアロケーションに課金されるか）です。ジョブを実行するログインを選択するものではありません。ログインは現在、サイトごとに <code>scheduler.hpc_access</code> で宣言します（<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a> D-1、D-2）。旧来のユーザーごとの SSH 委譲（<code>slurm_delegation: per_user_ssh</code>）は廃止されました。あるログインから別のログインへのフォールバックはありません。サイトで宣言されたアイデンティティでは実行できない作業は、<code>hpcaccess.*</code> コードで拒否されます。ログインがオペレーターに属するサイトでは、ユーザー作業（ステージングされたステップ、<code>hpc_script</code>、クラスターループ）は、管理者と列挙されたプロジェクトに対してのみ実行されます。</p>
+<p><strong>注記（2026-11-08。許可ルールは 2026-12-02 に更新）：</strong> Slurm アカウントは<em>帰属先</em>（どのアロケーションに課金されるか）です。ジョブを実行するログインを選択するものではありません。ログインは現在、サイトごとに <code>scheduler.hpc_access</code> で宣言します（<a href="../../docs/adr/112-user-hpc-accounts-gated-delegation.md">ADR-112</a> D-1、D-2）。旧来のユーザーごとの SSH 委譲（<code>slurm_delegation: per_user_ssh</code>）は廃止されました。あるログインから別のログインへのフォールバックはありません。サイトで宣言されたアイデンティティでは実行できない作業は、<code>hpcaccess.*</code> コードで拒否されます。rccs／bdrt／octopus の個人サービスアカウントのフロントは、検証済みのすべてのプロジェクトとデフォルトバケットを許可します。AI4S では、メンテナー承認の名前付きプロジェクト demo-commons のみが、サイトのプラットフォームアイデンティティでの未リンク作業を許可します。その他の AI4S プロジェクトは、管理者を含めアクティブな個人アカウントとアロケーションリンクが必要で、サービスアカウントへのフォールバックはありません。アクティブな個人リンクは常に優先されます。</p>
 <pre><code class="language-yaml">scheduler:
   hpc_access:
     modes_allowed: [service_account]
@@ -451,9 +614,19 @@ umrs-server admin slurm accounts
       login: &lt;operator-account&gt;     # must equal extra.ssh_user
       personal: true
       consent_ref: &quot;&quot;               # empty = interim
-      allowed_projects: [&lt;project&gt;] # empty list = admins only
+      allowed_projects: [&quot;*&quot;, &quot;default&quot;]
 </code></pre>
-<p>自分の HPC アカウントの登録、および UMRS がそのアカウントでできることとできないことについては、<a href="../research/hpc-accounts.html">第 31 章</a>を参照してください。</p>
+<p><code>*</code> は、後から作成されるものを含め、すべての検証済みプロジェクトを許可する予約項目です。
+一般的なワイルドカードではありません。デフォルトバケットには、別項目として必ず
+<code>default</code> を指定します。consent_ref が空の場合、空のリストは従来どおり管理者のみを
+許可します。この許可は、アップロードコードレーンの有効化や成果物の ACL の変更では
+ありません。プロジェクトの増加は、登録時に ADR-051 D-1a で制限します。上限は、共有
+レジストリ全体で <strong>アカウントあたりアクティブ所有 30 件</strong> です（2026-12-04 までは 5 件。第 5 章を参照）。</p>
+<p>自分の HPC アカウントの登録、および UMRS がそのアカウントでできることとできないことについては、<a href="../research/hpc-accounts.html">第 31 章</a>を参照してください。サイトが <code>user_account</code> を提供している場合は、廃止されたユーザーごとの SSH 登録ではなく、ADR-112 のゲートフローを使用します。</p>
+<pre><code class="language-bash">r4 hpc add &lt;site&gt;
+r4 hpc verify &lt;site&gt; --login &lt;login&gt;
+r4 hpc link --project &lt;project&gt; --site &lt;site&gt; --account &lt;allocation&gt;
+</code></pre>
 </blockquote>
 <h2 id="ja-project-membership">プロジェクトメンバーシップ</h2>
 <pre><code class="language-bash"># Add user to a project
@@ -557,9 +730,143 @@ retire されたサークルにメンバーを追加することはできませ�
 （LLM ルーティングキャッシュでは最悪でも 1 分）。converge は不要です。</li>
 <li><strong>管理者</strong>だけが、別のユーザーのためにサークルを作成できます（<code>--for-user</code>）。</li>
 </ul>
+<h2 id="ja-the-demo-account-2026-12-04">デモアカウント（2026-12-04）</h2>
+<p>各フロント（rccs、ai4s、bdrt、octopus）は、デモンストレーション用、および通常の
+ユーザーから見えるとおりにプラットフォームを確認するための共有アカウント <code>demo_user</code> を 1 つ保持します。
+このアカウントは converge が作成します。手作業で追加する人はいません。</p>
+<p><strong>このアカウントの性質。</strong></p>
+<ul>
+<li>ロールは <code>user</code> で、<code>admin</code> になることはありません。converge は、保存されている他のロールを
+<code>user</code> に戻し、ロールを上書きしたトークンを発行することはありません。</li>
+<li>専用のプロジェクト <code>demo-commons</code>（<code>umrs_front_demo_user_project</code>）1 つのメンバーであり、
+<code>default</code> のメンバーではありません。converge は projects テーブルに行を作成しません。
+ユーザーレコードに記載されたプロジェクト ID は、行がなくても現在有効なメンバーシップです。
+そのため、誰かが登録するまで ID は所有者不在のままです。後述の「デモプロジェクトの限界」を参照してください。</li>
+<li>レコードはフロントごとに 1 つです。4 つのレコードは互いに独立しており、1 つを無効化しても
+他は無効化されません。</li>
+</ul>
+<p><strong>できること。</strong> ロール user の任意のアカウントが自分のプロジェクトでできることと同じです。</p>
+<ul>
+<li>システムワークフローの一覧表示と実行。</li>
+<li>自分のワークフローのアップロード（ユーザースコープ）と、サイトのアップロードコードレーンが
+有効な場所での実行（現在は rccs、ai4s、bdrt。octopus は対象外）。AI4S では、
+メンテナー承認の名前付き例外である demo-commons を除き、個人の HPC アカウントと
+アクティブなプロジェクトリンクが必要で、管理者を含めサービスアカウントへのフォールバックは
+ありません。アクティブな個人リンクは常に優先されます。</li>
+<li><code>demo_user.demo-commons.&lt;alias&gt;</code> という名前のバケットの作成。</li>
+<li>自分の推論エンドポイントの起動（システム層のエンドポイントには管理者が必要）。</li>
+</ul>
+<p>ユーザーの管理やシステムスコープのワークフローの公開はできず、converge が他のメンバーシップを
+与えることもありません。自分の新しいプロジェクトは登録できます（次の段落）。</p>
+<p><strong>デモプロジェクトの限界。</strong> <code>demo-commons</code> はアカウントの作業をまとめるものであり、
+セキュリティ境界ではありません。</p>
+<ul>
+<li>ID は誰かが登録するまで所有者不在です。サインイン済みの任意のアカウントは空いている ID を
+登録でき（<code>r4 project register</code>、<code>POST /umrs/projects</code>）、その所有者になります。デモトークンの
+保持者も例外ではありません。<code>demo-commons</code> の所有者はこれを retire でき、そうすると
+すべてのフロントで <code>demo_user</code> のメンバーシップが終了します（4 つのフロントは 1 つの projects テーブルを
+共有します）。また、データクラスも変更できます。</li>
+<li><code>demo_user</code> は、アカウントあたりの上限（<code>umrs_front_active_projects_per_user_max</code>、umrs-front では 30）まで
+さらにプロジェクトを登録し、所有し、その中で操作できます。</li>
+<li>converge が読み取るのはユーザーレコードだけです。projects テーブルは参照しないため、行が存在する場合
+（所有者が誰であっても）や、行が retire された場合でも、converge は成功します。</li>
+</ul>
+<p>1 点目の穴を塞ぐには、最初のトークンを配布する前に、メンテナーが管理者アカウントから ID を一度
+登録します。1 回の登録で 4 つのフロントすべてが対象になります。</p>
+<pre><code class="language-bash">r4 project register demo-commons --name &quot;Demo commons&quot;
+</code></pre>
+<p>同じ管理者アカウントから再度実行すると、コマンドは既存のプロジェクトを返します。所有者でも
+メンバーでも管理者でもないアカウントには &quot;already taken&quot; が返されます。この行は登録したアカウントの
+プロジェクト上限に数えられ、デプロイのデフォルトデータクラス（<code>sensitive</code>。
+<code>UMRS_PROJECT_DEFAULT_DATA_CLASS</code> で別の値を指定した場合はその値）になります。converge はこの手順を実行しません。実行には API 用の管理者
+認証情報が必要ですが、converge はそれを発行しないためです。</p>
+<p><strong>リスク — トークンを配布する前に読んでください。</strong> トークンは共有されるため、使った人を特定できません。
+トークンを保持する人は誰でも、次のことができます。</p>
+<ul>
+<li>rccs／bdrt／octopus では、コードをアップロードし、サイトのサービスアカウント
+（rccs ではオペレーター自身のログイン）でクラスター上で実行させること。これらの
+サービスアカウントは、検証済みのすべてのプロジェクトを許可するためです。AI4S では、
+メンテナー承認の名前付き例外である <code>demo-commons</code> を除き、個人アカウントとアクティブな
+リンクなしにコードを実行することはできず、管理者にもサービスアカウントへのフォールバックは
+ありません。アクティブな個人リンクは常に優先されます。その作業はサイトの
+プラットフォームログインで実行され、サイトの Slurm アカウントに課金されます（2026-12-04 以降）。</li>
+<li>GPU エンドポイントを起動すること。エンドポイントや GPU にユーザーごとの上限はありません。</li>
+</ul>
+<p>したがって、トークンの有効期間は短くし（デフォルトは 7 日、converge は 30 日を超える値を拒否します）、
+特定の個人にだけ渡し、デモンストレーションを行っていないときはアカウントを無効化してください。
+<code>demo-commons</code> にガバナンスクォータを設定すると、そのワークフローとエンドポイントを制限できます。
+デフォルトでは何も設定されていません。</p>
+<p><strong>converge による維持</strong>（<code>deploy/ansible/roles/front_end/tasks/demo-user.yaml</code>）。
+converge のたびに、<code>umrs_front_clusters</code> の各フロントについて、アカウントを読み取り（<code>user show</code>）、
+存在しない場合だけ作成し、ロールを <code>user</code> に戻し、<code>demo-commons</code> が記載されていなければ追加します。
+チェックモードでは読み取りと報告だけを行います。converge がトークンを発行することはなく、
+無効化されたアカウントを再び有効化することもありません。</p>
+<table>
+<thead>
+<tr>
+<th>変数</th>
+<th>umrs-front の値</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>umrs_front_demo_user_enabled</code></td>
+<td><code>true</code>（ロールのデフォルトは <code>false</code>）</td>
+<td><code>false</code> にすると、converge はアカウントに触れなくなります。アカウントの削除や無効化は行いません。</td>
+</tr>
+<tr>
+<td><code>umrs_front_demo_user_project</code></td>
+<td><code>demo-commons</code></td>
+<td>アカウントのプロジェクト。<code>default</code> は拒否されます。</td>
+</tr>
+<tr>
+<td><code>umrs_front_demo_user_token_days</code></td>
+<td><code>7</code></td>
+<td>発行するトークンの有効期間（1～30 日）。</td>
+</tr>
+<tr>
+<td><code>umrs_front_demo_user_fronts</code></td>
+<td>未設定（= <code>umrs_front_clusters</code>）</td>
+<td>アカウントを置くフロント。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>短期トークンの発行（オペレーターが明示的に実行）。</strong> タグと変数の両方が必要です。
+通常の converge ではこれらのタスクはスキップされます。</p>
+<pre><code class="language-bash">cd deploy/ansible
+./bootstrap.sh --profile umrs-front --tags demo_user_token \
+  -e umrs_front_demo_user_mint_token=true
+# a shorter one:
+./bootstrap.sh --profile umrs-front --tags demo_user_token \
+  -e umrs_front_demo_user_mint_token=true -e umrs_front_demo_user_token_days=1
+</code></pre>
+<p>これにより、フロントエンドホスト上の <code>~/.config/umrs/gateway/demo-user/&lt;front&gt;.token</code> に
+フロントごとに 1 つのトークンが書き込まれます（モード 0600、ディレクトリ 0700）。トークンが出力されることは
+ありません。ホスト上でファイルを読み、プライベートなチャネルでトークンを渡してください。アカウントが
+存在しない、無効化されている、ロールが <code>user</code> ではない、または <code>demo-commons</code> に属していない場合、
+トークンの発行は拒否されます。再度発行するとファイルは置き換えられますが、以前のトークンは有効期限まで
+有効なままです。</p>
+<p>1 つのフロントのコンテナー内で、同じことを手作業で行う場合：</p>
+<pre><code class="language-bash">podman exec umrs-server-rccs umrs-server admin token generate-jwt \
+  --user demo_user --project demo-commons --days 7
+</code></pre>
+<p><code>--roles</code> は決して追加しないでください。追加すると、トークンは保存されているロールではなく、そのロールを持つことになります。</p>
+<p>受け取った人は <code>r4 auth login --api-key &lt;token&gt;</code> でログインします。トークンにはそのフロントの
+ゲートウェイ URL が含まれています。</p>
+<p><strong>無効化。</strong> フロントごとに、フロントエンドホスト上で次を実行します。</p>
+<pre><code class="language-bash">podman exec umrs-server-rccs umrs-server admin user disable demo_user
+</code></pre>
+<p>これにより、そのフロントでのアカウントのリース、セッション、ジョブが終了し
+（<a href="#disable--enable--delete">無効化 / 有効化 / 削除</a>を参照）、デプロイのデフォルトである
+<code>GATEWAY_PROJECT_MEMBERSHIP=live</code> では、30 秒以内にトークンがゲートウェイで機能しなくなります。
+<code>token</code> の場合は有効期限まで機能します。これが、有効期間を短くすべき 2 つ目の理由です。次回の
+converge ではアカウントは無効化されたままです。<code>user enable demo_user</code> で再び有効化できます。
+converge によるアカウントの管理を完全に止めるには、インベントリーで
+<code>umrs_front_demo_user_enabled: false</code> を設定します。</p>
 <h2 id="ja-user-configuration-template">ユーザー設定テンプレート</h2>
 <p>新しいユーザー向けの設定テンプレートを生成します。</p>
-<pre><code class="language-bash">umrs-server admin user config-template alice
+<pre><code class="language-bash">umrs-server admin user generate-template alice
 </code></pre>
 <p>これにより、ユーザーが保存する必要がある設定が出力されます。</p>
 <h2 id="ja-user-onboarding-flow">ユーザーオンボーディングフロー</h2>
@@ -580,8 +887,8 @@ umrs-server admin token generate-jwt \
 # 4. Give the user the token and the login line the command printed
 </code></pre>
 <h3 id="ja-user-side">ユーザー側</h3>
-<pre><code class="language-bash"># 1. Install client
-pip install r4
+<pre><code class="language-bash"># 1. Install client (Python 3.10+; from the repository checkout)
+./scripts/setup_r4_client.sh
 
 # 2. Authenticate (the token carries the gateway URL and project)
 r4 auth login --api-key TOKEN
@@ -619,5 +926,5 @@ umrs-server admin reload
     </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
       <a href="../operations/kubernetes.html"><span>← 前のページ</span><strong>19. Kubernetes デプロイ</strong></a>
       <a class="next" href="../operations/umrs.html"><span>次のページ →</span><strong>21. UMRS 運用</strong></a>
-    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#admin-cli">Admin CLI</a><a class="toc-h2" href="#user-lifecycle">User Lifecycle</a><a class="toc-h3" href="#add-a-user">Add a User</a><a class="toc-h3" href="#list-users">List Users</a><a class="toc-h3" href="#disable-enable-delete">Disable / Enable / Delete</a><a class="toc-h3" href="#set-roles">Set Roles</a><a class="toc-h2" href="#token-management">Token Management</a><a class="toc-h3" href="#generate-admin-token">Generate Admin Token</a><a class="toc-h3" href="#generate-jwt">Generate JWT</a><a class="toc-h3" href="#list-and-revoke-tokens">List and Revoke Tokens</a><a class="toc-h2" href="#slurm-account-binding">Slurm Account Binding</a><a class="toc-h2" href="#project-membership">Project Membership</a><a class="toc-h2" href="#circles-2026-10-05-supersedes-the-2026-10-03-groups">Circles (2026-10-05 — supersedes the 2026-10-03 groups)</a><a class="toc-h2" href="#user-configuration-template">User Configuration Template</a><a class="toc-h2" href="#user-onboarding-flow">User Onboarding Flow</a><a class="toc-h3" href="#admin-side">Admin Side</a><a class="toc-h3" href="#user-side">User Side</a><a class="toc-h2" href="#server-configuration">Server Configuration</a><a class="toc-h3" href="#reload-config">Reload Config</a><a class="toc-h3" href="#boot-one-time">Boot (One-Time)</a><a class="toc-h2" href="#multi-user-isolation">Multi-User Isolation</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-admin-cli">管理者 CLI</a><a class="toc-h2" href="#ja-user-lifecycle">ユーザーライフサイクル</a><a class="toc-h3" href="#ja-add-a-user">ユーザーの追加</a><a class="toc-h3" href="#ja-list-users">ユーザーの一覧表示</a><a class="toc-h3" href="#ja-disable-enable-delete">無効化 / 有効化 / 削除</a><a class="toc-h3" href="#ja-set-roles">ロールの設定</a><a class="toc-h2" href="#ja-token-management">トークン管理</a><a class="toc-h3" href="#ja-generate-admin-token">管理者トークンの生成</a><a class="toc-h3" href="#ja-generate-jwt">JWT の生成</a><a class="toc-h3" href="#ja-list-and-revoke-tokens">トークンの一覧表示と取り消し</a><a class="toc-h2" href="#ja-slurm-account-binding">Slurm アカウントの関連付け</a><a class="toc-h2" href="#ja-project-membership">プロジェクトメンバーシップ</a><a class="toc-h2" href="#ja-circles-2026-10-05-supersedes-the-2026-10-03-groups">サークル（2026-10-05 — 2026-10-03 のグループを置き換え）</a><a class="toc-h2" href="#ja-user-configuration-template">ユーザー設定テンプレート</a><a class="toc-h2" href="#ja-user-onboarding-flow">ユーザーオンボーディングフロー</a><a class="toc-h3" href="#ja-admin-side">管理者側</a><a class="toc-h3" href="#ja-user-side">ユーザー側</a><a class="toc-h2" href="#ja-server-configuration">サーバー設定</a><a class="toc-h3" href="#ja-reload-config">設定の再読み込み</a><a class="toc-h3" href="#ja-boot-one-time">ブート（1 回限り）</a><a class="toc-h2" href="#ja-multi-user-isolation">マルチユーザー分離</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#admin-cli">Admin CLI</a><a class="toc-h2" href="#user-lifecycle">User Lifecycle</a><a class="toc-h3" href="#add-a-user">Add a User</a><a class="toc-h3" href="#list-users">List Users</a><a class="toc-h3" href="#disable-enable-delete">Disable / Enable / Delete</a><a class="toc-h3" href="#set-roles">Set Roles</a><a class="toc-h2" href="#token-management">Token Management</a><a class="toc-h3" href="#generate-admin-token">Generate Admin Token</a><a class="toc-h3" href="#generate-jwt">Generate JWT</a><a class="toc-h3" href="#list-and-revoke-tokens">List and Revoke Tokens</a><a class="toc-h2" href="#slurm-account-binding">Slurm Account Binding</a><a class="toc-h2" href="#project-membership">Project Membership</a><a class="toc-h2" href="#circles-2026-10-05-supersedes-the-2026-10-03-groups">Circles (2026-10-05 — supersedes the 2026-10-03 groups)</a><a class="toc-h2" href="#the-demo-account-2026-12-04">The demo account (2026-12-04)</a><a class="toc-h2" href="#user-configuration-template">User Configuration Template</a><a class="toc-h2" href="#user-onboarding-flow">User Onboarding Flow</a><a class="toc-h3" href="#admin-side">Admin Side</a><a class="toc-h3" href="#user-side">User Side</a><a class="toc-h2" href="#server-configuration">Server Configuration</a><a class="toc-h3" href="#reload-config">Reload Config</a><a class="toc-h3" href="#boot-one-time">Boot (One-Time)</a><a class="toc-h2" href="#multi-user-isolation">Multi-User Isolation</a><a class="toc-h2" href="#next-steps">Next Steps</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-admin-cli">管理者 CLI</a><a class="toc-h2" href="#ja-user-lifecycle">ユーザーライフサイクル</a><a class="toc-h3" href="#ja-add-a-user">ユーザーの追加</a><a class="toc-h3" href="#ja-list-users">ユーザーの一覧表示</a><a class="toc-h3" href="#ja-disable-enable-delete">無効化 / 有効化 / 削除</a><a class="toc-h3" href="#ja-set-roles">ロールの設定</a><a class="toc-h2" href="#ja-token-management">トークン管理</a><a class="toc-h3" href="#ja-generate-admin-token">管理者トークンの生成</a><a class="toc-h3" href="#ja-generate-jwt">JWT の生成</a><a class="toc-h3" href="#ja-list-and-revoke-tokens">トークンの一覧表示と取り消し</a><a class="toc-h2" href="#ja-slurm-account-binding">Slurm アカウントの関連付け</a><a class="toc-h2" href="#ja-project-membership">プロジェクトメンバーシップ</a><a class="toc-h2" href="#ja-circles-2026-10-05-supersedes-the-2026-10-03-groups">サークル（2026-10-05 — 2026-10-03 のグループを置き換え）</a><a class="toc-h2" href="#ja-the-demo-account-2026-12-04">デモアカウント（2026-12-04）</a><a class="toc-h2" href="#ja-user-configuration-template">ユーザー設定テンプレート</a><a class="toc-h2" href="#ja-user-onboarding-flow">ユーザーオンボーディングフロー</a><a class="toc-h3" href="#ja-admin-side">管理者側</a><a class="toc-h3" href="#ja-user-side">ユーザー側</a><a class="toc-h2" href="#ja-server-configuration">サーバー設定</a><a class="toc-h3" href="#ja-reload-config">設定の再読み込み</a><a class="toc-h3" href="#ja-boot-one-time">ブート（1 回限り）</a><a class="toc-h2" href="#ja-multi-user-isolation">マルチユーザー分離</a><a class="toc-h2" href="#ja-next-steps">次のステップ</a></aside></div>
 <footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="operations">Operations &amp; deployment</span></footer></body></html>

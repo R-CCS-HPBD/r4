@@ -7,7 +7,8 @@
 import { describe, expect, it } from "bun:test";
 import { testRender } from "@opentui/solid";
 import { escArmedHint } from "../../src/lib/esc-interrupt";
-import { Shell2App } from "../../src/shell2/app";
+import type { SelectionLike } from "../../src/lib/selection-copy";
+import { type CompletionPort, type FrameRenderer, Shell2App, type Shell2Props, completionWatcher } from "../../src/shell2/app";
 import { QUIT_HINT } from "../../src/shell2/composer";
 import type { ComposerProps } from "../../src/shell2/state/composer-seam";
 import type { SessionRuntime } from "../../src/shell2/state/runtime";
@@ -81,7 +82,9 @@ describe("Shell2App", () => {
     const app = await mount(ready());
     const rows = rowsOf(await app.frame());
     expect(rows[0]).toMatch(/^ example · fixture session\s+idle$/);
-    expect(rows[1]).toBe("   R4 · fixture-model via local");
+    // The R4 logo heads the welcome (parity lane L6, 2026-12-04).
+    expect(rows[1]).toBe("   ██████╗ ██╗  ██╗");
+    expect(rows).toContain("   R4 · fixture-model via local");
     expect(rows[22]).toBe(" › Message R4…");
     expect(rows[23]).toMatch(/^ fixture-model · chat · ctx 0%\s+\^K sessions · \? help$/);
     expect(rows.join("\n")).not.toMatch(/[│┌└╭╰]|Chat with R4/u);
@@ -482,9 +485,12 @@ describe("Shell2App", () => {
     // Ctrl+T (lane UX-S4): the Tasks page takes the Thread's rows and the keys.
     props.events.onGlobalKey?.("ctrl+t");
     const page = rowsOf(await app.frame());
-    expect(page[1]).toBe(" no tasks");
+    expect(page[0]).toMatch(/^ example › Tasks/u);
+    expect(page[1]).toBe(" · no tasks");
     expect(page[22]).toBe(" › type to filter");
-    expect(page[23]).toContain("enter open · . actions · esc close");
+    expect(page[23]).toMatch(/esc close · f1 help$/u);
+    expect(page[23]).not.toContain("enter open");
+    expect(page[23]).not.toContain(". actions");
     expect(props.focused).toBe(false);
     app.setup.mockInput.pressEscape();
     expect(await app.frame()).toContain(" ¶ other composer");
@@ -547,9 +553,15 @@ describe("Shell2App: the Sessions inbox (lane UX-S5)", () => {
     const rows = await openInbox(app);
     expect(rows[0]).toBe(" example › Sessions");
     expect(rows[1]).toBe(" RECENT (3)");
-    expect(rows[2]).toMatch(/^ ▌ ◦ fixture session\s+on screen · \S+ ago$/u);
-    expect(rows[3]).toMatch(/^ {3}✓ older fit\s+5 turns\s+\S+ ago$/u);
-    expect(rows[23]).toMatch(/enter open · \^N new · \^R rename · \^E project · esc close/u);
+    // The clock is the machine's: under a week `3d ago`, else the local date.
+    expect(rows[2]).toMatch(/^ ▌ ◦ fixture session\s+on screen · (?:\S+ ago|[A-Z][a-z]{2} \d{1,2}|\d{4}-\d\d-\d\d)$/u);
+    expect(rows[3]).toMatch(/^ {3}✓ older fit\s+5 turns\s+(?:\S+ ago|[A-Z][a-z]{2} \d{1,2}|\d{4}-\d\d-\d\d)$/u);
+    // Lane ux (2026-12-04): the pane frame. One prompt row, the inbox's own;
+    // the footer names three keys and none that only toasts.
+    expect(rows[22]).toBe(" › type to filter");
+    expect(rows.join("\n")).not.toContain("Message R4");
+    expect(rows[23]).toMatch(/enter open · \^R rename · esc close$/u);
+    expect(rows[23]).not.toMatch(/\^N|\^E/u);
     // Ctrl+K refreshes the list, but not within 5 s of a good one (REFRESH_MIN_MS).
     expect((app.bridge as FakeBridge).requests.filter((made) => made.method === "list_sessions")).toHaveLength(1);
 
@@ -557,8 +569,8 @@ describe("Shell2App: the Sessions inbox (lane UX-S5)", () => {
     const filtered = await rowsWhen(app, (rows) => rows[1] === " RECENT (1)");
     expect(filtered[1]).toBe(" RECENT (1)");
     expect(filtered.join("\n")).not.toContain("older fit");
-    expect(filtered.join("\n")).toContain(" › yield");
-    expect(filtered[22]).toBe(" › Message R4…");
+    expect(filtered[22]).toBe(" › yield");
+    expect(filtered[23]).toMatch(/esc clear$/u);
 
     app.setup.mockInput.pressEscape();
     expect((await rowsWhen(app, (rows) => rows[1] === " RECENT (3)"))[1]).toBe(" RECENT (3)");
@@ -610,7 +622,7 @@ describe("Shell2App: the Sessions inbox (lane UX-S5)", () => {
     await openInbox(app);
     app.setup.mockInput.pressArrow("down");
     app.setup.mockInput.pressKey("r", { ctrl: true });
-    expect((await rowsWhen(app, (rows) => rows[21] === " rename › older fit"))[21]).toBe(" rename › older fit");
+    expect((await rowsWhen(app, (rows) => rows[22] === " rename › older fit"))[22]).toBe(" rename › older fit");
     await app.setup.mockInput.typeText(" v2");
     app.setup.mockInput.pressEnter();
     await app.frame();
@@ -665,6 +677,150 @@ describe("Shell2App: the Sessions inbox (lane UX-S5)", () => {
     app.setup.mockInput.pressEnter();
     await app.frame();
     expect(sends(bridge).map((made) => made.params.text)).toEqual(["hello"]);
+    app.done();
+  });
+});
+
+// ── lane L4 2026-12-04: the frame's keys, the bell, `!cmd`, Tab between regions ──
+
+/** A renderer that records what the app sets and reads (plans P9, M2). */
+class FakeFrameRenderer implements FrameRenderer {
+  useMouse = true;
+  renders = 0;
+  selection: SelectionLike | null = null;
+  readonly listeners: Array<(selection: SelectionLike | null) => void> = [];
+  on(_event: string, listener: (selection: SelectionLike | null) => void): void {
+    this.listeners.push(listener);
+  }
+  off(): void {}
+  getSelection(): SelectionLike | null {
+    return this.selection;
+  }
+  clearSelection(): void {
+    this.selection = null;
+  }
+  requestRender(): void {
+    this.renders += 1;
+  }
+}
+
+interface FrameMounted extends Mounted {
+  copied: string[];
+}
+
+async function mountFrame(props: Partial<Shell2Props>, size = { width: 80, height: 24 }): Promise<FrameMounted> {
+  let runtime: SessionRuntime | undefined;
+  const copied: string[] = [];
+  const bridge = props.bridge === undefined ? ready() : props.bridge;
+  const setup = await testRender(
+    () => (
+      <Shell2App bridge={bridge} onQuit={() => undefined} onRuntime={(made) => (runtime = made)} copy={(text) => copied.push(text)} {...props} />
+    ),
+    // The kitty protocol, as index.tsx asks for: Ctrl+Alt+M is not Alt+Enter.
+    { ...size, exitOnCtrlC: false, kittyKeyboard: true },
+  );
+  const frame = async (): Promise<string> => {
+    await pause(40);
+    await setup.renderOnce();
+    return setup.captureCharFrame();
+  };
+  await frame();
+  return { setup, bridge: bridge as FakeBridge | null, runtime: runtime as SessionRuntime, quits: () => 0, frame, done: () => setup.renderer.destroy(), copied };
+}
+
+describe("Shell2App: the frame's keys (lane L4)", () => {
+  it("Ctrl+Alt+M switches the mouse off and on, and says so (plan P9)", async () => {
+    const renderer = new FakeFrameRenderer();
+    const app = await mountFrame({ renderer });
+    app.setup.mockInput.pressKey("m", { ctrl: true, meta: true });
+    expect(rowsOf(await app.frame())[23]).toContain("mouse off: the terminal selects text");
+    expect(renderer.useMouse).toBe(false);
+    app.setup.mockInput.pressKey("m", { ctrl: true, meta: true });
+    expect(rowsOf(await app.frame())[23]).toContain("mouse on");
+    expect(renderer.useMouse).toBe(true);
+    // The key typed nothing.
+    expect(rowsOf(await app.frame())[22]).toBe(" › Message R4…");
+    app.done();
+  });
+
+  it("a finished drag is copied with a toast; Ctrl+Y copies the selection on screen (plan M2)", async () => {
+    const renderer = new FakeFrameRenderer();
+    const app = await mountFrame({ renderer });
+    expect(renderer.listeners).toHaveLength(1);
+    renderer.listeners[0]?.({ isDragging: false, getSelectedText: () => " FIXTURE-REPLY " });
+    expect(rowsOf(await app.frame())[23]).toContain("copied 13 chars");
+    expect(app.copied).toEqual(["FIXTURE-REPLY"]);
+    renderer.selection = { isDragging: false, getSelectedText: () => "abc" };
+    app.setup.mockInput.pressKey("y", { ctrl: true });
+    await app.frame();
+    expect(app.copied).toEqual(["FIXTURE-REPLY", "abc"]);
+    app.done();
+  });
+
+  it("a long turn that ends rings the bell once (plan P11)", async () => {
+    let clock = 1_000_000;
+    const calls: string[] = [];
+    const completion: CompletionPort = { enabled: () => true, signal: () => calls.push("signal"), restore: () => calls.push("restore") };
+    const app = await mountFrame({ completion, now: () => clock });
+    const bridge = app.bridge as FakeBridge;
+    await app.setup.mockInput.typeText("long one");
+    app.setup.mockInput.pressEnter();
+    await app.frame();
+    bridge.deliver(event("turn_opened", "", { turn_id: "t1" }));
+    await app.frame();
+    expect(calls).toEqual(["restore"]);
+    clock += 25_000;
+    bridge.last().resolve({ response: "done" });
+    await settle();
+    await app.frame();
+    expect(calls).toEqual(["restore", "signal"]);
+    app.done();
+  });
+
+  it("completionWatcher: a short turn, or the bell off, gives no signal", () => {
+    let clock = 0;
+    const calls: string[] = [];
+    let on = true;
+    const watch = completionWatcher({ enabled: () => on, signal: () => calls.push("signal"), restore: () => calls.push("restore") }, () => clock);
+    watch(true);
+    clock = 5_000;
+    watch(false);
+    expect(calls).toEqual(["restore"]);
+    watch(true);
+    clock = 40_000;
+    on = false;
+    watch(false);
+    expect(calls).toEqual(["restore", "restore"]);
+    watch(false);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("`!cmd` runs in the shell and its masked result is the next message (plan C10)", async () => {
+    const runs: string[] = [];
+    const runShell = async (command: string) => {
+      runs.push(command);
+      return { command, exitCode: 0, stdout: "pty-bang\n", stderr: "", durationMs: 3 };
+    };
+    const app = await mountFrame({ runShell });
+    const bridge = app.bridge as FakeBridge;
+    await app.setup.mockInput.typeText("!echo pty-bang");
+    app.setup.mockInput.pressEnter();
+    await settle();
+    await app.frame();
+    expect(runs).toEqual(["echo pty-bang"]);
+    const text = String(sends(bridge)[0]?.params.text ?? "");
+    expect(text).toContain("I ran `!echo pty-bang`");
+    expect(text).toContain("pty-bang");
+    app.done();
+  });
+
+  it("`!cmd` offline: the output is a toast, nothing is sent", async () => {
+    const runShell = async (command: string) => ({ command, exitCode: 0, stdout: "offline-out\n", stderr: "", durationMs: 1 });
+    const app = await mountFrame({ runShell, bridge: null });
+    await app.setup.mockInput.typeText("!echo offline-out");
+    app.setup.mockInput.pressEnter();
+    await settle();
+    expect(rowsOf(await app.frame())[23]).toContain("offline-out");
     app.done();
   });
 });

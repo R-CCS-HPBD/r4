@@ -18,6 +18,7 @@ import { createInterface } from "node:readline";
 import { MARK, safeText } from "../../../../r4-console-core/src/render/index";
 import { type Ask, type SessionView, askById, openAsks } from "../../../../r4-console-core/src/view/index";
 import { CompanionBridgeClient } from "../../bridge/jsonl-client";
+import { SHELL_VERSION } from "../brand";
 import { answerCalls, runCalls } from "../dock/answer";
 import type { DockEffect } from "../dock/types";
 import type { A11ySettings } from "../settings/types";
@@ -25,7 +26,7 @@ import { type BridgeStatus, SessionRuntime, type SubmitOutcome } from "../state/
 import type { BridgePort } from "../state/wire-tap";
 import { askLines } from "./ask";
 import { parsePlainLine } from "./input";
-import { initialPrinter, printStep } from "./printer";
+import { initialPrinter, plainStartLine, printStep } from "./printer";
 import { plainTurns } from "./transcript";
 import type { PlainCommand, PlainGlyphs, PrinterState } from "./types";
 
@@ -51,6 +52,7 @@ export const OUTCOME_NOTES: Readonly<Record<SubmitOutcome, string>> = {
   sent: "",
   queued: "queued: it is sent when the turn ends",
   refused: "not sent: there is no bridge, or nothing to send",
+  held: "held: it is sent once the open question is answered",
 };
 export const STOPPING = "stopping the turn";
 export const NOTHING_TO_STOP = "no turn is running";
@@ -224,6 +226,7 @@ export async function runPlain(boot: PlainBoot): Promise<number> {
     if (!runtime.stop()) void runtime.shutdown().finally(() => process.exit(130));
   };
   process.on("SIGINT", onInterrupt);
+  write(`${plainStartLine(SHELL_VERSION)}\n`);
   try {
     await runtime.start();
     session.flush();

@@ -16,11 +16,41 @@
  */
 
 import type { Span, StateKey } from "../../../../r4-console-core/src/render/index";
+import type { SessionView } from "../../../../r4-console-core/src/view/index";
+
+/** What the pages read of the runtime (`SessionRuntime` has it); the app
+ * wires it (moved here from `controller.ts` 2026-12-04, which re-exports it).
+ * The three optional members are lane L5's (shell2 parity, 2026-12-04); a
+ * page that needs one and finds it absent says so, or does not offer the row. */
+export interface PagesHost {
+  request(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+  view(): SessionView;
+  /** The bridge state word (`SessionRuntime.status`). */
+  bridge(): string;
+  exceptions(): readonly string[];
+  /** The header summary over every open session; absent: this session's. */
+  attention?(): { running: number; needsYou: number };
+  /** The console's own notices, oldest first (`at` epoch ms): `/log` lists
+   * them under `Console notices` (P10). Absent: no such section. */
+  notices?(): readonly { at: number; text: string }[];
+  /** Run a typed line as if the composer sent it (`/theme`, `/statusline`):
+   * the Settings rows that open another surface (O5). Absent: those rows are
+   * not enterable. */
+  runCommand?(line: string): void;
+  /** Open a task's view (`logs`, `dag`, `report`) by Task id
+   * (`job:<id>`): Enter on a Compute job row (O1). Absent: not enterable. */
+  openTaskView?(verb: string, taskId: string): void;
+}
 
 /** A page of this lane. `run` is the Library's workflows alone ("run
  * workflow"); `models` is the model list Settings and Compute open;
  * `projects` the project list of Settings and of the Sessions inbox (^E). */
 export type PageId = "library" | "compute" | "run" | "settings" | "models" | "projects" | "status" | "log";
+
+/** A page the controller pushes over another, never routed to by a command
+ * (2026-12-04): a workflow's definition (Library Enter, D6) and the actions
+ * of a row (`.`, O1/O2). */
+export type InnerPageId = PageId | "definition" | "actions";
 
 /** The header crumb of each page (`project › <title>`). */
 export const PAGE_TITLES: Readonly<Record<PageId, string>> = {
@@ -33,6 +63,9 @@ export const PAGE_TITLES: Readonly<Record<PageId, string>> = {
   status: "Status",
   log: "Log",
 };
+
+/** The crumbs of every page, the inner ones included. */
+export const INNER_PAGE_TITLES: Readonly<Record<InnerPageId, string>> = { ...PAGE_TITLES, definition: "Workflow", actions: "Actions" };
 
 /** Slash verbs that resolve to a page (plan section 4: slash navigation
  * verbs resolve to a page and never create a user message). Since the
@@ -72,6 +105,11 @@ export interface PickerItem {
   right: string;
   /** A state glyph before the title; absent: no glyph column. */
   state?: StateKey;
+  /** false: Enter only names the row (a toast), so the footer does not name
+   * `enter` on it (2026-12-04, PG1). Absent: Enter acts. */
+  enterable?: boolean;
+  /** The verbs `.` offers on the row (an empty filter only); absent: none. */
+  actions?: readonly string[];
 }
 
 /** A group heading: rows of `key` are listed under ` <TITLE> (<count>)`. */
@@ -181,7 +219,7 @@ export interface SettingsSnapshot {
 
 /** What Enter on a Settings row does. The page never changes a security
  * setting itself (mode, web access, sandbox): it names the command that does. */
-export type SettingAction = { kind: "page"; page: PageId } | { kind: "toast"; text: string };
+export type SettingAction = { kind: "page"; page: PageId } | { kind: "toast"; text: string } | { kind: "command"; line: string };
 
 /** One event of the session's event log (`get_event_log`). */
 export interface LogEvent {

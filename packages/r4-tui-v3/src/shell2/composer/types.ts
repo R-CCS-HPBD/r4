@@ -54,8 +54,10 @@ export interface ComposerEvents {
    * down). Every Enter is the composer's, so the host never reads it from
    * the keyboard and no key press is handled twice. */
   onEnterEmpty?(): void;
-  /** Esc that no composer layer used: close a page, go up one Task level. */
-  onEscape?(): void;
+  /** Esc that no composer layer used: close a page, go up one Task level.
+   * True: it closed something, so this Esc is not the first of an Esc Esc
+   * rewind (review R3). */
+  onEscape?(): boolean | void;
   /** Tab on an empty composer. */
   onFocusThread?(): void;
   /** `?` on an empty composer. */
@@ -124,6 +126,9 @@ export interface SlashSuggestion {
   /** Running it bare would only ask for arguments: Enter completes it into
    * the draft instead. */
   needsArgs: boolean;
+  /** Other names of the command: the highlighted row runs on Enter only
+   * when its name or one of these continues what was typed. */
+  aliases?: string[];
 }
 
 export type SlashOutcome =
@@ -141,6 +146,9 @@ export interface SlashPort {
   /** `name` (no slash) is a command or an alias, exactly. */
   isExact(name: string): boolean;
   dispatch(line: string): void | SlashOutcome | Promise<void | SlashOutcome>;
+  /** The argument hint for a draft (`/login <token> — …`); null: none.
+   * `rows` is how many completion rows the draft has. */
+  hint?(line: string, rows: number): string | null;
 }
 
 export interface MentionCandidate {
@@ -172,12 +180,20 @@ export interface ComposerPorts {
 export interface PopupRow {
   label: string;
   detail: string;
+  /** The command takes arguments: the row is marked `…`. */
+  needsArgs?: boolean;
 }
 
 export interface ComposerPopup {
   kind: "slash" | "mention";
+  /** Every slash row (the renderer shows a window); at most `POPUP_LIMIT`
+   * `@file` rows. */
   rows: PopupRow[];
   index: number;
+  /** How many rows there are (the counter's `3 of 92`). */
+  total: number;
+  /** The user moved the highlight: Enter runs that row. */
+  moved?: boolean;
 }
 
 /** What a renderer needs besides the draft text and the host's queue. */
@@ -185,6 +201,8 @@ export interface ComposerView {
   readOnly: string | null;
   placeholder: string;
   popup: ComposerPopup | null;
+  /** The argument hint under the popup (`/login <token> — …`). */
+  hint?: string | null;
   /** Ctrl+R: the draft is the query; `match` is the entry Enter takes. */
   search: { query: string; match: string | null } | null;
   /** The persistent notice (also sent through `onNotice`). */

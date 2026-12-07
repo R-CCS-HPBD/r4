@@ -122,12 +122,22 @@ stop/unpush. Turns for a <code>frontend</code> session are never executed on you
 laptop — if the runtime is stopped, start it again or fork the session to
 run locally.</p>
 <h2 id="web-policy">Web policy</h2>
-<p>Three modes at session start (default <code>public</code>):</p>
+<p>Three modes are available at session start; <strong><code>public</code> is not the current
+default</strong>:</p>
 <ul>
 <li><code>public</code> — any public-internet host on 80/443; infrastructure always denied.</li>
 <li><code>allowlist</code> — plus a per-session domain list (stricter projects).</li>
 <li><code>none</code> — no web egress at all (research input comes via <code>KNOWLEDGE_INGEST</code> jobs).</li>
 </ul>
+<p>Interactive users are asked to choose (<code>R4_WEB_ACCESS</code> and a previous choice
+only preselect the question). A noninteractive remote start needs an explicit
+choice from <code>--web</code>, <code>R4_WEB_ACCESS</code>, the session's own earlier choice, or the
+profile's remembered choice; without one it is refused with
+<code>sessionpolicy.web_choice_required</code>.</p>
+<p>Only the legacy compatibility path can fall back to <code>public</code>, and only when
+the operator intentionally disables the choice requirement with
+<code>UMRS_SESSION_WEB_CHOICE_REQUIRED=false</code>. The legacy
+<code>UMRS_VENUE_WEB_POLICY_DEFAULT</code> is then clipped to the site's policy caps.</p>
 <h2 id="where-things-are-audited">Where things are audited</h2>
 <ul>
 <li>Push/unpush events: <code>user_source_audit</code> (owner-scoped; <code>r4 source audit &lt;name&gt;</code>).</li>
@@ -247,12 +257,19 @@ r4 session resume &lt;id&gt;              # paused → running
 停止している場合は、再起動するか、ローカルで実行するためにセッションを
 フォークしてください。</p>
 <h2 id="ja-web-policy">Web ポリシー</h2>
-<p>セッション開始時に 3 つのモードから選択します（デフォルトは <code>public</code>）。</p>
+<p>セッション開始時に 3 つのモードを利用できます。<strong><code>public</code> は現在のデフォルトではありません</strong>。</p>
 <ul>
 <li><code>public</code> — 80/443 番ポート上の任意のパブリックインターネットホスト。インフラストラクチャーは常に拒否。</li>
 <li><code>allowlist</code> — セッションごとのドメインリストを追加で適用（より厳格なプロジェクト向け）。</li>
 <li><code>none</code> — Web への外部通信を一切行わない（研究入力は <code>KNOWLEDGE_INGEST</code> ジョブ経由で取得）。</li>
 </ul>
+<p>対話型ユーザーには選択を求めます（<code>R4_WEB_ACCESS</code> と以前の選択は、質問の
+初期選択に使われるだけです）。非対話型のリモート起動には、<code>--web</code>、<code>R4_WEB_ACCESS</code>、
+セッション自体の以前の選択、またはプロファイルに記憶された選択のいずれかによる
+明示的な選択が必要です。いずれもない場合は <code>sessionpolicy.web_choice_required</code> で拒否されます。</p>
+<p>レガシー互換パスだけが <code>public</code> にフォールバックでき、それもオペレーターが
+<code>UMRS_SESSION_WEB_CHOICE_REQUIRED=false</code> を設定して選択要件を意図的に無効化した場合に限られます。
+この場合、レガシーの <code>UMRS_VENUE_WEB_POLICY_DEFAULT</code> はサイトのポリシー上限内に切り詰められます。</p>
 <h2 id="ja-where-things-are-audited">監査記録の場所</h2>
 <ul>
 <li>プッシュ／アンプッシュイベント: <code>user_source_audit</code>（所有者スコープ。<code>r4 source audit &lt;name&gt;</code>）。</li>

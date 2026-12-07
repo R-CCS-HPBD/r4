@@ -14,21 +14,56 @@
  *   settings with their own commands; their rows name the command.
  * - Every item from the wire is cleaned (`safeText`) when it is stored, and
  *   the renderers clean again: no control character reaches the terminal.
+ *
+ * Lane ux (2026-12-04):
+ * - Every page is drawn through the one pane frame (`../pane.ts`): crumbs
+ *   and state in the header, the body, the page's own prompt row in the
+ *   composer's place, the keys of `../keys-vocab.ts` and the help key in
+ *   the footer.
+ * - A page keeps the failure of its last read (`errors`) and says so with
+ *   the core's state row: `✗ failed: <why> · f5 retry` in place of rows it
+ *   never got, `◦ stale` above rows of an older read, `⊘ degraded` when
+ *   only some of its sources answered. Until then a failed read left
+ *   Settings on `loading…` for ever and the Library on `nothing in the
+ *   library yet`.
  */
 
-import { type Row, MARK, SEP, safeText, span, truncateSpans } from "../../../../r4-console-core/src/render/index";
-import type { SessionView } from "../../../../r4-console-core/src/view/index";
+import {
+  type PaneState,
+  type PaneStateKind,
+  type Row,
+  type Span,
+  SEP,
+  plural,
+  safeText,
+  stateRowSpans,
+} from "../../../../r4-console-core/src/render/index";
 import { QUIT_HINT, QUIT_WINDOW_MS } from "../composer/model";
+import { FOOTER_KEYS_MAX, KEY, escKey, helpKey } from "../keys-vocab";
+import { type Pane, READ_ONLY, hintPrompt, paneChrome, paneRoom, paneScreen, positionText } from "../pane";
 import { failureText } from "../sessions/feed";
-import { justify } from "../sessions/render-kit";
 import type { Screen } from "../state/screen";
-import { COMPUTE_EMPTY, COMPUTE_GROUPS, MODELS_EMPTY, MODEL_GROUPS, computeItems, modelItems, modelOf } from "./compute";
-import { DOC_END, DOC_FOOTER_KEYS, applyDocKey, docRows, initialDoc } from "./doc";
+import { firstOutputLine } from "../tasks/run-verb";
+import { cycleVersion } from "../../lib/workflow-versions";
+import type { WorkflowDefinitionDetail } from "../../lib/workflow-def-types";
+import {
+  COMPUTE_EMPTY,
+  COMPUTE_GROUPS,
+  MODELS_EMPTY,
+  MODEL_GROUPS,
+  computeItems,
+  durableJobOf,
+  mergedModelItems,
+  modelOf,
+} from "./compute";
+import { DEFINITION_KEYS, DEFINITION_RUN_KEY, definitionLines, definitionOf, definitionVersions } from "./definition";
+import { DOC_END, applyDocKey, docFooterKeys, docRows, docTop, initialDoc } from "./doc";
 import { LIBRARY_EMPTY, LIBRARY_GROUPS, RUN_EMPTY, RUN_GROUPS, libraryItems, workflowOf } from "./library";
-import { LOG_LIMIT, logLines, parseEventLog } from "./log";
-import { applyPickerKey, initialPicker, pickerRows } from "./picker";
+import { LOG_LIMIT, logLines, noticeLines, parseEventLog } from "./log";
+import { applyPickerKey, initialPicker, pickerRows, selectedItem } from "./picker";
+import { ACTIONS_EMPTY, ACTION_GROUPS, rowActionItems, rowActionOf } from "./row-actions";
 import { pickerLines } from "./picker-render";
-import { FORM_FOOTER_KEYS, applyFormKey, formLines } from "./run-form-view";
+import { applyFormKey, formFooterKeys, formLines, formPromptText } from "./run-form-view";
 import { formFromDescribe, formParams } from "./run-form";
 import { PROJECTS_EMPTY, PROJECT_GROUPS, SETTINGS_GROUPS, parseSettings, projectItems, projectOf, settingAction, settingsItems } from "./settings-page";
 import { statusLines } from "./status";
@@ -37,23 +72,20 @@ import {
   type DocLine,
   type DocState,
   type LogEvent,
+  type InnerPageId,
   type PageId,
+  type PagesHost,
   type PickerGroup,
   type PickerItem,
   type PickerState,
   type RunForm,
+  INNER_PAGE_TITLES,
   PAGE_COMMANDS,
-  PAGE_TITLES,
 } from "./types";
 
-/** What the controller reads of the runtime (`SessionRuntime` has it). */
-export interface PagesHost {
-  request(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
-  view(): SessionView;
-  /** The bridge state word (`SessionRuntime.status`). */
-  bridge(): string;
-  exceptions(): readonly string[];
-}
+/** What the controller reads of the runtime: `./types.ts` (moved there
+ * 2026-12-04 with the members `notices`, `runCommand`, `openTaskView`). */
+export type { PagesHost } from "./types";
 
 export interface PagesOptions {
   host: PagesHost;
@@ -62,10 +94,13 @@ export interface PagesOptions {
   toast: (text: string) => void;
   /** Ctrl+C twice on a page (the composer, unfocused, cannot see it). */
   quit?: () => void;
+  /** Minutes east of UTC for the clocks of `/log` (`localOffsetMin`).
+   * Absent: UTC. */
+  tzOffsetMin?: () => number;
 }
 
-export type PickerPage = "library" | "compute" | "run" | "settings" | "models" | "projects";
-export type DocPage = "status" | "log";
+export type PickerPage = "library" | "compute" | "run" | "settings" | "models" | "projects" | "actions";
+export type DocPage = "status" | "log" | "definition";
 
 interface PickerOpen {
   kind: "picker";
@@ -88,19 +123,74 @@ export type OpenPage = PickerOpen | DocOpen | FormOpen;
 
 export const PAGE_TIMEOUT_MS = 30_000;
 export const RUN_TIMEOUT_MS = 60_000;
+/** What the state row of a read on its way says (the core's `loading`). */
 export const LOADING = "loading…";
-export const PICKER_FOOTER_KEYS: readonly string[] = ["enter choose", "f5 refresh", "esc back"];
+export const SETTINGS_EMPTY = "no settings to show";
 
-const PICKERS: Readonly<Record<PickerPage, { groups: readonly PickerGroup[]; empty: string }>> = {
-  library: { groups: LIBRARY_GROUPS, empty: LIBRARY_EMPTY },
-  run: { groups: RUN_GROUPS, empty: RUN_EMPTY },
-  compute: { groups: COMPUTE_GROUPS, empty: COMPUTE_EMPTY },
-  models: { groups: MODEL_GROUPS, empty: MODELS_EMPTY },
-  settings: { groups: SETTINGS_GROUPS, empty: LOADING },
-  projects: { groups: PROJECT_GROUPS, empty: PROJECTS_EMPTY },
+interface PickerSpec {
+  groups: readonly PickerGroup[];
+  empty: string;
+  /** What Enter does to a row, in the footer's words: `open` where a row
+   * leads somewhere (a form, a page), `choose` where it sets something. */
+  enter: string;
+}
+
+const PICKERS: Readonly<Record<PickerPage, PickerSpec>> = {
+  library: { groups: LIBRARY_GROUPS, empty: LIBRARY_EMPTY, enter: KEY.open },
+  run: { groups: RUN_GROUPS, empty: RUN_EMPTY, enter: KEY.open },
+  compute: { groups: COMPUTE_GROUPS, empty: COMPUTE_EMPTY, enter: KEY.choose },
+  models: { groups: MODEL_GROUPS, empty: MODELS_EMPTY, enter: KEY.choose },
+  settings: { groups: SETTINGS_GROUPS, empty: SETTINGS_EMPTY, enter: KEY.open },
+  projects: { groups: PROJECT_GROUPS, empty: PROJECTS_EMPTY, enter: KEY.choose },
+  actions: { groups: ACTION_GROUPS, empty: ACTIONS_EMPTY, enter: KEY.confirm },
 };
 
-const DOC_PAGES: ReadonlySet<PageId> = new Set<PageId>(["status", "log"]);
+/** What the footer knows of the picker on screen. `enter`: the selected
+ * row acts on Enter (absent: any row does); `actions`: it offers `.`. */
+export interface PickerFooterContext {
+  rows: number;
+  failed: boolean;
+  filter: string;
+  depth: number;
+  enter?: boolean;
+  actions?: boolean;
+}
+
+/** The footer keys of a picker page (`keys-vocab.ts`): Enter only while a
+ * row is selected that acts on it (2026-12-04, PG1: a Compute machine row
+ * named `enter choose` and only toasted), `. actions` while the row has
+ * actions (then F5 gives way: at most three keys), `f5 retry` after a read
+ * that failed, and what Esc does here (`clear` a filter, `back` one page,
+ * `close`). */
+export function pickerFooterKeys(page: PickerPage, context: PickerFooterContext): string[] {
+  const enter = context.rows > 0 && context.enter !== false ? PICKERS[page].enter : "";
+  const esc = escKey({ filter: context.filter, depth: context.depth });
+  const f5 = context.failed ? KEY.retry : KEY.reload;
+  if (context.actions !== true || context.filter !== "") return [enter, f5, esc];
+  return enter === "" ? [KEY.actions, f5, esc] : [enter, KEY.actions, esc];
+}
+
+/** A request of a page: a method, or a method and its parameters. */
+type Ask = string | readonly [string, Record<string, unknown>];
+
+/** Replies of several requests and, when only some came, why the rest did not. */
+interface Asked {
+  replies: unknown[];
+  /** "" when every request answered. */
+  partial: string;
+}
+
+const DOC_PAGES: ReadonlySet<InnerPageId> = new Set<InnerPageId>(["status", "log", "definition"]);
+
+/** The workflow the definition page shows (D6). */
+interface DefinitionOpen {
+  name: string;
+  version: string;
+  detail: WorkflowDefinitionDetail | null;
+}
+
+/** UMRS jobs listed on Compute (the Tasks poll's page size). */
+export const COMPUTE_JOBS_LIMIT = 50;
 
 type Rec = Record<string, unknown>;
 
@@ -118,13 +208,29 @@ function fieldOf(reply: unknown, key: string): string {
   return typeof reply === "object" && reply !== null ? textOf((reply as Rec)[key]) : "";
 }
 
+/** The toast of a started run: its id and status, and how to watch it
+ * (2026-12-04, D5: the classic shell opened the graph). */
+export function startedText(name: string, reply: unknown): string {
+  const id = fieldOf(reply, "execution_id");
+  const head = [`started ${name}`, id, fieldOf(reply, "status")].filter((part) => part !== "").join(SEP);
+  return id === "" ? head : `${head}${SEP}/workflow graph ${id} follows it`;
+}
+
 export class PagesController {
   private stack: OpenPage[] = [];
   private readonly items = new Map<PickerPage, PickerItem[]>();
-  private readonly loading = new Set<PageId>();
+  private readonly loading = new Set<InnerPageId>();
+  /** Why the last read of a page failed; no entry: it did not. */
+  private readonly errors = new Map<InnerPageId, string>();
+  /** Why a part of the last read of a page failed; no entry: none did. */
+  private readonly partial = new Map<InnerPageId, string>();
   private statusReply: unknown = undefined;
   private statusError = "";
+  private statusEndpoints: unknown = undefined;
   private events: LogEvent[] = [];
+  private definition: DefinitionOpen = { name: "", version: "", detail: null };
+  /** The row the Actions page acts on. */
+  private actionRow: PickerItem | null = null;
   private ctrlCAt: number | null = null;
   /** The session the rows were read for (`sync`). */
   private sid = "";
@@ -154,9 +260,12 @@ export class PagesController {
     if (sid === this.sid) return;
     this.sid = sid;
     this.items.clear();
+    this.errors.clear();
+    this.partial.clear();
     this.events = [];
     this.statusReply = undefined;
     this.statusError = "";
+    this.statusEndpoints = undefined;
     for (const one of this.stack) if (one.kind !== "form") void this.load(one.page);
   }
 
@@ -217,62 +326,105 @@ export class PagesController {
     return true;
   }
 
-  /** The frame with the page in place of the Thread, the live line and
-   * the dock; `project › <page>` in the header; the page's keys (or the
-   * toast) as the footer. */
+  /** The frame with the page as a pane (`../pane.ts`): `project › <page>`
+   * and the state of its read in the header, the page in place of the
+   * Thread, the live line and the dock, its own prompt row in the
+   * composer's place, its keys and the help key in the footer. */
   page(screen: Screen, width: number, toast: string): Screen {
     const top = this.top();
     if (top === undefined) return screen;
-    const height = screen.thread.length + screen.live.length + screen.dock.length;
-    const thread = this.body(top, width, height);
-    const text = toast !== "" ? toast : this.footerKeys(top).join(SEP);
-    const footer: Row = { region: "footer", spans: truncateSpans([span(` ${text}`, toast !== "" ? undefined : "dim")], width) };
-    return { ...screen, header: [this.header(width)], thread, live: [], dock: [], footer: [footer] };
+    const host = this.opts.host;
+    const glyphs = activeGlyphOptions();
+    const chrome = paneChrome(host.view(), { attention: host.attention?.(), exceptions: host.exceptions(), toast, glyphs });
+    return paneScreen(screen, this.pane(top, width, paneRoom(screen)), chrome, width);
+  }
+
+  /** Why the last read of `page` failed, or ""; for the shell and tests. */
+  errorOf(page: InnerPageId): string {
+    this.sync();
+    return this.errors.get(page) ?? "";
   }
 
   // ── opening and loading ────────────────────────────────────────────────
 
-  private push(page: PageId): Promise<void> {
+  private push(page: InnerPageId): Promise<void> {
     this.sync();
     this.stack.push(this.fresh(page));
     this.opts.onChange();
     return this.load(page);
   }
 
-  private fresh(page: PageId): OpenPage {
+  private fresh(page: InnerPageId): OpenPage {
     // The event log comes oldest first: `/log` opens at its newest event.
     if (page === "log") return { kind: "doc", page, doc: { scroll: DOC_END } };
     if (DOC_PAGES.has(page)) return { kind: "doc", page: page as DocPage, doc: initialDoc() };
     return { kind: "picker", page: page as PickerPage, picker: initialPicker() };
   }
 
-  /** Ask for what `page` shows; a failure is a toast and the old rows stay.
-   * A reply that comes after a session switch is dropped. */
-  load(page: PageId): Promise<void> {
+  /** Ask for what `page` shows. A failure is a toast, the old rows stay,
+   * and the page keeps why (`errors`): it says `failed` or `stale` until a
+   * read works. A reply that comes after a session switch is dropped. */
+  load(page: InnerPageId): Promise<void> {
     this.loading.add(page);
     const sid = this.sid;
     return this.loaders[page]()
       .then((apply) => {
-        if (sid === this.sid) apply();
+        if (sid !== this.sid) return;
+        this.partial.delete(page);
+        apply();
+        this.errors.delete(page);
       })
-      .catch((err: unknown) => this.opts.toast(`${PAGE_TITLES[page].toLowerCase()}: ${failureText(err)}`))
+      .catch((err: unknown) => this.failed(page, sid, failureText(err)))
       .finally(() => {
         this.loading.delete(page);
         this.opts.onChange();
       });
   }
 
+  private failed(page: InnerPageId, sid: string, why: string): void {
+    if (sid === this.sid) {
+      this.errors.set(page, why);
+      this.partial.delete(page);
+    }
+    this.opts.toast(`${INNER_PAGE_TITLES[page].toLowerCase()}: ${why}`);
+  }
+
   private ask(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
     return this.opts.host.request(method, params, PAGE_TIMEOUT_MS);
   }
 
-  /** Several requests; the replies that came (undefined for a failure),
-   * and a toast for the first failure. */
-  private async askAll(page: PageId, methods: readonly string[]): Promise<unknown[]> {
-    const settled = await Promise.allSettled(methods.map((method) => this.ask(method)));
-    const failed = settled.find((one): one is PromiseRejectedResult => one.status === "rejected");
-    if (failed) this.opts.toast(`${PAGE_TITLES[page].toLowerCase()}: ${failureText(failed.reason)}`);
-    return settled.map((one) => (one.status === "fulfilled" ? one.value : undefined));
+  /** O3/CN6: `/status`'s endpoints ready row reads `list_stoppable_endpoints`
+   * beside the page's own read: the page never waits for it, and a failed
+   * read leaves the row's hint, never the page's error. */
+  private readEndpoints(): void {
+    this.ask("list_stoppable_endpoints").then(
+      (reply) => {
+        this.statusEndpoints = reply;
+        this.opts.onChange();
+      },
+      () => undefined,
+    );
+  }
+
+  /** Several requests; the replies that came (undefined for a failure).
+   * None came: the read failed (it throws the first failure, `load` keeps
+   * it). Some came: a toast for the first failure, and `partial` says how
+   * many did not answer, for the page's `degraded` row. */
+  private async askAll(page: InnerPageId, methods: readonly Ask[]): Promise<Asked> {
+    const settled = await Promise.allSettled(methods.map((one) => (typeof one === "string" ? this.ask(one) : this.ask(one[0], { ...one[1] }))));
+    const failed = settled.filter((one): one is PromiseRejectedResult => one.status === "rejected");
+    const replies = settled.map((one) => (one.status === "fulfilled" ? one.value : undefined));
+    const first = failed[0];
+    if (first === undefined) return { replies, partial: "" };
+    if (failed.length === methods.length) throw first.reason;
+    const why = failureText(first.reason);
+    this.opts.toast(`${INNER_PAGE_TITLES[page].toLowerCase()}: ${why}`);
+    return { replies, partial: `${failed.length} of ${plural(methods.length, "source", "sources")} did not answer (${why})` };
+  }
+
+  private setPartial(page: InnerPageId, partial: string): void {
+    if (partial === "") this.partial.delete(page);
+    else this.partial.set(page, partial);
   }
 
   private setItems(page: PickerPage, items: readonly PickerItem[]): void {
@@ -281,33 +433,62 @@ export class PagesController {
 
   /** Each loader asks, then returns what stores the reply (`load` drops
    * it when the session changed meanwhile). */
-  private readonly loaders: Readonly<Record<PageId, () => Promise<() => void>>> = {
+  private readonly loaders: Readonly<Record<InnerPageId, () => Promise<() => void>>> = {
     library: async () => {
-      const [workflows, skills, mcp, knowledge] = await this.askAll("library", ["workflow.list", "list_skills", "list_mcp_servers", "get_knowledge"]);
-      return () => this.setItems("library", libraryItems({ workflows, skills, mcp, knowledge }));
+      const asked = await this.askAll("library", ["workflow.list", "list_skills", "list_mcp_servers", "get_knowledge"]);
+      const [workflows, skills, mcp, knowledge] = asked.replies;
+      return () => {
+        this.setItems("library", libraryItems({ workflows, skills, mcp, knowledge }));
+        this.setPartial("library", asked.partial);
+      };
     },
     run: async () => {
       const workflows = await this.ask("workflow.list");
       return () => this.setItems("run", libraryItems({ workflows }));
     },
     compute: async () => {
-      const [models, endpoints, jobs, resources] = await this.askAll("compute", ["list_models", "list_stoppable_endpoints", "list_jobs", "get_resources"]);
-      return () => this.setItems("compute", computeItems({ models, endpoints, jobs, resources }));
+      const asked = await this.askAll("compute", [
+        "list_models",
+        "list_up_models",
+        "list_stoppable_endpoints",
+        ["jobs.durable.list", { limit: COMPUTE_JOBS_LIMIT }],
+        "list_jobs",
+        "get_resources",
+      ]);
+      const [models, up, endpoints, durable, jobs, resources] = asked.replies;
+      return () => {
+        this.setItems("compute", this.withViews(computeItems({ models, up, endpoints, durable, jobs, resources })));
+        this.setPartial("compute", asked.partial);
+      };
     },
     models: async () => {
-      const reply = await this.ask("list_models");
-      return () => this.setItems("models", modelItems(reply));
+      const asked = await this.askAll("models", ["list_models", "list_up_models"]);
+      const [models, up] = asked.replies;
+      return () => {
+        this.setItems("models", mergedModelItems(models, up));
+        this.setPartial("models", asked.partial);
+      };
     },
     settings: async () => {
       const reply = await this.ask("get_state");
-      return () => this.setItems("settings", settingsItems(parseSettings(reply)));
+      return () => this.setItems("settings", settingsItems(parseSettings(reply), this.opts.host.runCommand !== undefined));
     },
+    definition: async () => {
+      const { name, version } = this.definition;
+      const reply = await this.ask("workflow.package", version === "" ? { workflow_name: name } : { workflow_name: name, version });
+      return () => {
+        this.definition = { ...this.definition, detail: definitionOf(reply, name) };
+      };
+    },
+    actions: async () => () => undefined,
     projects: async () => {
       const reply = await this.ask("project_list");
       return () => this.setItems("projects", projectItems(reply));
     },
     status: async () => {
-      const [reply, error] = await this.ask("get_status").then(
+      const status = this.ask("get_status");
+      this.readEndpoints();
+      const [reply, error] = await status.then(
         (value): [unknown, string] => [value, ""],
         (err: unknown): [unknown, string] => [undefined, failureText(err)],
       );
@@ -327,6 +508,7 @@ export class PagesController {
   // ── keys ───────────────────────────────────────────────────────────────
 
   private pickerKey(top: PickerOpen, chord: string): void {
+    if (chord === "." && top.picker.filter === "" && this.openActions(top)) return;
     const result = applyPickerKey(top.picker, chord, this.itemsOf(top.page));
     top.picker = result.state;
     const effect = result.effect;
@@ -336,6 +518,7 @@ export class PagesController {
   }
 
   private docKey(top: DocOpen, chord: string): void {
+    if (top.page === "definition" && this.definitionKey(chord)) return;
     const room = Math.max(1, this.lastHeight);
     const result = applyDocKey(top.doc, chord, this.docLines(top.page).length, room);
     top.doc = result.state;
@@ -386,16 +569,46 @@ export class PagesController {
     this.stack.pop();
   }
 
+  /** The selected row of a picker, as drawn. */
+  private selected(top: PickerOpen): PickerItem | undefined {
+    return selectedItem(top.picker, pickerRows(this.itemsOf(top.page), top.picker.filter));
+  }
+
+  /** `.` on a row with actions: the Actions page of that row; false when
+   * the row has none (the `.` is then typed into the filter). */
+  private openActions(top: PickerOpen): boolean {
+    const row = this.selected(top);
+    const items = row === undefined ? [] : rowActionItems(row);
+    if (row === undefined || items.length === 0) return false;
+    this.actionRow = row;
+    this.setItems("actions", items);
+    this.stack.push(this.fresh("actions"));
+    return true;
+  }
+
+  /** The definition page's own keys: `r` or Enter opens the run form of
+   * the version shown, `v` / `V` the next / previous version. */
+  private definitionKey(chord: string): boolean {
+    const { name, version, detail } = this.definition;
+    if (chord === DEFINITION_KEYS.run || chord === "enter") {
+      void this.openForm(name, version);
+      return true;
+    }
+    const step = chord === DEFINITION_KEYS.nextVersion ? 1 : chord === DEFINITION_KEYS.previousVersion ? -1 : 0;
+    if (step === 0 || detail === null) return false;
+    const next = cycleVersion(definitionVersions(detail), version === "" ? undefined : version, step);
+    if (next === undefined || next === version) return true;
+    this.definition = { name, version: next, detail: null };
+    void this.load("definition");
+    return true;
+  }
+
   // ── what a choice does ─────────────────────────────────────────────────
 
   private readonly choosers: Readonly<Record<PickerPage, (id: string) => void>> = {
-    library: (id) => this.chooseWorkflow(id),
+    library: (id) => this.chooseDefinition(id),
     run: (id) => this.chooseWorkflow(id),
-    compute: (id) => {
-      const model = modelOf(id);
-      if (model === null) this.info("compute", id);
-      else void this.setModel(model, false);
-    },
+    compute: (id) => this.chooseCompute(id),
     models: (id) => {
       const model = modelOf(id);
       if (model !== null) void this.setModel(model, true);
@@ -403,13 +616,66 @@ export class PagesController {
     settings: (id) => {
       const action = settingAction(id);
       if (action.kind === "page") void this.push(action.page);
+      else if (action.kind === "command") this.runLine(action.line);
       else this.opts.toast(action.text);
     },
     projects: (id) => {
       const project = projectOf(id);
       if (project !== null) void this.switchProject(project);
     },
+    actions: (id) => this.runAction(id),
   };
+
+  /** Compute rows that open a view need the host's `openTaskView`. */
+  private withViews(items: readonly PickerItem[]): PickerItem[] {
+    if (this.opts.host.openTaskView !== undefined) return [...items];
+    return items.map((item) => (durableJobOf(item.id) === null ? item : { ...item, enterable: false }));
+  }
+
+  private chooseCompute(id: string): void {
+    const model = modelOf(id);
+    if (model !== null) return void this.setModel(model, false);
+    const job = durableJobOf(id);
+    const open = this.opts.host.openTaskView;
+    if (job === null || open === undefined) return this.info("compute", id);
+    this.stack = [];
+    open("logs", `job:${job}`);
+  }
+
+  /** A Settings row that opens another surface: the pages close and the
+   * line runs as typed. */
+  private runLine(line: string): void {
+    const run = this.opts.host.runCommand;
+    if (run === undefined) return this.opts.toast(`type ${line} to open it`);
+    this.stack = [];
+    run(line);
+  }
+
+  /** An action row: the classic slash command through the bridge (its first
+   * output line is the toast), or the job's viewer. */
+  private runAction(id: string): void {
+    const action = rowActionOf(id);
+    if (action === null) return;
+    this.pop();
+    this.actionRow = null;
+    if (action.kind === "view") return this.chooseCompute(`jobs:${action.taskId.slice("job:".length)}`);
+    this.opts.toast(`${action.command}…`);
+    this.opts.host.request("dispatch_slash_command", { command: action.command }, PAGE_TIMEOUT_MS).then(
+      (reply) => {
+        this.opts.toast(firstOutputLine(reply) || action.done);
+        this.forget("compute");
+      },
+      (err: unknown) => this.opts.toast(`${action.command} failed: ${failureText(err)}`),
+    );
+  }
+
+  /** Enter on a Library workflow: its definition page (D6). */
+  private chooseDefinition(id: string): void {
+    const workflow = workflowOf(id);
+    if (workflow === null) return this.info("library", id);
+    this.definition = { name: workflow.name, version: workflow.version, detail: null };
+    void this.push("definition");
+  }
 
   private choose(page: PickerPage, id: string): void {
     this.choosers[page](id);
@@ -495,45 +761,148 @@ export class PagesController {
     const name = safeText(result.params.workflow_name);
     this.opts.toast(`starting ${name}…`);
     this.opts.host.request("workflow.run", { ...result.params }, RUN_TIMEOUT_MS).then(
-      (reply) => this.opts.toast([`started ${name}`, fieldOf(reply, "execution_id"), fieldOf(reply, "status")].filter((part) => part !== "").join(SEP)),
+      (reply) => this.opts.toast(startedText(name, reply)),
       (err: unknown) => this.opts.toast(`run of ${name} failed: ${failureText(err)}`),
     );
   }
 
   // ── drawing ────────────────────────────────────────────────────────────
 
-  /** The rows the last frame gave the page: PgUp/PgDn of a document page. */
+  /** The rows and the columns the last frame gave the page: PgUp/PgDn of a
+   * document page, and the width of its state row. */
   private lastHeight = 1;
+  private lastWidth = 80;
+
+  /** What the read of `page` is doing, when it is not simply done. With
+   * rows of an older read on screen a failure is `stale`, not `failed`. */
+  private status(page: InnerPageId, hasRows: boolean): PaneState | undefined {
+    if (this.loading.has(page) && !hasRows) return { kind: "loading" };
+    const error = this.errors.get(page);
+    if (error !== undefined) return { kind: hasRows ? "stale" : "error", text: error, retry: KEY.retry };
+    const partial = this.partial.get(page);
+    return partial === undefined ? undefined : { kind: "degraded", text: partial, retry: KEY.retry };
+  }
+
+  /** The header's word for the page on top: `loading` while a read is on
+   * its way (whatever is on screen), else the state of the last read. */
+  private chip(top: OpenPage): PaneStateKind | undefined {
+    if (top.kind === "form") return top.form === null ? "loading" : undefined;
+    if (this.loading.has(top.page)) return "loading";
+    if (top.page === "status" && this.statusError !== "") return "error";
+    return this.status(top.page, this.hasRows(top))?.kind;
+  }
+
+  private hasRows(top: PickerOpen | DocOpen): boolean {
+    if (top.kind === "picker") return this.itemsOf(top.page).length > 0;
+    if (top.page === "definition") return this.definition.detail !== null;
+    return top.page === "log" ? this.events.length > 0 : this.statusReply !== undefined;
+  }
+
+  private stateLine(state: PaneState): Span[] {
+    return stateRowSpans(state, { ...activeGlyphOptions(), width: this.lastWidth });
+  }
+
+  private logLines(): DocLine[] {
+    const tz = this.opts.tzOffsetMin?.() ?? 0;
+    const notices = noticeLines(this.opts.host.notices?.() ?? [], tz);
+    const status = this.status("log", this.events.length > 0);
+    if (status !== undefined && this.events.length === 0) return [this.stateLine(status), ...notices];
+    const lines = [...logLines(this.events, "", tz), ...notices];
+    return status === undefined ? lines : [this.stateLine(status), ...lines];
+  }
+
+  private definitionLines(): DocLine[] {
+    const detail = this.definition.detail;
+    if (detail !== null) return definitionLines(detail, this.lastWidth);
+    const status = this.status("definition", false) ?? { kind: "loading" as const, text: `loading ${safeText(this.definition.name)}` };
+    return [this.stateLine(status)];
+  }
 
   private docLines(page: DocPage): DocLine[] {
-    if (page === "log") return logLines(this.events, "");
+    if (page === "log") return this.logLines();
+    if (page === "definition") return this.definitionLines();
     const host = this.opts.host;
-    return statusLines({ reply: this.statusReply, error: this.statusError, bridge: host.bridge(), exceptions: host.exceptions(), view: host.view() });
+    return statusLines({
+      reply: this.statusReply,
+      error: this.statusError,
+      bridge: host.bridge(),
+      exceptions: host.exceptions(),
+      view: host.view(),
+      endpoints: this.statusEndpoints,
+    });
   }
 
-  private body(top: OpenPage, width: number, height: number): Row[] {
-    this.lastHeight = height;
-    if (top.kind === "doc") return docRows(this.docLines(top.page), top.doc, width, height);
-    if (top.kind === "form") return top.form === null ? docRows([[span(` ${LOADING}`, "dim")]], initialDoc(), width, height) : formLines(top.form, width, height);
+  private failedRead(page: InnerPageId): boolean {
+    return this.errors.has(page) || this.partial.has(page) || (page === "status" && this.statusError !== "");
+  }
+
+  private pane(top: OpenPage, width: number, room: number): Pane {
+    this.lastHeight = room;
+    this.lastWidth = width;
+    const shared = { crumbs: this.crumbs(), state: this.chip(top), help: helpKey("typing") };
+    if (top.kind === "doc") return { ...shared, ...this.docPane(top, width, room) };
+    if (top.kind === "form") return { ...shared, ...this.formPane(top, width, room) };
+    return { ...shared, ...this.pickerPane(top, width, room) };
+  }
+
+  private docPane(top: DocOpen, width: number, room: number): Pick<Pane, "body" | "prompt" | "keys"> {
+    const lines = this.docLines(top.page);
+    const where = positionText(docTop(top.doc, lines.length, room), room, lines.length);
+    return {
+      body: docRows(lines, top.doc, width, room),
+      prompt: hintPrompt(READ_ONLY, where),
+      keys: this.docKeys(top),
+    };
+  }
+
+  private formPane(top: FormOpen, width: number, room: number): Pick<Pane, "body" | "prompt" | "keys"> {
+    const depth = this.stack.length;
+    if (top.form === null) {
+      const loading = this.stateLine({ kind: "loading", text: `loading ${safeText(top.name)}` });
+      return { body: docRows([loading], initialDoc(), width, room), prompt: hintPrompt(READ_ONLY), keys: [escKey({ depth })] };
+    }
+    return { body: formLines(top.form, width, room), prompt: hintPrompt(formPromptText(top.form)), keys: formFooterKeys(depth) };
+  }
+
+  /** The picker's rows and its filter row: `pickerLines` draws both, the
+   * filter row last, and the pane has it in the composer's place. */
+  private pickerPane(top: PickerOpen, width: number, room: number): Pick<Pane, "body" | "prompt" | "keys"> {
     const spec = PICKERS[top.page];
-    const empty = this.loading.has(top.page) ? LOADING : spec.empty;
-    const rows = pickerRows(this.itemsOf(top.page), top.picker.filter);
+    const { filter, selectedId } = top.picker;
+    const rows = pickerRows(this.itemsOf(top.page), filter);
+    const row = selectedItem(top.picker, rows);
+    const status = this.status(top.page, this.itemsOf(top.page).length > 0);
     const glyphs = activeGlyphOptions();
-    return pickerLines({ rows, groups: spec.groups, selectedId: top.picker.selectedId, filter: top.picker.filter, empty, width, height, glyphs });
+    const lines = pickerLines({ rows, groups: spec.groups, selectedId, filter, empty: spec.empty, status, width, height: room + 1, glyphs });
+    return {
+      body: lines.slice(0, -1),
+      prompt: lines.at(-1)?.spans ?? [],
+      keys: pickerFooterKeys(top.page, {
+        rows: rows.length,
+        failed: this.failedRead(top.page),
+        filter,
+        depth: this.stack.length,
+        enter: row?.enterable !== false,
+        actions: (row?.actions?.length ?? 0) > 0,
+      }),
+    };
   }
 
-  private footerKeys(top: OpenPage): readonly string[] {
-    if (top.kind === "doc") return DOC_FOOTER_KEYS;
-    return top.kind === "form" ? FORM_FOOTER_KEYS : PICKER_FOOTER_KEYS;
+  /** `Settings`, `Models`: every page of the stack, for the header. */
+  private crumbs(): string[] {
+    return this.stack.map((one) => this.crumb(one));
   }
 
-  /** `project › Settings › Models`: every page of the stack. */
-  private header(width: number): Row {
-    const crumbs = this.stack.map((one) => (one.kind === "form" ? `${PAGE_TITLES.run} ${safeText(one.name)}` : PAGE_TITLES[one.page]));
-    const project = safeText(this.opts.host.view().session.project);
-    const left = [project, ...crumbs.map((crumb) => `${MARK.crumb} ${crumb}`)].filter((part) => part !== "").join(" ");
-    const top = this.top();
-    const busy = top !== undefined && this.loading.has(top.page) ? [span(LOADING, "dim")] : [];
-    return { region: "header", spans: justify([span(` ${left}`, "bold")], busy, width) };
+  private crumb(one: OpenPage): string {
+    if (one.kind === "form") return `${INNER_PAGE_TITLES.run} ${safeText(one.name)}`;
+    if (one.page === "definition") return `${INNER_PAGE_TITLES.definition} ${safeText(this.definition.name)}`;
+    if (one.page === "actions" && this.actionRow !== null) return `${INNER_PAGE_TITLES.actions} ${this.actionRow.title}`;
+    return INNER_PAGE_TITLES[one.page];
+  }
+
+  /** The footer of a document page; the definition page names `r run`. */
+  private docKeys(top: DocOpen): string[] {
+    const keys = docFooterKeys({ depth: this.stack.length, failed: this.failedRead(top.page) });
+    return top.page === "definition" ? [DEFINITION_RUN_KEY, ...keys].slice(0, FOOTER_KEYS_MAX) : keys;
   }
 }

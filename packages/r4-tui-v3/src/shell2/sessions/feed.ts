@@ -63,6 +63,7 @@ export class SessionsFeed {
   private readonly onChange: () => void;
   private list: readonly SessionEntry[] = [];
   private failure = "";
+  private listFailure = "";
   private loaded: number | undefined = undefined;
   private inFlight: Promise<void> | null = null;
 
@@ -88,6 +89,12 @@ export class SessionsFeed {
   /** Why the last refresh or rename failed; "" when it did not. */
   error(): string {
     return this.failure;
+  }
+
+  /** Why the last refresh failed; "" when it worked (a rename that failed
+   * is not here: the list on screen is still the list). */
+  listError(): string {
+    return this.listFailure;
   }
 
   /** When the last good refresh ended (epoch ms); undefined before it. */
@@ -132,9 +139,11 @@ export class SessionsFeed {
       const entries = this.opts.parse(reply);
       this.list = entries;
       this.failure = "";
+      this.listFailure = "";
       this.loaded = this.now();
     } catch (err) {
       this.failure = failureText(err);
+      this.listFailure = this.failure;
     }
   }
 

@@ -163,6 +163,46 @@ demos/99_cleanup/run_demo.sh
 
 **Key commands:** `r4 endpoint down`
 
+## System demo workflows (2026-12-04)
+
+Four small workflows written against the current upload and step contract
+(SemVer `version`, `execution_mode: slurm`, uploaded source, `depends_on` on
+every step, `stage_inputs`, routed endpoints). Their sources, one README each
+and the contract summary are in `umrs/demos/system/`.
+
+| Workflow | What it shows | Needs |
+|----------|---------------|-------|
+| `demo-hello` | The simplest workflow: one step writes `hello.json` | nothing |
+| `demo-pipeline` | A DAG: preprocess, two steps side by side, a joining step that writes `report.md` and `summary.json` | a bucket; it may be empty (a built-in sample is used, and the result says so) |
+| `demo-custom-model` | A step calling an LLM endpoint you may use, for example a model you serve yourself (`r4 model register`, `r4 endpoint up`) | a live LLM endpoint you may use; without one the `ask` step fails at routing |
+| `demo-vision-bentoml` | A step calling the BentoML vision service `svc-vision2` (SAM3) through `ctx.endpoint_vision()` | a live `svc-vision2` endpoint on the site, and images under `images/` of the bucket |
+
+**They exist on a platform only after an admin has uploaded them there.**
+No deploy installs them. An admin publishes each once, from the `umrs`
+checkout:
+
+```bash
+r4 workflow upload umrs/demos/system/demo-hello --scope system
+r4 workflow upload umrs/demos/system/demo-pipeline --scope system
+r4 workflow upload umrs/demos/system/demo-custom-model --scope system
+r4 workflow upload umrs/demos/system/demo-vision-bentoml --scope system
+```
+
+Any user then finds and runs them:
+
+```bash
+r4 workflow list --scope system
+r4 workflow show demo-pipeline --graph
+r4 workflow trigger demo-pipeline --param bucket=<your bucket>   # r4 bucket list
+r4 workflow results <execution id>
+```
+
+The steps run as the user who triggers the run, so a listed demo runs only
+on a site whose HPC lane admits that user. In `demo-custom-model`,
+`--param model=<name>` is the model name the step requests; it does not choose
+the endpoint (the step's fields in workflow.json do). The demo's README
+explains how to pin a model in your own copy.
+
 ## Deployment Tiers
 
 The demo suite supports multiple deployment tiers:

@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 8281f639d7f01236979f1f6cb6242d944b7e5167ac99bf927aaf9c0696dfd549 -->
+<!-- r4-source-sha256: 9be702680018582d7b3df69a72fdbfbd3d4ee9b48bb10e4f8846b9d6027f6855 -->
 
 # 14. SDK リファレンス
 
@@ -32,11 +32,11 @@ client = Client(
     api_key="sk-xxxx",                           # Or R4_API_KEY env
     project_id="mylab",                          # Or R4_PROJECT_ID env
 )
-
-Defaults (model via R4_MODEL, timeout via R4_TIMEOUT) come from the active
-profile / environment; tune per-call params (model, temperature, max_tokens,
-retries) on the individual methods.
 ```
+
+デフォルト値（`R4_MODEL` によるモデル、`R4_TIMEOUT` によるタイムアウト）は
+アクティブなプロファイル／環境から取得されます。呼び出しごとのパラメーター
+（`model`、`temperature`、`max_tokens`、再試行）は個々のメソッドで調整します。
 
 ### サブクライアント
 
@@ -45,7 +45,7 @@ retries) on the individual methods.
 | `client.rag` | `RAGClient` | RAG 操作 |
 | `client.mcp` | `MCPClient` | MCP ツール統合 |
 | `client.jobs` | `JobClient` | 永続ジョブの追跡 |
-| `client.data` | `DataClient` | ファイルのアップロード／ダウンロード |
+| `client.data` | `DataClient` | ZeroMQ による生のファイルアップロード／ダウンロード（RAG 取り込みではない） |
 | `client.workflows` | `WorkflowClient` | ワークフロー管理 |
 | `client.vision` | `VisionClient` | ビジョンモデル推論 |
 | `client.knowledge` | `KnowledgeClient` | ナレッジグラフ／クエリ、取り込み、準備状態、研究ループ、`.kb` のエクスポート／復元 |
@@ -59,20 +59,30 @@ retries) on the individual methods.
 
 ### `client.chat()`
 
-シンプルなチャットインターフェイス。
+シンプルなチャットインターフェイス。`message` またはキーワード専用の `messages`
+（構築済みのメッセージ履歴）のいずれかを渡します。両方を指定した場合は `messages` が優先されます。
+`response_format` は、最適化として OpenAI 互換 HTTP パスでのみ転送されるため、
+呼び出し側では引き続き応答を検証する必要があります。
 
 ```python
+from typing import Any, Iterator, List, Optional, Union
+
+from r4.chat_types import ChatResponse
+
 def chat(
-    message: str,
+    message: Optional[str] = None,
     *,
-    model: str = None,
-    system: str = None,
+    messages: Optional[List[Any]] = None,
+    model: Optional[str] = None,
     stream: bool = False,
     temperature: float = 0.7,
-    max_tokens: int = None,
-    task: str = None,        # X-R4-Task header for routing
-    agent: str = None,       # X-R4-Agent header for routing
-) -> Union[ChatResponse, Iterator[str]]
+    max_tokens: Optional[int] = None,
+    system: Optional[str] = None,
+    task: Optional[str] = None,       # X-R4-Task header for routing
+    agent: Optional[str] = None,      # X-R4-Agent header for routing
+    response_format: Optional[dict[str, Any]] = None,
+) -> Union[ChatResponse, Iterator[str]]:
+    ...
 ```
 
 **例：**
@@ -90,6 +100,12 @@ response = client.chat(
     max_tokens=100,
 )
 
+# Pre-built message history; message is optional
+response = client.chat(
+    messages=[{"role": "user", "content": "Summarize the results."}],
+)
+print(response.content)
+
 # Streaming
 for chunk in client.chat("Tell a story", stream=True):
     print(chunk, end="", flush=True)
@@ -97,34 +113,43 @@ for chunk in client.chat("Tell a story", stream=True):
 
 ### `client.chat_completion()`
 
-メッセージ履歴を使用する、OpenAI 互換の完全なチャット補完。
+メッセージ履歴を使用する、OpenAI 互換の完全なチャット補完です。
+`ChatResponse` を返します。`stream=True` の場合はテキストチャンクのイテレーターを返します。
 
 ```python
 def chat_completion(
-    messages: List[dict],
+    messages: List[ChatMessage],
     *,
     model: str = None,
     stream: bool = False,
     temperature: float = 0.7,
     max_tokens: int = None,
     tools: List[dict] = None,
-    tool_choice: Union[str, dict] = None,
+    tool_choice: str = None,
     task: str = None,          # X-R4-Task routing header
     agent: str = None,         # X-R4-Agent routing header
-) -> ChatCompletionResponse
+    response_format: dict = None,
+) -> Union[ChatResponse, Iterator[str]]:
+    ...
 ```
 
 **例：**
 
 ```python
+from r4.chat_types import ChatMessage
+
 response = client.chat_completion([
-    {"role": "system", "content": "You are a helpful assistant."},
-    {"role": "user", "content": "What is quantum computing?"},
-    {"role": "assistant", "content": "Quantum computing uses qubits..."},
-    {"role": "user", "content": "How does it differ from classical?"},
+    ChatMessage.system("You are a helpful assistant."),
+    ChatMessage.user("What is quantum computing?"),
+    ChatMessage.assistant("Quantum computing uses qubits..."),
+    ChatMessage.user("How does it differ from classical?"),
 ])
-print(response.choices[0].message.content)
+print(response.content)
 ```
+
+元の OpenAI 形式の応答ペイロードが特に必要な場合にだけ
+`response.raw_response["choices"]` を使用してください。`ChatResponse` 自体には
+`choices` 属性はありません。
 
 ## RAG
 
@@ -136,9 +161,12 @@ print(response.choices[0].message.content)
 
 ```python
 client.rag.upload("paper.pdf", project_id="mylab")
-# Directory upload lives on the data client (also usable for RAG corpora):
-client.data.upload_directory("./papers/", project_id="mylab")
+# Ingest each corpus document through the RAG route, not DataClient:
+client.rag.upload("papers/related-work.pdf", project_id="mylab")
 ```
+
+`DataClient.upload()` と `upload_directory()` は、ZeroMQ による生のストレージ転送です。
+RAG コーパスの取り込みは行いません。その目的には `client.rag.upload()` を使用してください。
 
 ### `client.rag.retrieve()`
 
@@ -288,9 +316,9 @@ for obj in result.objects:    # stored bytes: deleted | kept_shared | kept | fai
 ### `client.list_models()`
 
 ```python
-models = client.list_models()
-for model in models:
-    print(f"{model.name} ({model.scope}, {model.status})")
+models = client.list_models()  # List[str]
+for model_name in models:
+    print(model_name)
 ```
 
 ### モデルスケール
@@ -337,43 +365,45 @@ tools = client.mcp.list_tools()
 
 ### `client.mcp.invoke()`
 
-```python
-result = client.mcp.invoke(
-    "filesystem",
-    "read_file",
-    {"path": "/data/results.json"},
-)
-```
-
-### `client.mcp.chat_with_tools()`
+修飾されていないツール名と、その引数をキーワード引数として渡します。
 
 ```python
-response = client.mcp.chat_with_tools(
-    "Search the database for protein structures",
-    tools=["database.query"],
-)
+result = client.mcp.invoke("read_file", path="/data/results.json")
 ```
+
+### `client.mcp.chat_with_tools()` — 古い／利用不可
+
+現在のドキュメント対象の SDK パスでは、このヘルパーを使用しないでください。
+その実装は `tools=` を `Client.chat()` に渡しますが、同メソッドはこのキーワードを受け付けません。
+その後、返された `ChatResponse` を `choices` を持つ辞書として読みます。動作するツール呼び出しインターフェイスではありません。
+既知のツールには `client.mcp.invoke()` を直接使用してください。ここでは回避策を提示しません。
 
 ## ジョブ
 
 ### `client.jobs.list()`
 
 ```python
-jobs = client.jobs.list(status="running", project="mylab")
+jobs = client.jobs.list(project_id="mylab", status="running")
 ```
 
 ### `client.jobs.get()`
 
 ```python
-job = client.jobs.get(job_id)
-print(f"Status: {job.status}, Type: {job.type}")
+if jobs:
+    job_id = jobs[0].job_id
+    job = client.jobs.get(job_id)
+    print(f"Status: {job.status}, Type: {job.job_type}")
 ```
 
 ### `client.jobs.cancel()` / `client.jobs.retry()`
 
 ```python
-client.jobs.cancel(job_id)
-client.jobs.retry(job_id)
+if jobs:
+    client.jobs.cancel(jobs[0].job_id)
+
+failed_jobs = client.jobs.list(project_id="mylab", status="failed")
+if failed_jobs:
+    client.jobs.retry(failed_jobs[0].job_id)
 ```
 
 ## ワークフロー
@@ -433,23 +463,35 @@ status = client.workflows.status(execution_id)
 ### `client.data.upload()` / `client.data.download()`
 
 ```python
-client.data.upload("data.csv", project="mylab")
+client.data.upload("data.csv", project_id="mylab")
 client.data.download("results/output.csv", local_path="./output.csv")
-client.data.list_files(project="mylab")
+
+# Catalog metadata (not a raw bucket listing):
+catalog_rows = client.data_catalog.list("mylab")
+
+# Objects in a bucket you own:
+from r4.files import FilesClient
+
+objects = FilesClient(client.config).list_objects("my-bucket", prefix="")
 ```
+
+`DataClient.list_files()` は廃止され、ルートエラーを発生させます。カタログメタデータには
+`client.data_catalog.list()`、所有バケット内のオブジェクトには `r4.files.FilesClient.list_objects()` を
+使用してください。上記の ZeroMQ による生の `client.data.upload()` は RAG 取り込みではありません。
 
 ## ビジョン
 
 ### `client.vision.submit()`（非同期タスクフロー）
 
 ```python
-task = client.vision.submit(
+submitted = client.vision.submit(
     "cell.png",
     model="sam3",
     adapter="sam3",
 )
-status = client.vision.status(task.task_id, model="sam3")
-result = client.vision.get(task.task_id, model="sam3")
+task_id = submitted["task"]["task_id"]
+status = client.vision.status(task_id, model="sam3")
+result = client.vision.get(task_id, model="sam3")
 
 # Low-level helper: upload a file for vision input
 file_ref = client.vision.upload_file("cell.png")

@@ -20,6 +20,7 @@ import {
   shortDigest,
   versionListLabel,
 } from "./workflow-versions";
+import { clean, formatDuration } from "./workflow-serving";
 
 export type CardTone = "fg" | "dim" | "accent" | "bright";
 
@@ -186,21 +187,67 @@ function configSummary(config: Record<string, unknown>, width: number): string {
   return clip(`config · ${shown.join(" · ")}${more}`, Math.max(20, width));
 }
 
+/** A duration of the `endpoint` block: seconds, or the author's `2h`. */
+function policyDuration(value: unknown): string {
+  if (typeof value === "number" && Number.isFinite(value)) return formatDuration(value);
+  return typeof value === "string" ? clean(value) : "";
+}
+
+function policyWord(value: unknown): string {
+  return typeof value === "string" ? clean(value) : "";
+}
+
+/** What the step serves: its model (and the block's variant), else the
+ * kind of model it requires, worded as the run badges word it (`any
+ * <requires joined by +> model`; `model_type` only when `requires` is
+ * empty). */
+function serveTarget(step: WorkflowDefStep, block: Record<string, unknown>): string {
+  const model = policyWord((step as Record<string, unknown>).model);
+  const variant = policyWord(block.variant);
+  if (model) return variant ? `${model}/${variant}` : model;
+  const requires = (step.requires ?? []).map(clean).filter(Boolean);
+  const needs = requires.length ? requires : [policyWord(step.model_type)].filter(Boolean);
+  return needs.length ? `any ${needs.join("+")} model` : "any model";
+}
+
+/** `serve · sam3.1 · window 2h · start after_gate · lead 10m · keep run`
+ * for a step with an `endpoint` block (ADR-123); "" otherwise. */
+export function serveRowText(step: WorkflowDefStep): string {
+  const block = step.endpoint;
+  if (!block || typeof block !== "object") return "";
+  const parts = [
+    ["window", policyDuration(block.serve)],
+    ["start", policyWord(block.start)],
+    ["lead", policyDuration(block.lead)],
+    ["keep", policyWord(block.keep)],
+  ].filter(([, value]) => value !== "");
+  return ["serve", serveTarget(step, block), ...parts.map(([key, value]) => `${key} ${value}`)].join(" · ");
+}
+
 function stepRows(d: WorkflowDefinitionDetail, width: number): CardRow[] {
   const declared = d.steps ?? [];
   if (!declared.length) return [];
   const deps = new Map(effectiveSteps(declared).steps.map((s) => [s.name, s.depends_on ?? []]));
   const rows: CardRow[] = [{ text: "steps", tone: "accent" }];
-  for (const step of declared) {
-    const after = deps.get(step.name) ?? [];
-    rows.push({ text: `${INDENT}● ${step.name}${after.length ? `  (after ${after.join(", ")})` : ""}`, tone: "fg" });
-    if (step.entrypoint) rows.push({ text: `${INDENT}  ↳ ${step.entrypoint}`, tone: "dim" });
-    const config = step.config && typeof step.config === "object" ? step.config : {};
-    if (Object.keys(config).length) rows.push({ text: `${INDENT}    ${configSummary(config, width - 6)}`, tone: "dim" });
-    const needs = [...new Set([step.model_type, ...(step.requires ?? [])])].filter((v): v is string => Boolean(v));
-    if (needs.length) rows.push({ text: `${INDENT}    needs · ${needs.join(" · ")}`, tone: "dim" });
-  }
+  for (const step of declared) rows.push(...oneStepRows(step, deps.get(step.name) ?? [], width));
   return rows;
+}
+
+/** One step's rows: its name and what it waits for, then the dim detail
+ * rows (entrypoint, config, needs, serve policy) it has. */
+function oneStepRows(step: WorkflowDefStep, after: string[], width: number): CardRow[] {
+  const waits = after.map(clean);
+  const head = { text: `${INDENT}● ${clean(step.name)}${waits.length ? `  (after ${waits.join(", ")})` : ""}`, tone: "fg" as const };
+  const config = step.config && typeof step.config === "object" ? step.config : {};
+  const needs = [...new Set([step.model_type, ...(step.requires ?? [])])].filter((v): v is string => Boolean(v));
+  const serve = serveRowText(step);
+  const detail = [
+    step.entrypoint ? `  ↳ ${step.entrypoint}` : "",
+    Object.keys(config).length ? `    ${configSummary(config, width - 6)}` : "",
+    needs.length ? `    needs · ${needs.join(" · ")}` : "",
+    serve ? `    ${clip(serve, Math.max(20, width - 6))}` : "",
+  ];
+  return [head, ...detail.filter(Boolean).map((text) => ({ text: INDENT + text, tone: "dim" as const }))];
 }
 
 function codeRows(d: WorkflowDefinitionDetail, opts: CardOptions): CardRow[] {

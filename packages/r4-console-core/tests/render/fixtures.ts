@@ -104,6 +104,16 @@ export function idleNew(): Fixture {
   };
 }
 
+/** The rows of the branded idle goldens: room for the art, the tagline, the
+ * welcome, the `/tour` hint and three recent sessions. */
+export const BRAND_HEIGHT = 30;
+
+/** [80-A] with the R4 logo (shell2 parity, 2026-12-04): what shell2 draws. */
+export function idleNewBrand(ui: ThreadUi = {}): Fixture {
+  const base = idleNew();
+  return { view: base.view, ui: { ...base.ui, brand: { version: "0.3.0" }, height: BRAND_HEIGHT, ...ui } };
+}
+
 // ── [120-A] idle, after a finished turn ─────────────────────────────────────
 
 const ANSWER = [

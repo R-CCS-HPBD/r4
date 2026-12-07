@@ -32,7 +32,34 @@ describe("listRequests", () => {
       req("loops.list"),
       req("workflow.executions.list", { limit: 50 }),
       req("jobs.durable.list", { limit: 50 }),
+      req("team.runs"),
     ]);
+  });
+});
+
+describe("team.runs (shell2 parity G8, 2026-12-04)", () => {
+  const PLAN = { kind: "plan", run_id: "plan-7", name: "survey", status: "running", phase: "agents" };
+
+  test("a plan run folds to a teamup Task carrying its run id; a team row is teamup.list's", () => {
+    const sources = foldReply({}, req("team.runs"), { runs: [PLAN, { kind: "team", run_id: "tu-1" }, { kind: "plan" }, PLAN], count: 3 });
+    expect(sources.plans).toEqual([PLAN]);
+    const ops = pollOps(undefined, "s1", sources, NOW);
+    const task = ops.map((op) => op.task).find((one) => one.id === taskIds.teamRun("plan-7"));
+    expect(task).toMatchObject({ kind: "teamup", title: "survey", state: "running", external: { runId: "plan-7" } });
+  });
+
+  test("a reply without runs leaves the plans; a finished run is not polled for detail", () => {
+    const sources: TaskSources = { plans: [PLAN] };
+    expect(foldReply(sources, req("team.runs"), { error: "no executor" })).toBe(sources);
+    expect(detailRequests({ plans: [PLAN] })).toEqual([]);
+  });
+
+  test("a plan run the list no longer names is retired like any polled team-up", () => {
+    const base: ViewState = fold(new Log("s1"));
+    const state = applyOps(base, pollOps(sessionView(base, "s1"), "s1", { plans: [PLAN] }, NOW));
+    expect(tasksOf(sessionView(state, "s1")!).map((task) => task.id)).toContain(taskIds.teamRun("plan-7"));
+    const ops = pollOps(sessionView(state, "s1"), "s1", { plans: [] }, NOW + 1);
+    expect(ops.map((op) => [op.task.id, op.task.state])).toEqual([[taskIds.teamRun("plan-7"), "stopped"]]);
   });
 });
 

@@ -7,7 +7,7 @@
 import { displayWidth, sliceColumns } from "../lib/markdown-wrap";
 import { MARK, type StateKey } from "./glyphs";
 
-export type Style = "bold" | "dim" | "italic" | "code" | "link" | "heading" | "user" | "border" | StateKey;
+export type Style = "bold" | "dim" | "italic" | "code" | "link" | "heading" | "user" | "border" | "brand" | StateKey;
 
 export interface Span {
   text: string;

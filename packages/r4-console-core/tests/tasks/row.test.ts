@@ -279,8 +279,8 @@ describe("renderTaskLines", () => {
   });
 
   test("an empty list and an empty filter result say so", () => {
-    expect(renderTaskLines(fold(new Log("s1")), 80, OPTIONS)).toEqual([" no tasks"]);
-    expect(renderTaskLines(fold(paperReview()), 80, { ...OPTIONS, filter: "zzz" })).toEqual([' no task matches "zzz"']);
+    expect(renderTaskLines(fold(new Log("s1")), 80, OPTIONS)).toEqual([" · no tasks"]);
+    expect(renderTaskLines(fold(paperReview()), 80, { ...OPTIONS, filter: "zzz" })).toEqual([' · no task matches "zzz"']);
   });
 
   test("taskRow is the text of the row's cells", () => {

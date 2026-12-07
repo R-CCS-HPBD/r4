@@ -84,8 +84,8 @@ STEPLANE_IMAGE_OVERLAY="${HERE}/compose.steplane-image.yaml"
 # Published UMRS images (linux/amd64 + linux/arm64, CPU), pinned by digest.
 # Full stays the default; STANDALONE_MINIMAL=1 selects the tutorial package.
 # UMRS_IMAGE overrides either default. compose.yaml carries the full fallback.
-UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:e8f2fb3825828c2fbeb14a2b35a386148f2309954a20c02f450a30f6c2eecc70"
-UMRS_MINIMAL_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal@sha256:9d69f2b39165098368a82bb2fb4e6a1d5c1adcf65fa15e9c7ba540c5abc4e6a6"
+UMRS_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:343c7e185f1da4bf5787a8d09cd60f48fc58292ee89c084030976adf7eff7c80"
+UMRS_MINIMAL_IMAGE_DEFAULT="ghcr.io/r-ccs-hpbd/r4-standalone-umrs-minimal@sha256:65d0149eef7a24c83ffcc5cc612a3117d4281da53fb2c99e936a2bd6bf11e89d"
 
 for _lib in common state host model preflight client prerequisites quickstart tutorial_check steplane; do
   # shellcheck source=/dev/null

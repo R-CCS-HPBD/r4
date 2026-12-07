@@ -176,12 +176,25 @@ describe("groupTitle and inboxPrompt", () => {
   it("the prompt is cut to the width", () => {
     const made = inboxPrompt(inboxState({ filter: "x".repeat(200) }), 30);
     expect(displayWidth(spansText(made.spans))).toBe(30);
-    expect(spansText(made.spans).endsWith("…")).toBe(true);
+    // Lane ux (2026-12-04): the end of the typing stays on screen (`fitTail`).
+    expect(spansText(made.spans)).toBe(` › …${"x".repeat(26)}`);
+    const wide = inboxPrompt(inboxState({ rename: `${"名".repeat(40)}end` }), 30);
+    expect(displayWidth(spansText(wide.spans))).toBeLessThanOrEqual(30);
+    expect(spansText(wide.spans).startsWith(" rename › …")).toBe(true);
+    expect(spansText(wide.spans).endsWith("名end")).toBe(true);
   });
 
   it("the footer names the keys of the mode", () => {
-    expect(inboxFooterKeys(inboxState())).toEqual(["enter open", "^N new", "^R rename", "^E project", "esc close"]);
+    // Lane ux (2026-12-04): Ctrl+N and Ctrl+E only toast, so they are not named.
+    expect(inboxFooterKeys(inboxState())).toEqual(["enter open", "^R rename", "esc close"]);
+    expect(inboxFooterKeys(inboxState()).join(" ")).not.toMatch(/\^N|\^E/u);
     expect(inboxFooterKeys(inboxState({ rename: "x" }))).toEqual(["enter rename", "esc cancel"]);
+    // Esc empties a filter first; with no row there is nothing to open or rename.
+    expect(inboxFooterKeys(inboxState({ filter: "fit" }))).toEqual(["enter open", "^R rename", "esc clear"]);
+    expect(inboxFooterKeys(inboxState(), { rows: 0 })).toEqual(["esc close"]);
+    // After a read that failed F5 asks again.
+    expect(inboxFooterKeys(inboxState(), { rows: 2, failed: true })).toEqual(["enter open", "f5 retry", "esc close"]);
+    expect(inboxFooterKeys(inboxState(), { rows: 0, failed: true })).toEqual(["f5 retry", "esc close"]);
   });
 });
 
@@ -229,10 +242,29 @@ describe("inboxLines", () => {
   });
 
   it("says so when there is no session, or none matches", () => {
-    expect(texts(page({ rows: [], height: 3 }))).toEqual([" no sessions yet", "", " › type to filter"]);
+    expect(texts(page({ rows: [], height: 3 }))).toEqual([" · no sessions yet", "", " › type to filter"]);
     const filtered = page({ rows: [], height: 3, state: inboxState({ filter: "zebra" }) });
-    expect(texts(filtered)).toEqual([' no session matches "zebra"', "", " › zebra"]);
-    expect(filtered[0]?.spans.every((one) => one.style === "dim")).toBe(true);
+    expect(texts(filtered)).toEqual([' · no session matches "zebra"', "", " › zebra"]);
+    expect(filtered[0]?.spans.filter((one) => one.text.trim() !== "").every((one) => one.style === "dim")).toBe(true);
+  });
+
+  it("the read of the list has one state row (lane ux, 2026-12-04)", () => {
+    const loading = page({ rows: [], height: 3, status: { kind: "loading" } });
+    expect(texts(loading)[0]).toBe(" ⠋ loading…");
+    const failed = page({ rows: [], height: 3, status: { kind: "error", text: "bridge timeout", retry: "f5 retry" } });
+    expect(texts(failed)[0]).toBe(" ✗ failed: bridge timeout · f5 retry");
+    // Rows of an older read stay under the notice; the selection is a session.
+    const stale = texts(page({ rows: [DONE], height: 5, status: { kind: "stale", text: "bridge timeout", retry: "f5 retry" } }));
+    expect(stale[0]).toBe(" ◦ stale: bridge timeout · f5 retry");
+    expect(stale[1]).toBe(" RECENT (1)");
+    expect(stale[2]?.startsWith(" ▌ ✓ old fit")).toBe(true);
+  });
+
+  it("a session older than a week shows its local date, not a slice of UTC", () => {
+    const old = row("old", { group: "recent", state: "done", title: "old fit", at: Date.UTC(2026, 10, 1, 20, 0, 0) });
+    const at = (tzOffsetMin: number) => texts(inboxLines({ rows: [old], state: inboxState({ selectedId: "old" }), width: 80, height: 4, now: NOW, tzOffsetMin }))[1] ?? "";
+    expect(at(0).endsWith("Nov 1")).toBe(true);
+    expect(at(540).endsWith("Nov 2")).toBe(true);
   });
 
   it("a long body is a window around the selected row", () => {

@@ -883,6 +883,9 @@ def test_ask_user_thread_mapping_cleared_on_end_chat() -> None:
 # ── Studio platform methods (projects + workflows) ──────────────────────────
 
 
+_ACP_SERVING = {"v": 1, "unavailable": "record_not_in_memory"}
+
+
 def _fake_workflow_client() -> Any:
     def _status(execution_id: str, status: str = "running") -> SimpleNamespace:
         return SimpleNamespace(
@@ -908,6 +911,10 @@ def _fake_workflow_client() -> Any:
             error=None,
         ),
         status=lambda execution_id: _status(execution_id),
+        status_with_detail=lambda execution_id: (
+            _status(execution_id),
+            {"execution_id": execution_id, "serving": _ACP_SERVING},
+        ),
         get_execution_detail=lambda execution_id: {
             "execution_id": execution_id,
             "results": {"steps": [{"name": "ingest", "status": "done"}]},
@@ -959,6 +966,11 @@ def test_workflows_trigger_status_detail_and_results() -> None:
     status = invoke(server, "workflows/status", {"execution_id": "exec-1"})
     assert status[-1]["result"]["status"] == "running"
     assert status[-1]["result"]["progress"] == 0.5
+    # Slice 5c: the serving block as sent, and its one-line notice.
+    assert status[-1]["result"]["serving"] == _ACP_SERVING
+    assert status[-1]["result"]["serving_summary"] == (
+        "serving: detail unavailable (run record not in memory)"
+    )
 
     detail = invoke(server, "workflows/detail", {"execution_id": "exec-1"})
     steps = detail[-1]["result"]["execution"]["results"]["steps"]

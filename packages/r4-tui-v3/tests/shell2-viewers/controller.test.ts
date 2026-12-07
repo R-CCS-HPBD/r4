@@ -17,6 +17,7 @@ import { sessionView } from "../../../r4-console-core/src/view/index";
 import { type SideRuntime, createSideController } from "../../src/shell2/tasks/controller";
 import { createViewerController } from "../../src/shell2/viewers/controller";
 import { VIEWER_KEYS } from "../../src/shell2/viewers/frame";
+import { NO_EXECUTIONS_MESSAGE } from "../../src/shell2/viewers/run-pick";
 import { NOW, runsState } from "../shell2-tasks/fixtures";
 
 interface Call {
@@ -114,6 +115,149 @@ describe("the viewer controller in the side region", () => {
     app.runtime.sessionId = "s2";
     app.bump();
     expect(app.viewers.state()).toBeNull();
+    app.dispose();
+  });
+});
+
+/** A viewer controller over a bridge that answers each method from `replies`
+ * (called with the call count) and records every call and toast. */
+function answering(replies: Record<string, (n: number) => unknown>) {
+  return createRoot((dispose) => {
+    const [version] = createSignal(0);
+    const calls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+    const toasts: string[] = [];
+    const counts = new Map<string, number>();
+    const runtime: SideRuntime & { sessionId: string } = {
+      sessionId: "s1",
+      view: () => sessionView(runsState(), "s1")!,
+      viewState: () => runsState(),
+      request: (method: string, params?: Record<string, unknown>) => {
+        calls.push({ method, params });
+        const n = (counts.get(method) ?? 0) + 1;
+        counts.set(method, n);
+        const reply = replies[method];
+        return reply ? Promise.resolve(reply(n)) : Promise.reject(new Error(`no ${method}`));
+      },
+      answerApproval: () => undefined,
+      answerQuestion: () => undefined,
+      inspectAgent: () => false,
+    };
+    const host = { runtime, toast: (text: string) => void toasts.push(text), width: () => 120, height: () => 30, version, spinnerFrame: () => 0 };
+    const viewers = createViewerController(host);
+    const sides = viewers.wrap(createSideController({ ...host, copy: () => undefined, now: () => NOW, openView: viewers.openTask }));
+    return { viewers, sides, calls, toasts, dispose };
+  });
+}
+
+const execution = (status: string) => ({
+  execution: { execution_id: "new", workflow_name: "fx", status, results: { steps: { fetch: { status } } } },
+});
+
+describe("following a run and picking it (shell2 parity D2, D3, D4; 2026-12-04)", () => {
+  test("a running graph is read again every poll and stops once the run ended", async () => {
+    const app = answering({ "workflow.detail": (n) => execution(n < 2 ? "running" : "completed"), "workflow.package": () => ({}) });
+    app.viewers.openRun("new");
+    await settle();
+    const reads = (): number => app.calls.filter((call) => call.method === "workflow.detail").length;
+    expect(reads()).toBe(1);
+    app.sides.tick(3);
+    await settle();
+    expect(reads()).toBe(2);
+    app.sides.tick(6);
+    await settle();
+    expect(reads()).toBe(2);
+    app.dispose();
+  });
+
+  test("completed run with live keep:window row is re-read; stops when it stops (ADR-123 slice 5e)", async () => {
+    const row = (status: string) => ({ key: "e1", model: "m", origin: "started", visibility: "full", status, keep: "window", steps: ["fetch"] });
+    const serving = (status: string) => ({ v: 1, run_terminal: true, endpoints: [row(status)], steps: { fetch: { endpoint: "e1", phase: "routed" } } });
+    const detail = (n: number) => ({ execution: { ...execution("completed").execution, serving: serving(n < 3 ? "ready" : "expired") } });
+    const app = answering({ "workflow.detail": detail, "workflow.package": () => ({}) });
+    app.viewers.openRun("new");
+    await settle();
+    const reads = (): number => app.calls.filter((call) => call.method === "workflow.detail").length;
+    for (const [tick, expected] of [[3, 2], [6, 3], [9, 3]] as const) {
+      app.sides.tick(tick);
+      await settle();
+      expect(reads()).toBe(expected);
+    }
+    app.dispose();
+  });
+
+  test("release pending keeps one more read", async () => {
+    const pending = { v: 1, run_terminal: true, endpoints: [{ key: "e1", model: "m", origin: "started", visibility: "full", status: "ready", keep: "run", release: "pending", steps: [] }], steps: {} };
+    const released = { ...pending, endpoints: [{ ...pending.endpoints[0], status: "terminated", release: undefined }] };
+    const detail = (n: number) => ({ execution: { ...execution("completed").execution, serving: n < 2 ? pending : released } });
+    const app = answering({ "workflow.detail": detail, "workflow.package": () => ({}) });
+    app.viewers.openRun("new");
+    await settle();
+    const reads = (): number => app.calls.filter((call) => call.method === "workflow.detail").length;
+    app.sides.tick(3);
+    await settle();
+    expect(reads()).toBe(2);
+    app.sides.tick(6);
+    await settle();
+    expect(reads()).toBe(2);
+    app.dispose();
+  });
+
+  test("a planned keep:window row holds no endpoint: the ended run is not read again (review 2026-12-05)", async () => {
+    const planned = { key: "e1", model: "m", origin: "planned", visibility: "full", keep: "window", keep_source: "policy", steps: ["late"] };
+    const serving = { v: 1, run_terminal: true, endpoints: [planned], steps: { late: { endpoint: "e1", phase: "planned" } } };
+    const app = answering({ "workflow.detail": () => ({ execution: { ...execution("failed").execution, serving } }), "workflow.package": () => ({}) });
+    app.viewers.openRun("new");
+    await settle();
+    const reads = (): number => app.calls.filter((call) => call.method === "workflow.detail").length;
+    app.sides.tick(3);
+    await settle();
+    expect(reads()).toBe(1);
+    app.dispose();
+  });
+
+  test("a releasing row keeps the ended run read until it reports stopped (review 2026-12-05)", async () => {
+    const row = (status: string, release?: string) => ({ key: "e1", model: "m", origin: "started", visibility: "full", status, keep: "run", release, steps: [] });
+    const serving = (n: number) => ({ v: 1, run_terminal: true, endpoints: [n < 3 ? row("ready", "releasing") : row("terminated")], steps: {} });
+    const detail = (n: number) => ({ execution: { ...execution("completed").execution, serving: serving(n) } });
+    const app = answering({ "workflow.detail": detail, "workflow.package": () => ({}) });
+    app.viewers.openRun("new");
+    await settle();
+    const reads = (): number => app.calls.filter((call) => call.method === "workflow.detail").length;
+    for (const [tick, expected] of [[3, 2], [6, 3], [9, 3]] as const) {
+      app.sides.tick(tick);
+      await settle();
+      expect(reads()).toBe(expected);
+    }
+    app.dispose();
+  });
+
+  test("no id opens the newest live run; a unique prefix opens its run", () => {
+    const app = answering({});
+    app.viewers.openRun("");
+    expect(app.viewers.state()?.target).toMatchObject({ kind: "dag", executionId: "new" });
+    app.viewers.openRun("ol");
+    expect(app.viewers.state()?.target).toMatchObject({ kind: "dag", executionId: "old" });
+    app.dispose();
+  });
+
+  test("the hint when no run is tracked is the classic one, word for word", async () => {
+    const classic = await Bun.file(new URL("../../src/commands/workflow-graph.ts", import.meta.url)).text();
+    expect(classic).toContain(JSON.stringify(NO_EXECUTIONS_MESSAGE));
+  });
+
+  test("a durable job reads its record then its traces", async () => {
+    const app = answering({
+      get_job: () => ({ job: { job_id: "77", status: "running", attempts: [{ attempt_no: 1, status: "running", backend: "slurm" }] } }),
+      "traces.job": () => ({ traces: [{ step_name: "train", status: "ok", duration_ms: 4000 }] }),
+    });
+    app.viewers.open({ kind: "job", sid: "s1", title: "job 77", jobId: "77" });
+    await settle();
+    await settle();
+    expect(app.calls.map((call) => call.method)).toEqual(["get_job", "traces.job"]);
+    expect(app.viewers.state()?.load).toMatchObject({
+      phase: "ready",
+      content: { kind: "job", job: { jobId: "77", status: "running", traces: ["train · ok 4s"] } },
+    });
     app.dispose();
   });
 });

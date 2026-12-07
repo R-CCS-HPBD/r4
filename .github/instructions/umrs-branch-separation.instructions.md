@@ -69,9 +69,12 @@ than adding a second configuration-resolution suite.
 ### 3. Pointer and prose order
 
 Commit and land the UMRS change first. The parent pointer lands next, with or
-before the plan, ADR rollout note, gap row and ledger entry it makes true. A
-parent PR may temporarily pin a UMRS PR-head commit for integration review,
-but parent `main` may only pin a commit on canonical UMRS `main`.
+before the plan, ADR rollout note, gap row and ledger entry it makes true.
+Parent `main` may only pin a commit on canonical UMRS `main`. (2026-12-06:
+the parent pre-push lineage hook enforces the stronger form for every pushed
+parent branch too — an unmerged UMRS PR-head pin is refused with "land … on
+UMRS-org/umrs main through its PR, then repin the parent". Do not bypass it;
+push the parent only after the canonical UMRS merge and repin.)
 
 ### 4. Deployment validation
 

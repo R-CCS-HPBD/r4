@@ -42,8 +42,8 @@ and workflow templates, `no_memory` drops the remembered-context
 injection. Env probe and progress orientation stay on in every cell
 (session continuity, not steering). Non-r4 harnesses run `full` only and
 are skipped per other cells with a note. Weekly lane:
-`.github/workflows/harness-bench-weekly.yaml` (needs repo secret
-`R4_BENCH_SOURCES_JSON`).
+`harness-bench-weekly.yaml` (needs repo secret `R4_BENCH_SOURCES_JSON`;
+2026-12-05, ADR-107 O-3: the workflow moved to private `mnagaso/r4-ops`).
 
 ## Harnesses
 

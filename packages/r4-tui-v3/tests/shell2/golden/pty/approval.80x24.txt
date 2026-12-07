@@ -21,4 +21,4 @@
  │   3 No                                                     tab adds a note │
  └────────────────────────────────────────────────────────────────────────────┘
  › Message R4…
- fixture-model · chat · ctx 0% 1-3 or ↑↓ enter · Pg↑↓ card · esc reject · ? help
+ chat · ctx 0%                1-3 or ↑↓ enter · Pg↑↓ card · esc reject · f1 help

@@ -5,37 +5,71 @@
  * | Placement | Frame |
  * |---|---|
  * | `none` | `composeScreen` as without Tasks. |
- * | `page` | The header and the footer of the full screen; the list (`SideFrame.panel`) in place of the Thread, live line and dock; the filter row in place of the composer. |
+ * | `page` | A pane (`../pane.ts`, lane ux 2026-12-04): `project › Tasks` in the header, the list (`SideFrame.panel`) in place of the Thread, live line and dock, the filter row in place of the composer, the list's keys in the footer. |
  * | `drawer`, `dock` | Thread, live line, dock and composer at `threadWidth`; header and footer across the whole terminal; the layout draws the panel beside the Thread. |
  *
  * An open verb menu is drawn in the dock and takes its rows from the Thread.
  */
 
+import { attention, sessionAttention } from "../../../../r4-console-core/src/tasks/index";
+import { KEY, escKey, helpKey } from "../keys-vocab";
 import { verbFooterKeys, menuRows } from "../menu/render";
-import { activeA11y } from "../settings/active";
+import { type PaneChrome, paneChrome, paneScreen } from "../pane";
+import { activeA11y, activeGlyphOptions } from "../settings/active";
+import { toastAt } from "../state/nav";
 import { type Screen, type ScreenInput, composeScreen } from "../state/screen";
-import { filterRow } from "./panel";
-import type { SideFrame, SideState } from "./side";
+import { PANEL_TITLE, filterRow } from "./panel";
+import { type SideFrame, type SideState, sideHasKeys } from "./side";
+import type { SideMode } from "./types";
 
-/** The footer keys while the list has them ([120-D]). */
-export const LIST_KEYS: readonly string[] = ["enter open", ". actions", "esc close"];
+/** The footer keys while the list has them ([120-D]): what Esc does is
+ * `clear` while the filter has text, else `close` (`../keys-vocab.ts`). */
+export function listKeys(filter = "", hasRows = true): string[] {
+  return hasRows ? [KEY.open, KEY.actions, escKey({ filter })] : [escKey({ filter })];
+}
 
-/** The footer keys of the side region; undefined when the composer has the keys. */
-export function sideKeys(side: SideState): readonly string[] | undefined {
+/** The keys of the list with no filter. */
+export const LIST_KEYS: readonly string[] = listKeys();
+
+/** The keys of a drawer or a dock with the keys (lane L4 2026-12-04, plan
+ * P2): Tab gives them to the composer and the region stays, so it is named
+ * in place of `. actions` (the help page keeps that one). */
+export function columnKeys(filter = "", hasRows = true): string[] {
+  return hasRows ? [KEY.open, KEY.tabChat, escKey({ filter })] : [KEY.tabChat, escKey({ filter })];
+}
+
+/** The footer keys of the side region; undefined when the composer has the
+ * keys. `mode`: where the list is drawn (a page has no Tab). */
+export function sideKeys(side: SideState, mode: SideMode = "page", hasRows = true): readonly string[] | undefined {
   if (side.menu) return verbFooterKeys(side.menu.items);
-  return side.open ? LIST_KEYS : undefined;
+  if (!sideHasKeys(side)) return undefined;
+  return mode === "page" ? listKeys(side.list.filter, hasRows) : columnKeys(side.list.filter, hasRows);
+}
+
+/** The chrome every pane shares, read from the screen input of this frame:
+ * the header summary over every open session, the toast (or the notice). */
+export function inputChrome(base: ScreenInput): PaneChrome {
+  const toast = toastAt(base.nav, base.now) || base.nav.notice;
+  const counts = base.state === undefined ? sessionAttention(base.view) : attention(base.state);
+  return paneChrome(base.view, { attention: counts, exceptions: base.exceptions, toast, glyphs: activeGlyphOptions() });
+}
+
+/** The frame a pane replaces: one composer row, so the pane's body has
+ * every row between the header and its prompt whatever the draft's height. */
+export function paneBase(base: ScreenInput): Screen {
+  return composeScreen({ ...base, composerRows: 1 });
 }
 
 function pageScreen(base: ScreenInput, side: SideState, frame: SideFrame, menu: Screen["dock"]): Screen {
-  const full = composeScreen(base);
-  return {
-    header: full.header,
-    thread: frame.panel,
-    live: [],
+  const pane = {
+    crumbs: [PANEL_TITLE],
+    body: frame.panel,
+    prompt: filterRow(side.list.filter, base.width).spans,
     dock: menu,
-    composer: [filterRow(side.list.filter, base.width)],
-    footer: full.footer,
+    keys: base.keys ?? [],
+    help: helpKey("typing"),
   };
+  return paneScreen(paneBase(base), pane, inputChrome(base), base.width);
 }
 
 /** The frame: `base` is the screen input without Tasks (its `keys` already

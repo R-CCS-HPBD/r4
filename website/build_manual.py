@@ -22,6 +22,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 from manual_routes import ROUTES, SECTION_ORDER, SECTIONS
 from markdown_it import MarkdownIt
+from visual_guides import add_visual_guide
 
 REPO = Path(__file__).resolve().parents[1]
 DOCS = REPO / "docs"
@@ -30,6 +31,29 @@ EXTERNAL_SOURCES = os.environ.get("R4_MANUAL_EXTERNAL_SOURCES") == "1"
 REPO_RAW = "https://raw.githubusercontent.com/R-CCS-HPBD/r4/main"
 REPO_BLOB = "https://github.com/R-CCS-HPBD/r4/blob/main"
 MD = MarkdownIt("commonmark", {"html": True, "linkify": True, "typographer": False}).enable("table")
+MERMAID_BLOCK = re.compile(r'<pre><code class="language-mermaid">(.*?)</code></pre>', re.DOTALL)
+MERMAID_COPY = {
+    "en": {
+        "diagram": "Mermaid diagram",
+        "label": "Diagram",
+        "hint": "Scroll horizontally · source below",
+        "fit": "Fit width",
+        "fullscreen": "Full screen",
+        "loading": "Diagram rendering needs JavaScript. Open Diagram source below to read it.",
+        "source": "Diagram source",
+        "noscript": "JavaScript is off. Open Diagram source to read this Mermaid diagram.",
+    },
+    "ja": {
+        "diagram": "Mermaid 図",
+        "label": "図",
+        "hint": "横にスクロール · ソースは下",
+        "fit": "幅に合わせる",
+        "fullscreen": "全画面",
+        "loading": "図の描画には JavaScript が必要です。下の「図のソース」を開いて確認できます。",
+        "source": "図のソース",
+        "noscript": "JavaScript が無効です。「図のソース」を開いて Mermaid 図を確認してください。",
+    },
+}
 TOP_LINKS = [
     ("Get started", "start/index.html", "start"),
     ("Researcher guide", "guide/index.html", "guide"),
@@ -133,6 +157,9 @@ def strip_tags(value: str) -> str:
 
 def plain_text(document: str) -> str:
     without_code = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", document, flags=re.DOTALL)
+    without_code = re.sub(
+        r'<pre class="mermaid-print-source"[^>]*>.*?</pre>', " ", without_code, flags=re.DOTALL
+    )
     return re.sub(r"\s+", " ", strip_tags(without_code)).strip()
 
 
@@ -472,6 +499,31 @@ def prefix_fragment_targets(document: str, anchors: list[str], prefix: str) -> s
     return re.sub(r'href="#([^"]+)"', replace, document)
 
 
+def render_mermaid_blocks(document: str, language: str) -> str:
+    """Render Mermaid figures with language-specific, accessible source fallbacks."""
+    count = 0
+    copy = MERMAID_COPY[language]
+
+    def replace(match: re.Match[str]) -> str:
+        nonlocal count
+        count += 1
+        source = match.group(1)
+        headings = re.findall(
+            r"<h([1-4])[^>]*>(.*?)</h\1>", document[: match.start()], flags=re.DOTALL
+        )
+        heading = strip_tags(headings[-1][1]) if headings else f"R4 + UMRS {count}"
+        label = html.escape(f"{heading} — {copy['diagram']}", quote=True)
+        return f"""<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="{language}" data-diagram-label="{label}">
+  <div class="diagram-toolbar"><strong>{copy["label"]}</strong><span id="{language}-mermaid-help-{count}">{copy["hint"]}</span><button class="diagram-fit" type="button" hidden>{copy["fit"]}</button><button class="diagram-expand" type="button" hidden>{copy["fullscreen"]}</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="{label}; {copy["hint"]}" aria-describedby="{language}-mermaid-help-{count}" aria-controls="{language}-mermaid-source-{count}" tabindex="0"><p class="mermaid-loading">{copy["loading"]}</p></div>
+  <details class="mermaid-details" id="{language}-mermaid-source-{count}"><summary>{copy["source"]}</summary><pre><code class="language-mermaid mermaid-source">{source}</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">{source}</code></pre>
+  <noscript><p class="mermaid-noscript">{copy["noscript"]}</p></noscript>
+</figure>"""
+
+    return MERMAID_BLOCK.sub(replace, document)
+
+
 def render_chapter_bodies(
     chapter: Chapter, route_map: dict[Path, str]
 ) -> tuple[str, list[dict[str, str]], str, list[dict[str, str]]]:
@@ -486,6 +538,8 @@ def render_chapter_bodies(
     japanese_html = f"<h1>{html.escape(chapter.title_ja)}</h1>{japanese_html}"
     english_html = rewrite_targets(english_html, output, chapter.source, route_map)
     japanese_html = rewrite_targets(japanese_html, output, chapter.source, route_map)
+    english_html = add_visual_guide(chapter.url, render_mermaid_blocks(english_html, "en"), "en")
+    japanese_html = add_visual_guide(chapter.url, render_mermaid_blocks(japanese_html, "ja"), "ja")
     return english_html, english_toc, japanese_html, japanese_toc
 
 
@@ -654,6 +708,14 @@ def prev_next(root: str, sequence: list[dict[str, str]], index: int) -> str:
     )
 
 
+def diagram_scripts(root: str, body: str) -> str:
+    if "data-mermaid-figure" not in body:
+        return ""
+    bundle = rooted(root, "vendor/mermaid-11.12.0.min.js")
+    renderer = rooted(root, "diagrams.js")
+    return f'<script src="{bundle}" defer></script><script src="{renderer}" defer></script>'
+
+
 def page_shell(
     output: Path,
     title: str,
@@ -666,10 +728,11 @@ def page_shell(
 ) -> str:
     root = root_prefix(output)
     section_title = SECTIONS[section]["title"]
+    scripts = diagram_scripts(root, body)
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="{html.escape(title)} · R4 + UMRS documentation manual"><title>{html.escape(title)} · R4 + UMRS Manual</title>
-<link rel="stylesheet" href="{rooted(root, "styles.css")}"><link rel="stylesheet" href="{rooted(root, "manual.css")}"><script src="{rooted(root, "i18n.js")}" defer></script><script src="{rooted(root, "manual.js")}" defer></script></head>
+<link rel="stylesheet" href="{rooted(root, "styles.css")}"><link rel="stylesheet" href="{rooted(root, "manual.css")}"><script src="{rooted(root, "i18n.js")}" defer></script>{scripts}<script src="{rooted(root, "manual.js")}" defer></script></head>
 <body data-root="{root}" data-title-en="{html.escape(title, quote=True)}" data-title-ja="{html.escape(title_ja, quote=True)}"><a class="skip-link" href="#manual-content">Skip to chapter</a>{header(root, section)}
 <div class="manual-layout">{sidebar(root, current_url, chapters)}<main id="manual-content" class="manual-main">{body}</main>{toc_html}</div>
 <footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="{section}">{html.escape(section_title)}</span></footer></body></html>'''

@@ -113,6 +113,94 @@ Deferred slash commands (planned, not implemented in companion slash dispatcher 
 
 `/retry` exists, but transcript presentation semantics are still under review.
 
+## Guided Tour (`/tour`)
+
+*(Added 2026-12-04. `/tour` is a command of the full-screen console, `r4 console`; aliases `/guide` and `/welcome`.)*
+
+`/tour` opens a step-by-step walkthrough of the whole product. Each step explains one thing in a few lines. Nothing runs by itself: Enter puts the step's command into the composer, and you press Enter again to run it. Then type `/tour` to come back where you were.
+
+| Form | What it does |
+|------|--------------|
+| `/tour` | Open the tour at the step you were on |
+| `/tour <n>` | Open step number `n` |
+| `/tour <chapter>` | Open the first step of a chapter, by its key in the table below |
+| `/tour map` | Print the chapter list, then every slash command of the console |
+
+Keys inside the tour: Enter puts the command into the composer (or goes to the next step when the step has no command), `n` or → next, `b` or ← back, `s` jump to the last step, Esc or `q` close.
+
+| # | Chapter | Key | What it covers |
+|---|---------|-----|----------------|
+| 1 | Start | `start` | What R4 is, the modes (`/mode`), where help is |
+| 2 | Project | `project` | Create a project on your machine, register it on the platform, the shared project `default`, the projects you own |
+| 3 | Data | `data` | Buckets (`/bucket`) and files (`/files`) |
+| 4 | Run a workflow | `run` | `demo-hello`: show, trigger, results; then `demo-pipeline` and its live graph |
+| 5 | Write your own | `write` | `r4 workflow lint`, `upload`, and sharing with `access --set user:…` or `circle:…` |
+| 6 | Models and endpoints | `models` | The model picker, `r4 model stage` / `register`, `/endpoint up`, `demo-custom-model` |
+| 7 | Vision | `vision` | `demo-vision-bentoml` |
+| 8 | Your own HPC account | `hpc` | `r4 hpc sites`, `add`, `verify`, `link`, `status`, `grant` ([chapter 31](31-own-hpc-accounts.md)) |
+| 9 | Knowledge and research | `knowledge` | Import sources, build the graph, readiness, verify, plan, run, the Work view (`/work`) |
+| 10 | Sessions, loops, memory | `sessions` | `/sessions`, `/loops`, `/memory` |
+| 11 | Done | `done` | Where to go next |
+
+Three kinds of step:
+
+- **A slash command.** The step shows the line. Where the line needs something of yours (a project id, a path, an execution id), it ends open and a hint says what to type after it. The tour never uses a fixed project id on the platform.
+- **Shell lines.** Some features are in the `r4` command line only (own HPC accounts, workflow upload and sharing, model staging). The step shows the exact lines, marked `$`. Run them in a shell; the tour does not run them. `r4 project owned` and `r4 project retire` are shown as "from 2026-12-04" because they are newer than [13. CLI Reference](13-cli-reference.md) at the time of writing.
+- **A demo workflow.** The steps for `demo-hello`, `demo-pipeline`, `demo-custom-model` and `demo-vision-bentoml` first read the workflow catalog. When the platform has no system workflow of that name, the step says "not published on this platform yet: ask an admin, or skip (n)" and offers no command. When the console is offline, or the catalog cannot be read, the step says that it could not check, and still shows the command.
+
+The shared project `default` is for trying things. Everyone can use it, so nothing private belongs there; chapter 2 of the tour says so before any data step.
+
+## Serving status of a workflow run
+
+*(Added 2026-12-05, ADR-123 slice 5.)* A workflow step that runs on a model endpoint (it names a `model`, or `requires` a kind of model) shows which endpoint it uses and in what state. UMRS computes every fact, remaining times included, and both consoles only print them. The words are the same as in `r4 workflow status` ([chapter 9](09-workflows-jobs.md)).
+
+**Classic console: the execution overlay** (Enter on a run in the Work view, or `/workflow graph <id>`):
+
+```
+graph (4 steps · ✔ 1 ◐ 2 ○ 1 · serving 1/2 ready)
+  …the drawing…
+serving (1/2 ready)
+  ● READY sam3.1/fp16 1h12m left · keep:run
+  ◦ PROVISIONING qwen3-32b window@ready · keep:run (default)
+steps
+  ✔ fetch · completed · 12s
+  ◐ segment · running · ● READY sam3.1/fp16 1h12m left · 84s
+  ◐ measure · running · ◦ WAITING qwen3-32b · PROVISIONING · gives up in 40m
+  ○ report · pending · ◦ PLANNED any llm model
+```
+
+- The graph header adds `serving N/M ready`: endpoints this run serves that are ready, out of all of them (endpoints hosted outside the registry are not counted).
+- The `serving` section has one line per endpoint, cut to the overlay's width (a wide character, such as a Japanese one, counts as two columns). After the run has ended, a row whose endpoint keeps its own window (`keep:window`) or has not finished its release adds `(as of run end)` to the header: the endpoint may have changed since. A planned, refused or unknown row has no endpoint behind it and never adds the mark.
+- Each step row starts its tail with the step's serve badge. A step the run has not started yet (planned, deferred, or waiting for its endpoint) has no row in the run record; it gets a `pending` row after the recorded ones, in the definition's order, so its badge still shows.
+- The workflow's definition card shows a `serve · <model> · window 2h · start after_gate · lead 10m · keep run` row under a step that has an `endpoint` block. A step with no model reads `any <requires> model`, as in the run views.
+
+**Next shell: the Graph viewer** (the `open DAG` verb, or `/workflow graph`): the summary line ends with `serving 1/2 ready`, each step row ends with `⇢ <serve badge>`, and a section headed `serving` (the count is only in the summary line) with the overlay's endpoint lines comes before the cost line. A run that has ended is still read again every 3 s while one of its endpoints keeps its window live or has not finished its release (`release pending` or `releasing`). While those reads go on the section is current, so it shows `(as of run end)` only once they stop.
+
+What a line says:
+
+| Part | Meaning |
+|------|---------|
+| `● READY` and the other state words | `READY`; `PENDING`, `PROVISIONING`, `STARTING`, `QUEUED` (on the way); `DEGRADED`; `DRAINING`, `EXPIRED`, `STOPPED`, `GONE`; `FAILED`, `REFUSED`; `HOSTED` (served outside the endpoint registry); `NOT VISIBLE` (this run may not use that endpoint); `UNKNOWN` (UMRS could not tell what happened to the endpoint) |
+| Step words | `WAITING` (the step waits for its endpoint), `PLANNED`, `DEFERRED … · after <gate>`, `NO ROUTE`, `GAVE UP`, `NOT RUN`; `ROUTED` (the step was routed, but its endpoint row is not in the view) |
+| `1h12m left` / `window@ready` / `idle 40m` | Time left of a hard window; a hard window that starts when the endpoint is ready; idle time left of a soft row. Only while the endpoint is live |
+| `keep:run` / `keep:window` / `keep:service` | The endpoint stops with the run, or serves its whole window, or is a shared service replica that no run stops; `(default)` when the step did not say, `(kept)` when the endpoint was explicitly kept |
+| `shared` / `reused` | Usable by this run but not its project's to manage (state and time only); started earlier, not by this run |
+| `release pending` / `releasing` | The run ended and its `keep:run` endpoint is about to stop |
+| `any llm model` | The step names no model, only what it `requires` |
+
+One line replaces the section when UMRS cannot say: `serving: detail unavailable (run record not in memory)` (the run's server restarted since the run started) or `(server error)`. An older UMRS sends nothing, and the consoles show what they showed before.
+
+**ASCII glyphs.** Under `NO_COLOR` (the classic console) or `--no-color` / `--ascii` (the next shell) the state glyphs are ASCII:
+
+| State | Glyph | ASCII |
+|-------|-------|-------|
+| ready (never a spinner) | `●` | `*` |
+| on the way, planned, waiting | `◦` | `o` |
+| hosted | `✓` | `+` |
+| failed, refused, no route, gave up | `✗` | `x` |
+| degraded, not visible | `⊘` | `!` |
+| draining, expired, stopped, not run | `■` | `#` |
+
 ## Root-Level Flags
 
 | Flag | Default | Description |

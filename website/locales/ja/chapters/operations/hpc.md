@@ -1,187 +1,181 @@
-<!-- r4-source-sha256: 1b81fc48b7f22524bb2764e3b41744893eb1dcbdcefb3d722c8f930c4f023e27 -->
+<!-- r4-source-sha256: 9e3d623ba12d06941e58443765b119db8c3e6811444124112b9b8e288e82d9a3 -->
 
 # 18. HPC デプロイ
 
-Slurm と Singularity/Apptainer を使用して、HPC クラスターに R4 をデプロイします。
+Slurm と Podman サンドボックスを使用して、HPC クラスターに R4 をデプロイします。
 
-## アーキテクチャ
+> **2026-12-03 訂正：** 汎用的な `slurm` オーケストレーターと
+> `SingularityWrapper` は
+> [ADR-061](../adr/061-mini-rivault-sandbox-profiles.md)により廃止されました。新しい
+> デプロイで Podman の代わりに Singularity/Apptainer を使用して開始しないでください。
+> この章では構成とサポート範囲を説明するものであり、新たな実環境起動の確認記録ではありません。
 
-HPC デプロイでは、**ハイブリッドアーキテクチャ**を使用します。
+## アーキテクチャとスケジューラーの選択
 
-- **ログインノード：** Gateway、UMRS サーバー、PostgreSQL、MinIO を実行（Podman コンテナーまたはネイティブサービスとして）
-- **計算ノード：** Slurm + Singularity 経由で Mini-RiVault インスタンスを実行
+HPC デプロイではハイブリッドアーキテクチャを使用します。
 
+- **フロントエンドまたはログインノード：** NGINX + auth-sidecar エッジ、UMRS、
+  PostgreSQL、SeaweedFS/S3 オブジェクトストアを、コンテナーまたはネイティブサービスとして実行します。
+- **計算ノード：** Slurm のアロケーション後に、mini-RiVault ワークロードを Podman
+  サンドボックス内で実行します。
+- **アイデンティティー：** 各サイトで `scheduler.hpc_access` を宣言します。Slurm の
+  アカウンティングは利用先の帰属を示すものであり、別の Unix ログインへのフォールバックを
+  許可するものではありません（[ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md)）。
+
+UMRS を実行するホストに応じてスケジューラーを選択してください。
+
+| UMRS の場所 | `scheduler.kind` | 計算ランタイム |
+|---------------|------------------|-----------------|
+| サイトの SSH パスを介してクラスターのログインノードに接続する永続フロントエンド | `slurm-remote` | アロケーション上の Podman Compose |
+| ローカルの `sbatch`/`squeue` を使用して Slurm ログインホスト上で直接実行する UMRS | `slurm-podman` | アロケーション上の Podman Compose |
+
+最小限の選択部分の例は次のとおりです。
+
+```yaml
+scheduler:
+  kind: slurm-remote       # use slurm-podman instead on a local Slurm host
+  # hpc_access: ...        # complete, site-reviewed ADR-112 block required
+runtime:
+  kind: podman-compose
 ```
-┌──────────────── Login Node ────────────────────┐
-│  Gateway (Podman)  │  UMRS (native)            │
-│  PostgreSQL (Podman) │ MinIO (Podman)           │
-└────────────────────┼───────────────────────────┘
-                     │ sbatch
-    ┌────────────────┼────────────────┐
-    ▼                ▼                ▼
-┌─────────┐   ┌─────────┐   ┌─────────┐
-│ Compute │   │ Compute │   │ Compute │
-│  Node 1 │   │  Node 2 │   │  Node 3 │
-│ (Mini-  │   │ (Mini-  │   │ (Mini-  │
-│ RiVault)│   │ RiVault)│   │ RiVault)│
-└─────────┘   └─────────┘   └─────────┘
-```
+
+この抜粋は完全な `site.yaml` ではありません。パーティション、アロケーション、
+`hpc_access`、ストレージ、モデルパス、ラッパースクリプト、シークレット、パーティション
+プロファイルはサイト固有です。古い `orchestrator.backend: slurm` の例をコピーするのではなく、
+以下のテンプレートを使用してください。
 
 ## 前提条件
 
-- GPU パーティションを持つ Slurm クラスター
-- Munge 認証
-- 計算ノード上の Singularity/Apptainer または Podman
-- CDI（Container Device Interface）を備えた GPU ドライバー（CUDA ≥ 12.0）
-- ログインノード上の Podman（インフラコンテナー用）
-- ログインノードと計算ノード間の共有ファイルシステム
+- 必要な GPU パーティションと Munge 認証を備えた Slurm クラスター。
+- 関連するログイン／フロントエンドおよび計算ノードでの Podman と Compose のサポート。
+- 選択したパーティションで必要な場合は、CDI に対応した GPU ドライバー。
+- 事前にステージングしたモデルとサイトのラッパーアセット用の共有ファイルシステム。
+- 宣言された ADR-112 アクセスモードと、必要なオペレーター同意。
+- SeaweedFS またはその他の S3 互換オブジェクトストア。MinIO はアダプターを通じて
+  引き続き利用できますが、このガイドの現在のデフォルトではありません。
 
-## デプロイツール
+## デプロイツールとホスト運用の規律
 
-R-CCS の各サイトは Ansible（`deploy/ansible`、サイトごとに 1 つの
-インベントリー）でデプロイされます。このデプロイは開発リポジトリに保持されており、
-公開ツリーには含まれません（2026-11-07）。公開リポジトリでは、次の方法を使用します。
+### 管理対象の R-CCS 開発リポジトリ
 
-- 1 台のホスト：[deploy/standalone](../../deploy/standalone/README.md)。
-- HPC ログインノード：UMRS テンプレート `umrs/deploy/templates/login-node/`
-  （[HPC クイックスタート](../r4/admin-guide/hpc-quickstart.md)で手順を説明）
-- 複数のクラスターにサービスを提供する 1 台のフロントエンド：UMRS テンプレート
-  `umrs/deploy/templates/frontend-multi-hpc/`。
+R-CCS の管理対象ホストでは、`deploy/ansible` 配下の実際のインベントリーとプレイブックを
+使用し、リポジトリのコンバージワークフローで実行します。権限を持つオペレーター向けの
+運用手順の正準は
+[deployment-operations.instructions.md](../../.github/instructions/deployment-operations.instructions.md)です。
+レビュー済みのコミットを `mode=check` でコンバージし、その結果を確認してから初めて、
+承認された `mode=apply` を実行します。サービスのライフサイクルは、対話的なホストシェルではなく
+Ansible が管理します。
 
-管理対象ホストでは、以下の手順を独自の構成管理でラップしてください。
-
-## 手動デプロイ
-
-### 1. インフラストラクチャのセットアップ
+基盤となるローカルプレイブックのエントリーポイントの例は次のとおりです。
 
 ```bash
-cd umrs/deploy/<site-profile>
-
-# Initialize infrastructure (PostgreSQL, MinIO)
-./init-setup.sh
-
-# Start infrastructure containers
-podman-compose up -d
+cd deploy/ansible
+./bootstrap.sh --profile rccs-cloud --check --diff
+./bootstrap.sh --profile rccs-cloud
+./bootstrap.sh --profile umrs-front --check --diff
 ```
 
-### 2. UMRS サーバー
+これらのコマンドは承認されたデプロイ作業で使用するものであり、ドキュメントを読むセッションから
+デプロイを実行することを求めるものではありません。2026-11-07 時点では、Ansible
+インベントリーは公開エクスポートではなく開発リポジトリにのみ存在します。
+
+### ソースチェックアウト内のサイトテンプレート
+
+独自の構成管理を組み立てるサイトでは、実際の UMRS テンプレートから開始してください。
+
+- **ローカルの Slurm ログインホスト：**
+  [umrs/deploy/templates/login-node/](../../umrs/deploy/templates/login-node/README.md)。
+  その `site.yaml` では `slurm-podman` と `podman-compose` を選択します。
+- **複数のクラスターにサービスを提供するフロントエンド：**
+  [umrs/deploy/templates/frontend-multi-hpc/](../../umrs/deploy/templates/frontend-multi-hpc/README.md)。
+  クラスターごとの `site.*.yaml` ファイルで `slurm-remote` と
+  `podman-compose` を選択します。
+
+これらのファイルをコピーし、サイト独自のツールを通じて調整してください。それらの `start.sh` と
+`stop.sh` は、サイトが所有するテンプレートの初回起動向けであり、コンバージされた本番ホストの
+迅速な再デプロイ向けでは**ありません**。使用前に、すべてのプレースホルダーと現在の
+サイトポリシーを確認してください。これらのテンプレートには、レガシーな MinIO
+インフラストラクチャの表現と例が残っています。今回のドキュメントのみの訂正では、それらの
+ソースファイルの標準化を意図的に行っていません。現在の例では SeaweedFS/S3 を選択し、
+MinIO は明示的に選択したサポートアダプターとしてのみ扱ってください。
+
+フロントエンドテンプレートの `gateway.nginx.conf` はルーティングアセットであり、それだけで
+完全な認証エッジではありません。現在のエッジは **NGINX + auth sidecar** です。
+管理対象の Ansible アセット、または同等のレビュー済みサイト構成を使用して設定してください。
+`gateway/compose/gateway.yml` は存在せず、Compose のフォールバックによって削除済みの
+Python Gateway を復活させてはいけません。
+
+### 変更と再デプロイ
+
+変更をローカルでテストしてコミット、プッシュし、レビュー済みのコミットに対してリポジトリの
+コンバージ `check` → `apply` プロセスを実行してください。ホストのチェックアウトは
+読み取り専用の入力です。本番ホットパッチの手段として、`git pull`、コミットされていない
+ソースの `rsync`、手動編集、`stop.sh && start.sh` を使用しないでください。読み取り専用の
+診断は、デプロイとは別の操作です。
+
+## ユーザー登録
+
+サイトの UMRS サーバー構成とデータベースを利用できる場所（通常はサーバーコンテナー）で
+管理操作を実行してください。
 
 ```bash
-# Install UMRS in a virtual environment
-# umrs-protocol first, from the checkout: it is on no package index (2026-11-14, U2.0)
-python -m pip install -e ./umrs/protocol -e ./r4-contracts -e ./umrs/src
+# A token embeds the site's public gateway URL when configured.
+export UMRS_PUBLIC_GATEWAY_URL="https://gateway.example.org/site"
 
-# Configure site
-cp site.yaml.example site.yaml
-vim site.yaml
-
-# Start UMRS server (native, for Slurm CLI access)
-umrs-server --site-config site.yaml
-```
-
-### 3. Gateway
-
-```bash
-# Start Gateway containers
-cd gateway/compose
-docker-compose -f gateway.yml up -d
-```
-
-### 4. ユーザー登録
-
-```bash
-# The token embeds this site's public gateway URL (2026-10-03), so the user
-# needs only `r4 auth login --api-key TOKEN`:
-export UMRS_PUBLIC_GATEWAY_URL="https://gateway.example.org/site"   # your URL
-
-# Add users
 umrs-server admin user add alice --project team-alpha --issue-token
-
-# Set Slurm account for per-user accounting
 umrs-server admin user set-slurm-account alice my-slurm-account
 ```
 
-## サイト設定（`site.yaml`）
+Slurm アカウントは `--account=` による利用先の帰属を制御します。作業を実行する
+ログインを選択するものではありません。プラットフォームレーンはプラットフォーム
+アイデンティティーを使用し、ユーザー作業レーンは `scheduler.hpc_access` に従い、
+アイデンティティーのフォールバックは行いません。
 
-```yaml
-server:
-  host: 0.0.0.0
-  port: 8000
-
-database:
-  url: postgresql://user:pass@localhost:5432/umrs
-
-storage:
-  endpoint: http://localhost:9000
-  access_key: minioadmin
-  secret_key: minioadmin
-
-orchestrator:
-  backend: slurm
-  slurm:
-    partition: gpu
-    time: "02:00:00"
-    gpus: 1
-    cpus: 8
-
-network:
-  litellm_port: 11434
-  litellm_master_key: ""  # From .env
-
-models:
-  base_path: /shared/models
-```
-
-## デュアルクラスターデプロイ（フロントエンド）
-
-2 つのクラスターを橋渡しする場合（クラスター A はログインノードスタックを備え、
-クラスター B は GPU 計算のみを備える）：
-
-```
-Cluster A (login)           front-end            Cluster B (compute)
-┌─────────────────┐   ┌─────────────────┐   ┌─────────────────┐
-│ Gateway         │   │ Gateway         │   │ Slurm + GPU     │
-│ UMRS Server     │◄──│ SSH Tunnel      │──▶│ Mini-RiVault    │
-│ PostgreSQL      │   │ Pool Config     │   │                 │
-│ MinIO           │   │                 │   │                 │
-└─────────────────┘   └─────────────────┘   └─────────────────┘
-```
-
-UMRS テンプレート `umrs/deploy/templates/frontend-multi-hpc/` に、このトポロジーが示されています。
-
-## 検証
+`user_account` を提供するサイトでユーザー自身の HPC アカウントを使用するには、ADR-112 の
+ゲートフローを使用してください。
 
 ```bash
-# Run the HPC validation harness
-./tests/run_hpc_tests.sh
-
-# Or use the site-specific harness
-cd umrs/deploy/<site-profile>
-./validate_harness.sh --case text
+r4 hpc add <site>
+r4 hpc verify <site> --login <login>
+r4 hpc link --project <project> --site <site> --account <allocation>
 ```
 
-## ユーザーごとの Slurm アカウンティング
+利用可能性、同意、署名、ゲートバージョン、実環境での受け入れ要件については
+[第 31 章](31-own-hpc-accounts.md)を参照してください。リポジトリがサポートしていることと、
+特定サイトでの登録または初回実行の受け入れが完了していることは同じではありません。
 
-すべてのエンドポイントプロビジョニングジョブでは、要求元ユーザーの Slurm アカウントを使用します。
+## 範囲を限定した Singularity 系の例外
+
+次の既存の 2 つの例外は、汎用パスの廃止を変更するものではありません。
+
+1. **AI4S Apptainer：** AI4S では、Podman への移行が所有者のインフラ対応として進められる間、
+   サイトに限定した `runtime.kind: singularity` のレンダリングパスを維持します。
+   これは新しいサイト向けのテンプレートではありません。
+2. **SGLang Singularity の直接実行：** 指定された直接 SGLang サービスのレシピ／ドライバーでは、
+   独自のランタイム構成で必要な場合に Singularity を選択できます。
+   ランナー固有のライフサイクルと検証によって、汎用的な `slurm` +
+   `SingularityWrapper` パスが再び利用可能になることはありません。
+
+直接 SGLang の作業には独自の日付付きステータスと未完了の所有者対応があります。
+これから、本番運用可能な汎用 Singularity デプロイがあると推定しないでください。
+
+## 検証の範囲
+
+特定サイトの保守対象ハーネスとレビュー済みのランタイム設定を使用し、クライアントの
+ヘルス確認はジョブのアロケーションとは別に実施してください。
 
 ```bash
-# Admin: Set user's Slurm account
-umrs-server admin user set-slurm-account alice project-account
-
-# User must have account configured before provisioning
-r4 endpoint up --model my-qwen --wait
+r4 health
+r4 endpoint list
 ```
 
-Gateway は `X-User-ID` を UMRS に転送し、UMRS はそれを `--account=` として sbatch に渡します。
-
-## Singularity コンテナーのビルド
-
-```bash
-cd deploy/singularity
-singularity build genai-mini-rivault.sif genai-mini-rivault.def
-```
+`tests/run_hpc_tests.sh` と古い E2E 資料にはレガシーな Singularity の前提が残っています。
+これらをランタイムに中立であると説明したり、この章によって新たに検証されたと説明したり
+しないでください。実際の Slurm 環境での検証に成功したという説明には、サイト所有者による
+日付のある別個の確認記録が必要です。
 
 ## 次のステップ
 
 - [第 19 章 — Kubernetes デプロイ](19-k8s-deployment.md)
 - [第 20 章 — ユーザーとアクセス管理](20-user-management.md)
+- [第 31 章 — ユーザー自身の HPC アカウント](31-own-hpc-accounts.md)

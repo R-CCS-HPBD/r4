@@ -420,7 +420,11 @@ class TestEgressGuardEnvPropagation:
         env = _sandbox_env(manifest)
         assert env["HTTP_PROXY"] == "http://egress-guard:8888"
 
-    def test_no_proxy_includes_egress_guard(self, tmp_path: Path) -> None:
+    def test_no_proxy_includes_egress_guard(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("RIVAULT_NO_PROXY", raising=False)
+        monkeypatch.delenv("NO_PROXY", raising=False)
         _make_config(tmp_path)
         manifest = load_manifests(str(tmp_path))[0]
         env = _sandbox_env(manifest)

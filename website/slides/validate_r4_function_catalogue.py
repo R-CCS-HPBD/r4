@@ -98,6 +98,13 @@ def validate_content(path: Path, catalogue_path: Path) -> None:
         "Build metadata must not claim fresh status verification"
     )
     assert catalogue_path.exists(), "Missing shared function catalogue"
+    validate_provenance_text(text, catalogue_path)
+
+
+def validate_provenance_text(text: str, catalogue_path: Path) -> None:
+    source_tree = json.loads(catalogue_path.read_text(encoding="utf-8"))["sourceTree"]
+    assert f"parent {source_tree['parent']}" in text, "PPTX parent provenance is stale"
+    assert f"UMRS {source_tree['umrs']}" in text, "PPTX UMRS provenance is stale"
 
 
 def main() -> None:

@@ -3,15 +3,12 @@
  * Pure content so tests can assert structure without rendering.
  */
 
-/** R4 block-letter logo (4 rows, ≤ 60 cols for narrow terminals). */
-export const R4_LOGO = [
-  "██████╗ ██╗  ██╗",
-  "██╔══██╗██║  ██║",
-  "██████╔╝███████║",
-  "██╔══██╗╚════██║",
-  "██║  ██║     ██║",
-  "╚═╝  ╚═╝     ╚═╝",
-];
+import { R4_LOGO as CORE_R4_LOGO } from "../../../r4-console-core/src/render/brand";
+
+/** R4 block-letter logo (6 rows × 16 cols). One copy for both shells
+ * (2026-12-04): the core's `render/brand.ts`, which shell2's idle welcome
+ * draws too; a mutable copy keeps this module's type. */
+export const R4_LOGO: string[] = [...CORE_R4_LOGO];
 
 export const SPLASH_TAGLINE = "Research Companion Console";
 export const SPLASH_HINTS = [

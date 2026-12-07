@@ -38,7 +38,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: gateway
-          image: ghcr.io/rccs/rivault-gateway:latest
+          image: localhost/rivault-gateway:latest
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

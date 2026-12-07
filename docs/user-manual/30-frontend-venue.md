@@ -116,11 +116,23 @@ run locally.
 
 ## Web policy
 
-Three modes at session start (default `public`):
+Three modes are available at session start; **`public` is not the current
+default**:
 
 - `public` — any public-internet host on 80/443; infrastructure always denied.
 - `allowlist` — plus a per-session domain list (stricter projects).
 - `none` — no web egress at all (research input comes via `KNOWLEDGE_INGEST` jobs).
+
+Interactive users are asked to choose (`R4_WEB_ACCESS` and a previous choice
+only preselect the question). A noninteractive remote start needs an explicit
+choice from `--web`, `R4_WEB_ACCESS`, the session's own earlier choice, or the
+profile's remembered choice; without one it is refused with
+`sessionpolicy.web_choice_required`.
+
+Only the legacy compatibility path can fall back to `public`, and only when
+the operator intentionally disables the choice requirement with
+`UMRS_SESSION_WEB_CHOICE_REQUIRED=false`. The legacy
+`UMRS_VENUE_WEB_POLICY_DEFAULT` is then clipped to the site's policy caps.
 
 ## Where things are audited
 

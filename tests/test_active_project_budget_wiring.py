@@ -4,15 +4,14 @@ from pathlib import Path
 
 import jinja2
 import yaml
+from ops_fixtures import FRONT_COMPOSE, FRONTS, GROUP_VARS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = REPO_ROOT / "umrs/deploy/umrs-front/docker-compose.yaml"
+COMPOSE = FRONT_COMPOSE
 TASKS = REPO_ROOT / "deploy/ansible/roles/front_end/tasks/umrs-front.yaml"
-GROUP_VARS = REPO_ROOT / "deploy/ansible/inventory/umrs-front/group_vars/umrs_front.yaml"
 STANDALONE_COMPOSE = REPO_ROOT / "deploy/standalone/compose.yaml"
 STANDALONE_HPC = REPO_ROOT / "deploy/standalone/site.hpc.example.yaml"
 KEY = "UMRS_ACTIVE_PROJECTS_PER_USER_MAX"
-FRONTS = ("rccs", "ai4s", "bdrt", "octopus")
 
 
 def _env_items() -> list[dict]:
@@ -33,21 +32,29 @@ def _active_project_limit_template() -> str:
 
 def test_converge_writes_the_active_project_limit_from_inventory():
     assert _active_project_limit_template() == (
-        f"{KEY}={{{{ umrs_front_active_projects_per_user_max | default(5) | int(5) }}}}"
+        f"{KEY}={{{{ umrs_front_active_projects_per_user_max | default(30) | int(30) }}}}"
     )
 
 
-def test_inventory_defaults_to_five_active_owned_projects_per_account():
-    assert yaml.safe_load(GROUP_VARS.read_text())["umrs_front_active_projects_per_user_max"] == 5
+def test_an_explicit_inventory_value_reaches_the_environment():
+    variable = "umrs_front_active_projects_per_user_max"
+    configured = yaml.safe_load(GROUP_VARS.read_text())[variable]
+    rendered = (
+        jinja2.Environment()
+        .from_string(_active_project_limit_template())
+        .render(**{variable: configured})
+    )
+
+    assert rendered == f"{KEY}=7"
 
 
 def test_ansible_normalizes_malformed_and_rejects_negative_limits():
     variable = "umrs_front_active_projects_per_user_max"
     env = jinja2.Environment()
     line = env.from_string(_active_project_limit_template())
-    assert line.render(**{variable: "not-a-number"}) == f"{KEY}=5"
+    assert line.render(**{variable: "not-a-number"}) == f"{KEY}=30"
     assert line.render(**{variable: "-1"}) == f"{KEY}=-1"
-    assertion = "(umrs_front_active_projects_per_user_max | default(5) | int(5)) >= 0"
+    assertion = "(umrs_front_active_projects_per_user_max | default(30) | int(30)) >= 0"
     assert assertion in TASKS.read_text()
     guard = env.from_string(f"{{{{ {assertion} }}}}")
     assert guard.render(**{variable: "not-a-number"}) == "True"
@@ -65,7 +72,7 @@ def test_front_servers_load_the_limit_without_a_compose_override():
 
 def test_standalone_exposes_the_same_default_and_admits_future_projects():
     compose = yaml.safe_load(STANDALONE_COMPOSE.read_text())
-    assert compose["services"]["umrs"]["environment"][KEY] == f"${{{KEY}:-5}}"
+    assert compose["services"]["umrs"]["environment"][KEY] == f"${{{KEY}:-30}}"
     hpc = yaml.safe_load(STANDALONE_HPC.read_text())
     assert hpc["scheduler"]["hpc_access"]["service_account"]["allowed_projects"] == [
         "*",

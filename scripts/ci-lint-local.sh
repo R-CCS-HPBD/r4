@@ -532,6 +532,7 @@ fi
 
 if [ $HAS_GW -eq 1 ] || [ $FULL -eq 1 ]; then
     run_tests "Gateway"           "gateway/tests/"              -q
+    run_tests "Gateway PyJWT"     "gateway/sidecar/test_jwt_pyjwt.py" -q
 fi
 
 if [ $HAS_MCP -eq 1 ] || [ $FULL -eq 1 ]; then

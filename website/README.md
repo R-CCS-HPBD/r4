@@ -15,6 +15,8 @@ The companion deck contains **130 slides**: seven orientation/navigation slides,
 
 Every chapter has breadcrumbs, previous/next links, on-page heading anchors, an original-source link and a visible freshness/rollout warning where needed. The site also provides full-manual search, function-specific filters, mobile navigation, print styles, copyable code blocks and direct PPTX/PDF downloads.
 
+Mermaid fences become labelled, horizontally scrollable diagrams in both languages, with fit-width/readable-size/full-screen controls and an expandable source fallback. A vendored, pinned Mermaid bundle keeps rendering offline and avoids third-party browser requests; pages without diagrams do not load it. Validation requires a figure and source fallback for each language, the per-page renderer invocation, the local bundle and its licence. Print output retains source only when no SVG rendered. `visual_guides.py` also injects bilingual, numbered orientation maps into the introduction, quickstart and workflows chapters without altering their canonical translation sources.
+
 R4 branding uses the reference image's dominant gold (`#FFBA41`) with near-black text. UMRS blue, Scientific Catalog orange and distinct implementation-status colors remain separate.
 
 ## Build and validate locally
@@ -39,10 +41,11 @@ The build:
 5. generates bilingual search fields and a Next.js-friendly manifest with translation provenance;
 6. runs `validate_manual.py`, failing on incomplete locale coverage, duplicate IDs, broken local links/assets, missing whitelisted pages or locale sources, retired fallback claims, invalid language boundaries, or inconsistent search/manifest data.
 
-Run validation independently with:
+Run validation and its renderer-wiring regression tests independently with:
 
 ```bash
 python3 website/validate_manual.py
+python3 website/test_validate_manual.py
 ```
 
 To rebuild the slide deck too, run:
@@ -55,7 +58,7 @@ The repository includes `website/slides/apply_r4_theme.js`, so the deck build do
 
 ### Reproducibility and status review dates
 
-`BUILD_META` separates automatic build provenance from the curated **status review** date. Rebuilding changes the generated date/source-tree labels but does not claim a new content/status review. Update `verifiedOn` in `r4_umrs_function_catalogue_meta.js` only as part of an actual review; `R4_MANUAL_STATUS_VERIFIED_ON` can override it for a controlled build.
+`BUILD_META` separates automatic build provenance from the curated **status review** date. Rebuilding changes the generated date/source-tree labels but does not claim a new content/status review. `sourceTree.parent` is the build-time parent `HEAD`; `sourceTree.umrs` comes from that parent commit's `HEAD:umrs` gitlink, even when the submodule is not initialized. Update `verifiedOn` in `r4_umrs_function_catalogue_meta.js` only as part of an actual review; `R4_MANUAL_STATUS_VERIFIED_ON` can override it for a controlled build.
 
 For a repeatable release check, pin the build date:
 
@@ -86,7 +89,8 @@ With unchanged sources, source-tree commits and date, the generated HTML/JSON an
     ├── functions.html
     ├── start/ … developers/ … status/
     ├── slides/  (PPTX, PDF and generator files)
-    ├── app.js, manual.js, i18n.js, styles.css, manual.css
+    ├── app.js, manual.js, diagrams.js, i18n.js, styles.css, manual.css
+    ├── vendor/  (pinned Mermaid bundle + licence)
     ├── locales/ja/  (public documentation translation sources)
     └── catalogue.json, catalogue.ja.json, manual-manifest.json, search-index.json
 ```
@@ -173,4 +177,4 @@ Keep Markdown and the shared slide/function data as editing sources. The build e
 | `locales/ja/` | Public documentation sources for chapter and function translations; included in the static artifact |
 | `manual_routes.py` | Curated source-to-route whitelist and section order |
 
-A Next.js data layer can use the manifest to generate static paths, reuse section navigation, render Markdown/MDX content, and build a server-side search API. Preserve the route URLs to avoid breaking existing links. The static frontend has no runtime dependencies, analytics, hosted fonts, credentials or application secrets; catalogue values are rendered as text rather than injected as HTML.
+A Next.js data layer can use the manifest to generate static paths, reuse section navigation, render Markdown/MDX content, and build a server-side search API. Preserve the route URLs to avoid breaking existing links. The static frontend needs no runtime package installation, external network requests, analytics or hosted fonts; its pinned Mermaid browser bundle and licence are vendored locally. It contains no credentials or application secrets, and catalogue values are rendered as text rather than injected as HTML. Third-party provenance is recorded in `vendor/README.md`.

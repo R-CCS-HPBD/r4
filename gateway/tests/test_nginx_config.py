@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 
 def _nginx_config_text() -> str:
     repo_root = Path(__file__).resolve().parents[2]
@@ -114,6 +116,33 @@ def test_nginx_has_no_rag_profiles_location():
     assert "location /gw/rag-profiles" not in config
     assert "location = /gw/rag-profiles" not in config
     assert "/umrs/rag-profiles" not in config
+
+
+def _endpoints_prefix_block(config: str) -> str:
+    start = config.index("location /gw/endpoints/ {")
+    return config[start : config.index("\n    }", start)]
+
+
+@pytest.mark.parametrize("action", ["extend", "keep"])
+def test_endpoint_extend_rides_the_endpoints_prefix_to_umrs(action):
+    """``POST /gw/endpoints/{id}/extend`` (ADR-122 Slice 3, ``r4 endpoint
+    extend``) has no route of its own: the generic ``/gw/endpoints/`` prefix
+    rewrites it to ``/umrs/endpoints/{id}/extend`` like ``/used`` and
+    ``/deprovision``. Pin that no regex location shadows it and that the
+    prefix block neither filters methods nor drops the verified identity."""
+    config = _nginx_server_config_text()
+    path = f"/gw/endpoints/12345/{action}"
+    for pattern in re.findall(r"location ~ (\S+) \{", config):
+        # nginx is PCRE: ``(?<name>`` is Python's ``(?P<name>``.
+        assert not re.search(pattern.replace("(?<", "(?P<"), path), pattern
+    block = _endpoints_prefix_block(config)
+    rewrite = re.search(r"rewrite (\S+) (\S+) break;", block)
+    assert rewrite is not None
+    target = re.sub(rewrite.group(1), rewrite.group(2).replace("$1", r"\1"), path)
+    assert target == f"/umrs/endpoints/12345/{action}"
+    assert "limit_except" not in block
+    assert "proxy_set_header X-User-ID $auth_user_id;" in block
+    assert "proxy_set_header X-Verified-HMAC $auth_verified_hmac;" in block
 
 
 def test_nginx_bare_collection_routes_have_exact_matches():

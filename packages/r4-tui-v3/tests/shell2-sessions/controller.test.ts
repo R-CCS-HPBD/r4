@@ -7,7 +7,7 @@
 import { describe, expect, it } from "bun:test";
 import { attention } from "../../../r4-console-core/src/tasks/index";
 import { SessionRuntime } from "../../src/shell2/state/runtime";
-import { NEW_NOT_YET, PROJECT_NOT_YET, SWITCHING, SessionsController } from "../../src/shell2/state/sessions";
+import { NEW_STARTED, PROJECT_NOT_YET, SWITCHING, SWITCH_REFUSED, SessionsController } from "../../src/shell2/state/sessions";
 import { TITLE_IDLE, TITLE_NEEDS_YOU, TITLE_WORKING } from "../../src/shell2/sessions/index";
 import { FakeBridge, initResult, settle } from "../shell2/helpers";
 import { retainedAttention } from "./helpers";
@@ -60,14 +60,103 @@ describe("SessionsController", () => {
     expect(sessions.inbox().filter).toBe("a");
   });
 
-  it("^N and ^E close the page with a toast that says why", async () => {
+  it("^E closes the page with a toast that says why", async () => {
     const { sessions, toasts } = await rig();
     sessions.open();
-    sessions.key("ctrl+n");
-    expect(sessions.isOpen()).toBe(false);
-    sessions.open();
     sessions.key("ctrl+e");
-    expect(toasts).toEqual([NEW_NOT_YET, PROJECT_NOT_YET]);
+    expect(sessions.isOpen()).toBe(false);
+    expect(toasts).toEqual([PROJECT_NOT_YET]);
+  });
+
+  it("^N starts a new session with initialize; the old one stays listed; the inbox closes (C4)", async () => {
+    const { bridge, runtime, sessions, toasts } = await rig();
+    sessions.open();
+    sessions.key("ctrl+n");
+    expect(sessions.isOpen()).toBe(true);
+    const made = bridge.requests.findLast((one) => one.method === "initialize");
+    expect(made?.params).toEqual({});
+    made?.resolve(initResult({ id: "fx-new", name: "" }));
+    await settle();
+    await settle();
+    expect(runtime.sessionId).toBe("fx-new");
+    expect(sessions.isOpen()).toBe(false);
+    expect(toasts).toEqual([NEW_STARTED]);
+    expect(sessions.entries().map((entry) => entry.id)).toContain("fx-1");
+  });
+
+  it("^N that fails, or is refused mid-turn, leaves the inbox open with the reason", async () => {
+    const { bridge, runtime, sessions, toasts } = await rig();
+    sessions.open();
+    sessions.key("ctrl+n");
+    bridge.requests.findLast((one) => one.method === "initialize")?.reject(new Error("store unavailable"));
+    await settle();
+    expect(sessions.isOpen()).toBe(true);
+    expect(toasts).toEqual(["could not start a new session: store unavailable"]);
+    expect(runtime.sessionId).toBe("fx-1");
+    runtime.submit("busy now");
+    sessions.key("ctrl+n");
+    expect(sessions.isOpen()).toBe(true);
+    expect(toasts.at(-1)).toBe(SWITCH_REFUSED);
+  });
+
+  it("resume(id) sends load_session with that id (S13)", async () => {
+    const { bridge, runtime, sessions } = await rig();
+    const resumed = sessions.resume("fx-2");
+    const made = bridge.requests.findLast((one) => one.method === "load_session");
+    expect(made?.params).toEqual({ session_id: "fx-2" });
+    made?.resolve(initResult({ id: "fx-2", name: "older fit" }));
+    await resumed;
+    expect(runtime.sessionId).toBe("fx-2");
+  });
+
+  it(". then p pins the selected session with session.pin; a pinned one is unpinned (C9)", async () => {
+    const { bridge, sessions, toasts } = await rig();
+    sessions.open();
+    answer(bridge, "list_sessions", { sessions: [{ id: "fx-2", name: "older fit" }, { id: "fx-3", name: "kept", pinned: true }] });
+    await settle();
+    // Pinned entries rank before the rest: fx-1 (open), fx-3, fx-2.
+    sessions.key("down");
+    sessions.key(".");
+    sessions.key("p");
+    const unpin = bridge.requests.findLast((one) => one.method === "session.unpin");
+    expect(unpin?.params).toEqual({ session_id: "fx-3" });
+    unpin?.resolve({ session_id: "fx-3", pinned: false });
+    await settle();
+    sessions.key("down");
+    sessions.key(".");
+    sessions.key("p");
+    const pin = bridge.requests.findLast((one) => one.method === "session.pin");
+    expect(pin?.params).toEqual({ session_id: "fx-2" });
+    pin?.resolve({ session_id: "fx-2", pinned: true });
+    await settle();
+    expect(toasts.at(-1)).toBe("pinned fx-2");
+  });
+
+  it(". then x exports the session to a markdown file", async () => {
+    const bridge = new FakeBridge();
+    const written: [string, string][] = [];
+    bridge.initResult = initResult();
+    const runtime = new SessionRuntime({ bridge, now: () => T });
+    const toasts: string[] = [];
+    const sessions = new SessionsController({
+      host: { request: (m, p, t) => runtime.request(m, p, t), sessionId: () => runtime.sessionId, view: () => runtime.view(), busy: () => runtime.busy(), queued: () => runtime.queued() },
+      now: () => T,
+      onChange: () => undefined,
+      toast: (text) => toasts.push(text),
+      writeFile: (file, text) => void written.push([file, text]),
+    });
+    await runtime.start();
+    sessions.open();
+    answer(bridge, "list_sessions", { sessions: [{ id: "fx-2abcdefg", name: "older fit" }] });
+    await settle();
+    sessions.key("down");
+    sessions.key(".");
+    sessions.key("x");
+    answer(bridge, "export_session", { markdown: "# older fit\n" });
+    await settle();
+    await settle();
+    expect(written).toEqual([["r4-session-fx-2abcd.md", "# older fit\n"]]);
+    expect(toasts.at(-1)).toBe("exported → r4-session-fx-2abcd.md");
   });
 
   it("a session left by a switch stays in the inbox, named as it was on screen", async () => {

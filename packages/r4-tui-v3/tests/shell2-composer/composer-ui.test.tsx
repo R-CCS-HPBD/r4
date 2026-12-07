@@ -83,7 +83,7 @@ function hostEvents(log: string[], notices: (string | null)[], host: HostSignals
     },
     onNotice: (text) => notices.push(text),
     onToast: (text) => log.push(`toast:${text}`),
-    onEscape: () => log.push("escape"),
+    onEscape: () => void log.push("escape"),
     onQuit: () => log.push("quit"),
     onGlobalKey: (chord) => log.push(`global:${chord}`),
   };

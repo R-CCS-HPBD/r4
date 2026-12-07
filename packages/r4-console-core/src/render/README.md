@@ -22,6 +22,7 @@ for (const row of rows) print(rowText(row));        // or map row.spans to attri
 | `taskblock.ts` | The task and run blocks of the Thread and a run's children |
 | `fold.ts` | The fold rule: `foldItems`, `foldSummary` |
 | `chrome.ts` | `headerRow`, `liveLine`, `composerRows`, `pageFooterRow`, `welcomeLines` |
+| `brand.ts` | `R4_LOGO`, `R4_LOGO_ASCII`, `BRAND_TAGLINE`; `brandLines`, the logo's budget |
 | `dock.ts` | `askCard`, `askOptions`, `dockRows`, `queuedRows` |
 | `markdown.ts`, `inline.ts` | Block and inline markdown as spans |
 | `glyphs.ts` | The state glyph table, its ASCII set, the spinner frames, the row marks |
@@ -72,6 +73,41 @@ view, width and UI state always give the same rows.
 | `exceptions`, `keys`, `toast` | The page footer's right side and a toast |
 | `attention` | The header summary; UX-T1's cross-session `attention` goes here |
 | `tzOffsetMin` | Minutes east of UTC for `hh:mm` |
+| `brand` | `{ version }`: the idle welcome draws the R4 logo, the tagline and `New here? /tour` when they fit (below) |
+| `offline` | No backend: the idle welcome says `demo: no backend — /tour and /help work, chat is off` |
+| `statusline` | The user's `/statusline` output: a footer segment after the model, cut to what the footer leaves |
+
+## The R4 logo (2026-12-04)
+
+The maintainer asked for the classic shell's logo in shell2. It is the top
+of the idle welcome, not a title gate: it leaves with the welcome on the
+first message, and the header stays one row. Only a client that sets
+`ui.brand` gets it (shell2 does; the web packages do not, so their rows and
+the `idle-new.*` goldens are unchanged). There is no animation and no wave
+art.
+
+- **Art.** `R4_LOGO`, the 6×16 block letters of the classic splash
+  (`packages/r4-tui-v3/src/lib/splash.ts` re-exports it), style `brand`.
+  With `ui.ascii` (`--ascii`, `R4_TUI_ASCII=1`, and `NO_COLOR`, which
+  implies the ASCII set in shell2) it is `R4_LOGO_ASCII`, 5×14 printable
+  ASCII. Under it: the dim `Research Companion Console · v<version>` and a
+  blank row.
+- **Budget** (`brandLines`). No art when the height is unknown, when the
+  Thread column is narrower than the art, or when the Thread room
+  (`height − 3`) is less than art + 2 + the welcome rows + the recent rows.
+  The art goes before the recent sessions do. `New here? /tour` comes when
+  one more row fits. shell2 sets `ui.brand` on every empty Thread, work
+  running or not (review R7, 2026-12-04: it was set only while nothing ran,
+  so a researcher with a live job never saw the logo); the budget alone
+  decides.
+- **CJK terminals.** A terminal set to draw East Asian ambiguous-width
+  characters two cells wide draws `█ ╗ ╔ ═ ╝ ╚ ║` two cells wide and breaks
+  the art. The console cannot measure the terminal at run time, so use
+  `--ascii` (or `R4_TUI_ASCII=1`) there; `logoGlyphs()` in shell2's
+  `settings/glyph-width.ts` lists the characters the glyph-width check
+  measures.
+- **Goldens.** `idle-new-brand.{80,120,180}` (30 rows, so the budget has a
+  height) and `idle-new-brand-ascii.80`.
 
 ## Goldens
 

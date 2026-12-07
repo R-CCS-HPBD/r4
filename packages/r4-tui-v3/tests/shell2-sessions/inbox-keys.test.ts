@@ -133,12 +133,34 @@ describe("Enter", () => {
 });
 
 describe("verbs", () => {
-  it("new session, switch project: an effect, and the inbox closes", () => {
-    for (const [chord, kind] of [[INBOX_KEYS.new, "new"], [INBOX_KEYS.project, "project"]] as const) {
-      const result = applyInboxKey(inboxState({ selectedId: "c", filter: "g" }), chord, ROWS);
-      expect(result.effect).toEqual({ kind });
-      expect(result.state).toEqual({ open: false, selectedId: "c", filter: "g", rename: null });
-    }
+  it("switch project: an effect, and the inbox closes", () => {
+    const result = applyInboxKey(inboxState({ selectedId: "c", filter: "g" }), INBOX_KEYS.project, ROWS);
+    expect(result.effect).toEqual({ kind: "project" });
+    expect(result.state).toEqual({ open: false, selectedId: "c", filter: "g", rename: null });
+  });
+
+  it("new session: an effect, and the inbox stays open until the session is there (C4)", () => {
+    const state = inboxState({ selectedId: "c", filter: "g" });
+    const result = applyInboxKey(state, INBOX_KEYS.new, ROWS);
+    expect(result.effect).toEqual({ kind: "new" });
+    expect(result.state).toBe(state);
+  });
+
+  it(". opens the verb menu on an empty filter; p is a pin verb for the selected row (C9)", () => {
+    const opened = applyInboxKey(inboxState({ selectedId: "c" }), ".", ROWS);
+    expect(opened.state.menu).toBe(true);
+    expect(opened.effect).toBeUndefined();
+    const pinned = applyInboxKey(opened.state, "p", ROWS);
+    expect(pinned.effect).toEqual({ kind: "verb", verb: "pin", id: "c" });
+    expect(pinned.state.menu).toBeUndefined();
+    expect(applyInboxKey(opened.state, "escape", ROWS).state.menu).toBeUndefined();
+    expect(applyInboxKey(opened.state, "q", ROWS).state).toBe(opened.state);
+  });
+
+  it(". typed into a filter is text; closing the inbox closes the menu", () => {
+    expect(applyInboxKey(inboxState({ filter: "v1" }), ".", ROWS).state.filter).toBe("v1.");
+    const menu = applyInboxKey(inboxState({ selectedId: "c" }), ".", ROWS).state;
+    expect(closeInbox(menu).menu).toBeUndefined();
   });
 
   it("refresh: an effect, the same state", () => {

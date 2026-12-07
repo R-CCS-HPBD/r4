@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 7477541be61de750a85c3c5fd210682d78b8486f8d2d45362244bd6be837ae2a -->
+<!-- r4-source-sha256: 9c88e0d17ede003ec437c5ef4992d56e4d9ac8237fce06c9760598c8e6c46e79 -->
 
 # 5. プロジェクトとモデル
 
@@ -24,9 +24,13 @@ r4 project switch mylab-r4
 # Show current project
 r4 project current
 
-# Delete a project
+# Delete the local project configuration
 r4 project delete mylab-r4
 ```
+
+`r4 project delete` が削除するのは、ローカルのプロジェクト設定だけです。
+プラットフォームサーバー上のプロジェクト、そのメンバーシップやデータの
+登録解除・削除は行いません。
 
 ログインコマンド `r4 auth login` の実行後、`r4 project list` には次のプロジェクトが表示されます。
 - 自分が所有するプロジェクト。
@@ -59,13 +63,17 @@ r4 project register mylab-r4 --name "My Lab Research"
 プロジェクトで作業するには、代わりにその所有者（または管理者：
 `umrs admin user add-to-project <user> <project>`）に追加してもらってください。
 
-**プロジェクト作成クォータ（2026-12-02）。**
+**プロジェクト作成クォータ（2026-12-02。上限は 2026-12-04 に引き上げ）。**
 アカウントが所有できるアクティブなプロジェクトは、共有プラットフォーム全体で
-**デフォルト 5 件**です。他のユーザーからメンバーとして追加されたプロジェクトと、
-退職（retire）済みのプロジェクトはカウントしません。管理者がユーザーに代わって作成する
+**デフォルト 30 件**です（2026-12-04 までは 5 件でした）。自分が所有するプロジェクトを
+取り除くには、`r4 project owned` で自分のプロジェクトを確認し、`r4 project retire <id>` で
+廃止（retire）します。廃止すると、そのプロジェクトのメンバーはアクセスできなくなり、作成枠が
+1 つ空きます。データは保持され、その ID は再利用できません。`r4 project delete` は、
+自分のマシン上のプロジェクト設定を消すだけです。メンバーとして参加しているだけの
+プロジェクトと、廃止済みのプロジェクトはカウントしません。管理者がユーザーに代わって作成する
 場合も、管理者ではなく、そのユーザーの上限を消費します。すでに存在する ID の再登録は、
-上限に達していても安全に冪等実行できます。退職させると、その分だけ新しい作成枠が
-空きますが、古い行は削除されず、復活もしません。上限を超える新規作成には、HTTP 429
+上限に達していても安全に行えます。プロジェクトを廃止すると作成枠が空きますが、
+その tombstone は削除されません。上限を超える新規作成には、HTTP 429
 `quota.active_projects_exceeded` が返されます。デプロイメントでは
 `UMRS_ACTIVE_PROJECTS_PER_USER_MAX` で変更でき、`0` は無制限です。この上限はサーバーへの
 永続登録だけに適用され、ローカルの `r4 project create` の記録とプロジェクトメンバーシップ
@@ -273,7 +281,7 @@ r4 auth login --model my-qwen
 r4 model use my-qwen
 
 # Bind a model to a named source for cross-source routing
-r4 model route my-qwen --source my-hpc
+r4 model route my-qwen my-hpc
 
 # Auto-detect capabilities from model files (context len, tool support, ...)
 r4 model detect my-qwen

@@ -21,13 +21,12 @@ was registered with (2026-10-16).
   gates never treat loopback as local (clarified 2026-10-16). A host-based
   check cannot see what a loopback listener forwards to: a local relay or
   an ``ssh -L`` tunnel to a commercial API also classifies ``local``.
-- ``institutional`` — the host is on the institution's allowlist (Rikyu
-  first). The allowlist is the SITE's: the advertisement ``r4 login``
-  cached from connect-info on the platform source of the deployment that
-  serves the gated project replaces the packaged default; an advertised
-  EMPTY list means the site has no institutional providers. When no
-  platform source of that deployment carries an advertisement, the
-  packaged default applies.
+- ``institutional`` — the host is on the institution's allowlist. The
+  allowlist is the SITE's: the advertisement ``r4 login`` cached from
+  connect-info on the platform source of the deployment that serves the
+  gated project replaces the packaged default; an advertised EMPTY list
+  means the site has no institutional providers. The packaged default is
+  empty, so an unconfigured or unreadable deployment fails closed.
 - ``public`` — everything else; refused for ``data_class=sensitive``
   projects at the workstation gate. The venue-start and lease gates
   enforce the same rule server-side against the site's own allowlist
@@ -38,9 +37,11 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-# The packaged institutional allowlist (ADR-062 amendment): a UMRS site
-# replaces it through connect-info / UMRS_INSTITUTIONAL_PROVIDER_HOSTS.
-PACKAGED_INSTITUTIONAL_HOSTS = frozenset({"api.rikyu.r-ccs.riken.jp"})
+# Self-hosted installations name their own institutional providers through
+# connect-info / UMRS_INSTITUTIONAL_PROVIDER_HOSTS. No provider is trusted by
+# default: an absent advertisement must not turn a public provider into an
+# institutional one (DEC-062-SITE, 2026-11-24).
+PACKAGED_INSTITUTIONAL_HOSTS: frozenset[str] = frozenset()
 
 
 def classify_url(url: Any, *, hosts: Optional[frozenset] = None) -> str:

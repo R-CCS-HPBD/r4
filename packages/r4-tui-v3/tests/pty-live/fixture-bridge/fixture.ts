@@ -25,11 +25,37 @@ export interface FixtureHome {
 const ENDPOINTS = [{ instance_id: "fx-ep-1", model: "fx-endpoint-model", status: "ready", tier: "project" }];
 const JOBS = [{ job_id: "fx-job-1", job_type: "fx-train-job", status: "running" }];
 
-/** r4 CLI answers: `--version`, the infra listings, other JSON listings empty; the rest fail honestly. */
+/** Two platform sources for `/source` (plan 2026-12-04, gap CN4): `.invalid`
+ * addresses, so the health probe never reaches a host. */
+const SOURCES = [
+  { name: "rccs", kind: "platform", url: "https://gw.invalid/rccs", active: true, has_api_key: true },
+  { name: "ai4s", kind: "platform", url: "https://gw.invalid/ai4s", active: false, has_api_key: true },
+];
+
+/** `r4 auth status` (text, as `_show_jwt_identity` prints it): signed in as
+ * `probe-user`, or signed out with `R4_PTY_FIXTURE_AUTH=none`. */
+const AUTH_STATUS = [
+  `  "auth status")`,
+  `    if [ "$R4_PTY_FIXTURE_AUTH" = "none" ]; then echo "No credentials for profile 'default' — r4 auth login" >&2; exit 1; fi`,
+  `    printf '%s\\n' "OK Profile 'default' has credentials and Gateway accepts them" "    Username: probe-user" "    Expires in: 719h 12m"; exit 0 ;;`,
+];
+
+/** r4 CLI answers: `--version`, the infra listings, auth and sources (plan
+ * 2026-12-04, lane L1), other JSON listings empty; the rest fail honestly.
+ * Every call is appended to `$R4_PTY_FIXTURE_CLI_LOG` when it is set, so a
+ * journey can assert the argv (never a key: login reads it on stdin, and
+ * the shim drops stdin). */
 const CLI_CASES = [
+  `if [ -n "$R4_PTY_FIXTURE_CLI_LOG" ]; then echo "r4 $*" >> "$R4_PTY_FIXTURE_CLI_LOG"; fi`,
   `case "$*" in`,
   `  "") exit 0 ;;`,
   `  --version) echo "r4 0.0.0+pty-fixture"; exit 0 ;;`,
+  ...AUTH_STATUS,
+  `  "auth login --api-key-stdin") cat >/dev/null; echo "OK Saved API key to profile 'default'"; exit 0 ;;`,
+  `  "auth logout") echo "OK Logged out of profile 'default'"; exit 0 ;;`,
+  `  "source list --json --remote") echo '${JSON.stringify(SOURCES)}'; exit 0 ;;`,
+  `  "source use "*) echo "OK Active source: $3"; exit 0 ;;`,
+  `  "source add-ollama") echo "OK Added source 'ollama' (http://127.0.0.1:9/v1)"; exit 0 ;;`,
   `  "endpoint list --json --all") echo '${JSON.stringify(ENDPOINTS)}'; exit 0 ;;`,
   `  "job list --json --limit 20") echo '${JSON.stringify(JOBS)}'; exit 0 ;;`,
   `  *--json*) echo "[]"; exit 0 ;;`,

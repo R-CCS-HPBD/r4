@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 93ec09cbdac6c3c11c6f9e12667c5a384b4d94bdd647dcaf3cf96f939903934c -->
+<!-- r4-source-sha256: 3686caf520a217d4aaed827709a74584312f091708bd910e453e8807ac2939b2 -->
 
 # 付録 B — 環境変数
 
@@ -276,7 +276,7 @@ NGINX の制限は、デプロイされた `nginx.conf` で設定する（client
 | `UMRS_LOG_FORMAT` | — | ログ出力形式 |
 | `UMRS_AUTH_MODE` | — | 認証モード |
 | `UMRS_ADMIN_TOKEN` | — | 管理者 Bearer トークン |
-| `UMRS_PUBLIC_GATEWAY_URL` | 未設定 | 2026-10-03：このサーバーの公開ゲートウェイベース URL（例：`https://data0.ai.r-ccs.riken.jp/rccs`）。`umrs-server admin token generate-jwt` と `user add --issue-token` はこれをトークンの `gateway_url` クレームとして埋め込むため、`r4 auth login --api-key TOKEN` に他のフラグは不要となる。`--gateway-url URL` はこれを上書きし、`--no-gateway-url` はこれを除外する。すべてのソース共通の1つの規則：`http(s)://HOST[:PORT][/PATH]` の形式で、使用できるのは英数字と `. _ ~ / -` だけである。末尾のスラッシュは削除される。これに当てはまらない環境変数の値は警告付きで無視され、これに当てはまらない明示的な `--gateway-url` は終了コード 2 で終了する。umrs-front では、converge がサイトごとの `.env` 行 `UMRS_<C>_PUBLIC_GATEWAY_URL`（`umrs_front_<c>_gateway_url` から）を書き込み、compose は各サイトの行をこの名前でそれぞれの `umrs-server-<c>` にマッピングする。URL はベニューごとのものであり、共有ハブはユーザーのベニューによって選択しなければならない |
+| `UMRS_PUBLIC_GATEWAY_URL` | 未設定 | 2026-10-03：このサーバーの公開ゲートウェイベース URL（例：`https://gateway.example.test/front`）。`umrs-server admin token generate-jwt` と `user add --issue-token` はこれをトークンの `gateway_url` クレームとして埋め込むため、`r4 auth login --api-key TOKEN` に他のフラグは不要となる。`--gateway-url URL` はこれを上書きし、`--no-gateway-url` はこれを除外する。すべてのソース共通の1つの規則：`http(s)://HOST[:PORT][/PATH]` の形式で、使用できるのは英数字と `. _ ~ / -` だけである。末尾のスラッシュは削除される。これに当てはまらない環境変数の値は警告付きで無視され、これに当てはまらない明示的な `--gateway-url` は終了コード 2 で終了する。umrs-front では、converge がサイトごとの `.env` 行 `UMRS_<C>_PUBLIC_GATEWAY_URL`（`umrs_front_<c>_gateway_url` から）を書き込み、compose は各サイトの行をこの名前でそれぞれの `umrs-server-<c>` にマッピングする。URL はベニューごとのものであり、共有ハブはユーザーのベニューによって選択しなければならない |
 | `UMRS_TRANSPORT` | — | トランスポートバックエンド（`zmq` または `http`） |
 | `UMRS_TUNNEL_MODE` | — | 有効化（`true`）の場合、ZMQ を `127.0.0.1` のみにバインドする |
 | `UMRS_MAX_CONCURRENT_JOBS` | — | 最大同時ジョブ数 |
@@ -296,14 +296,14 @@ NGINX の制限は、デプロイされた `nginx.conf` で設定する（client
 
 | 変数 | デフォルト | 説明 |
 |----------|---------|-------------|
-| `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` | 未設定：機関ホストなし（umrs-front とスタンドアローンスタックは、RIKEN の Rikyu である `api.rikyu.r-ccs.riken.jp` を設定） | 所属機関が運用する推論サービスのホスト名。カンマまたはスペースで区切る。`sensitive` プロジェクトはこれらのホストのいずれかにあるプロバイダーを使用できる。その他の公開または商用プロバイダーは、このプロジェクトではすべて拒否される。**未設定または空**の場合、サイトには機関プロバイダーがなく、UMRS はいずれもパッケージ化しない（2026-11-22 以降）。RIKEN のデプロイは RIKEN の Rikyu サービスを自ら宣言する。裸のホスト名を記述する（`llm.example.ac.jp`）。スキーム、ポート、パス、末尾のドットは削除され、裸のホスト名が使用される。ホストではないエントリー（`user:password@…`、クエリー、ワイルドカード、http または https 以外のスキーム）は無視され、警告がログに記録される。警告にはホストが表示され、ユーザー名、パスワード、クエリーが表示されることは決してない。照合は完全一致で、英字の大文字小文字を区別しない。リストされたホストの任意のポートが一致する。この値は**両方**に届かなければならない。すなわち、リモートセッション開始をチェックしてログイン時に r4 へリストを渡す UMRS サーバー、**および**プロキシされる各リクエストをチェックする推論プロキシ（umrs-front の `umrs-infer`）である。これを受け取らないプロセスには機関ホストがないため、チェック結果が一致しなくなる。umrs-front ではインベントリー変数 `umrs_front_institutional_provider_hosts` を設定する。converge は1つの `.env` 行を書き込み、サーバーと `umrs-infer` の両方がそれを読む。umrs-front ではその行を手動で編集してはならない。次の converge が書き換え、インベントリー変数が未定義の間は、その行を見つけた converge が削除せずに停止する（リストを削除すると機関ホストがなくなるため）。値を変数に移すか（空文字列は「機関プロバイダーなし」を維持）、意図的に行を削除する。r4 は各ユーザーの次回ログイン時に変更を取り込む。スタンドアローンスタックでは compose ファイルが RIKEN の Rikyu を設定する。置き換えるには `./r4-local up` の前に変数を設定する |
+| `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` | 未設定または空：機関ホストなし。各デプロイが明示的にオプトインする | 所属機関が運用する推論サービスのホスト名。カンマまたはスペースで区切る。`sensitive` プロジェクトはこれらのホストのいずれかにあるプロバイダーを使用できる。その他の公開または商用プロバイダーは、このプロジェクトではすべて拒否される。**未設定または空**の場合、サイトには機関プロバイダーがなく、UMRS はいずれもパッケージ化しない（2026-11-22 以降）。RIKEN のデプロイは RIKEN の Rikyu サービスを自ら宣言する。裸のホスト名を記述する（`llm.example.ac.jp`）。スキーム、ポート、パス、末尾のドットは削除され、裸のホスト名が使用される。ホストではないエントリー（`user:password@…`、クエリー、ワイルドカード、http または https 以外のスキーム）は無視され、警告がログに記録される。警告にはホストが表示され、ユーザー名、パスワード、クエリーが表示されることは決してない。照合は完全一致で、英字の大文字小文字を区別しない。リストされたホストの任意のポートが一致する。この値は**両方**に届かなければならない。すなわち、リモートセッション開始をチェックしてログイン時に r4 へリストを渡す UMRS サーバー、**および**プロキシされる各リクエストをチェックする推論プロキシ（umrs-front の `umrs-infer`）である。これを受け取らないプロセスには機関ホストがないため、チェック結果が一致しなくなる。umrs-front ではインベントリー変数 `umrs_front_institutional_provider_hosts` を設定する。converge は1つの `.env` 行を書き込み、サーバーと `umrs-infer` の両方がそれを読む。umrs-front ではその行を手動で編集してはならない。次の converge が書き換え、インベントリー変数が未定義の間は、その行を見つけた converge が削除せずに停止する（リストを削除すると機関ホストがなくなるため）。値を変数に移すか（空文字列は「機関プロバイダーなし」を維持）、意図的に行を削除する。r4 は各ユーザーの次回ログイン時に変更を取り込む。スタンドアローンスタックでは外部の機関プロバイダーはデフォルトで設定されない。オプトインするには `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` を `./r4-local up` の前に設定する |
 | `UMRS_PROJECT_DEFAULT_DATA_CLASS` | `sensitive`（スタンドアローンスタック：`non_sensitive`） | プロジェクトの**作成時**に設定されるデータクラス：`sensitive` または `non_sensitive`。その他の値は `sensitive` として扱われ、警告がログに記録される。変更しても既存プロジェクトが変わることは決してない。それらは所有者が `r4 project data-class set` で変更する。プロジェクト行を作成する UMRS サーバーが読み込む |
 
 ### UMRS プロジェクト作成クォータ（2026-12-02）
 
 | 変数 | デフォルト | 説明 |
 |----------|---------|-------------|
-| `UMRS_ACTIVE_PROJECTS_PER_USER_MAX` | `5` | 1 アカウントが共有レジストリ全体で所有できるアクティブなプロジェクトの最大数。退職済みプロジェクトとメンバーシップはカウントしない。ユーザー名と OIDC サブジェクトの別名は共有 `users` レジストリで解決して同じ作成枠を使い、未知または競合するアイデンティティは `projects.unavailable` で拒否する。管理者による代理作成は依頼先ユーザーの枠を使う。既存 ID の再登録は上限でも冪等に成功する。上限を超える新規作成は `quota.active_projects_exceeded` (429) を返す。`0` は無制限。不正形式または負の値は警告して 5 に戻す。カウントと挿入はアカウントごとの PostgreSQL アドバイザリートランザクションロックで直列化される。umrs-front では `umrs_front_active_projects_per_user_max` を設定し、スタンドアローンの Compose でも同じ環境変数を読み込む。 |
+| `UMRS_ACTIVE_PROJECTS_PER_USER_MAX` | `30` | （2026-12-04: デフォルトを 5 から引き上げた。）1 アカウントが共有レジストリ全体で所有できるアクティブなプロジェクトの最大数。リタイア済みプロジェクトとメンバーシップはカウントしない。ユーザー名と OIDC サブジェクトの別名は共有 `users` レジストリで解決して同じ作成枠を使い、未知または競合するアイデンティティは `projects.unavailable` で拒否する。管理者による代理作成は依頼先ユーザーの枠を使う。既存 ID の再登録は上限でも冪等に成功する。上限を超える新規作成は `quota.active_projects_exceeded` (429) を返す。`0` は無制限。不正形式または負の値は警告して 30 に戻す。カウントと挿入はアカウントごとの PostgreSQL アドバイザリートランザクションロックで直列化される。umrs-front では `umrs_front_active_projects_per_user_max` を設定し、スタンドアローンの Compose でも同じ環境変数を読み込む。 |
 
 ### UMRS ストアバックエンド（永続性、2026-08）
 
@@ -319,7 +319,6 @@ NGINX の制限は、デプロイされた `nginx.conf` で設定する（client
 | `UMRS_EVIDENCE_STORE_BACKEND` | `auto` | エビデンスストアの永続性 |
 | `UMRS_EXPERIMENT_REGISTRY_STORE_BACKEND` | `auto` | 実験レジストリの永続性 |
 | `UMRS_EMBEDDINGS_STORE_BACKEND` | `auto` | 埋め込み（pgvector コサイン） |
-| `UMRS_KNOWLEDGE_GRAPH_STORE_BACKEND` | `auto` | ナレッジグラフのノード／エッジ |
 | `UMRS_KNOWLEDGE_MODEL_STORE_BACKEND` | `auto` | ナレッジオブジェクト（バージョン + トゥームストーン） |
 | `UMRS_HYPOTHESIS_LIFECYCLE_STORE_BACKEND` | `auto` | 仮説ライフサイクル + 履歴 |
 | `UMRS_TENANTS_STORE_BACKEND` | `auto` | テナントカタログ |
@@ -356,8 +355,7 @@ NGINX の制限は、デプロイされた `nginx.conf` で設定する（client
 | `UMRS_RAG_DATABASE_URL` | — | RAG 専用 Postgres URL |
 | `UMRS_RAG_BIND_HOST` | — | RAG サービスバインドアドレス |
 | `UMRS_RAG_PORT` | — | RAG サービスポート |
-| `UMRS_RAG_EMBEDDING_MODEL` | — | デフォルト埋め込みモデル |
-| `UMRS_RAG_EMBEDDING_DIM` | — | 埋め込み次元数 |
+| `UMRS_RAG_EMBEDDING_MODEL` | — | 明示的な埋め込みモデル。未設定の場合はステージ済みナレッジ埋め込みモデル、次にユーザー設定を使用し、MiniLM は最終フォールバックにのみ使用。次元数は読み込んだ埋め込みモデルから導出 |
 | `UMRS_RAG_CHUNK_MAX_TOKENS` | — | チャンクごとの最大トークン数 |
 | `UMRS_RAG_RERANKER_DEVICE` | — | リランカーのデバイス（`cpu` または `cuda`） |
 
@@ -410,16 +408,12 @@ NGINX の制限は、デプロイされた `nginx.conf` で設定する（client
 
 ## A2L（アーティファクト & エージェント系譜）
 
+現在のパスは **UMRS ネイティブの台帳**であり、独立した A2L パッケージ／サービス、ポーラー、
+データベース、Redis イベントバスではありません。`r4 run` と `r4 artifact` は `/gw/a2l/*`
+を呼び出し、ゲートウェイはそれらのリクエストを `/umrs/a2l/ledger/*` にリライトします。
+UMRS 直接クライアントも後者を使用します。
+
 | 変数 | デフォルト | 説明 |
 |----------|---------|-------------|
-| `A2L_PORT` | `8002` | A2L サービスポート |
-| `A2L_HOST` | `0.0.0.0` | A2L バインドアドレス |
-| `LOG_LEVEL` | `INFO` | A2L ログレベル |
-| `DB_HOST` | `postgres` | A2L 用 PostgreSQL ホスト |
-| `DB_PORT` | `5432` | PostgreSQL ポート |
-| `DB_USER` | `postgres` | データベースユーザー |
-| `DB_PASSWORD` | `postgres` | データベースパスワード |
-| `DB_NAME` | `e2e_test` | データベース名 |
-| `UMRS_BASE_URL` | `http://umrs:8000` | UMRS URL（A2L ポーラー用） |
-| `POLLER_INTERVAL_SEC` | `10` | A2L 実行ステータスのポーリング間隔 |
-| `REDIS_URL` | — | イベントバス用 Redis/KeyDB URL（オプション） |
+| `A2L_HOST` | デプロイで設定 | `/gw/a2l/*` のゲートウェイアップストリームセレクター。独立した A2L サービスではなく、UMRS サーバーを選択する必要がある |
+| `A2L_PORT` | デプロイで設定 | その UMRS アップストリームのポート（デプロイ固有。例: 8002 または 8082） |

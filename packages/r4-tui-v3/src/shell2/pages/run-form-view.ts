@@ -75,8 +75,9 @@
 
 import { safeText } from "../../../../r4-console-core/src/render/index";
 import { failedMark } from "../settings/active";
+import { KEY, escKey } from "../keys-vocab";
 import { fitTail } from "./picker-render";
-import { MARK, displayWidth, pad, span, spansWidth, truncateSpans, type Row, type Span } from "../sessions/render-kit";
+import { MARK, SEP, displayWidth, pad, span, spansWidth, truncateSpans, type Row, type Span } from "../sessions/render-kit";
 import { FORM_TEXT_MAX, type FormKeyResult, type RunField, type RunForm } from "./types";
 
 export const FORM_MIN_WIDTH = 20;
@@ -89,8 +90,19 @@ export interface FieldLineOptions {
   labelWidth: number;
 }
 
-/** The keys the page footer names while the form is open. */
-export const FORM_FOOTER_KEYS: readonly string[] = ["enter run", "tab next", "esc back"];
+/** The keys the page footer names while the form is open (`keys-vocab.ts`):
+ * `esc back` to the list the form was chosen from, `esc close` when
+ * `/run <name>` opened it alone. */
+export function formFooterKeys(depth = 1): string[] {
+  return [KEY.run, KEY.nextField, escKey({ depth })];
+}
+
+/** The words of the prompt row under the form: which field has the typing. */
+export function formPromptText(form: RunForm): string {
+  const count = form.fields.length;
+  if (count === 0) return "no parameters";
+  return `type to edit${SEP}field ${Math.min(count, form.selected + 1)} of ${count}`;
+}
 
 const MOVE_DELTAS: Readonly<Record<string, number>> = { down: 1, tab: 1, up: -1, "shift+tab": -1 };
 

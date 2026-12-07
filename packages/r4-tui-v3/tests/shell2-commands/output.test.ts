@@ -5,6 +5,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { OutputCollector, type Shown, TOAST_MAX, cardLines, errorCardLines, showText } from "../../src/shell2/commands";
+import { textLines } from "../../src/shell2/help";
+import { rowText } from "../../src/shell2/sessions/render-kit";
 
 function collector(): { out: OutputCollector; shown: Shown[] } {
   const shown: Shown[] = [];
@@ -57,6 +59,35 @@ describe("OutputCollector", () => {
     out.add("job 7 done");
     out.end();
     expect(shown).toEqual([{ kind: "toast", text: "job 7 done" }]);
+  });
+});
+
+describe("shell2 parity (lane L2, 2026-12-04)", () => {
+  test("CN2: the output page's title never shows a /login token", () => {
+    const { out, shown } = collector();
+    out.begin("/login aaaa.bbbbSECRET.cccc");
+    out.add("signed in as x");
+    out.add("project: demo");
+    out.end();
+    const page = shown[0] as Extract<Shown, { kind: "page" }>;
+    expect(page.kind).toBe("page");
+    expect(page.title).not.toContain("SECRET");
+    expect(page.title.startsWith("/login ")).toBe(true);
+  });
+
+  test("S15: output lines wrap to the width at words, under their indent; a line that fits keeps its spacing", () => {
+    const long = `  ${"word ".repeat(30).trim()}`;
+    const lines = textLines([long, "a  b"], 40).map((line) => rowText(line));
+    expect(lines.length).toBeGreaterThan(3);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(39);
+    expect(lines[0]?.startsWith("   word")).toBe(true);
+    expect(lines[1]?.startsWith("   word")).toBe(true);
+    expect(lines.at(-1)).toBe(" a  b");
+    // The last word of a long theme list is whole, not cut with `…`.
+    const themes = textLines(["themes: dark light high-contrast solarized-dark catppuccin-mocha"], 40).map((line) => rowText(line));
+    expect(themes.join(" ")).toContain("catppuccin-mocha");
+    // No width: as before (one row per line).
+    expect(textLines([long]).map((line) => rowText(line))).toEqual([` ${long}`]);
   });
 });
 

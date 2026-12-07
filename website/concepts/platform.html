@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="R4 + UMRS — Project Design Overview · R4 + UMRS documentation manual"><title>R4 + UMRS — Project Design Overview · R4 + UMRS Manual</title>
-<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../vendor/mermaid-11.12.0.min.js" defer></script><script src="../diagrams.js" defer></script><script src="../manual.js" defer></script></head>
 <body data-root=".." data-title-en="R4 + UMRS — Project Design Overview" data-title-ja="R4 + UMRS — プロジェクト設計概要"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
@@ -68,7 +68,24 @@ Change rule: edits to this file are design decisions — record them as a dated 
 <p>R4 + UMRS exists to remove that barrier. The platform provides the pipeline as a product: the scientist supplies materials and answers questions; the platform turns them into a Scientific Catalog the agents can use, and keeps that catalog growing as work proceeds.</p>
 <h2 id="system-architecture-at-a-glance">System architecture at a glance</h2>
 <p>The system has four pillars: R4 (where the scientist works), UMRS (where compute, data and models live), the Scientific Catalog (what the agents know), and custom MCP servers (what the agents can do). R4 talks to UMRS over authenticated, encrypted channels only: a ZeroMQ channel (CurveZMQ + ZAP) for the data plane and HTTPS to UMRS's edge process for the control plane (ADR-059); everything heavy runs behind UMRS.</p>
-<pre><code class="language-mermaid">flowchart TD
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="en" data-diagram-label="System architecture at a glance — Mermaid diagram">
+  <div class="diagram-toolbar"><strong>Diagram</strong><span id="en-mermaid-help-1">Scroll horizontally · source below</span><button class="diagram-fit" type="button" hidden>Fit width</button><button class="diagram-expand" type="button" hidden>Full screen</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="System architecture at a glance — Mermaid diagram; Scroll horizontally · source below" aria-describedby="en-mermaid-help-1" aria-controls="en-mermaid-source-1" tabindex="0"><p class="mermaid-loading">Diagram rendering needs JavaScript. Open Diagram source below to read it.</p></div>
+  <details class="mermaid-details" id="en-mermaid-source-1"><summary>Diagram source</summary><pre><code class="language-mermaid mermaid-source">flowchart TD
+    S[Scientist] --&gt; R4[R4 client&lt;br/&gt;TUI · agent harness · research loop]
+    R4 &lt;--&gt; SC[Scientific Catalog&lt;br/&gt;RAG · Vector DB · KG · Skills]
+    R4 &lt;--&gt; MCP[Custom MCP servers&lt;br/&gt;Hatch / Hatchling]
+    R4 -- &quot;ZeroMQ (data) + HTTPS (control)&lt;br/&gt;Curve · ZAP&quot; --&gt; U[UMRS server + edge&lt;br/&gt;front-end]
+    U --&gt; JOB[Workflow jobs&lt;br/&gt;mini-rivault on Slurm / k8s / podman]
+    U --&gt; AG[Remote agent sessions&lt;br/&gt;front-end or CPU-only servers]
+    U --&gt; S3[(S3 buckets&lt;br/&gt;raw + processed data)]
+    U -- raw → vector --&gt; PG[(Postgres + pgvector&lt;br/&gt;embeddings)]
+    PG -. vector DB .-&gt; SC
+    JOB --&gt; MOD[Self-deployed&lt;br/&gt;LLM · Vision · VLM]
+    AG &lt;--&gt; SC
+    U -.registry.-&gt; MCP
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart TD
     S[Scientist] --&gt; R4[R4 client&lt;br/&gt;TUI · agent harness · research loop]
     R4 &lt;--&gt; SC[Scientific Catalog&lt;br/&gt;RAG · Vector DB · KG · Skills]
     R4 &lt;--&gt; MCP[Custom MCP servers&lt;br/&gt;Hatch / Hatchling]
@@ -82,6 +99,8 @@ Change rule: edits to this file are design decisions — record them as a dated 
     AG &lt;--&gt; SC
     U -.registry.-&gt; MCP
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript is off. Open Diagram source to read this Mermaid diagram.</p></noscript>
+</figure>
 <p>Read top-down: the scientist drives R4; R4 draws on the catalog and MCP tools locally, and sends jobs, agent sessions and data to UMRS, which places them in sandboxes on the clusters and stores results.</p>
 <table>
 <thead>
@@ -260,7 +279,21 @@ Change rule: edits to this file are design decisions — record them as a dated 
 <p><strong>Export and sharing.</strong> A catalog can be exported as a self-contained bundle and imported into another R4 + UMRS installation. This is how achieved scientific knowledge propagates from one group to its community, and how a new group can start from an expert's catalog rather than from zero. The metadata layer carries provenance and licence so shared bundles remain attributable.</p>
 <h2 id="autonomous-research-loop-and-the-self-educating-knowledge-graph">Autonomous research loop and the self-educating knowledge graph</h2>
 <p>The research loop is the engine that turns everyday work into accumulated knowledge and, eventually, into autonomous research. R4 iterates the loop; UMRS executes the heavy steps; the Scientific Catalog is both the loop's input and its output.</p>
-<pre><code class="language-mermaid">flowchart TD
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="en" data-diagram-label="Autonomous research loop and the self-educating knowledge graph — Mermaid diagram">
+  <div class="diagram-toolbar"><strong>Diagram</strong><span id="en-mermaid-help-2">Scroll horizontally · source below</span><button class="diagram-fit" type="button" hidden>Fit width</button><button class="diagram-expand" type="button" hidden>Full screen</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="Autonomous research loop and the self-educating knowledge graph — Mermaid diagram; Scroll horizontally · source below" aria-describedby="en-mermaid-help-2" aria-controls="en-mermaid-source-2" tabindex="0"><p class="mermaid-loading">Diagram rendering needs JavaScript. Open Diagram source below to read it.</p></div>
+  <details class="mermaid-details" id="en-mermaid-source-2"><summary>Diagram source</summary><pre><code class="language-mermaid mermaid-source">flowchart TD
+    P[Plan next step&lt;br/&gt;from goal + catalog] --&gt; E[Execute&lt;br/&gt;jobs · MCP tools · analysis]
+    E --&gt; O[Observe results]
+    O --&gt; K[Update catalog&lt;br/&gt;KG · skills · results]
+    K --&gt; D{Scientist's&lt;br/&gt;judgement needed?}
+    D -- yes --&gt; A[Ask scientist&lt;br/&gt;opinion / direction]
+    A --&gt; P
+    D -- no --&gt; G{Goal reached?}
+    G -- no --&gt; P
+    G -- yes --&gt; W[Write paper /&lt;br/&gt;deliver product]
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart TD
     P[Plan next step&lt;br/&gt;from goal + catalog] --&gt; E[Execute&lt;br/&gt;jobs · MCP tools · analysis]
     E --&gt; O[Observe results]
     O --&gt; K[Update catalog&lt;br/&gt;KG · skills · results]
@@ -271,6 +304,8 @@ Change rule: edits to this file are design decisions — record them as a dated 
     G -- no --&gt; P
     G -- yes --&gt; W[Write paper /&lt;br/&gt;deliver product]
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript is off. Open Diagram source to read this Mermaid diagram.</p></noscript>
+</figure>
 <p>Each cycle plans from the current catalog, executes through UMRS and MCP tools, observes, and writes what it learned back into the knowledge graph and skills before deciding whether to continue, ask, or conclude.</p>
 <p><strong>How the LLM self-educates.</strong> The base model is never fine-tuned by default. Its competence grows because the catalog grows: every cycle adds entities, relationships, tested procedures, negative results and open questions to the knowledge graph, and promotes reliable procedures into skills. Retrieval and context control then place this accumulated knowledge in front of the model on the next cycle. The scientist's answers to the loop's questions are captured the same way, so tacit know-how enters the graph through ordinary conversation.</p>
 <p><strong>Human in the loop by design.</strong> The loop pauses for the scientist when a step is costly (large cluster time, physical robot action), ambiguous (competing hypotheses), or consequential (changing the research direction). How often it pauses is a per-project setting and should fall naturally as the catalog matures.</p>
@@ -347,7 +382,37 @@ Change rule: edits to this file are design decisions — record them as a dated 
 <p>The intended effect is that tool integration becomes a one-time, shareable act: one lab wraps its microscope, publishes the server to the registry and bundles its definition into the catalog, and every collaborator's agents can drive that microscope class of instrument afterwards.</p>
 <h2 id="deployment-topology">Deployment topology</h2>
 <p>One UMRS server on the institution's front-end is the hub; every other host is reached through it. GPU work goes to the clusters, CPU-only agent sessions go to the front-end or dedicated CPU servers, and hardware-bound MCP servers stay on their trusted hosts.</p>
-<pre><code class="language-mermaid">flowchart LR
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="en" data-diagram-label="Deployment topology — Mermaid diagram">
+  <div class="diagram-toolbar"><strong>Diagram</strong><span id="en-mermaid-help-3">Scroll horizontally · source below</span><button class="diagram-fit" type="button" hidden>Fit width</button><button class="diagram-expand" type="button" hidden>Full screen</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="Deployment topology — Mermaid diagram; Scroll horizontally · source below" aria-describedby="en-mermaid-help-3" aria-controls="en-mermaid-source-3" tabindex="0"><p class="mermaid-loading">Diagram rendering needs JavaScript. Open Diagram source below to read it.</p></div>
+  <details class="mermaid-details" id="en-mermaid-source-3"><summary>Diagram source</summary><pre><code class="language-mermaid mermaid-source">flowchart LR
+    subgraph C[Scientist's workstation]
+        R4[R4 client · TUI]
+        LM[Local MCP servers]
+    end
+    subgraph FE[Front-end server]
+        U[UMRS server]
+        AS[Agent sessions&lt;br/&gt;mini-rivault]
+        FM[MCP servers · registry]
+    end
+    subgraph HPC[HPC / GPU clusters]
+        SCH[Slurm · k8s · podman]
+        WJ[Workflow jobs&lt;br/&gt;mini-rivault]
+        MS[LLM · Vision · VLM servers]
+    end
+    CPU[CPU-only servers&lt;br/&gt;agent sessions]
+    TS[Trusted server&lt;br/&gt;robot / instrument MCP]
+    S3[(S3 buckets&lt;br/&gt;raw + processed data)]
+    PG[(Postgres + pgvector&lt;br/&gt;embeddings)]
+    R4 -- &quot;ZeroMQ (data) + HTTPS (control)&lt;br/&gt;Curve · ZAP&quot; --&gt; U
+    U --&gt; AS
+    U --&gt; SCH --&gt; WJ --&gt; MS
+    U --&gt; CPU
+    U --&gt; TS
+    U --&gt; S3
+    U --&gt; PG
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart LR
     subgraph C[Scientist's workstation]
         R4[R4 client · TUI]
         LM[Local MCP servers]
@@ -374,6 +439,8 @@ Change rule: edits to this file are design decisions — record them as a dated 
     U --&gt; S3
     U --&gt; PG
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript is off. Open Diagram source to read this Mermaid diagram.</p></noscript>
+</figure>
 <p>The client holds only R4 and any MCP servers the user pulled locally; all scheduling, model hosting and storage sit behind the front-end.</p>
 <table>
 <thead>
@@ -426,7 +493,29 @@ Change rule: edits to this file are design decisions — record them as a dated 
 <h2 id="data-flow-and-security-model">Data flow and security model</h2>
 <p>Data moves in one direction by default: from the scientist's side into UMRS-controlled storage, then into sandboxed compute, with results written back to storage and summarised into the catalog. Nothing crosses a boundary without authentication, and nothing runs outside a sandbox.</p>
 <p><em>2026-10-30 (ADR-101):</em> &quot;nothing runs outside a sandbox&quot; holds for everything UMRS launches (jobs, model servers, remote agent sessions; CONSTITUTION §2.1, gap D-12). On the scientist's workstation the process sandbox is opt-in: a local session's shell, Python, code tools, language servers and local MCP servers run in the local tool sandbox only when the user turns it on (default off, announced at every session open; gap D-65).</p>
-<pre><code class="language-mermaid">sequenceDiagram
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="en" data-diagram-label="Data flow and security model — Mermaid diagram">
+  <div class="diagram-toolbar"><strong>Diagram</strong><span id="en-mermaid-help-4">Scroll horizontally · source below</span><button class="diagram-fit" type="button" hidden>Fit width</button><button class="diagram-expand" type="button" hidden>Full screen</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="Data flow and security model — Mermaid diagram; Scroll horizontally · source below" aria-describedby="en-mermaid-help-4" aria-controls="en-mermaid-source-4" tabindex="0"><p class="mermaid-loading">Diagram rendering needs JavaScript. Open Diagram source below to read it.</p></div>
+  <details class="mermaid-details" id="en-mermaid-source-4"><summary>Diagram source</summary><pre><code class="language-mermaid mermaid-source">sequenceDiagram
+    participant S as Scientist / R4
+    participant U as UMRS
+    participant O as S3 (raw + processed)
+    participant P as Postgres + pgvector
+    participant J as mini-rivault job
+    participant K as Catalog
+    S-&gt;&gt;U: Upload raw data (ZeroMQ · Curve · ZAP)
+    U-&gt;&gt;O: Store raw objects by project
+    U-&gt;&gt;P: Convert raw data to vectors, store embeddings
+    S-&gt;&gt;U: Submit workflow
+    U-&gt;&gt;J: Launch sandbox on scheduler, mount inputs
+    O--&gt;&gt;J: Read raw inputs
+    J-&gt;&gt;O: Write processed data
+    J--&gt;&gt;U: Status and logs
+    U--&gt;&gt;S: Progress, results summary
+    U--&gt;&gt;P: Similarity search for agent retrieval
+    S-&gt;&gt;K: Loop extracts facts, procedures, results
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">sequenceDiagram
     participant S as Scientist / R4
     participant U as UMRS
     participant O as S3 (raw + processed)
@@ -445,6 +534,8 @@ Change rule: edits to this file are design decisions — record them as a dated 
     U--&gt;&gt;P: Similarity search for agent retrieval
     S-&gt;&gt;K: Loop extracts facts, procedures, results
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript is off. Open Diagram source to read this Mermaid diagram.</p></noscript>
+</figure>
 <p>Raw data lands in S3 and is vectorised by UMRS into Postgres + pgvector; jobs process it only inside a mini-rivault and write their outputs back to S3; the research loop then distils those outputs into the catalog.</p>
 <table>
 <thead>
@@ -696,7 +787,24 @@ Change rule: edits to this file are design decisions — record them as a dated 
 <p>R4 + UMRS はこの障壁を取り除くために存在します。プラットフォームがパイプラインをプロダクトとして提供し、科学者は資料を提供して質問に答えます。プラットフォームは、それらをエージェントが利用できる Scientific Catalog に変換し、作業の進行に合わせてカタログを拡張し続けます。</p>
 <h2 id="ja-system-architecture-at-a-glance">システムアーキテクチャの概要</h2>
 <p>システムには 4 つの柱があります。R4（科学者が作業する場所）、UMRS（コンピュート、データ、モデルが存在する場所）、Scientific Catalog（エージェントが知っていること）、カスタム MCP サーバー（エージェントが実行できること）です。R4 が UMRS と通信するのは、認証・暗号化されたチャネルのみです。データプレーンには ZeroMQ チャネル（CurveZMQ + ZAP）、コントロールプレーンには UMRS のエッジプロセスへの HTTPS を使用します（ADR-059）。高負荷な処理はすべて UMRS の背後で実行されます。</p>
-<pre><code class="language-mermaid">flowchart TD
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="ja" data-diagram-label="システムアーキテクチャの概要 — Mermaid 図">
+  <div class="diagram-toolbar"><strong>図</strong><span id="ja-mermaid-help-1">横にスクロール · ソースは下</span><button class="diagram-fit" type="button" hidden>幅に合わせる</button><button class="diagram-expand" type="button" hidden>全画面</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="システムアーキテクチャの概要 — Mermaid 図; 横にスクロール · ソースは下" aria-describedby="ja-mermaid-help-1" aria-controls="ja-mermaid-source-1" tabindex="0"><p class="mermaid-loading">図の描画には JavaScript が必要です。下の「図のソース」を開いて確認できます。</p></div>
+  <details class="mermaid-details" id="ja-mermaid-source-1"><summary>図のソース</summary><pre><code class="language-mermaid mermaid-source">flowchart TD
+    S[Scientist] --&gt; R4[R4 client&lt;br/&gt;TUI · agent harness · research loop]
+    R4 &lt;--&gt; SC[Scientific Catalog&lt;br/&gt;RAG · Vector DB · KG · Skills]
+    R4 &lt;--&gt; MCP[Custom MCP servers&lt;br/&gt;Hatch / Hatchling]
+    R4 -- &quot;ZeroMQ (data) + HTTPS (control)&lt;br/&gt;Curve · ZAP&quot; --&gt; U[UMRS server + edge&lt;br/&gt;front-end]
+    U --&gt; JOB[Workflow jobs&lt;br/&gt;mini-rivault on Slurm / k8s / podman]
+    U --&gt; AG[Remote agent sessions&lt;br/&gt;front-end or CPU-only servers]
+    U --&gt; S3[(S3 buckets&lt;br/&gt;raw + processed data)]
+    U -- raw → vector --&gt; PG[(Postgres + pgvector&lt;br/&gt;embeddings)]
+    PG -. vector DB .-&gt; SC
+    JOB --&gt; MOD[Self-deployed&lt;br/&gt;LLM · Vision · VLM]
+    AG &lt;--&gt; SC
+    U -.registry.-&gt; MCP
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart TD
     S[Scientist] --&gt; R4[R4 client&lt;br/&gt;TUI · agent harness · research loop]
     R4 &lt;--&gt; SC[Scientific Catalog&lt;br/&gt;RAG · Vector DB · KG · Skills]
     R4 &lt;--&gt; MCP[Custom MCP servers&lt;br/&gt;Hatch / Hatchling]
@@ -710,6 +818,8 @@ Change rule: edits to this file are design decisions — record them as a dated 
     AG &lt;--&gt; SC
     U -.registry.-&gt; MCP
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript が無効です。「図のソース」を開いて Mermaid 図を確認してください。</p></noscript>
+</figure>
 <p>上から順に見ると、科学者が R4 を操作します。R4 はローカルでカタログと MCP ツールを利用し、ジョブ、エージェントセッション、データを UMRS に送ります。UMRS はそれらをクラスター上のサンドボックスへ配置し、結果を保存します。</p>
 <table>
 <thead>
@@ -888,7 +998,21 @@ Change rule: edits to this file are design decisions — record them as a dated 
 <p><strong>エクスポートと共有。</strong> カタログは自己完結型バンドルとしてエクスポートし、別の R4 + UMRS インストール環境へインポートできます。これにより、獲得した科学知識があるグループからそのコミュニティーへ広がり、新しいグループもゼロからではなく専門家のカタログから開始できます。メタデータレイヤーは来歴とライセンスを保持し、共有バンドルでも帰属を維持します。</p>
 <h2 id="ja-autonomous-research-loop-and-the-self-educating-knowledge-graph">自律的研究ループと自己学習するナレッジグラフ</h2>
 <p>研究ループは、日々の作業を蓄積された知識へ、そして最終的には自律的研究へ変えるエンジンです。R4 がループを反復し、UMRS が高負荷なステップを実行し、Scientific Catalog はループの入力にも出力にもなります。</p>
-<pre><code class="language-mermaid">flowchart TD
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="ja" data-diagram-label="自律的研究ループと自己学習するナレッジグラフ — Mermaid 図">
+  <div class="diagram-toolbar"><strong>図</strong><span id="ja-mermaid-help-2">横にスクロール · ソースは下</span><button class="diagram-fit" type="button" hidden>幅に合わせる</button><button class="diagram-expand" type="button" hidden>全画面</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="自律的研究ループと自己学習するナレッジグラフ — Mermaid 図; 横にスクロール · ソースは下" aria-describedby="ja-mermaid-help-2" aria-controls="ja-mermaid-source-2" tabindex="0"><p class="mermaid-loading">図の描画には JavaScript が必要です。下の「図のソース」を開いて確認できます。</p></div>
+  <details class="mermaid-details" id="ja-mermaid-source-2"><summary>図のソース</summary><pre><code class="language-mermaid mermaid-source">flowchart TD
+    P[Plan next step&lt;br/&gt;from goal + catalog] --&gt; E[Execute&lt;br/&gt;jobs · MCP tools · analysis]
+    E --&gt; O[Observe results]
+    O --&gt; K[Update catalog&lt;br/&gt;KG · skills · results]
+    K --&gt; D{Scientist's&lt;br/&gt;judgement needed?}
+    D -- yes --&gt; A[Ask scientist&lt;br/&gt;opinion / direction]
+    A --&gt; P
+    D -- no --&gt; G{Goal reached?}
+    G -- no --&gt; P
+    G -- yes --&gt; W[Write paper /&lt;br/&gt;deliver product]
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart TD
     P[Plan next step&lt;br/&gt;from goal + catalog] --&gt; E[Execute&lt;br/&gt;jobs · MCP tools · analysis]
     E --&gt; O[Observe results]
     O --&gt; K[Update catalog&lt;br/&gt;KG · skills · results]
@@ -899,6 +1023,8 @@ Change rule: edits to this file are design decisions — record them as a dated 
     G -- no --&gt; P
     G -- yes --&gt; W[Write paper /&lt;br/&gt;deliver product]
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript が無効です。「図のソース」を開いて Mermaid 図を確認してください。</p></noscript>
+</figure>
 <p>各サイクルは現在のカタログに基づいて計画し、UMRS と MCP ツールを通じて実行し、観測して、学んだことをナレッジグラフとスキルに書き戻した後、継続、質問、完了のいずれかを判断します。</p>
 <p><strong>LLM が自己学習する仕組み。</strong> ベースモデルはデフォルトではファインチューニングされません。カタログの拡張によってモデルの能力が高まります。各サイクルで、エンティティ、関係、検証済み手順、否定的結果、未解決の問題がナレッジグラフに追加され、信頼できる手順はスキルへ昇格します。次のサイクルでは、検索とコンテキスト制御がこの蓄積された知識をモデルに提示します。科学者がループの質問に答えた内容も同様に取り込まれるため、暗黙のノウハウが通常の会話を通じてグラフに入ります。</p>
 <p><strong>設計上のヒューマン・イン・ザ・ループ。</strong> ステップのコストが高い場合（大規模なクラスター時間、物理的なロボット動作）、曖昧な場合（競合する仮説）、影響が大きい場合（研究方向の変更）に、ループは科学者の判断を求めて一時停止します。一時停止の頻度はプロジェクトごとの設定であり、カタログの成熟に伴って自然に低下するはずです。</p>
@@ -975,7 +1101,37 @@ Change rule: edits to this file are design decisions — record them as a dated 
 <p>意図する効果は、ツール統合を一度行えば共有可能な作業とすることです。ある研究室が顕微鏡をラップし、サーバーをレジストリーへ公開して、その定義をカタログに束ねれば、その後はすべての共同研究者のエージェントが同じ種類の顕微鏡を操作できるようになります。</p>
 <h2 id="ja-deployment-topology">デプロイメントトポロジー</h2>
 <p>機関のフロントエンド上の 1 台の UMRS サーバーがハブであり、他のすべてのホストにはこれを通じて到達します。GPU 処理はクラスターへ、CPU のみのエージェントセッションはフロントエンドまたは専用 CPU サーバーへ割り振り、ハードウェアに結び付いた MCP サーバーはそれぞれの信頼されたホストに保持します。</p>
-<pre><code class="language-mermaid">flowchart LR
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="ja" data-diagram-label="デプロイメントトポロジー — Mermaid 図">
+  <div class="diagram-toolbar"><strong>図</strong><span id="ja-mermaid-help-3">横にスクロール · ソースは下</span><button class="diagram-fit" type="button" hidden>幅に合わせる</button><button class="diagram-expand" type="button" hidden>全画面</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="デプロイメントトポロジー — Mermaid 図; 横にスクロール · ソースは下" aria-describedby="ja-mermaid-help-3" aria-controls="ja-mermaid-source-3" tabindex="0"><p class="mermaid-loading">図の描画には JavaScript が必要です。下の「図のソース」を開いて確認できます。</p></div>
+  <details class="mermaid-details" id="ja-mermaid-source-3"><summary>図のソース</summary><pre><code class="language-mermaid mermaid-source">flowchart LR
+    subgraph C[Scientist's workstation]
+        R4[R4 client · TUI]
+        LM[Local MCP servers]
+    end
+    subgraph FE[Front-end server]
+        U[UMRS server]
+        AS[Agent sessions&lt;br/&gt;mini-rivault]
+        FM[MCP servers · registry]
+    end
+    subgraph HPC[HPC / GPU clusters]
+        SCH[Slurm · k8s · podman]
+        WJ[Workflow jobs&lt;br/&gt;mini-rivault]
+        MS[LLM · Vision · VLM servers]
+    end
+    CPU[CPU-only servers&lt;br/&gt;agent sessions]
+    TS[Trusted server&lt;br/&gt;robot / instrument MCP]
+    S3[(S3 buckets&lt;br/&gt;raw + processed data)]
+    PG[(Postgres + pgvector&lt;br/&gt;embeddings)]
+    R4 -- &quot;ZeroMQ (data) + HTTPS (control)&lt;br/&gt;Curve · ZAP&quot; --&gt; U
+    U --&gt; AS
+    U --&gt; SCH --&gt; WJ --&gt; MS
+    U --&gt; CPU
+    U --&gt; TS
+    U --&gt; S3
+    U --&gt; PG
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart LR
     subgraph C[Scientist's workstation]
         R4[R4 client · TUI]
         LM[Local MCP servers]
@@ -1002,6 +1158,8 @@ Change rule: edits to this file are design decisions — record them as a dated 
     U --&gt; S3
     U --&gt; PG
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript が無効です。「図のソース」を開いて Mermaid 図を確認してください。</p></noscript>
+</figure>
 <p>クライアントには R4 と、ユーザーがローカルに取得した MCP サーバーだけを配置します。スケジューリング、モデルホスティング、ストレージはすべてフロントエンドの背後に置かれます。</p>
 <table>
 <thead>
@@ -1054,7 +1212,29 @@ Change rule: edits to this file are design decisions — record them as a dated 
 <h2 id="ja-data-flow-and-security-model">データフローとセキュリティモデル</h2>
 <p>デフォルトでは、データは科学者側から UMRS が制御するストレージへ、次にサンドボックス化されたコンピュート環境へと一方向に移動し、結果がストレージに書き戻されてカタログに要約されます。認証なしに境界を越えるものはなく、サンドボックス外で実行されるものもありません。</p>
 <p><em>2026-10-30（ADR-101）:</em> 「サンドボックス外で実行されるものはない」は、UMRS が起動するすべてのもの（ジョブ、モデルサーバー、リモートエージェントセッション。CONSTITUTION §2.1、ギャップ D-12）について成り立ちます。科学者のワークステーションでは、プロセスサンドボックスはオプトインです。ローカルセッションのシェル、Python、コードツール、言語サーバー、ローカル MCP サーバーは、ユーザーが有効にした場合にのみローカルツールサンドボックス内で実行されます（デフォルトはオフ。セッションを開くたびに通知。ギャップ D-65）。</p>
-<pre><code class="language-mermaid">sequenceDiagram
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="ja" data-diagram-label="データフローとセキュリティモデル — Mermaid 図">
+  <div class="diagram-toolbar"><strong>図</strong><span id="ja-mermaid-help-4">横にスクロール · ソースは下</span><button class="diagram-fit" type="button" hidden>幅に合わせる</button><button class="diagram-expand" type="button" hidden>全画面</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="データフローとセキュリティモデル — Mermaid 図; 横にスクロール · ソースは下" aria-describedby="ja-mermaid-help-4" aria-controls="ja-mermaid-source-4" tabindex="0"><p class="mermaid-loading">図の描画には JavaScript が必要です。下の「図のソース」を開いて確認できます。</p></div>
+  <details class="mermaid-details" id="ja-mermaid-source-4"><summary>図のソース</summary><pre><code class="language-mermaid mermaid-source">sequenceDiagram
+    participant S as Scientist / R4
+    participant U as UMRS
+    participant O as S3 (raw + processed)
+    participant P as Postgres + pgvector
+    participant J as mini-rivault job
+    participant K as Catalog
+    S-&gt;&gt;U: Upload raw data (ZeroMQ · Curve · ZAP)
+    U-&gt;&gt;O: Store raw objects by project
+    U-&gt;&gt;P: Convert raw data to vectors, store embeddings
+    S-&gt;&gt;U: Submit workflow
+    U-&gt;&gt;J: Launch sandbox on scheduler, mount inputs
+    O--&gt;&gt;J: Read raw inputs
+    J-&gt;&gt;O: Write processed data
+    J--&gt;&gt;U: Status and logs
+    U--&gt;&gt;S: Progress, results summary
+    U--&gt;&gt;P: Similarity search for agent retrieval
+    S-&gt;&gt;K: Loop extracts facts, procedures, results
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">sequenceDiagram
     participant S as Scientist / R4
     participant U as UMRS
     participant O as S3 (raw + processed)
@@ -1073,6 +1253,8 @@ Change rule: edits to this file are design decisions — record them as a dated 
     U--&gt;&gt;P: Similarity search for agent retrieval
     S-&gt;&gt;K: Loop extracts facts, procedures, results
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript が無効です。「図のソース」を開いて Mermaid 図を確認してください。</p></noscript>
+</figure>
 <p>生データは S3 に配置され、UMRS がベクトル化して Postgres + pgvector に保存します。ジョブは mini-rivault 内でのみデータを処理し、出力を S3 に書き戻します。その後、研究ループがそれらの出力を蒸留してカタログに取り込みます。</p>
 <table>
 <thead>

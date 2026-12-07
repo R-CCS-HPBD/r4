@@ -117,8 +117,10 @@ def _assert_workspace_dist_is_rebuilt_and_synchronized(tasks: str) -> None:
     assert "R4_APP_BASE: /app/next/" in tasks
     assert 'src: "{{ r4_app_local_build_dir }}/"' in tasks
     assert 'dest: "{{ r4_app_static_root }}/"' in tasks
-    assert "delete: true" in tasks
-    assert "checksum: true" in tasks
+    assert "state: absent" in tasks
+    assert "get_checksum: true" in tasks
+    assert "checksum_algorithm: sha256" in tasks
+    assert "r4_app_local_fingerprint != r4_app_remote_fingerprint" in tasks
 
 
 def _assert_workspace_index_override_is_guarded(tasks: str) -> None:

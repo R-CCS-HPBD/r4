@@ -109,15 +109,21 @@ pointer and sends nothing.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>sentence-transformers/all-MiniLM-L6-v2</code></td>
-<td>Default, fast, general purpose</td>
+<td><code>intfloat/e5-base-v2</code></td>
+<td>Packaged, pre-staged default (768 dimensions)</td>
 </tr>
 <tr>
 <td>Custom model path</td>
-<td>User-staged embedding model</td>
+<td>Another pre-staged model selected by the site</td>
+</tr>
+<tr>
+<td><code>sentence-transformers/all-MiniLM-L6-v2</code></td>
+<td>Last built-in fallback when no explicit, staged knowledge or user-configured model resolves</td>
 </tr>
 </tbody>
 </table>
+<p>The packaged E5 model is therefore the normal current default; MiniLM L6 v2
+is not the preferred embedder.</p>
 <h2 id="retriever-components">Retriever Components</h2>
 <blockquote>
 <p><em>Updated 2026-10-18:</em> the retriever-profile CRUD is retired and its routes
@@ -219,7 +225,7 @@ answer, see the <code>R4_RAG_*</code> variables in
 <a href="../reference/environment.html#r4-retrieval">Appendix B</a>.</p>
 <h2 id="how-rag-works-internally">How RAG Works Internally</h2>
 <ol>
-<li><strong>Upload:</strong> Files are uploaded to UMRS (S3/MinIO).</li>
+<li><strong>Upload:</strong> UMRS stores the objects over S3 — SeaweedFS on current fronts; the MinIO support adapter remains available.</li>
 <li><strong>Chunking:</strong> Documents are split into chunks (token or sentence-based).</li>
 <li><strong>Embedding:</strong> Chunks are embedded using the configured embedding model.</li>
 <li><strong>Storage:</strong> Embeddings are stored in PostgreSQL with pgvector.</li>
@@ -345,15 +351,21 @@ r4 rag retriever components rerankers
 </thead>
 <tbody>
 <tr>
-<td><code>sentence-transformers/all-MiniLM-L6-v2</code></td>
-<td>デフォルト。高速な汎用モデル</td>
+<td><code>intfloat/e5-base-v2</code></td>
+<td>パッケージ化され、事前にステージ済みのデフォルト（768 次元）</td>
 </tr>
 <tr>
 <td>カスタムモデルのパス</td>
-<td>ユーザーが配置した埋め込みモデル</td>
+<td>サイトが選択した、事前にステージ済みの別のモデル</td>
+</tr>
+<tr>
+<td><code>sentence-transformers/all-MiniLM-L6-v2</code></td>
+<td>明示的にステージされたナレッジモデルまたはユーザー設定モデルのいずれも解決できない場合の、組み込みの最終フォールバック</td>
 </tr>
 </tbody>
 </table>
+<p>したがって、通常の現在のデフォルトはパッケージ化された E5 モデルであり、
+MiniLM L6 v2 が推奨される埋め込みモデルではありません。</p>
 <h2 id="ja-retriever-components">リトリーバーコンポーネント</h2>
 <blockquote>
 <p><em>2026-10-18 更新:</em> リトリーバープロファイルの CRUD は廃止され、そのルートも削除されました。
@@ -455,7 +467,7 @@ print(result.counts)   # rows deleted per kind; result.objects: stored bytes
 <a href="../reference/environment.html#r4-retrieval">付録 B</a>を参照してください。</p>
 <h2 id="ja-how-rag-works-internally">RAG の内部動作</h2>
 <ol>
-<li><strong>アップロード:</strong> ファイルは UMRS（S3/MinIO）にアップロードされます。</li>
+<li><strong>アップロード:</strong> UMRS は S3 経由でオブジェクトを保存します。現在のフロントでは SeaweedFS を使用し、MinIO サポートアダプターも引き続き利用できます。</li>
 <li><strong>チャンク分割:</strong> ドキュメントはチャンクに分割されます（トークンまたは文ベース）。</li>
 <li><strong>埋め込み:</strong> 設定された埋め込みモデルを使用してチャンクを埋め込みます。</li>
 <li><strong>保存:</strong> 埋め込みは pgvector を使用して PostgreSQL に保存されます。</li>

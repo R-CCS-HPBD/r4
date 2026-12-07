@@ -1,11 +1,10 @@
 // Dynamic build provenance plus a deliberately curated status-review date.
 const { execFileSync } = require("node:child_process");
-const path = require("node:path");
 
-const root = path.resolve(__dirname, "../..");
-const shortCommit = (directory) => {
+const root = require("node:path").resolve(__dirname, "../..");
+const shortRevision = (revision, directory = root) => {
   try {
-    return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+    return execFileSync("git", ["rev-parse", "--short", revision], {
       cwd: directory,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -36,7 +35,7 @@ function longDate(value) {
 const builtOn = process.env.R4_MANUAL_BUILD_DATE || new Date().toISOString().slice(0, 10);
 parseDate(builtOn, "R4_MANUAL_BUILD_DATE");
 // Update this only after an explicit source/status review, not in a CI rebuild.
-const verifiedOn = process.env.R4_MANUAL_STATUS_VERIFIED_ON || "2026-11-20";
+const verifiedOn = process.env.R4_MANUAL_STATUS_VERIFIED_ON || "2026-12-03";
 parseDate(verifiedOn, "R4_MANUAL_STATUS_VERIFIED_ON");
 
 const BUILD_META = {
@@ -45,8 +44,8 @@ const BUILD_META = {
   verifiedOn,
   verifiedLong: longDate(verifiedOn),
   sourceTree: {
-    parent: shortCommit(root),
-    umrs: shortCommit(path.join(root, "umrs")),
+    parent: shortRevision("HEAD"),
+    umrs: shortRevision("HEAD:umrs"),
   },
   // 7 opening + 10 section/navigation dividers + 1 sources slide.
   nonFunctionSlides: 18,

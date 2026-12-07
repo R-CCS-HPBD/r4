@@ -304,9 +304,9 @@ def test_umrs_gap_names_the_unchecked_rows() -> None:
     assert umrs_gap({"r4/src/b.py": {"rikyu": 1}}, umrs_present=False) == ""
 
 
-def test_baseline_lists_todays_rikyu_defaults() -> None:
+def test_baseline_has_no_packaged_institutional_default() -> None:
     entries = load_baseline(BASELINE)
-    assert entries["r4/src/r4/source_locality.py"]["rikyu"] >= 1
+    assert "r4/src/r4/source_locality.py" not in entries
     assert all(n > 0 for names in entries.values() for n in names.values())
     assert set().union(*entries.values()) <= set(FLEET_LITERALS)
 

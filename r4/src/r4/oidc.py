@@ -218,7 +218,7 @@ class OIDCAuthCodeFlow:
         raise ConfigurationError(
             "R4_GATEWAY_URL environment variable (or gateway_url param) is required "
             "for OIDC browser login. Set it to your gateway's HTTPS URL, e.g. "
-            "https://data0.ai.r-ccs.riken.jp/rccs"
+            "https://gateway.example.test/front"
         )
 
     def _discover_endpoints(self) -> None:

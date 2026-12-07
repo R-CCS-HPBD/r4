@@ -108,16 +108,16 @@ except (ValueError, KeyError, TypeError):
 
 # What the stack's project may use, as the server's row says, and how to
 # narrow it. compose passes UMRS_INSTITUTIONAL_PROVIDER_HOSTS to umrs
-# (compose.yaml; since 2026-11-22), default RIKEN's Rikyu, empty = none; the
-# note names Rikyu, which is right for that default only. register never
-# runs `r4 login`, which is how r4 learns a site's list (corrected 2026-11-23).
+# (compose.yaml); unset or empty means no external institutional provider, so
+# the note describes the configured list rather than promising a site default.
+# register never runs `r4 login`, which is how r4 learns a site's list.
 # Args: r4 project data-class owner user.
 project_class_note() {
   local r4="$1" project="$2" klass="$3" owner="$4" user="$5"
   if [[ "$klass" == non_sensitive ]]; then
-    info "data class: project ${project} is non_sensitive (this stack's default for new projects), so any model source may serve it, commercial providers included. To keep its data on this machine and the institutional provider list (RIKEN's Rikyu), narrow it:  R4_SOURCE=${SOURCE_NAME} ${r4} project data-class set ${project} sensitive"
+    info "data class: project ${project} is non_sensitive (this stack's default for new projects), so any model source may serve it, commercial providers included. To keep its data on this machine and the configured institutional provider list (empty by default), narrow it:  R4_SOURCE=${SOURCE_NAME} ${r4} project data-class set ${project} sensitive"
   else
-    info "data class: project ${project} is ${klass}: only this stack's models, models on this machine and the institutional provider list (RIKEN's Rikyu) may serve it."
+    info "data class: project ${project} is ${klass}: only this stack's models, models on this machine and the configured institutional provider list (empty by default) may serve it."
   fi
   [[ "$owner" == "$user" ]] \
     || warn "project ${project} belongs to '${owner}' (an earlier register made it); only '${owner}' can change its data class."

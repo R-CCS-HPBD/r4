@@ -1,0 +1,40 @@
+ fixture session                                                                                                    idle
+
+
+
+
+
+                   connect — probe-user
+                   ▸ 🔑 Login with JWT / onboarding token — guided
+                     🦙 Add local Ollama (one-shot) → r4 source add-ollama
+                     ➕ Add public endpoint — guided
+                     🚪 Log out of the active profile (r4 auth logout)
+                     ↻ Refresh connection status
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                    Enter asks for the token once (masked) and runs /login
+
+                   ↑↓ select · Enter run · Esc close
+
+
+
+
+
+
+
+ › Message R4…
+ fixture-model · chat · ctx 0%                                                                      ^K sessions · ? help

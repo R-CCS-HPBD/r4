@@ -179,7 +179,7 @@ function harnessEvents(state: HarnessState, rec: Recorder, onMode: (mode: Compos
       rec.toasts.push(text);
       note(`toast:${text}`);
     },
-    onEscape: () => note("escape"),
+    onEscape: () => void note("escape"),
     onFocusThread: () => note("focus-thread"),
     onHelp: () => note("help"),
     onQuit: () => note("quit"),

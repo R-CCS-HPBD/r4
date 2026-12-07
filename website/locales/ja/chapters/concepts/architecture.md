@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: bf4633253691f7a41083178c9bc23ba32d06c1b7cc421f1809c61b000cbd9e7e -->
+<!-- r4-source-sha256: 1a2af8c8e6c76007e1969448b4096910df8536e0d5f3252c9c8484ef4f4949e0 -->
 
 # R4 + UMRS — アーキテクチャ
 
@@ -52,7 +52,7 @@ flowchart TD
 | Companion エージェント（ハーネス） | `r4/src/r4/companion/` — `agent.py`、`tools.py`、`permissions.py`、`context.py`、`skills.py`、`harness/`、`session*.py`、`knowledge_*_tools.py`、`acp_session.py` | 実装済み（D-26、D-28） |
 | コンソール（TUI） | `packages/r4-tui-v3/`（Bun + OpenTUI。ルートは `work`、`tasks`、`knowledge`、`catalog`、`sessions`、`loop`、`research`、`code`、`infrastructure`、`settings`）。companion への JSONL 上のブリッジプロトコル v1 | 主要なサーフェス。他のサーフェスも依然として出荷（D-25） |
 | スキル | `r4/src/r4/companion/builtin/`（27 グループ、Agent Skills の `SKILL.md`）、user/project のスキルディレクトリー、`umrs/src/umrs/skills/` + `/umrs/skills` レジストリー | 実装済み。カタログバンドルには未収録（D-27） |
-| マルチエージェント | `r4/src/r4/teamup/`（VibeCodeHPC の役割）、`r4/src/r4/teams/` + `packages/r4-teamengine-spi/`（ADR-020）+ `engines/r4-engine-langgraph/`、`r4/src/r4/research_loop/team.py`、companion のサブエージェント。チームプラン（ADR-092、ブランチ `feat/adr-092-team-plans`）：`r4-contracts/.../team_engine/plan.py`、`r4/src/r4/teams/plan/`、`r4/src/r4/teams/agent_broker.py` | 断片化（D-29）。単一の接合点（ADR-072）、プランは提案中（ADR-092） |
+| マルチエージェント | `r4/src/r4/teamup/`（VibeCodeHPC の役割）、`r4/src/r4/teams/` + `packages/r4-teamengine-spi/`（ADR-020）+ `engines/r4-engine-langgraph/`、companion のサブエージェント。宣言型プランエンジン：`r4-contracts/.../team_engine/plan.py`、`r4/src/r4/teams/plan/`、`r4/src/r4/teams/agent_broker.py` | 古い仕組みは依然として断片化（D-29）。単一の接合点（ADR-072）、プランエンジンは実装済みで ADR-092 は Accepted |
 | 研究ループ | サーバー：`umrs/src/umrs/knowledge/loop.py`（`research_loop_job` がホスト。`umrs/src/umrs/jobs/research_loop_backend.py`、`knowledge/loop_hosting.py`、ADR-036）。クライアント：`companion/science_loop.py`、`research_loop/orchestrator.py`、`agent/research_director.py` | 断片化。カタログに根拠を置く出力なし（D-32、D-45） |
 | リモートセッション（venue） | `umrs/src/umrs/hosts/`（`inline.py`：pod + egress、ADR-098 inline host runtime。2026-11-24、SH-H0）および `umrs/packages/umrs-r4/src/umrs_r4/venues/`（`frontend_service.py`、`frontend_podman.py` = r4 worker spec、`egress_nft.py`）、`umrs_r4/api/companion_venue.py`、`r4/src/r4/venue_worker.py`、`venue_rail.py`。ジョブ種別 `frontend_session`（ADR-046 A2） | 2026-09-21 にリポジトリー側へ実装。フロントエンド venue のみ（D-09、D-48） |
 | UMRS サーバーコア | `umrs/src/server_umrs.py`、`umrs/src/umrs/core/`（ZeroMQ `MessageQueue`、CURVE/ZAP）、`umrs/src/umrs/server/http_sidecar.py`（FastAPI ルーターレジストリー）、`umrs/src/umrs/api/`（レーン分類された 26 のファミリー） | 実装済み |
@@ -62,12 +62,12 @@ flowchart TD
 | モデル | `umrs/src/umrs/model_registry/`（スコープ system/project/user、バージョン、認定、capability 検出）、`umrs/src/umrs/api/llm.py`（LiteLLM への OpenAI 互換プロキシー）、`umrs/src/umrs/vision_service/`（BentoML。SAM3、MAE、HMAE） | LLM + vision は実装済み。VLM パスは文書化なし（D-10）。単一の推論コントラクトなし（D-11） |
 | ナレッジスパイン | `umrs/src/umrs/knowledge/`（ingest、understand、extract、ontology、graph registry、proposals、verify、bundle export/import、planner、loop）、`knowledge_graph/`、`knowledge_model/`、`scientific_memory/`、`embeddings_api/`、`search_api/`、`evidence/`、`experiment_registry/`。マイグレーション 0055–0093 | 部品としては実装済み。カタログオブジェクトなし（D-39） |
 | ベクトルストア | Postgres + pgvector：`memory_vectors`（0010、HNSW）、`knowledge_node_embeddings`（0075）、`umrs/src/umrs/inference/embeddings.py` 内の埋め込みジョブ、`jobs/vector_version_store.py` | テキストは実装済み。画像は一部実装。動画は未実装（D-14、D-15） |
-| 検索コア（ADR-093、ブランチ `feat/adr-093-retrieval`） | `umrs/src/umrs/knowledge/retrieval/`（pipeline、dense、lexical + fusion、hydrate、cutoff + calibrate、rerank、expand、graph_lane、profiles）、`GET /umrs/rag/retrieve` + `/umrs/rag/passages/{id}`（`api/rag_retrieve.py`）、マイグレーション 0120/0121。R4：`r4_contracts/retrieval.py`、`context_pack.py`、`models.py`、`r4/src/r4/model_scale.py`、`companion/retrieval_router.py`、`citation_check.py`。評価 `benchmarks/retrieval/` | ブランチ上で構築・測定済み。提案中（D-60） |
+| 検索コア（ADR-093） | `umrs/src/umrs/knowledge/retrieval/`（pipeline、dense、lexical + fusion、hydrate、cutoff + calibrate、rerank、expand、graph_lane、profiles）、`GET /umrs/rag/retrieve` + `/umrs/rag/passages/{id}`（`api/rag_retrieve.py`）、マイグレーション 0120/0121。R4：`r4_contracts/retrieval.py`、`context_pack.py`、`models.py`、`r4/src/r4/model_scale.py`、`companion/retrieval_router.py`、`citation_check.py`。評価 `benchmarks/retrieval/` | 実装・測定済み。ADR-093 は Accepted（D-60） |
 | データカタログ | `umrs/src/umrs/data_catalog/`、`catalog_objects`（0054）、`/umrs/catalog`。`asset_index/` はコンソールの `/catalog` 用の読み取りモデル | 実装済み（これは Scientific Catalog ではなく*データ*カタログ） |
 | ナレッジバンドル | `umrs/src/umrs/knowledge/bundle_export.py` / `bundle_import.py`（`r4-kb` v1.2、HMAC 署名）、`r4/src/r4/knowledge_bundle.py`、ジョブ `KNOWLEDGE_EXPORT` | カタログの部分エクスポート（D-40） |
-| MCP | `umrs/src/umrs/mcp/` + `/umrs/mcp/*`。`mcp-servers/`（`r4_mcp` サーバー、6 つのデフォルトパッケージを持つ `hatch-registry/`、stdio アダプター）。`r4/src/r4/integrations/hatchling.py`、`r4/src/r4/mcp.py` | レジストリー + Hatch ツールは実装済み。配置／信頼区分なし（D-19…D-24） |
+| MCP | `umrs/src/umrs/mcp/` + `/umrs/mcp/*`。`mcp-servers/`（`r4_mcp` サーバー、6 つのデフォルトパッケージを持つ `hatch-registry/`、stdio アダプター）。`r4/src/r4/integrations/hatchling.py`、`r4/src/r4/mcp.py`。配置／信頼のマイグレーション 0105/0108 | レジストリー、Hatch ツール、配置／信頼の強制は実装済み（D-19/D-24）。残るのは専用の信頼されたホストでの実行とライフサイクルレールのみ（D-21/D-49） |
 | アカウントとポリシー | `umrs/src/umrs/admin/user_store.py`（JSON ユーザーファイル）、`umrs/src/umrs/shared/auth.py`、`api/projects.py`（ADR-051）、`companion_trust/`（サーバー側の信頼許可リスト、ADR-035）、`grants/`（ADR-041）、`api/agent_quota.py`、`api/quota_status.py` | 一部実装（D-06） |
-| ゲートウェイ（エッジ） | `gateway/nginx/`（ルート `/gw/*`、レート制限、X-Accel ダウンロード）、`gateway/sidecar/main.py`（JWT 検証、監査） | 現在の認証エッジ。設計にはない（D-02） |
+| ゲートウェイ（エッジ） | `gateway/nginx/`（ルート `/gw/*`、レート制限、`/gw/files/download/` を UMRS 経由で Range/HEAD 対応にストリーミング）、`gateway/sidecar/main.py`（JWT 検証、監査） | UMRS のエッジプロセス（ADR-059 により D-02 は実装済み）。Python Gateway は削除されたまま（ADR-014） |
 | 転送セキュリティ | `umrs/src/umrs/core/zmq_security.py`、`session_curve_provider.py`、`api/zmq_sessions.py`。umrs-front は session-CURVE で動作 | ZAP は実装済み。アイデンティティーは JWT から取得（D-03） |
 | Egress 制御 | EgressGuard（`umrs/src/umrs/security/`、`mcp-servers/src/r4_mcp/egress_guard.py`）、system/project/user の階層、`assert-offline.sh`、frontend-venue の `egress-net` + nftables（`venues/egress_nft.py`） | 階層ごとに実装済み。収束のための ADR-040 は未完了 |
 | リモートセッション用推論プロキシー | `umrs/src/umrs/infer_proxy/`（認証情報を注入、ソースを封印、ADR-046） | 実装済み |
@@ -81,7 +81,7 @@ flowchart TD
 | | 設計 | 現在 |
 |---|---|---|
 | コントロールプレーン | UMRS のエッジプロセスへの HTTPS（ADR-059） | ゲートウェイ（`/gw/*`）→ UMRS HTTP sidecar への HTTPS。JWT は auth sidecar が検証 |
-| データプレーン | ZeroMQ + CurveZMQ + ZAP | ZeroMQ コントロールポート 50110 + データポート 50111–50118。クライアントからの直接 TCP（SSH トンネルなし）。CURVE セッション鍵は `r4 auth login` で発行。`r4/src/r4/config.py` で操作をルーティング（`OPERATION_ZMQ_ELIGIBLE`：status、models、jobs、workflows、ファイルのアップロード／ダウンロード、埋め込みエクスポート。`OPERATION_GATEWAY_ONLY`：chat、MCP） |
+| データプレーン | ZeroMQ + CurveZMQ + ZAP | 直接 TCP。CURVE セッション鍵は `r4 auth login` で発行。umrs-front のポートはサイトごとに異なり、RCCS は 50090 + 50091–50098、AI4S は 50100 + 50101–50108、BDRT は 50110 + 50111–50118、Octopus は 50120 + 50121–50128。通常、クライアントはハードコードされたプロファイルではなく、ログイン時に `/gw/ops/connect-info` からこれらを取得。`r4/src/r4/config.py` で操作をルーティング（`OPERATION_ZMQ_ELIGIBLE`：status、models、jobs、workflows、ファイルのアップロード／ダウンロード、埋め込みエクスポート。`OPERATION_GATEWAY_ONLY`：chat、MCP） |
 | アイデンティティー | UMRS アカウントが管理する ZAP 鍵 | JWT ログイン（管理者発行または OIDC）→ TTL 付きの session-CURVE 鍵ペア。ユーザーレコード上の長期アカウント鍵（`curve_public_key`、失効）も同じパスで ZAP が受け付ける（D-03 実装済み、umrs `5b4a1263`、`0df7daf9`） |
 | バージョニング | バージョン管理された公開プロトコル | 両レーンでプロトコル v1.0（[docs/R4-UMRS-PROTOCOL.md](docs/R4-UMRS-PROTOCOL.md)、`r4_contracts.protocol.PROTOCOL_VERSION`、ZeroMQ ハンドシェイク `READY!:v1.0`）。ブリッジ JSONL v1（D-04 実装済み） |
 
@@ -94,7 +94,9 @@ flowchart TD
 | GPU ノード上の LLM / vision エンドポイント | Slurm ラッパーが起動する podman-compose スタック。起動時はオフライン。階層ごとの EgressGuard | mini-RiVault の `model-server` プロファイル |
 | ワークフロージョブ | 同じスタック（`umrs_job` / `python_exec` / `shell_exec` の各ステップはエンドポイントの attempt 配下で実行） | mini-RiVault の `gpu-job` |
 | リモートエージェントセッション | フロントエンド上のルートレス Podman、`egress-net`、認証情報を注入するプロキシー。nftables ガードは特権が必要でオプトイン | mini-RiVault の `cpu-agent` |
-| 埋め込み / ingest のコンピュート処理 | UMRS サーバープロセス内 | mini-RiVault の `embedding-job`（D-12） |
+| Docling + GLiNER の ingest | デフォルトはウォーム状態の `umrs-docmodels` コンテナー。オプションのワンショット ingest サンドボックスは境界付きフォールバックで、それ以外のプロセス配置は設定に依存 | mini-RiVault `embedding-job` の対象範囲拡大は依然として目標（D-12） |
+| テキスト埋め込み | 独立したテキスト埋め込みバックエンド。`UMRS_EMBEDDING_SANDBOX=podman` でワンショットサンドボックスをオプトインし、それ以外は設定された backend/server プロセス内で実行 | mini-RiVault の `embedding-job`（D-12） |
+| その他のナレッジ抽出 | 普遍的にはサンドボックス化されず、設定された server/API プロセスのパスに従う | すべてを mini-RiVault の対象とすることは依然として目標（D-12） |
 | デフォルト MCP ランタイム | `/opt/umrs/mcp-runtimes` 配下のホスト venv（特権 Ansible の運用周期） | 信頼されたホスト上の `mcp-trusted` プロファイル（D-21） |
 
 ### 2.4 永続プレーン
@@ -102,7 +104,7 @@ flowchart TD
 | プレーン | 権威 | 注記 |
 |---|---|---|
 | Postgres（+ pgvector） | ジョブ、attempt、エンドポイント、モデル、プロジェクト、ナレッジグラフ、ベクトル、データカタログ、セッションジャーナル、信頼、許可、監査、A2L | `umrs/src/umrs/migrations/` 配下のマイグレーション（2026-09-21 時点の最新は 0100） |
-| S3 | 生データのアップロード、attempt スコープのジョブ出力、バンドル、RAG ペイロード | 事前署名済み URL はコンピュートノード内部に限定。ユーザーごとの `s3cfg` 配布はギャップ D-16 |
+| S3 | 生データのアップロード、attempt スコープのジョブ出力、バンドル、RAG ペイロード | 事前署名済み URL はコンピュートノード内部に限定。クライアントは UMRS の files/bucket API を使用し、`s3cfg` はデフォルトでは出力も書き込みもされない。`UMRS_EMIT_S3CFG` と `R4_WRITE_S3CFG` はレガシーなオプトイン専用（D-16） |
 | ユーザーレコード | サーバーの `user_files/` 配下の JSON ファイル | ギャップ D-06 |
 | クライアントキャッシュ | ワークステーション上の SQLite セッションストア。Postgres にミラーリング | ADR-036 修正 1、ADR-057 |
 

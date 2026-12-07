@@ -21,16 +21,17 @@ without authentication, and nothing runs outside a sandbox.
 
 | Layer | Mechanism | Guarantee |
 |---|---|---|
-| Transport | ZeroMQ with CurveZMQ (Curve25519) encryption | Confidentiality and integrity of every client–server message |
-| Authentication | ZAP with per-user keys managed by UMRS accounts | Only enrolled users and hosts can connect; every message is attributable |
+| Transport | ZeroMQ/CurveZMQ/ZAP data plane plus HTTPS/JWT control plane, both terminated by UMRS and its NGINX + auth-sidecar edge (ADR-059) | Confidentiality and integrity of every client–server message |
+| Authentication | ZAP with per-user/session keys plus JWT validation at UMRS's edge | Only enrolled users and hosts can connect; every message is attributable |
 | Execution isolation | mini-RiVault: firewalled Podman sandbox per job, session or model server | Jobs see only mounted data and permitted endpoints; no lateral movement |
 | Storage access | S3 and Postgres reachable only from UMRS and from sandboxes it launches, scoped by project | Data never exposed directly to clients or to the wider cluster |
 | Model locality | LLM / Vision / VLM self-deployed inside the institution | Research data never leaves the site for inference |
 | Tool access | MCP servers for hardware run on trusted hosts and are reached through UMRS | Agents cannot bypass the gateway to touch instruments |
 | Sharing | Catalog export is an explicit, metadata-carrying bundle | Knowledge is shared deliberately, with provenance and licence attached |
 
-The intent: one gateway (UMRS), one sandbox type (mini-RiVault), one
-transport (ZeroMQ / Curve / ZAP), two stores (S3, Postgres + pgvector).
+The intent: one gateway (UMRS server plus its NGINX + auth-sidecar edge), one
+sandbox type (mini-RiVault), one authenticated transport pair (ZeroMQ / Curve
+/ ZAP data plus HTTPS / JWT control), two stores (S3, Postgres + pgvector).
 
 ---
 
@@ -64,8 +65,10 @@ flowchart TB
 
 Trust zones today: the workstation (untrusted client), the edge (JWT
 boundary), the UMRS process (authorisation and durable state), the sandboxes
-(mini-RiVault on compute nodes; frontend venue on the front-end), the
-stores. The design collapses the first two zones into UMRS (D-02).
+(mini-RiVault on compute nodes; frontend venue on the front-end), the stores.
+ADR-059 declares the NGINX + auth-sidecar edge part of UMRS, so edge and server
+together form the one trusted gateway (D-01/D-02 Implemented). The Python
+Gateway remains removed (ADR-014).
 
 ---
 
@@ -77,14 +80,19 @@ stores. The design collapses the first two zones into UMRS (D-02).
 |---|---|---|
 | External HTTPS terminated by Apache on umrs-front port 443, proxied to NGINX | `deploy/ansible/roles/front_end/tasks/apache-gateway-proxy.yaml` | D-05 (other profiles: NGINX directly) |
 | Edge → UMRS and UMRS → mini-RiVault are plain HTTP on the internal network | `gateway/nginx/conf.d/server.conf` (`proxy_pass http://umrs`), `umrs/src/umrs/api/llm.py` | D-05 |
-| ZeroMQ direct TCP, CURVE-encrypted when `UMRS_ZMQ_AUTH_TYPE` is `curve` or `session`; server sockets refuse to bind without key material | `umrs/src/umrs/core/MessageQueue.py`, `core/zmq_security.py` | D-01 (two transports), D-50 |
+| ZeroMQ direct TCP data plane, CURVE-encrypted when `UMRS_ZMQ_AUTH_TYPE` is `curve` or `session`; server sockets refuse to bind without key material. HTTPS/JWT is the control plane; both terminate at UMRS and its edge. | `umrs/src/umrs/core/MessageQueue.py`, `core/zmq_security.py`, `gateway/sidecar/main.py` | D-01/D-50 Implemented by ADR-059 |
 | Bridge (console ↔ companion) is local JSONL, no network | `packages/r4-tui-v3/src/bridge/jsonl-client.ts` | — |
+
+On `umrs-front`, the site-specific ZeroMQ control and data ports are RCCS
+50090 + 50091–50098, AI4S 50100 + 50101–50108, BDRT 50110 + 50111–50118, and
+Octopus 50120 + 50121–50128. Clients normally adopt these through
+`/gw/ops/connect-info` during `r4 login`, rather than hard-coding them.
 
 ### 3.2 Authentication and identity
 
 | Today | Where | Gap |
 |---|---|---|
-| JWT (admin-issued HS256, or OIDC RS256 via JWKS; SAML SP flow) validated by the sidecar on every `/gw/*` route through NGINX `auth_request`; dev secret refused unless `GATEWAY_ALLOW_INSECURE_DEV_AUTH` on loopback | `gateway/sidecar/main.py` (`validate_jwt`, `validate_auth_config`), `gateway/sidecar/saml_sp.py`, `gateway/nginx/conf.d/server.conf` | D-02 |
+| JWT (admin-issued HS256, or OIDC RS256 via JWKS; SAML SP flow) validated by the sidecar on every `/gw/*` route through NGINX `auth_request`; dev secret refused unless `GATEWAY_ALLOW_INSECURE_DEV_AUTH` on loopback. NGINX + auth-sidecar is UMRS's edge process. | `gateway/sidecar/main.py` (`validate_jwt`, `validate_auth_config`), `gateway/sidecar/saml_sp.py`, `gateway/nginx/conf.d/server.conf` | D-02 Implemented by ADR-059 |
 | Sidecar forwards `X-User-ID`, `X-Project-ID`, `X-Verified-Project-ID`, `X-Verified-Is-Admin`, `X-Verified-Workflow-Author`, `X-Verified-Project-Memberships`, signed as `X-Verified-HMAC`; UMRS strict mode honours `X-Verified-*` only with a valid signature (`UMRS_HANDSHAKE_HMAC_SECRET`) | `gateway/sidecar/main.py`, `umrs/src/umrs/api/_verified_headers.py`, `r4-contracts/src/r4_contracts/handshake_hmac.py` | — |
 | Session-CURVE: `r4 auth login` generates an ephemeral keypair, registers it at `POST /umrs/zmq/session` with grants copied from the JWT; the ZAP authenticator consults the shared `SessionCredentialsProvider`; umrs-front runs `session` mode | `r4/src/r4/curve_session.py`, `umrs/src/umrs/api/zmq_sessions.py`, `umrs/src/umrs/core/session_curve_provider.py`, `deploy/ansible/inventory/umrs-front/group_vars/umrs_front.yaml` | D-03 (identity from JWT, not a UMRS key authority) |
 | ZeroMQ commands also carry the JWT; the server builds a per-client auth context | `umrs/src/umrs/shared/auth.py`, `core/MessageQueue.py` | — |
@@ -104,33 +112,35 @@ stores. The design collapses the first two zones into UMRS (D-02).
 | Direct TCP egress from Slurm compute nodes is site-dependent | [PLATFORM_CONTRACT.md](../../../PLATFORM_CONTRACT.md) 3.4, EGRESS_INFRASTRUCTURE.md | — |
 | Frontend venue: rootless Podman worker on `egress-net`, dual-homed egress pod, isolation self-test at start (direct egress and external DNS must fail); host nftables guard is privileged and opt-in | `umrs/src/umrs/hosts/inline.py` (ADR-098 inline host runtime; r4 worker spec `umrs_r4/venues/frontend_podman.py`; 2026-11-24, SH-H0), `umrs_r4/venues/egress_nft.py`, `r4/src/r4/venue_worker.py`, `deploy/ansible/roles/front_end/tasks/frontend-venue-privileged.yaml` (ADR-046) | D-12 (rootless has no host filter) |
 | Custom MCP servers: manifest must declare `sandbox.network = egress_guard`, `filesystem = read_only`, positive memory and runtime limits; hard-fail at load | `mcp-servers/src/r4_mcp/runners/custom_mcp.py` (ADR-023) | D-24 |
-| Not sandboxed: embedding and ingest compute (UMRS server process), default MCP runtimes (host venv), the UMRS server itself | `umrs/src/umrs/inference/embeddings.py`, `jobs/knowledge_adapters.py`, `deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml` | D-12 |
+| Docling + GLiNER understand-stage parsing/pre-tagging defaults to the restricted, warm `umrs-docmodels` container. Its bounded local fallback can use the optional one-shot ingest sandbox; it is not evidence that every extraction stage is sandboxed. | `umrs/src/umrs/knowledge/docmodels_server.py`, `knowledge/doc_parse.py`, `knowledge/pretag.py`, `deploy/standalone/compose.yaml` (ADR-116 amendment) | D-12 (remaining extraction coverage) |
+| Text embedding uses a separate backend. `UMRS_EMBEDDING_SANDBOX=podman` opts into the one-shot embedding sandbox; otherwise embedding runs in the configured backend/server process. | `umrs/src/umrs/inference/embeddings.py`, `umrs/src/umrs/knowledge/embed_sandbox.py` | D-12 |
+| Not universally sandboxed: other knowledge extraction, default MCP runtimes (host venv), and the UMRS server itself | `umrs/src/umrs/jobs/knowledge_adapters.py`, `deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml` | D-12, D-21 |
 
 ### 3.4 Storage access
 
 | Today | Where | Gap |
 |---|---|---|
-| Presigned S3 URLs are minted by UMRS for compute only; clients get bytes streamed by UMRS (`/gw/files/download/`, ranged since ADR-115 D-1); audit never logs the query string. (2026-11-13: the `/internal/s3/` X-Accel location and the sidecar `/validate-download` presign chain were removed.) | `umrs/src/umrs/api/files.py`, `umrs/src/umrs/api/_ranged_download.py`, `gateway/nginx/conf.d/server.conf` (`/gw/files/download/`), `gateway/tests/test_nginx_audit_runtime.py` | — |
+| Presigned S3 URLs are minted by UMRS for compute only; ordinary user downloads stream through UMRS via `/gw/files/download/` with **Range and HEAD**. The removed `/internal/s3/` X-Accel + sidecar `/validate-download` presign chain is not the download path; `/internal/files/` is a different, separately guarded internal location. Audit never logs the query string. | `umrs/src/umrs/api/files.py`, `umrs/src/umrs/api/_ranged_download.py`, `gateway/nginx/conf.d/server.conf` (`/gw/files/download/`), `gateway/tests/test_nginx_audit_runtime.py` | — |
 | Attempt-scoped credential records (`jobs/<job_id>/attempt_<n>/` prefix, short TTL) and per-attempt STS `AssumeRole` with a prefix-true inline policy, fail-closed | `umrs/src/umrs/jobs/attempt_credentials.py`, `jobs/sts_federation.py`, `api/jobs.py` (`…/attempts/{attempt_id}/credentials[/sts]`) (ADR-043, ADR-055) | — |
-| Per-user `s3cfg` is still delivered to the client at login | `r4/src/r4/_cli/login.py` (`_write_s3cfg_from_connect_info`), `umrs/src/umrs/shared/storage/user_s3cfg.py` | D-16 (being removed, never extended) |
+| `s3cfg` is neither emitted by connect-info nor written by the R4 client by default; normal file and bucket operations go through UMRS. `UMRS_EMIT_S3CFG=1` and `R4_WRITE_S3CFG=1` are independent legacy opt-ins for the transition only. | `umrs/src/umrs/api/ops.py`, `r4/src/r4/_cli/login.py` (`_write_s3cfg_from_connect_info`) | D-16 (legacy wind-down, never extended) |
 | Postgres is reached only by UMRS; `EXPORT_EMBEDDINGS` returns rows through the server, the client never connects | `umrs/doc/zmq_api_contract.md`, `umrs/src/umrs/shared/pg.py` | — |
 | Knowledge reads gated by visibility tier (`project | system | ambient`) and asset/source grants | `umrs/src/umrs/knowledge/access_scope.py`, migrations 0092/0093, `umrs/src/umrs/grants/` (ADR-041, ADR-050) | — |
-| Object store backend: SeaweedFS on umrs-front, MinIO elsewhere | `umrs/src/umrs/shared/storage/s3.py` (`S3_BACKEND`) | D-17 |
+| Object store backend: SeaweedFS on current deployment profiles; MinIO remains only the compatibility/support adapter | `umrs/src/umrs/shared/storage/s3.py` (`S3_BACKEND`) | D-17 (bound-knowledge-plane work remains) |
 
 ### 3.5 Model locality
 
 | Today | Where | Gap |
 |---|---|---|
 | Inference containers are offline at boot; model weights are pre-staged or fetched only by `model_download` jobs | `assert-offline.sh`, `umrs/src/umrs/jobs/model_download.py` (ADR-006) | — |
-| Remote sessions may route to a public provider through the credential-injecting inference proxy: per-request lease check, path policy per provider kind, unseal of the sealed key, credential-stripping, no redirect following; worker never sees the key | `umrs/src/umrs/infer_proxy/app.py`, `security/seal.py`, `security/sealed_sources.py` (migration 0086), `api/user_sources.py` (ADR-046) | D-51 (no per-project data-class rule) |
-| The local companion can call public providers directly with the user's own key | `r4/src/r4/providers/` | D-37, D-51 |
+| Remote sessions may route to a public provider through the credential-injecting inference proxy only for `non_sensitive` projects: per-request lease and data-class checks, path policy per provider kind, unseal of the sealed key, credential-stripping, no redirect following; worker never sees the key. Sensitive projects reject public providers; site-allowlisted institutional providers remain allowed. | `umrs/src/umrs/infer_proxy/app.py`, `security/seal.py`, `security/sealed_sources.py` (migration 0086), `api/user_sources.py`, `shared/project_data_class.py` (ADR-046, ADR-062) | D-51 |
+| The local companion can call public providers directly with the user's own key only for a `non_sensitive` project. Sensitive projects are limited to loopback, platform/self-deployed, or site-allowlisted institutional routes. | `r4/src/r4/providers/`, `r4/src/r4/client.py`, `r4/src/r4/source_locality.py` | D-37, D-51 |
 
 ### 3.6 Tool access
 
 | Today | Where | Gap |
 |---|---|---|
 | MCP server URLs are SSRF-checked at registration and call time (loopback, RFC 1918, link-local, cloud metadata blocked; `MCP_URL_ALLOWLIST` override) | `umrs/src/umrs/api/mcp.py` | — |
-| Per-tool capability flags; dangerous tools filtered at registration; hardening contract C1–C10 | `mcp-servers/hatch-registry/packages/*/hatch.json` (`capabilities.tool_capabilities`), `mcp-servers/src/r4_mcp/security.py` (ADR-022, ADR-023) | D-24 (no trust-class vocabulary) |
+| Per-tool capability flags; dangerous tools filtered at registration; hardening contract C1–C10 | `mcp-servers/hatch-registry/packages/*/hatch.json` (`capabilities.tool_capabilities`), `mcp-servers/src/r4_mcp/security.py` (ADR-022, ADR-023) | D-24 (vocabulary and call-time enforcement exist; only the trusted-host execution/lifecycle tail remains) |
 | Hatch packages run locally through the R4 bridge; default runtimes on the front-end are a host venv | `r4/src/r4/integrations/hatch_runtime.py`, `deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml` | D-21 (no trusted-host venue, D-49) |
 
 ### 3.7 Sharing
@@ -145,7 +155,7 @@ stores. The design collapses the first two zones into UMRS (D-02).
 
 | Event | Written by | Where |
 |---|---|---|
-| Every edge request, JWT validation result, download validation | auth sidecar | Postgres `gateway_audit_log` (`gateway/sidecar/main.py`) |
+| Authenticated edge request and JWT validation result (route, status and verified identity) | auth sidecar | Postgres `gateway_audit_log` (`gateway/sidecar/main.py`) |
 | Egress decisions | EgressGuard; `/umrs/egress/audit` sink | `egress-audit.jsonl` in the sandbox; `egress_requests` (migration 0005) |
 | Inference-proxy requests (no bodies, headers or tokens) | `umrs/src/umrs/infer_proxy/app.py` | broker audit table |
 | Job and attempt transitions, manifests, credential mints | UMRS jobs | Postgres (`umrs/src/umrs/jobs/`) |

@@ -31,6 +31,22 @@ describe("removed keys", () => {
     }
     expect(Object.keys(REMOVED_KEYS)).not.toContain("f1");
   });
+
+  test("D3, C4: Alt+W (the newest run's DAG) and Ctrl+N (a new session) are live, not removed", () => {
+    expect(removedKeyToast("alt+w")).toBeUndefined();
+    expect(removedKeyToast("ctrl+n")).toBeUndefined();
+  });
+
+  test("P2: the keys that were silent answer with their replacement", () => {
+    for (const chord of ["ctrl+alt+w", "ctrl+shift+t", "ctrl+pageup", "ctrl+pagedown", "ctrl+shift+y", "ctrl+shift+1", "ctrl+shift+7", "alt+1", "alt+3"]) {
+      expect(removedKeyToast(chord)).toBeDefined();
+    }
+    expect(removedKeyToast("ctrl+alt+w")).toContain("^N");
+    expect(removedKeyToast("ctrl+b")).toBe("background a turn: not in shell2 yet; Esc Esc stops, Enter queues");
+    // Alt+Left and Alt+Right move by word in the text input.
+    expect(removedKeyToast("alt+left")).toBeUndefined();
+    expect(removedKeyToast("alt+right")).toBeUndefined();
+  });
 });
 
 describe("normalizeChord", () => {

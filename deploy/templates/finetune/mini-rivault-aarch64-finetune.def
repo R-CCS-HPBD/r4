@@ -1,0 +1,19 @@
+Bootstrap: localimage
+From: mini-rivault-aarch64-v6.sif
+
+# Generic training overlay for ADR-047. Place the base SIF beside this file (or
+# use the corresponding localimage URI at build time); no site image path is
+# packaged. The wrapper selects the resulting SIF through R4_FINETUNE_SIF.
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    /opt/venv/bin/uv pip install --python /opt/venv/bin/python \
+        "peft==0.17.1" \
+        "accelerate==1.10.1" \
+        "datasets==3.6.0"
+
+%test
+    /opt/venv/bin/python -c "import peft; print('peft', peft.__version__)"
+    /opt/venv/bin/python -c "import accelerate; print('accelerate', accelerate.__version__)"
+    /opt/venv/bin/python -c "import datasets; print('datasets', datasets.__version__)"
+    /opt/venv/bin/python -c "import torch; print('torch', torch.__version__, torch.version.cuda)"

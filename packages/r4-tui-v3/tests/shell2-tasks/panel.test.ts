@@ -76,10 +76,10 @@ describe("panelLines", () => {
 
   test("an empty list is one line that says so", () => {
     const none = sectionsOf(fold(new Log("s1")));
-    expect(panelLines(input({ sections: none }))).toEqual([{ text: " no tasks", kind: "empty", row: -1 }]);
+    expect(panelLines(input({ sections: none }))).toEqual([{ text: " · no tasks", kind: "empty", row: -1 }]);
     const unmatched = sectionsOf(scenario(), "zzz");
-    expect(panelLines(input({ sections: unmatched, filter: " zzz " }))).toEqual([{ text: ' no task matches "zzz"', kind: "empty", row: -1 }]);
-    expect(panelLines(input({ sections: unmatched, filter: "zzz", width: 12 }))[0]!.text).toBe(' no task mat');
+    expect(panelLines(input({ sections: unmatched, filter: " zzz " }))).toEqual([{ text: ' · no task matches "zzz"', kind: "empty", row: -1 }]);
+    expect(panelLines(input({ sections: unmatched, filter: "zzz", width: 12 }))[0]!.text).toBe(' · no task…');
   });
 
   test("no line is wider than the list", () => {
@@ -108,7 +108,7 @@ describe("panelRows, a page", () => {
 
   test("the empty line is dim", () => {
     const rows = panelRows(input({ sections: sectionsOf(fold(new Log("s1"))), height: 3 }));
-    expect(rows[0]!.spans).toEqual([{ text: " no tasks", style: "dim" }]);
+    expect(rows[0]!.spans).toEqual([{ text: " · no tasks", style: "dim" }]);
     expect(rows[1]!.spans).toEqual([]);
   });
 
@@ -206,6 +206,8 @@ describe("filterRow", () => {
   test("cut to the width", () => {
     const row = filterRow("x".repeat(100), 20);
     expect(displayWidth(spansText(row.spans))).toBeLessThanOrEqual(20);
-    expect(spansText(row.spans).startsWith(" › xxx")).toBe(true);
+    // Lane ux (2026-12-04): the end of the typing stays on screen (`fitTail`).
+    expect(spansText(row.spans)).toBe(` › …${"x".repeat(16)}`);
+    expect(spansText(filterRow(`${"x".repeat(100)}end`, 20).spans).endsWith("xend")).toBe(true);
   });
 });

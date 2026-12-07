@@ -19,7 +19,7 @@ import {
   truncateSpans,
 } from "../../../../r4-console-core/src/render";
 import { staleSessionView } from "../../../../r4-console-core/src/view/state";
-import type { ComposerPopup, ComposerView } from "./types";
+import type { ComposerPopup, ComposerView, PopupRow } from "./types";
 
 /** Popup rows on screen; the window follows the highlighted row. */
 export const POPUP_ROWS = 6;
@@ -33,10 +33,12 @@ export function queuedComposerRows(queued: readonly string[], width: number): Ro
   return queuedRows(makeCtx(NO_VIEW, width, { queued }));
 }
 
-function popupRow(label: string, detail: string, selected: boolean, width: number): Row {
+function popupRow(row: PopupRow, selected: boolean, width: number): Row {
   const mark = selected ? `${MARK.selected} ` : "  ";
+  // `…`: the command takes arguments (the classic palette's mark).
+  const label = row.needsArgs ? `${row.label} …` : row.label;
   const spans: Span[] = [span(" ".repeat(INDENT)), span(`${mark}${label}`, selected ? "bold" : undefined)];
-  if (detail) spans.push(span(`  ${detail}`, "dim"));
+  if (row.detail) spans.push(span(`  ${row.detail}`, "dim"));
   return { region: "composer", spans: truncateSpans(spans, width) };
 }
 
@@ -45,11 +47,26 @@ function windowStart(index: number, count: number): number {
   return Math.max(0, Math.min(index - POPUP_ROWS + 1, count - POPUP_ROWS));
 }
 
+/** The keys of the slash list, after its counter. */
+export const POPUP_KEYS = "↑↓ PgUp/PgDn · Tab complete · Enter run";
+
+/** `3 of 92 · ↑↓ PgUp/PgDn · Tab complete · Enter run`, dim: shown when
+ * the slash list has more rows than its window. */
+export function counterRow(popup: ComposerPopup, width: number): Row {
+  const text = `${" ".repeat(INDENT + 2)}${popup.index + 1} of ${popup.total} · ${POPUP_KEYS}`;
+  return { region: "composer", spans: truncateSpans([span(text, "dim")], width) };
+}
+
 export function popupRows(popup: ComposerPopup, width: number): Row[] {
   const start = windowStart(popup.index, popup.rows.length);
-  return popup.rows
-    .slice(start, start + POPUP_ROWS)
-    .map((row, offset) => popupRow(row.label, row.detail, start + offset === popup.index, width));
+  const rows = popup.rows.slice(start, start + POPUP_ROWS).map((row, offset) => popupRow(row, start + offset === popup.index, width));
+  const counted = popup.kind === "slash" && popup.total > POPUP_ROWS;
+  return counted ? [...rows, counterRow(popup, width)] : rows;
+}
+
+/** The argument hint of the draft (`/login <token> — sign in`), dim. */
+export function hintRow(hint: string, width: number): Row {
+  return { region: "composer", spans: truncateSpans([span(`${" ".repeat(INDENT + 2)}${hint}`, "dim")], width) };
 }
 
 export function searchRow(search: NonNullable<ComposerView["search"]>, width: number): Row {
@@ -62,7 +79,8 @@ export function searchRow(search: NonNullable<ComposerView["search"]>, width: nu
 export function assistRows(view: ComposerView, width: number): Row[] {
   if (view.readOnly) return [];
   if (view.search) return [searchRow(view.search, width)];
-  return view.popup ? popupRows(view.popup, width) : [];
+  const rows = view.popup ? popupRows(view.popup, width) : [];
+  return view.hint ? [...rows, hintRow(view.hint, width)] : rows;
 }
 
 /** The prompt rows for a draft: ` › ` and the text (at most 8 rows), the

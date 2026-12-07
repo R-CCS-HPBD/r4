@@ -152,6 +152,72 @@ describe("commands", () => {
   });
 });
 
+describe("shell2 parity (lane L2, 2026-12-04)", () => {
+  test("CN2: a /login token is in no output title and no error line", async () => {
+    const page = setup((_line, print) => {
+      print("signing in");
+      print("done");
+      return { kind: "handled" };
+    });
+    await page.port.dispatch("/login a.SECRET.c");
+    expect(page.fake.dispatched).toEqual(["/login a.SECRET.c"]);
+    expect(JSON.stringify(page.shown)).not.toContain("SECRET");
+    expect((page.shown[0] as { title: string }).title.startsWith("/login ")).toBe(true);
+    const failing = setup(() => {
+      throw new Error("refused a.SECRET.c");
+    });
+    await failing.port.dispatch("/login a.SECRET.c");
+    expect(JSON.stringify(failing.shown)).not.toContain("SECRET");
+  });
+
+  test("S4: an alias goes to the frozen dispatcher under its command's name", async () => {
+    const s = setup();
+    await s.port.dispatch("/model fixture-model");
+    await s.port.dispatch("/kb status");
+    await s.port.dispatch("/teamup list");
+    expect(s.fake.dispatched).toEqual(["/models fixture-model", "/knowledge status", "/teamup list"]);
+  });
+
+  test("S4: a bare alias routes as its verb", async () => {
+    const s = setup(undefined, false);
+    await s.port.dispatch("/model");
+    await s.port.dispatch("/models");
+    expect(s.routes).toEqual([
+      { kind: "page", page: "models" },
+      { kind: "page", page: "models" },
+    ]);
+    expect(s.fake.dispatched).toEqual([]);
+  });
+
+  test("S7: /? is help, never prose", async () => {
+    const s = setup();
+    expect(await s.port.dispatch("/?")).toEqual({ kind: "handled" });
+    await s.port.dispatch("/? theme");
+    expect(s.routes).toEqual([{ kind: "help" }, { kind: "help", topic: "theme" }]);
+    expect(s.prose).toEqual([]);
+  });
+
+  test("C5, S13: a route the host cannot run (no undo/rewind/resume member) lets the typed line through", async () => {
+    const shown: Shown[] = [];
+    const output = new OutputCollector((one) => shown.push(one));
+    const fake = fakeBackend(() => ({ kind: "handled" }), () => undefined);
+    const port = createCommandPort({
+      host: { route: (route) => !["undo", "rewind", "resume"].includes(route.kind), prose: () => true },
+      output,
+      load: async () => fake.backend,
+    });
+    await port.dispatch("/undo");
+    await port.dispatch("/rewind");
+    await port.dispatch("/resume abc");
+    expect(fake.dispatched).toEqual(["/undo", "/rewind", "/sessions resume abc"]);
+  });
+
+  test("S9: the port's hint is the frozen adapter's", async () => {
+    const s = setup();
+    expect(s.port.hint?.("/teamup ", 0)).toBeNull();
+  });
+});
+
 describe("loading", () => {
   test("the catalog loads on the first `/`, not on mount; prime answers once it has", async () => {
     const s = setup();

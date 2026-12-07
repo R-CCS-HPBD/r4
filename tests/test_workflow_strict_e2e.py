@@ -35,7 +35,7 @@ def _gateway_reachable() -> bool:
 
 
 def gateway_auth_headers(*, user: str, project: str) -> dict[str, str]:
-    from jose import jwt as jose_jwt
+    import jwt as jose_jwt
 
     token = jose_jwt.encode(
         {

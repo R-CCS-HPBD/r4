@@ -3,6 +3,8 @@
 export * from "./glyphs";
 export * from "./spans";
 export * from "./format";
+export * from "./fit";
+export * from "./state-row";
 export { parseInline, plainInline, wrapSpans, wrapUnder } from "./inline";
 export { type MarkdownWidths, barLines, fenceSegments, markdownLines, softWrap } from "./markdown";
 export {
@@ -21,16 +23,30 @@ export { type ThreadItem, FOLD_OVER, foldItems, foldSummary, isFoldable } from "
 export { TIME_GAP_MS, placed, threadTurnRows, turnFooterId, turnFooterRow, turnRows, userLines } from "./turn";
 export {
   COMPOSER_MAX_ROWS,
+  HELP_KEY,
   PLACEHOLDER,
+  attentionSummary,
   composerRows,
   defaultKeys,
   headerRow,
   liveLine,
   pageFooterRow,
   sessionAttention,
+  OFFLINE_WELCOME,
+  TOUR_HINT,
   taskChain,
   welcomeLines,
 } from "./chrome";
+export {
+  BRAND_TAGLINE,
+  R4_LOGO,
+  R4_LOGO_ASCII,
+  brandFits,
+  brandLines,
+  brandTagline,
+  idleRoom,
+  logoArt,
+} from "./brand";
 export {
   type AskOptionRow,
   CARD_MAX_WIDTH,

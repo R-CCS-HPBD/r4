@@ -4,11 +4,18 @@ import { describe, expect, test } from "bun:test";
 import { viewerPlacement } from "../../src/shell2/viewers/placement";
 
 describe("viewerPlacement", () => {
-  test("under 120 columns: a full page, whatever Tasks does", () => {
+  test("under 100 columns: a full page, whatever Tasks does", () => {
     const page = { mode: "page" as const, sideWidth: 80, threadWidth: 0, tasksRows: 0, viewerRows: 21 };
     expect(viewerPlacement(80, 21, false)).toEqual(page);
     expect(viewerPlacement(80, 21, true)).toEqual(page);
-    expect(viewerPlacement(119, 5, false)).toEqual({ ...page, sideWidth: 119, viewerRows: 5 });
+    expect(viewerPlacement(99, 5, false)).toEqual({ ...page, sideWidth: 99, viewerRows: 5 });
+  });
+
+  test("lane L4 (plan P6): 100 to 119 is the Tasks drawer's table, 38 % up to 40", () => {
+    const drawer = { mode: "drawer" as const, tasksRows: 0, viewerRows: 28 };
+    expect(viewerPlacement(100, 28, false)).toEqual({ ...drawer, sideWidth: 38, threadWidth: 62 });
+    expect(viewerPlacement(110, 28, true)).toEqual({ ...drawer, sideWidth: 40, threadWidth: 70 });
+    expect(viewerPlacement(119, 28, false)).toEqual({ ...drawer, sideWidth: 40, threadWidth: 79 });
   });
 
   test("120 to 159: the drawer of 40, in place of Tasks", () => {

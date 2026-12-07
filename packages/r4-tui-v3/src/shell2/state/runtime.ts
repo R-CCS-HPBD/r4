@@ -21,9 +21,12 @@ import {
   createProjection,
   project,
   projectBridgeExit,
+  projectRemoteLeft,
+  remoteTurnOpen,
 } from "../../../../r4-console-core/src/project/index";
 import {
   type SessionView,
+  type UserTurn,
   type ViewOp,
   type ViewState,
   applyOps,
@@ -31,6 +34,7 @@ import {
   openAsks,
   runningTurn,
   sessionView,
+  userTurns,
 } from "../../../../r4-console-core/src/view/index";
 import { staleSessionView } from "../../../../r4-console-core/src/view/state";
 import type { TaskSources } from "../../../../r4-console-core/src/tasks/index";
@@ -46,21 +50,68 @@ import {
   pollOps,
 } from "../tasks/poll";
 import { POLL_TIMEOUT_MS } from "../tasks/types";
+import { SESSION_INBOX_WAKE_TEXT, wakeEnabled, wakeFor } from "./inbox-wake";
+import { type RemoteTiming, RemoteWatch } from "./remote-watch";
+import { type SessionFacts, absorbReply, emptyFacts, factExceptions, webChoiceNeeded } from "./session-facts";
 import { type BridgePort, WireTap } from "./wire-tap";
 
 export type { PlanAction } from "../dock/types";
+export type { UserTurn } from "../../../../r4-console-core/src/view/index";
 
 /** `offline`: started with no bridge (`R4_TUI_BACKEND=offline`). */
 export type BridgeStatus = "starting" | "up" | "down" | "offline";
 
-export type SubmitOutcome = "sent" | "queued" | "refused";
+/** `held`: a submit gate kept the text; it was neither sent nor queued. */
+export type SubmitOutcome = "sent" | "queued" | "refused" | "held";
+
+/**
+ * Something that may hold a message before it is sent (2026-12-04, gaps T1
+ * and C6): an armed team-up, a web-access question. `check` answers `held`
+ * to keep the text; the gate then calls `release(text)` (at most once) to
+ * submit it after all, past the gate. `exception` is the footer's word
+ * while the gate is armed (`armed: team hpc`, `web: not chosen`). A
+ * `relay` (a `!cmd` result, a command's follow-up) is never an armed
+ * team-up's goal, but still waits for the web choice (review F5).
+ */
+export interface SubmitGate {
+  check(text: string, release: (text: string) => void, relay?: boolean): "pass" | "held";
+  exception?(): string | undefined;
+}
 
 export interface RuntimeOptions {
   /** null: no bridge at all (offline). */
   bridge: BridgePort | null;
   now?: () => number;
   onChange?: () => void;
+  /** The remote watch's cadence (tests shorten it). */
+  remoteTiming?: RemoteTiming;
+  /** The environment the inbox wake reads (`R4_SESSION_BUS_WAKE`). */
+  env?: Readonly<Record<string, string | undefined>>;
 }
+
+/** Consecutive task polls with no read answered before the footer says so (CN7). */
+export const UNREACHABLE_POLLS = 3;
+export const UNREACHABLE = "gateway unreachable";
+const BACKOFF_BASE_MS = 5_000;
+const BACKOFF_MAX_MS = 60_000;
+/** A rewind's cut and its snapshot (classic `rewindTo`). */
+const REWIND_TIMEOUT_MS = 30_000;
+const REMOTE_PREFIX = "remote:";
+
+/** A dock answer for a remote Ask (`approval:remote:<id>`, `question:remote:<id>`). */
+function remoteWireId(id: string | number): string | null {
+  const text = String(id);
+  return text.startsWith(REMOTE_PREFIX) ? text.slice(REMOTE_PREFIX.length) : null;
+}
+
+/** The bridge answered, but does not have the method: it is reachable. */
+function unknownMethod(err: unknown): boolean {
+  return /unknown method/i.test(err instanceof Error ? err.message : String(err));
+}
+
+/** Detail reads whose replies adopt a run into Tasks (D5): a run opened by
+ * id or started elsewhere is a Task as soon as its detail is read. */
+const ADOPTED_DETAILS: ReadonlySet<string> = new Set(["workflow.detail", "get_job", "teamup.status", "loops.status"]);
 
 /** Rows of a sub-agent's log read per page (src/lib/subagent-inspector.ts). */
 const AGENT_PAGE_LIMIT = 200;
@@ -214,6 +265,17 @@ export class SessionRuntime {
   /** Child sessions whose log page is still out (`inspectAgent`). */
   private readonly inspecting = new Set<string>();
   private readonly onExit = (): void => this.bridgeExited();
+  /** What the replies say beyond the view contract (`session-facts.ts`). */
+  private facts: SessionFacts = emptyFacts();
+  private gate: SubmitGate | null = null;
+  private readonly remote: RemoteWatch | null;
+  /** Task polls in a row that no read answered, and the poll's own count. */
+  private failedPolls = 0;
+  private pollReads = { ok: 0, failed: 0 };
+  private backoffUntil = 0;
+  /** The inbox arrival the last wake was for. */
+  private wokenFor = "";
+  private readonly wake: boolean;
 
   constructor(opts: RuntimeOptions) {
     this.bridge = opts.bridge;
@@ -221,6 +283,8 @@ export class SessionRuntime {
     this.onChange = opts.onChange ?? (() => {});
     this.tap = opts.bridge ? new WireTap(opts.bridge, (entry) => this.feed(entry), this.now) : null;
     this.bridgeStatus = opts.bridge ? "starting" : "offline";
+    this.wake = wakeEnabled(opts.env);
+    this.remote = opts.bridge ? new RemoteWatch(this.remotePorts(), opts.remoteTiming) : null;
   }
 
   // ── what the screen reads ────────────────────────────────────────────────
@@ -254,10 +318,24 @@ export class SessionRuntime {
     return this.busy() && used > 0 ? used : undefined;
   }
 
-  /** The page footer's exceptions: only what is wrong. */
+  /** The page footer's exceptions: only what is wrong (or armed). A dead
+   * bridge is the only one shown then: nothing else can be read. */
   exceptions(): string[] {
     if (this.bridgeStatus === "down") return ["✗ bridge down"];
-    return this.bridgeStatus === "offline" ? ["offline: no bridge"] : [];
+    if (this.bridgeStatus === "offline") return ["offline: no bridge"];
+    const gate = this.gate?.exception?.();
+    const unreachable = this.failedPolls >= UNREACHABLE_POLLS ? [UNREACHABLE] : [];
+    return [...unreachable, ...factExceptions(this.facts), ...(gate ? [gate] : [])];
+  }
+
+  /** ADR-099 D-2: the session has no web-access choice yet (gap C6). */
+  webChoiceNeeded(): boolean {
+    return webChoiceNeeded(this.facts);
+  }
+
+  /** The prompts of the session on screen, oldest first: what a rewind lists. */
+  userTurns(): readonly UserTurn[] {
+    return userTurns(this.view());
   }
 
   // ── what the user does ───────────────────────────────────────────────────
@@ -283,13 +361,51 @@ export class SessionRuntime {
    * when it waits for the running turn or for the bridge. A bridge that is
    * starting sends the queue when it is up; one that is down is restarted
    * first. Refused: a blank message, and offline (no bridge will come). */
-  submit(text: string): SubmitOutcome {
+  submit(text: string, relay = false): SubmitOutcome {
+    if (text.trim() === "" || this.bridgeStatus === "offline") return "refused";
+    if (this.gate?.check(text, (kept) => void this.enqueue(kept), relay) === "held") {
+      this.onChange();
+      return "held";
+    }
+    return this.enqueue(text);
+  }
+
+  /** Install (or remove, with null) the gate every submit passes first. */
+  setSubmitGate(gate: SubmitGate | null): void {
+    this.gate = gate;
+    this.onChange();
+  }
+
+  /** A submit past the gate (a released text, an inbox wake). */
+  private enqueue(text: string): SubmitOutcome {
     if (text.trim() === "" || this.bridgeStatus === "offline") return "refused";
     this.queue.push(text);
     if (this.bridgeStatus === "down") void this.restart();
     const left = this.pump() && this.queue.length === 0;
     this.onChange();
     return left ? "sent" : "queued";
+  }
+
+  /**
+   * Rewind (gap C5): cut the session at the user turn `turnId` (that turn
+   * and everything after it) with `session.truncate`; its reply is the cut
+   * session's snapshot, which the projection folds. Resolves to the
+   * prompt of that turn, for the composer. Rejects while a turn runs, for a
+   * turn the session does not have, and when the bridge refuses (a remote
+   * session, a compacted history).
+   */
+  async rewindTo(turnId: string): Promise<string> {
+    const turn = this.userTurns().find((candidate) => candidate.id === turnId);
+    if (turn === undefined) throw new Error(`no prompt ${turnId} in this session`);
+    if (this.busy()) throw new Error("a turn is running: stop it (Esc Esc) first");
+    await this.request("session.truncate", { turn_id: turnId }, REWIND_TIMEOUT_MS);
+    return turn.text;
+  }
+
+  /** `/undo`: rewind the last prompt; undefined when there is none. */
+  async undoLast(): Promise<string | undefined> {
+    const last = this.userTurns().at(-1);
+    return last === undefined ? undefined : this.rewindTo(last.id);
   }
 
   /** Up on an empty composer: the last queued message comes back. */
@@ -302,18 +418,51 @@ export class SessionRuntime {
   /** Esc Esc: stop the running turn. False when nothing runs. */
   stop(): boolean {
     if (!this.tap || !this.busy()) return false;
+    // A remote turn runs on the server: this console stops watching it.
+    if (remoteTurnOpen(this.projection)) {
+      this.fold(projectRemoteLeft(this.projection, this.now()));
+      this.pump();
+      return true;
+    }
     this.tap.cancelTurn();
     return true;
   }
 
   /** The dock (lane UX-S3) answers an approval through the runtime, so the
-   * projection sees the answer. */
+   * projection sees the answer. A remote one (`remote:<id>`) goes to
+   * `session.venue_decide`. */
   answerApproval(id: string | number, decision: ApprovalWireDecision): void {
-    this.tap?.answerApproval(id, decision);
+    const remote = remoteWireId(id);
+    if (remote === null) return this.tap?.answerApproval(id, decision);
+    this.answerRemote("session.venue_decide", { approval_id: remote, decision });
   }
 
+  /** A remote question (`remote:<id>`) goes to `session.venue_answer`; a
+   * dismissed one (null) stays pending on the server and in the dock's row. */
   answerQuestion(id: string | number, answer: string | null): void {
-    this.tap?.answerQuestion(id, answer);
+    const remote = remoteWireId(id);
+    if (remote === null) return this.tap?.answerQuestion(id, answer);
+    if (answer === null) return;
+    this.answerRemote("session.venue_answer", { question_id: remote, answer, session_id: this.sid });
+  }
+
+  /** The worker goes on after the answer; with no turn watched here, a
+   * fresh snapshot shows what it did. A failed answer leaves the Ask
+   * pending: the next read opens it again. */
+  private answerRemote(method: string, params: Rec): void {
+    const sid = this.sid;
+    const refresh = (): void => {
+      if (sid === this.sid && !remoteTurnOpen(this.projection)) void this.quiet("load_session", { session_id: sid }, REWIND_TIMEOUT_MS);
+    };
+    this.request(method, params, POLL_TIMEOUT_MS).then(refresh, () => undefined);
+  }
+
+  private async quiet(method: string, params: Rec, timeoutMs: number): Promise<void> {
+    try {
+      await this.request(method, params, timeoutMs);
+    } catch {
+      // the caller has nothing to show
+    }
   }
 
   /** Answer only the pending plan of this session. The same in-flight lock
@@ -336,7 +485,24 @@ export class SessionRuntime {
     if (!this.tap) throw new Error("no bridge (offline)");
     const result = await this.tap.traced(method, params, timeoutMs);
     if (method === "project_switch") this.refreshingProject = projectSwitchTarget(params, result);
+    if (ADOPTED_DETAILS.has(method)) this.adopt(method, result);
     return result;
+  }
+
+  /** D5: a detail read of a run (a page, the run form, `/workflow graph`)
+   * folds into the task sources, so the run is a Task before the next poll. */
+  private adopt(method: string, result: unknown): void {
+    const owner = this.currentOwner();
+    if (owner.sid === "" || this.refreshingProject !== null) return;
+    if (!sameOwner(owner, this.sourceOwner)) {
+      this.sources = {};
+      this.sourceOwner = owner;
+    }
+    const next = foldReply(this.sources, { method }, result);
+    if (next === this.sources) return;
+    this.sources = next;
+    // A poll injects its own Tasks when it ends.
+    if (!this.polling) this.injectTasks();
   }
 
   /** Every session the reducer holds: the Tasks list and Ctrl+G read it. */
@@ -355,17 +521,45 @@ export class SessionRuntime {
   async pollTasks(): Promise<number> {
     const owner = this.currentOwner();
     if (this.bridgeStatus !== "up" || owner.sid === "" || this.polling || this.refreshingProject !== null) return 0;
+    if (this.now() < this.backoffUntil) return 0;
     if (!sameOwner(owner, this.sourceOwner)) {
       this.sources = {};
       this.sourceOwner = owner;
     }
     this.polling = true;
+    this.pollReads = { ok: 0, failed: 0 };
     try {
       await this.pollLists(owner);
       for (const req of detailRequests(this.sources)) await this.pollOne(req, owner);
       return this.ownsPoll(owner) ? this.injectTasks() : 0;
     } finally {
       this.polling = false;
+      this.pollHealth();
+    }
+  }
+
+  /** CN7: a poll whose reads all failed counts; UNREACHABLE_POLLS in a row
+   * make the footer say so and space the polls out; one answered read
+   * clears it. A read the bridge has no method for is neither. */
+  private pollHealth(): void {
+    const { ok, failed } = this.pollReads;
+    const was = this.failedPolls;
+    if (ok > 0) this.failedPolls = 0;
+    else if (failed > 0) this.failedPolls += 1;
+    const over = this.failedPolls - UNREACHABLE_POLLS;
+    this.backoffUntil = over >= 0 ? this.now() + Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** over) : 0;
+    if (was !== this.failedPolls) this.onChange();
+  }
+
+  /** One poll read: counted for `pollHealth`; undefined when it failed. */
+  private async pollRead(req: PollRead, params: Rec): Promise<{ result: unknown } | undefined> {
+    try {
+      const result = await this.request(req.method, params, req.timeoutMs);
+      this.pollReads.ok += 1;
+      return { result };
+    } catch (err) {
+      if (!unknownMethod(err)) this.pollReads.failed += 1;
+      return undefined;
     }
   }
 
@@ -389,6 +583,7 @@ export class SessionRuntime {
 
   async shutdown(): Promise<void> {
     if (!this.bridge) return;
+    this.remote?.stop();
     this.bridge.off("exit", this.onExit);
     this.tap?.detach();
     await this.bridge.shutdown();
@@ -402,11 +597,21 @@ export class SessionRuntime {
       this.bridgeStatus = "up";
       // What was typed while the bridge was away, oldest first.
       this.pump();
+      this.remote?.arm();
     } catch (err) {
       this.bridgeStatus = "down";
       if (this.sid === "") this.fold(bootFailureOps(messageOf(err), this.now()));
     }
     this.onChange();
+  }
+
+  private remotePorts(): ConstructorParameters<typeof RemoteWatch>[0] {
+    return {
+      request: (method, params, timeoutMs) => this.request(method, params, timeoutMs),
+      live: () => this.bridgeStatus === "up" && this.sid !== "" && this.facts.venue !== "" && this.facts.venue !== "local",
+      turnOpen: () => remoteTurnOpen(this.projection),
+      phase: () => this.facts.venuePhase,
+    };
   }
 
   private beginRequest(): void {
@@ -455,6 +660,20 @@ export class SessionRuntime {
     const total = costTotal(entry);
     if (total !== undefined) this.tokens.total = total;
     this.fold(project(this.projection, entry));
+    if (entry.dir !== "out") return;
+    if (entry.line.ok === true) this.facts = absorbReply(this.facts, entry.line.result, this.sid);
+    this.wakeOnInbox(entry.line);
+    this.remote?.arm();
+  }
+
+  /** C8: another session's message wakes this one when it is idle. The
+   * turn starts after this line is folded, never inside it. */
+  private wakeOnInbox(line: Rec): void {
+    const busy = this.busy() || this.queue.length > 0;
+    const latest = wakeFor(line, { sid: this.sid, busy, wokenFor: this.wokenFor, enabled: this.wake });
+    if (latest === "") return;
+    this.wokenFor = latest;
+    queueMicrotask(() => void this.enqueue(SESSION_INBOX_WAKE_TEXT));
   }
 
   private currentOwner(): PollOwner {
@@ -479,12 +698,8 @@ export class SessionRuntime {
     if (!this.ownsPoll(owner)) return undefined;
     const params: Rec = { ...req.params };
     if (cursor !== undefined) params.cursor = cursor;
-    try {
-      const result = await this.request(req.method, params, req.timeoutMs);
-      return this.ownsPoll(owner) ? result : undefined;
-    } catch {
-      return undefined;
-    }
+    const read = await this.pollRead(req, params);
+    return read && this.ownsPoll(owner) ? read.result : undefined;
   }
 
   private foldInventory(req: PollRead, owner: PollOwner, rows: readonly Rec[], limit: number): void {
@@ -522,12 +737,9 @@ export class SessionRuntime {
   /** A failed read keeps what the last one gave. */
   private async pollOne(req: PollRead, owner: PollOwner): Promise<void> {
     if (!this.ownsPoll(owner)) return;
-    try {
-      const result = await this.request(req.method, { ...req.params }, req.timeoutMs);
-      if (this.ownsPoll(owner)) this.sources = foldReply(this.sources, req, result);
-    } catch {
-      // the next poll asks again
-    }
+    // A failed read: the next poll asks again.
+    const read = await this.pollRead(req, { ...req.params });
+    if (read && this.ownsPoll(owner)) this.sources = foldReply(this.sources, req, read.result);
   }
 
   /** Fold the polled Tasks into the session on screen. The ops are numbered

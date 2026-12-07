@@ -17,6 +17,7 @@ from ._helpers import (
     _run_with_provision_progress,
     _wait_for_endpoint_ready,
 )
+from ._serve_window import parse_duration_sec, serve_window_lines, window_request_lines
 from .base import CommandHandler
 from .registry import command
 
@@ -219,10 +220,23 @@ def _build_guided_pool_roster(*, default_timeout: int) -> dict[str, object]:
     }
 
 
+def _reject_serve_for_in_pool(args: Namespace) -> None:
+    """``--for`` sets one endpoint's serving window; a pool has no single window."""
+    if getattr(args, "serve_for", None) is not None:
+        _die(
+            "--for is single-endpoint only; it cannot be used with --pool-file "
+            "or interactive multi-endpoint mode.",
+            action="up",
+            hint="Start each pool endpoint with `r4 endpoint up --model M --for 2h` instead.",
+            code=2,
+        )
+
+
 def _cmd_up_pool(args, *, interactive: bool) -> int:
     """Provision multiple endpoints via a pool definition file."""
     from .pool import _cmd_pool_up, provision_pool_roster
 
+    _reject_serve_for_in_pool(args)
     if getattr(args, "model", None):
         _die("--model cannot be used with --pool-file", action="up")
     if getattr(args, "max_model_len", None):
@@ -538,8 +552,24 @@ class UpCommand(CommandHandler):
             default=None,
             metavar="N",
             help=(
-                "Endpoint time-to-live in seconds (0 = no expiry / manual teardown). "
-                "(default: server-side TTL, typically 3600)"
+                "Endpoint time-to-live in seconds (0 = no expiry / manual teardown; "
+                "default: server-side TTL, typically 3600). On a site with a serving "
+                "window this is not a free TTL: 0 and 3600 mean the site's "
+                "default window, a shorter value is raised to the site minimum and a "
+                "longer one than the ceiling is refused. Prefer --for there."
+            ),
+        )
+        p.add_argument(
+            "--for",
+            dest="serve_for",
+            type=parse_duration_sec,
+            default=None,
+            metavar="DURATION",
+            help=(
+                "Serving window, counted from READY (e.g. 30m, 2h, 90s or seconds); "
+                "single-endpoint mode only. On a site with a serving window the "
+                "endpoint stops at the deadline; `r4 endpoint extend` adds time up "
+                "to the site ceiling. (default: the site's default window)"
             ),
         )
         p.add_argument(
@@ -634,9 +664,24 @@ def cmd_up(args) -> int:
     max_model_len = _resolve_up_context_len(args, model_info)
     as_json = bool(getattr(args, "as_json", False))
     _print_up_request(model, max_model_len, as_json=as_json)
-    response = _provision_up_endpoint(client, model, timeout, max_model_len, ttl_sec, quiet=as_json)
+    response = _provision_up_endpoint(
+        client,
+        model,
+        timeout,
+        max_model_len,
+        ttl_sec,
+        quiet=as_json,
+        serve_sec=getattr(args, "serve_for", None),
+    )
     _save_up_model_route(args, model)
-    return _finish_up_response(client, response, model, timeout, as_json=as_json)
+    return _finish_up_response(
+        client,
+        response,
+        model,
+        timeout,
+        as_json=as_json,
+        serve_sec=getattr(args, "serve_for", None),
+    )
 
 
 def _cmd_up_local(args, model: str | None, *, interactive: bool) -> int:
@@ -877,6 +922,7 @@ def _provision_up_endpoint(
     ttl_sec: int | None,
     *,
     quiet: bool,
+    serve_sec: int | None = None,
 ):
     try:
         return _run_with_provision_progress(
@@ -885,6 +931,7 @@ def _provision_up_endpoint(
                 timeout=timeout,
                 max_model_len=max_model_len,
                 ttl_sec=ttl_sec,
+                serve_sec=serve_sec,
             ),
             timeout=timeout,
             action="up",
@@ -908,7 +955,15 @@ def _save_up_model_route(args, model: str) -> None:
     )
 
 
-def _finish_up_response(client, response: dict, model: str, timeout: int, *, as_json: bool) -> int:
+def _finish_up_response(
+    client,
+    response: dict,
+    model: str,
+    timeout: int,
+    *,
+    as_json: bool,
+    serve_sec: int | None = None,
+) -> int:
     import json
 
     instance_id = response.get("instance_id", "unknown")
@@ -922,6 +977,9 @@ def _finish_up_response(client, response: dict, model: str, timeout: int, *, as_
 
     if response.get("endpoint_url"):
         print(f"  URL: {response['endpoint_url']}")
+    window = serve_window_lines(response, instance_id)
+    for line in window + window_request_lines(response, serve_sec):
+        print(line)
 
     _wait_for_endpoint_ready(client, instance_id, timeout=timeout, action="up")
     print(f"\n  Use it with:  r4 companion --model {model}")

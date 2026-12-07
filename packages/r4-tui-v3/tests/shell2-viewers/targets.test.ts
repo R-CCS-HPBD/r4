@@ -54,10 +54,10 @@ describe("taskTarget", () => {
     expect(taskTarget(task({ id: "step:r:t", kind: "step" }), "dag")).toBeUndefined();
   });
 
-  test("logs of a job, and of a step that carries one", () => {
-    expect(taskTarget(task({ id: "job:468124", kind: "job" }), "logs")).toEqual({ kind: "log", jobId: "468124", sid: "s1", taskId: "job:468124", title: "job 468124" });
+  test("logs of a durable job, and of a step that carries one, read the job (J2, 2026-12-04)", () => {
+    expect(taskTarget(task({ id: "job:468124", kind: "job" }), "logs")).toEqual({ kind: "job", jobId: "468124", sid: "s1", taskId: "job:468124", title: "job 468124" });
     expect(taskTarget(task({ id: "job:x", kind: "job", external: { jobId: "77" } }), "logs")).toMatchObject({ jobId: "77" });
-    expect(taskTarget(task({ id: "step:r:t", kind: "step", external: { jobId: "88" } }), "logs")).toMatchObject({ kind: "log", jobId: "88" });
+    expect(taskTarget(task({ id: "step:r:t", kind: "step", external: { jobId: "88" } }), "logs")).toMatchObject({ kind: "job", jobId: "88" });
     expect(taskTarget(task({ id: "step:r:t", kind: "step" }), "logs")).toBeUndefined();
   });
 

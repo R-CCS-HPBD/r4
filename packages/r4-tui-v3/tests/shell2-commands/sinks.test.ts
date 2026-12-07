@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { BTW_FOLDED, OutputCollector, type Route, type Shown, classicSinks, installSinks } from "../../src/shell2/commands";
+import { BTW_TITLE, CLASSIC_LIST_KINDS, askSideQuestion } from "../../src/shell2/commands/sinks";
 
 function host() {
   const shown: Shown[] = [];
@@ -81,7 +82,7 @@ describe("classicSinks", () => {
     ]);
   });
 
-  test("follow-ups are sent as messages, a draft goes to the composer, /btw says where it went", () => {
+  test("follow-ups are sent as messages, a draft goes to the composer, /btw offline says why", () => {
     const h = host();
     const sinks = classicSinks(h.sinks);
     (sinks.sendFollowUps as (texts: unknown) => void)(["edit fit.py", " ", 3]);
@@ -89,5 +90,69 @@ describe("classicSinks", () => {
     (sinks.askBtw as (q: string) => void)("why?");
     (sinks.notify as (s: string, t: string, m: string) => void)("info", "Research goal", "use the Library");
     expect(h.log).toEqual(["submit:edit fit.py", "submit:3", "draft:/teamup run ", `toast:${BTW_FOLDED}`, "toast:Research goal: use the Library"]);
+  });
+});
+
+describe("plan 2026-12-04: connect, sources and the list overlays (CN1, CN4, J3, S14), /btw (S10)", () => {
+  test("the list kinds with no shell2 page open the classic overlay, with the target passed on", () => {
+    const h = host();
+    const opened: Array<[string, unknown]> = [];
+    const original = (kind: never, target?: never) => opened.push([kind, target]);
+    const sinks = classicSinks(h.sinks, { openListOverlay: original });
+    for (const kind of ["connect", "sources", "changes", "governance", "skills", "mcp"]) (sinks.openListOverlay as (k: string) => void)(kind);
+    (sinks.openListOverlay as (k: string, t: string) => void)("jobgraph", "fx-job-1");
+    (sinks.openListOverlay as (k: string) => void)("workflow");
+    expect(opened).toEqual([
+      ["connect", null],
+      ["sources", null],
+      ["changes", null],
+      ["governance", null],
+      ["skills", null],
+      ["mcp", null],
+      ["jobgraph", "fx-job-1"],
+    ]);
+    expect([...CLASSIC_LIST_KINDS].sort()).toEqual(["changes", "connect", "governance", "jobgraph", "mcp", "skills", "sources"]);
+    // `workflow` keeps its shell2 page.
+    expect(h.routes).toEqual([{ kind: "page", page: "library" }]);
+  });
+
+  test("/btw asks session.side_question and shows the answer on the output page, never as a turn", async () => {
+    const h = host();
+    const asked: Array<[string, unknown]> = [];
+    const bridge = {
+      request: async (method: string, params?: unknown) => {
+        asked.push([method, params]);
+        return { question: "q", answer: "4" };
+      },
+    };
+    const sinks = classicSinks(h.sinks, { bridge: () => bridge });
+    await (sinks.askBtw as (q: string) => Promise<void>)("what is 2+2");
+    expect(asked).toEqual([["session.side_question", { question: "what is 2+2" }]]);
+    expect(h.shown).toEqual([{ kind: "page", title: BTW_TITLE, lines: ["Q: what is 2+2", "4"] }]);
+    expect(h.log.filter((line) => line.startsWith("submit:"))).toEqual([]);
+  });
+
+  test("/btw: a failed side question says so on the page", async () => {
+    const h = host();
+    await askSideQuestion(h.sinks, { request: async () => Promise.reject(new Error("unknown method")) }, "why");
+    expect(h.shown).toEqual([{ kind: "page", title: BTW_TITLE, lines: ["Q: why", "✗ side question failed: unknown method"] }]);
+  });
+
+  test("/clear and /retry: the projection empties the Thread, so the classic transcript sinks do nothing", () => {
+    const h = host();
+    const sinks = classicSinks(h.sinks);
+    (sinks.clearChat as () => void)();
+    (sinks.dropTranscriptTurns as (ids: string[]) => void)(["t1"]);
+    expect([h.shown, h.log, h.routes]).toEqual([[], [], []]);
+  });
+
+  test("a message a classic action sends (the web-access answer) is shell2's message", () => {
+    const h = host();
+    const sent: string[] = [];
+    (classicSinks(h.sinks).sendChatMessage as (text: string) => void)("hello");
+    (classicSinks(h.sinks, { sendMessage: (text) => sent.push(text) }).sendChatMessage as (text: string) => void)("held");
+    (classicSinks(h.sinks).sendChatMessage as (text: string) => void)("  ");
+    expect(h.log).toEqual(["submit:hello"]);
+    expect(sent).toEqual(["held"]);
   });
 });

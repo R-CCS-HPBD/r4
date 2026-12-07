@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from r4.companion.agent import CompanionEventType, ResearchCompanion
-from r4.companion.cancellation import TurnCancelledError
+from r4.companion.cancellation import TurnCancellation, TurnCancelledError
 from r4.companion.context import ContextManager
 from r4.companion.event_log import EventLog
 from r4.companion.permissions import PermissionManager, PermissionMode
@@ -395,6 +395,8 @@ def test_nested_lineage_uses_immediate_parent_and_same_db(
 ) -> None:
     db_path = tmp_path / "children.db"
     _store, parent, events = _parent(db_path)
+    token = TurnCancellation()
+    parent.agent.set_turn_cancel(token)
 
     def grandchild_send(_task: str, **_kwargs: Any) -> str:
         return "grandchild answer"
@@ -417,6 +419,8 @@ def test_nested_lineage_uses_immediate_parent_and_same_db(
     inventory = _subagent_inventory(db_path)
     assert len(inventory) == 2
     _assert_nested_lineage(inventory, parent, outer)
+    assert child._turn_cancel is token
+    assert grandchild._turn_cancel is token
 
 
 def test_event_log_redacts_and_marks_caps_and_child_rows_are_read_only(
@@ -476,6 +480,56 @@ def test_sync_cancellation_matches_parent_and_durable_status(
     spawn = _children_of(events, CompanionEventType.AGENT_SPAWN)[0]
     result = _children_of(events, CompanionEventType.AGENT_RESULT)[0]
     saved = _record(db_path, spawn["child_session_id"])
+    assert result["status"] == "cancelled"
+    assert saved["metadata"]["subagent_status"] == "cancelled"
+
+
+def test_sync_child_inherits_active_turn_cancellation(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "children.db"
+    _store, parent, events = _parent(db_path)
+    token = TurnCancellation()
+    parent.agent.set_turn_cancel(token)
+
+    def send(_task: str, **_kwargs: Any) -> str:
+        token.request()
+        child._check_turn_cancel()
+        return "uncancelled answer"
+
+    child = _child(parent.client, send, monkeypatch)
+    monkeypatch.setattr(parent.agent, "_new_subagent", lambda _model=None: child)
+    with pytest.raises(TurnCancelledError):
+        parent.agent.spawn_subagent("cancel active sync")
+
+    spawn = _children_of(events, CompanionEventType.AGENT_SPAWN)[0]
+    result = _children_of(events, CompanionEventType.AGENT_RESULT)[0]
+    saved = _record(db_path, spawn["child_session_id"])
+    assert result["status"] == "cancelled"
+    assert saved["metadata"]["subagent_status"] == "cancelled"
+    assert child._turn_cancel is token
+
+
+def test_sync_child_cancels_before_model_work(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db_path = tmp_path / "children.db"
+    _store, parent, events = _parent(db_path)
+    token = TurnCancellation()
+    parent.agent.set_turn_cancel(token)
+    token.request()
+    model_calls = []
+
+    def model_work(*_args: Any, **_kwargs: Any) -> None:
+        model_calls.append(True)
+        raise TurnCancelledError()
+
+    monkeypatch.setattr(ResearchCompanion, "_request_with_transient_retry", model_work)
+    with pytest.raises(TurnCancelledError):
+        parent.agent.spawn_subagent("cancel before model work")
+
+    spawn = _children_of(events, CompanionEventType.AGENT_SPAWN)[0]
+    result = _children_of(events, CompanionEventType.AGENT_RESULT)[0]
+    saved = _record(db_path, spawn["child_session_id"])
+    assert model_calls == []
     assert result["status"] == "cancelled"
     assert saved["metadata"]["subagent_status"] == "cancelled"
 

@@ -16,21 +16,23 @@
  */
 
 import { type Accessor, createComputed, createMemo, createSignal } from "solid-js";
-import { composeScreen } from "../state/screen";
+import { formatBytes } from "../../../../r4-console-core/src/render/index";
 import { activeGlyphOptions } from "../settings/active";
 import type { ScreenInput, Screen } from "../state/screen";
 import type { SideController } from "../tasks/controller";
 import { type SideFrame, sideHeight } from "../tasks/side";
-import { shellScreen } from "../tasks/side-screen";
+import { inputChrome, paneBase, shellScreen } from "../tasks/side-screen";
 import { PAGE_BELOW, type SideMode } from "../tasks/types";
 import { blockById, type SessionView } from "../../../../r4-console-core/src/view/index";
 import { tableGet } from "../../../../r4-console-core/src/view/state";
 import { dagModel } from "./dag-model";
 import { FILE_MAX_BYTES, type FileRead, readWorkspaceFile } from "./file-source";
-import { type ViewerWindow, VIEWER_KEYS, viewerFrame, viewerPageScreen } from "./frame";
+import { type ViewerWindow, viewerFooterKeys, viewerFrame, viewerPageScreen } from "./frame";
 import { viewerKey } from "./keys";
 import { viewerPlacement } from "./placement";
-import { artifactTarget, errorText, loadPlan, packagePlan, replyContent, taskTarget } from "./targets";
+import { pickRun } from "./run-pick";
+import { artifactTarget, errorText, jobContent, loadPlan, packagePlan, replyContent, taskTarget, tracesPlan } from "./targets";
+import { stepState } from "./dag-model";
 import type { LoadPlan, ViewerLoad, ViewerMode, ViewerState, ViewerTarget } from "./types";
 
 /** What the viewers need of the session runtime (`state/runtime.ts`). */
@@ -63,7 +65,10 @@ export interface ViewerController {
   openArtifact(artifactId: string): boolean;
   /** The Tasks verb hook (`SideHost.openView`): true when the verb opened a viewer. */
   openTask(view: string, taskId: string): boolean;
-  /** The DAG of a workflow run by its execution id. */
+  /** The DAG of a workflow run (I11, 2026-12-04): `""` or `latest` is the
+   * newest live run of the session's Tasks, else the newest; an id is a
+   * tracked run by exact id or unique prefix (an ambiguous prefix, or no run
+   * at all, is a toast); an id never tracked is read as typed. */
   openRun(executionId: string, title?: string): void;
   close(): void;
   /** Read the content again (F5; a followed log every few seconds). */
@@ -72,7 +77,9 @@ export interface ViewerController {
   wrap(inner: SideController): SideController;
 }
 
-/** A followed log is read again this often while it is on screen. */
+/** A followed log, and a run's graph or a job that has not ended, is read
+ * again this often while it is on screen (D2, 2026-12-04: a graph moved
+ * only on F5). */
 export const LOG_POLL_SECONDS = 3;
 export const UNKNOWN_ARTIFACT = "that artifact is not in this session";
 export const BLOCK_GONE = "that output is no longer in the session";
@@ -80,7 +87,7 @@ export const BLOCK_GONE = "that output is no longer in the session";
 const SIDE_MODE: Readonly<Record<ViewerMode, SideMode>> = { page: "page", drawer: "drawer", below: "dock" };
 
 function truncatedNote(read: Extract<FileRead, { ok: true }>): string {
-  return read.truncated ? `${read.text}\n… the file is longer: its first ${FILE_MAX_BYTES} bytes are shown` : read.text;
+  return read.truncated ? `${read.text}\n… the file is longer: its first ${formatBytes(FILE_MAX_BYTES)} are shown` : read.text;
 }
 
 interface ReadDeps {
@@ -100,8 +107,19 @@ async function readDag(deps: ReadDeps, plan: Extract<LoadPlan, { kind: "rpc" }>)
   return "error" in model ? { phase: "error", message: model.error } : { phase: "ready", content: { kind: "dag", model } };
 }
 
+/** A durable job: `get_job`, then its traces (a failed traces read leaves
+ * the attempts on screen and says so). */
+async function readJob(deps: ReadDeps, jobId: string, plan: Extract<LoadPlan, { kind: "rpc" }>): Promise<ViewerLoad> {
+  const reply = await requestPlan(deps, plan);
+  const second = tracesPlan(jobId);
+  const traces = second.kind === "rpc" ? await requestPlan(deps, second).catch(() => undefined) : undefined;
+  const content = jobContent(jobId, reply, traces);
+  return "error" in content ? { phase: "error", message: content.error } : { phase: "ready", content };
+}
+
 async function readRpc(deps: ReadDeps, target: ViewerTarget, plan: Extract<LoadPlan, { kind: "rpc" }>): Promise<ViewerLoad> {
   if (target.kind === "dag") return readDag(deps, plan);
+  if (target.kind === "job") return readJob(deps, target.jobId, plan);
   const content = replyContent(target, await requestPlan(deps, plan));
   return "error" in content ? { phase: "error", message: content.error } : { phase: "ready", content };
 }
@@ -190,11 +208,35 @@ export function createViewerController(host: ViewerHost): ViewerController {
     return target !== undefined;
   };
 
-  const openRun = (executionId: string, title?: string): void =>
-    open({ kind: "dag", sid: rt.sessionId, title: title ?? `run ${executionId}`, executionId });
+  const openRun = (executionId: string, title?: string): void => {
+    const pick = pickRun(rt.view(), executionId);
+    if ("toast" in pick) return host.toast(pick.toast);
+    open({ kind: "dag", sid: rt.sessionId, title: title ?? pick.title ?? `run ${pick.id}`, executionId: pick.id });
+  };
 
   const signals: ViewerSignals = { state, setState, close, reload, reading: () => inFlight };
   return { state, open, openArtifact, openTask, openRun, close, reload, wrap: (inner) => wrapSide(inner, host, signals) };
+}
+
+/** The status words a run or a job ends under (`stepState`: done, failed,
+ * stopped, blocked). An empty word is not read again: nothing says it moves. */
+function liveWord(status: string): boolean {
+  const state = stepState(status);
+  return status !== "" && (state === "running" || state === "waiting" || state === "needsYou");
+}
+
+/** What the viewer reads again on the tick: a log that follows its tail; a
+ * run's graph or a durable job while the last read says it has not ended
+ * (2026-12-04, D2). The graph keeps its scroll: following a run is not
+ * pinning its tail. */
+export function followed(state: ViewerState): boolean {
+  if (state.target.kind === "log") return state.follow;
+  const load = state.load;
+  if (load.phase !== "ready") return false;
+  // ADR-123 slice 5e: an ended run is still read while an endpoint of it
+  // holds its own window or waits for its release.
+  if (load.content.kind === "dag") return liveWord(load.content.model.status) || load.content.model.serving?.live === true;
+  return load.content.kind === "job" && liveWord(load.content.job.status);
 }
 
 interface ViewerSignals {
@@ -257,10 +299,11 @@ function wrapSide(inner: SideController, host: ViewerHost, viewer: ViewerSignals
     if (after !== undefined && after !== before && inner.hasKeys() && inner.side().menu === null) inner.key("ctrl+t");
   };
 
-  /** A followed log is read again every few seconds, never over a read on its way. */
+  /** A followed log, and a live graph or job, is read again every few
+   * seconds, never over a read on its way. */
   const poll = (seconds: number): void => {
     const now = viewer.state();
-    if (!now?.follow || now.target.kind !== "log" || viewer.reading()) return;
+    if (!now || !followed(now) || viewer.reading()) return;
     if (seconds % LOG_POLL_SECONDS === 0) viewer.reload();
   };
 
@@ -274,11 +317,12 @@ function wrapSide(inner: SideController, host: ViewerHost, viewer: ViewerSignals
       viewer.close();
       return true;
     },
-    ui: () => (active() ? { ...inner.ui(), keys: VIEWER_KEYS } : inner.ui()),
+    ui: () => (active() ? { ...inner.ui(), keys: viewerFooterKeys(viewer.state()) } : inner.ui()),
     screen: (base: ScreenInput): Screen => {
       const { frame, window } = shown();
-      if (!window) return inner.screen(base);
-      if (frame.placement.mode === "page") return viewerPageScreen(composeScreen(base), window.rows, base.width);
+      const now = viewer.state();
+      if (!window || !now) return inner.screen(base);
+      if (frame.placement.mode === "page") return viewerPageScreen(paneBase(base), window.rows, now, inputChrome(base), base.width);
       return shellScreen(base, inner.side(), frame);
     },
     tick: (seconds) => {

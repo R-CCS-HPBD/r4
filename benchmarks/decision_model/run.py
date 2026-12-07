@@ -1,7 +1,8 @@
 """Decision model vs. no decision model, on the four harness consumers.
 
     .venv/bin/python benchmarks/decision_model/run.py \
-        [--profile rccs-cloud] [--chat qwen3.6-35b,glm-5.3] [--out results/<ts>.json]
+        --profile <external-profile> --decision-model <model> \
+        --chat-source <source> --chat <model[,model]> [--out results/<ts>.json]
 
 For each case it records:
 
@@ -300,10 +301,10 @@ def _tick(suite: str, row: dict[str, Any]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--profile", default="rccs-cloud")
-    parser.add_argument("--decision-model", default="Bespoke-Nimble-9B")
-    parser.add_argument("--chat-source", default="rikyu")
-    parser.add_argument("--chat", default="qwen3.6-35b,glm-5.3")
+    parser.add_argument("--profile", required=True)
+    parser.add_argument("--decision-model", required=True)
+    parser.add_argument("--chat-source", required=True)
+    parser.add_argument("--chat", required=True)
     parser.add_argument("--out", default="")
     args = parser.parse_args()
 

@@ -96,6 +96,14 @@ describe("live line", () => {
     expect(displayWidth(row)).toBe(80);
   });
 
+  test("a waiting Ask keeps new rows at the right", () => {
+    const { view, ui } = approval();
+    const row = live(view, 80, { ...ui, newBelow: 3 })[0] as string;
+    expect(row).toContain("waiting for you");
+    expect(row).toEndWith(" 3 new ↓");
+    expect(displayWidth(row)).toBe(80);
+  });
+
   test("a label never ends in a doubled ellipsis", () => {
     const view = new Log().turn(0, "t1", "go").add(0, "t1/a", "tool", { tool: { name: "shell_exec", primaryArg: "python fit.py --input data/picks.csv --more" } }).view();
     for (let width = 30; width < 70; width += 1) expect(live(view, width, { now: T0 + 1000 })[0]).not.toContain("……");

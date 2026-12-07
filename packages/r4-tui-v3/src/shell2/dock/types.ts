@@ -132,6 +132,11 @@ export interface DockPorts {
   /** Send (or queue) a message as the user typed it. */
   submit(text: string): void;
   toast(text: string): void;
+  /** Present where the shell can rewind (gap C5): truncate the session
+   * before the prompt of turn `turnId`; resolves with that prompt. */
+  rewindTo?(turnId: string): Promise<string>;
+  /** Present where the shell has a composer: replace its draft. */
+  setDraft?(text: string): void;
 }
 
 // ── constants ───────────────────────────────────────────────────────────────

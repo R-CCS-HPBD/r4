@@ -145,9 +145,9 @@ class TestDataClassLookup:
 
 class TestLocalityGate:
     """ADR-062 amendment (2026-10-15): the workstation gate classifies the
-    target — loopback models are local, allowlisted institutional providers
-    (Rikyu by default; the site's connect-info list replaces it) are
-    institutional. Only a PUBLIC target is refused for a sensitive project."""
+    target — loopback models are local, and providers on the site's advertised
+    allowlist are institutional (the packaged list is empty). Only a PUBLIC
+    target is refused for a sensitive project."""
 
     def _sensitive(self, monkeypatch):
         monkeypatch.setattr(Client, "_project_data_class", lambda self: "sensitive")
@@ -167,9 +167,10 @@ class TestLocalityGate:
         _payload, route = client._normalize_route({"model": "m"})
         assert route.kind == "public"
 
-    def test_rikyu_is_institutional_and_allowed(self, monkeypatch):
+    def test_advertised_institutional_host_is_allowed(self, monkeypatch):
         self._sensitive(monkeypatch)
-        client = _client(endpoint_url="https://api.rikyu.r-ccs.riken.jp/v1")
+        _register_platform("https://gw.example", ["llm.example.ac.jp"])
+        client = _client(endpoint_url="https://llm.example.ac.jp/v1")
         _payload, route = client._normalize_route({"model": "kimi-k3"})
         assert route.kind == "public"
 
@@ -302,10 +303,9 @@ class TestTheDialledEndpointIsClassified:
         monkeypatch.setattr(Client, "_project_data_class", lambda self: "sensitive")
         monkeypatch.setattr("r4.providers.factory._detect_local_ollama", lambda: None)
 
-    @pytest.mark.parametrize(
-        "url", ["http://127.0.0.1:9/v1", "https://api.rikyu.r-ccs.riken.jp/v1"]
-    )
+    @pytest.mark.parametrize("url", ["http://127.0.0.1:9/v1", "https://llm.example.ac.jp/v1"])
     def test_bedrock_source_is_public_whatever_its_url(self, url):
+        _register_platform("https://gw.example", ["llm.example.ac.jp"])
         _add_public_source(
             name="br", provider="bedrock", url=url, aws_region="us-east-1", api_key="k"
         )
@@ -347,9 +347,10 @@ class TestTheDialledEndpointIsClassified:
         _add_public_source(name="ol", provider="ollama", url="http://127.0.0.1:11434")
         assert _client()._resolve_gated_route("llama3@ol").kind == "public"
 
-    def test_openai_compatible_provider_on_rikyu_stays_institutional(self):
-        _add_public_source(name="rk", url="https://api.rikyu.r-ccs.riken.jp/v1", api_key="k")
-        assert _client()._resolve_gated_route("kimi-k3@rk").kind == "public"
+    def test_openai_compatible_provider_on_an_advertised_host_stays_institutional(self):
+        _register_platform("https://gw.example", ["llm.example.ac.jp"])
+        _add_public_source(name="intra", url="https://llm.example.ac.jp/v1", api_key="k")
+        assert _client()._resolve_gated_route("example-model@intra").kind == "public"
 
     def test_a_provider_dialling_elsewhere_is_classified_on_its_own_url(self, monkeypatch):
         """The provider registry is cached per client while the route is read

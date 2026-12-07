@@ -43,10 +43,44 @@ describe("createSlashAdapter", () => {
     const adapter = createSlashAdapter(async () => fakeBackend([]));
     await adapter.prime?.();
     expect(adapter.suggest("/")).toEqual([
-      { name: "status", help: "health", needsArgs: false },
+      // A navigation verb says where shell2 goes (S18), not the classic text.
+      { name: "status", help: "→ the status page (/status)", needsArgs: false },
       { name: "login", help: "sign in <token>", needsArgs: true },
     ]);
     expect(adapter.suggest("/st").map((row) => row.name)).toEqual(["status"]);
+  });
+
+  test("S18: routed verbs read where they go; a command keeps its help; aliases are carried", async () => {
+    const rows: SlashEntryLike[] = [
+      { name: "tasks", help: "Open detail pane → tasks", takesArgs: false },
+      { name: "models", help: "interactive picker", takesArgs: true, aliases: ["model"] },
+      { name: "teamup", help: "team-ups", takesArgs: true },
+    ];
+    const adapter = createSlashAdapter(async () => ({ ...fakeBackend([]), loadCatalog: async () => rows }));
+    await adapter.prime?.();
+    const shown = adapter.suggest("/");
+    expect(shown[0]?.help).toBe("→ Tasks (^T)");
+    // A bare verb that routes needs no arguments: Enter opens its page.
+    expect(shown[1]).toEqual({ name: "models", help: "→ the model list (/models)", needsArgs: false, aliases: ["model"] });
+    expect(shown[2]?.help).toBe("team-ups");
+  });
+
+  test("S9: the hint is the backend's argHint over the loaded catalog; none without one", async () => {
+    const seen: Array<[number, string, number]> = [];
+    const adapter = createSlashAdapter(async () => ({
+      ...fakeBackend([]),
+      argHint: (catalog, line, count) => {
+        seen.push([catalog.length, line, count]);
+        return "/login <token> — sign in";
+      },
+    }));
+    expect(adapter.hint?.("/login ", 0)).toBeNull();
+    await adapter.prime?.();
+    expect(adapter.hint?.("/login ", 0)).toBe("/login <token> — sign in");
+    expect(seen).toEqual([[3, "/login ", 0]]);
+    const bare = createSlashAdapter(async () => fakeBackend([]));
+    await bare.prime?.();
+    expect(bare.hint?.("/login ", 0)).toBeNull();
   });
 
   test("exact: a catalog row, any case, or a manifest command without a row", async () => {
@@ -93,6 +127,8 @@ describe("on the frozen slash.ts (offline catalog)", () => {
     // row for the row-less `/undo`: why the typed line must win on Enter.
     expect(adapter.suggest("/teamup list").map((row) => row.name)).toEqual(["teamup"]);
     expect(adapter.suggest("/undo")[0]?.name).not.toBe("undo");
+    // The frozen argHintLineForInput, read-only: a hint for a command's arguments.
+    expect(adapter.hint?.("/login ", 0) ?? "").toContain("/login");
   });
 
   test("journey on the real catalog: typed `/teamup list` + Enter dispatches exactly `/teamup list`", async () => {
@@ -113,8 +149,9 @@ describe("on the frozen slash.ts (offline catalog)", () => {
       },
     });
     h.type("/teamup list");
-    // The highlighted completion is the bare parent; the typed line wins.
-    expect(h.model.view().popup?.rows[0]?.label).toBe("/teamup");
+    // The catalog's only row is the bare parent: after an exact command and
+    // a space the list hides (shell2 parity S9); the typed line wins.
+    expect(h.model.view().popup).toBeNull();
     h.press("enter");
     h.type("/undo");
     h.press("enter");

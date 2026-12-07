@@ -2228,6 +2228,7 @@ export type WorkflowExecutionRecord = {
   cancel_requested?: boolean;
   gates?: Record<string, unknown>;
   results?: Record<string, unknown>;
+  serving?: WorkflowServing | null;
 };
 
 /** workflow.export: where the verified zip was saved, and its EXPORT.json counts. */
@@ -2297,6 +2298,44 @@ export type WorkflowRunResult = {
   source_sha256?: string;
 };
 
+/** ``execution.serving`` v1 (status GET only), or ``{"v": 1, "unavailable": <reason>}``. */
+export type WorkflowServing = {
+  v?: number;
+  run_terminal?: boolean;
+  endpoints?: WorkflowServingEndpoint[];
+  steps?: Record<string, WorkflowStepServe>;
+  unavailable?: string;
+};
+
+/** One ``serving.endpoints`` row (UMRS ``workflow_serving_view``); any key may be missing. */
+export type WorkflowServingEndpoint = {
+  key?: string;
+  model?: string | null;
+  variant?: string | null;
+  origin?: string;
+  visibility?: string;
+  status?: string;
+  steps?: string[];
+  job_id?: string;
+  hard_deadline?: boolean;
+  serve_remaining_sec?: number | null;
+  serve_ceiling_at?: string | null;
+  expires_in_sec?: number | null;
+  error?: string;
+  keep?: string | null;
+  keep_source?: string | null;
+  release?: string;
+  start?: string | null;
+  lead_sec?: number;
+};
+
+/** A serving step's open wait for its endpoint (server-computed times). */
+export type WorkflowServingWait = {
+  status?: string;
+  since?: number | null;
+  gives_up_in_sec?: number | null;
+};
+
 /** workflow.cancel / workflow.approve_gate: the new status, acknowledged. */
 export type WorkflowStatusAck = {
   execution_id: string;
@@ -2328,6 +2367,8 @@ export type WorkflowStepDefinition = {
   depends_on?: string[] | null;
   model_type?: string;
   requires?: string[];
+  step_type?: string;
+  endpoint?: Record<string, unknown> | null;
 };
 
 /** One step row of an execution record (UMRS ``StepProgress.to_dict``). */
@@ -2339,6 +2380,17 @@ export type WorkflowStepProgress = {
   error?: string | null;
   progress?: number;
   extra?: Record<string, unknown>;
+};
+
+/** One ``serving.steps`` entry: the step's endpoint key and phase. */
+export type WorkflowStepServe = {
+  endpoint?: string | null;
+  phase?: string;
+  model?: string | null;
+  requires?: string[];
+  wait?: WorkflowServingWait;
+  start?: string | null;
+  waits_for?: string[];
 };
 
 /** worktree.enter: the session now works in ``worktree``; ``ok`` false */

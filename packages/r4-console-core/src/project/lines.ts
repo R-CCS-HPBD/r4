@@ -69,12 +69,14 @@ export const BRIDGE_LINES: Readonly<Record<string, Disposition>> = {
   "channel:project_job_event": { dropped: TASKS_LANE },
   "channel:worktree_event": { dropped: "UI state of the worktree picker, not conversation" },
   "channel:search_server_event": { dropped: "connection health: a footer exception and /status, not a block" },
-  "channel:session_inbox": { dropped: "another session's message: a Sessions inbox row (lane UX-S5), not a block of this turn" },
+  "channel:session_inbox": { ops: "a Thread note (turn.open, block.add notice, turn.close; block.patch when it is already there), for this session's own inbox only" },
 
   // ── What the console sent ──
   "request:send_message": { ops: "none by itself: its text is the user line of the turn.open that follows" },
   "request:confirm_plan": { ops: "none by itself: starts a turn" },
   "request:dispatch_slash_command": { ops: "none by itself: its command is the user line if a turn follows" },
+  "request:session.venue_answer": { ops: "ask.resolve (a remote question), session.patch" },
+  "request:session.venue_decide": { ops: "ask.resolve (a remote approval), session.patch" },
   "request:*": { dropped: "remembered by id only, to name its reply" },
   "answer:approval_response": { ops: "ask.resolve, block.patch (tool running), session.patch" },
   "answer:ask_user_response": { ops: "ask.resolve, block.close (ask), session.patch" },
@@ -86,7 +88,12 @@ export const BRIDGE_LINES: Readonly<Record<string, Disposition>> = {
   "reply:send_message": { ops: "artifact.add + block.add (citations), block.add (error), turn.close with usage (stopped when cancelled), session.patch" },
   "reply:confirm_plan": { ops: "as send_message" },
   "reply:dispatch_slash_command": { ops: "as send_message, when the command ran a turn; session.snapshot when it cleared the conversation" },
+  "reply:slash_aside": { ops: "session.patch (mode, model), or session.snapshot when it cleared the conversation; never a turn: the reply of a slash command sent while a turn was in flight" },
   "reply:inspect_subagent": { ops: "task.upsert, turn.open / turn.close with taskId, the child's blocks" },
+  "reply:session.truncate": { ops: "session.snapshot of the cut session (a rewind)" },
+  "reply:session.venue_sync": { ops: "while a remote turn is watched: block.add / block.patch (text, notice), turn.close; session.patch" },
+  "reply:session.venue_questions": { ops: "ask.open / ask.resolve (expired) of remote questions, session.patch" },
+  "reply:session.venue_approvals": { ops: "ask.open / ask.resolve (expired) of remote approvals, session.patch" },
   "reply:*": { ops: "session.patch (title, model, mode) and ask.open / ask.resolve for explicit pending-plan facts when the result carries this session; else none: inventory and Task rows are read by pages and by src/tasks" },
 };
 

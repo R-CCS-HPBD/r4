@@ -1,135 +1,81 @@
 # 17. Docker/Compose Deployment
 
-Local development and testing deployment using Docker Compose.
+Docker or Podman Compose supports local development and evaluation through the
+stand-alone stack. It is not a claim of production readiness.
 
-## Prerequisites
+## Supported local path: `./r4-local up`
 
-- Docker Compose v2 or Podman Compose
-- NVIDIA Container Toolkit (for GPU inference)
-- At least 16GB RAM (32GB+ recommended for larger models)
-- GPU with ≥8GB VRAM for inference
-
-## Quick Start
+Use the one-command stand-alone path from a clone with its `umrs` submodule:
 
 ```bash
-# 1. Clone the repository
 git clone --recurse-submodules https://github.com/R-CCS-HPBD/r4.git
 cd r4
-
-# 2. Setup: download models and configure environment
-cd demos/tiers/workstation
-./setup.sh
-
-# 3. Start the full stack
-./start.sh
-
-# 4. Run the demo suite
-cd ../..
-./run_all.sh --auto
-
-# 5. Stop all services
-cd tiers/workstation
-./stop.sh
+./r4-local up
 ```
 
-## What Gets Started
+This runs `deploy/standalone/standalone.sh quickstart`: preflight, model and
+engine selection, stack bootstrap, client registration, and a smoke test. The
+stack includes the NGINX + auth-sidecar edge, UMRS, PostgreSQL, SeaweedFS, and a
+local model service. Read [Chapter 29](29-standalone-deployment.md) for its
+16 GB memory floor, per-OS requirements, profile choices, validation history,
+and limitations. In particular, the Linux one-command path has a dated live
+receipt; GPU overlays and the macOS/WSL2 one-command paths have their own
+explicit verification boundaries.
 
-| Service | Port | Description |
-|---------|------|-------------|
-| Platform Gateway | 8080 | NGINX + Auth Sidecar |
-| UMRS | 8001 | Orchestration + RAG |
-| LiteLLM | 11434 | Internal OpenAI-compatible proxy |
-| vLLM | 8000 | LLM inference backend (private) |
-| MinIO | 9000/9001 | S3 storage |
-| PostgreSQL | 5432 | Database + pgvector |
-
-## Manual Setup
-
-### 1. Environment File
-
-Copy and customize the environment template:
+Useful follow-up commands are:
 
 ```bash
-cp .env.example .env
-# Edit .env with your configuration
+source .venv/bin/activate
+R4_SOURCE=standalone r4 chat "hello"
+./r4-local status
+./r4-local doctor
+./r4-local down                         # stop; data kept
 ```
 
-Key variables:
+The older manual operator path is documented in
+[deploy/standalone/README.md](../../deploy/standalone/README.md). Do not replace
+it with a repository-root `.env` file or a generic full-stack E2E compose
+command.
 
-```bash
-# Model path (must be pre-staged)
-VLLM_MODEL_PATH=/models/Qwen/Qwen2.5-7B-Instruct
-VLLM_MAX_MODEL_LEN=4096
-VLLM_PORT=8000
+## Historical Compose/E2E/demo notice (2026-12-03)
 
-# LiteLLM
-LITELLM_MASTER_KEY=sk-demo-key
-LITELLM_PORT=11434
+The previous version of this chapter presented several test and demo fixtures
+as a generic deployment. That procedure is **not currently valid** and has been
+removed rather than replaced with an invented success recipe:
 
-# Gateway
-GENAI_BASE_URL=http://litellm:11434
-UMRS_BASE_URL=http://umrs:8000
+- `docker-compose.e2e.yaml` is an E2E fixture, not general product deployment.
+  It still builds the deleted `a2l/Dockerfile`, and its NGINX service still
+  depends on that removed standalone A2L container. A2L is now the bounded
+  module inside UMRS. The fixture therefore needs code/config repair before it
+  can be presented as a working stack.
+- The repository root has no `.env.example`; `cp .env.example .env` is not a
+  valid setup step for this path.
+- `demos/tiers/workstation/start.sh` still contains a fallback that launches the
+  removed Python Gateway. It must not be taught as a supported full-stack
+  start procedure.
+- The workstation/DGX Spark and other `demos/tiers` procedures remain demo
+  assets requiring review. In particular, the demo Compose stack and setup
+  scripts still contain floating `minio:latest` or `minioadmin` defaults;
+  those are not current platform defaults. Current examples use SeaweedFS/S3;
+  MinIO remains a supported S3 adapter, not the default store.
 
-# MinIO
-MINIO_ROOT_USER=minioadmin
-MINIO_ROOT_PASSWORD=minioadmin
+The corresponding Compose/K8s/config changes belong to a separate code/config
+owner wave. **This documentation update did not repair, run, or validate those
+fixtures.** For their existing intent and implementation details, consult
+[tests/E2E_TESTING.md](../../tests/E2E_TESTING.md),
+[demos/README.md](../../demos/README.md), and the individual demo READMEs with
+the same repair boundary in mind. Use `./r4-local up`, not the historical steps
+above, for a local stack meanwhile.
 
-# PostgreSQL
-POSTGRES_PASSWORD=your-password
-```
+## Object storage support boundary
 
-### 2. Start Services
-
-```bash
-docker compose -f docker-compose.e2e.yaml up -d
-```
-
-### 3. Configure Client
-
-```bash
-r4 auth login --gateway-url http://localhost:8080 --api-key sk-demo-key
-r4 health
-r4 model list
-```
-
-## Model Preparation
-
-Models must be pre-staged on the filesystem:
-
-```bash
-# Development only — direct HuggingFace download
-./scripts/dev-only/model-manager.sh llm Qwen/Qwen2.5-1.5B-Instruct
-
-# Production — use UMRS-controlled staging
-r4 model stage Qwen/Qwen2.5-7B-Instruct --name my-qwen
-```
-
-## Testing
-
-```bash
-# Run E2E test suite
-python tests/run_e2e_tests.py
-
-# Run specific tests
-python -m pytest tests/ -v
-```
-
-## DGX Spark Deployment
-
-For NVIDIA DGX Spark (ARM64 + GB10 GPU):
-
-```bash
-cd demos/tiers/dgx-spark
-./setup.sh           # Install dependencies
-./start.sh           # Start services
-./seed_system_models.sh  # Register models
-./demo.sh            # Run demo
-./stop.sh            # Stop services
-```
-
-See [demos/tiers/dgx-spark/README.md](../../demos/tiers/dgx-spark/README.md) for large model support (GLM-4.7, Qwen 72B).
+SeaweedFS is the current object-store example. Other S3-compatible stores can
+be configured through the storage backend. MinIO and `mc` remain support lanes
+for installations that explicitly select that adapter; a floating MinIO image
+or `minioadmin/minioadmin` in a demo fixture is not a production-safe default.
 
 ## Next Steps
 
 - [Chapter 18 — HPC Deployment](18-hpc-deployment.md)
 - [Chapter 20 — User & Access Management](20-user-management.md)
+- [Chapter 29 — Stand-alone Deployment](29-standalone-deployment.md)

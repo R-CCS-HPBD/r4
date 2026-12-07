@@ -22,6 +22,8 @@ import { progressSuffix } from "../lib/workflow-activity";
 import { buildExecDag } from "../lib/workflow-exec-graph";
 import { statusForStep } from "../lib/workflow-graph-projection";
 import { runDefinitionKey, runLabelWithDigest, type VersionedRun } from "../lib/workflow-versions";
+import { endpointLine, stepBadge, type ServingView } from "../lib/workflow-serving";
+import { fitCells, servingAscii, servingHeader, servingNotice, shownServing } from "../lib/workflow-serving-tui";
 import { Floating } from "../ui/Floating";
 
 interface StepRow {
@@ -31,6 +33,9 @@ interface StepRow {
   gpuSeconds?: number;
   jobId?: string;
   error?: string;
+  /** The step's serve badge (ADR-123 slice 5d); absent when the run's
+   * serving block does not name the step. */
+  serve?: string;
 }
 
 function _asRecord(v: unknown): Record<string, unknown> | undefined {
@@ -70,6 +75,44 @@ export function mapExecutionSteps(exec: Record<string, unknown>): StepRow[] {
   });
 }
 
+/** The rows with each step's serve badge from the run's serving block
+ * (`mapExecutionSteps` stays as it was); the same rows without a view.
+ *
+ * UMRS adds a step to the record only when the step starts, so a step the
+ * serving block names before then (planned, deferred, waiting) has no row:
+ * it gets a `pending` row after the recorded ones, in `order` (the cached
+ * definition's step names) when given, else in the block's own order. */
+export function withServe(rows: StepRow[], view: ServingView | null, ascii = false, order?: readonly string[]): StepRow[] {
+  if (!view) return rows;
+  const badged = rows.map((row) => {
+    const serve = stepBadge(view, row.name, { ascii });
+    return serve ? { ...row, serve } : row;
+  });
+  return [...badged, ...unrecordedRows(rows, view, ascii, order)];
+}
+
+/** A `pending` row for each step the serving block names that the record
+ * has no row for. */
+function unrecordedRows(rows: StepRow[], view: ServingView, ascii: boolean, order?: readonly string[]): StepRow[] {
+  const recorded = new Set(rows.map((row) => row.name));
+  const named = Object.keys(view.steps);
+  const ordered = order ? [...order.filter((name) => named.includes(name)), ...named.filter((name) => !order.includes(name))] : named;
+  return ordered
+    .filter((name) => !recorded.has(name))
+    .map((name) => ({ name, status: "pending", serve: stepBadge(view, name, { ascii }) }));
+}
+
+/** The serving section's lines: one notice when UMRS cannot say, else the
+ * header and one line per endpoint cut to `width` display cells; [] for
+ * nothing to show. */
+export function servingLines(view: ServingView | null, width: number, ascii = false): string[] {
+  if (!view) return [];
+  const note = servingNotice(view);
+  if (note) return [note];
+  if (view.endpoints.length === 0) return [];
+  return [servingHeader(view), ...view.endpoints.map((row) => `  ${fitCells(endpointLine(row, { ascii }), width - 2)}`)];
+}
+
 export function costSummary(rows: StepRow[]): { measuredGpuSeconds: number; unmeasured: number } {
   let measured = 0;
   let unmeasured = 0;
@@ -82,7 +125,7 @@ export function costSummary(rows: StepRow[]): { measuredGpuSeconds: number; unme
 
 function StepLine(props: { row: StepRow }) {
   const tail = () => {
-    const bits: string[] = [];
+    const bits: string[] = props.row.serve ? [props.row.serve] : [];
     if (props.row.elapsedSeconds !== undefined) bits.push(`${Math.round(props.row.elapsedSeconds)}s`);
     if (props.row.gpuSeconds !== undefined) bits.push(`gpu ${props.row.gpuSeconds.toFixed(1)}s`);
     if (props.row.error) bits.push(clipOneLine(props.row.error, 48));
@@ -110,19 +153,29 @@ export function WorkflowExecOverlay() {
       : undefined;
   });
 
-  const rows = createMemo(() => mapExecutionSteps(exec() ?? {}));
-  const cost = createMemo(() => costSummary(rows()));
-
+  const ascii = servingAscii();
+  const serving = createMemo(() => shownServing(exec()));
   /** Cached definition topology for the DAG (`workflow.package`, fetched at
    * overlay-open in the work route): undefined until it lands, absent on
    * error — buildExecDag degrades to the honestly labeled linear chain. */
-  const dagModel = createMemo(() => {
+  const definitionSteps = createMemo(() => {
     const e = exec();
     const key = e ? runDefinitionKey(e as VersionedRun) : undefined;
-    const definition = key ? umrsWorkflowStore.definitions[key] : undefined;
-    const width = Math.max(30, Math.floor(dims().width * 0.72) - 4);
-    return buildExecDag({ rows: rows(), definitionSteps: definition?.steps ?? null, width });
+    return (key ? umrsWorkflowStore.definitions[key] : undefined)?.steps ?? null;
   });
+  const recordRows = createMemo(() => mapExecutionSteps(exec() ?? {}));
+  const rows = createMemo(() =>
+    withServe(recordRows(), serving(), ascii, definitionSteps()?.map((step) => step.name)),
+  );
+  const innerWidth = () => Math.max(30, Math.floor(dims().width * 0.72) - 4);
+  const servingText = createMemo(() => servingLines(serving(), innerWidth(), ascii));
+  const cost = createMemo(() => costSummary(rows()));
+
+  // The drawing keeps the record's rows: the definition (or the record's
+  // own order) decides its nodes, not the serving block.
+  const dagModel = createMemo(() =>
+    buildExecDag({ rows: recordRows(), definitionSteps: definitionSteps(), width: innerWidth(), serving: serving() }),
+  );
 
 
   const header = createMemo(() => {
@@ -174,6 +227,18 @@ export function WorkflowExecOverlay() {
                 </For>
               </>
             )}
+          </Show>
+          <Show when={servingText().length > 0}>
+            <box height={1} marginTop={1} overflow="hidden">
+              <text fg={servingText().length > 1 ? palette.accent2 : palette.fgDim}>{servingText()[0]}</text>
+            </box>
+            <For each={servingText().slice(1)}>
+              {(line) => (
+                <box height={1} overflow="hidden">
+                  <text fg={palette.fg}>{line}</text>
+                </box>
+              )}
+            </For>
           </Show>
           <box height={1} marginTop={1}>
             <text fg={palette.accent2}>steps</text>

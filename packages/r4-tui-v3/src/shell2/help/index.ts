@@ -4,16 +4,34 @@
  * what has the focus; the command output page uses the same text page.
  */
 
-export { GLOBAL_KEYS, type HelpFocus, type KeyRow, type KeySection, PAGE_KEYS, helpSections } from "./keys";
+export {
+  type CatalogEntry,
+  FOCUS_KEYS,
+  GETTING_STARTED,
+  GLOBAL_KEYS,
+  type HelpFocus,
+  type KeyRow,
+  type KeySection,
+  PAGE_KEYS,
+  WHERE_MOVED,
+  catalogSection,
+  helpSections,
+} from "./keys";
 export {
   CLOSE_KEYS,
+  type HelpPageInput,
   PAGE_FOOTER,
+  PAGE_FOOTER_KEYS,
   type TextPage,
   helpLines,
+  helpPageLines,
   openPage,
   pageKey,
   pageRoom,
   pageScreen,
   textLines,
+  topicLine,
+  typesText,
+  versionLine,
   wrapWords,
 } from "./page";

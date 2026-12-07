@@ -325,7 +325,7 @@ describe("actual-owner object actions", () => {
   test("Task Thread and viewer actions use existing task ids and targets", () => {
     const selection = selectionOf(taskView());
     expect(resolveObjectAction(selection, "open_thread", "t1/wf")).toEqual({ kind: "open_task", sid: "s1", taskId: "workflow:run-1" });
-    expect(resolveObjectAction(selection, "logs", "t1/job")).toMatchObject({ kind: "open_viewer", target: { kind: "log", jobId: "77", taskId: "job:77" } });
+    expect(resolveObjectAction(selection, "logs", "t1/job")).toMatchObject({ kind: "open_viewer", target: { kind: "job", jobId: "77" } });
     expect(resolveObjectAction(selection, "dag", "t1/wf")).toMatchObject({ kind: "open_viewer", target: { kind: "dag", executionId: "run-1" } });
     expect(commandOf(resolveObjectAction(selection, "stop", "t1/wf"))).toMatchObject({ kind: "rpc", method: "workflow.cancel", params: { execution_id: "run-1" } });
     expect(commandOf(resolveObjectAction(selection, "traces", "t1/wf"))).toMatchObject({ kind: "view", view: "traces", taskId: "workflow:run-1" });
@@ -354,6 +354,42 @@ describe("actual-owner object actions", () => {
       { id: "open_thread", label: "open Thread", available: false, reason: "a hologram has no thread to open" },
       { id: "copy_id", label: "copy id", available: true },
     ]);
+  });
+
+  // Lane L4 2026-12-04, plan M3: the text of a message, not only its id.
+  test("copy text: an answer block copies its text; the menu offers it before copy id", () => {
+    const view = new Log()
+      .turn(0, "t1", "explain the residuals")
+      .add(0, "t1/text", "text", { body: "ANSWER line one\nline two\u0007" })
+      .endTurn(1_000, "t1", "done")
+      .view();
+    const selection = selectionOf(view);
+    const block = selection.objects.find((object) => object.kind === "block" && object.block?.kind === "text");
+    expect(block).toBeDefined();
+    const menu = objectMenu(selection, block!.id);
+    expect(menu.map((item) => item.id)).toEqual(["copy_text", "copy_id"]);
+    expect(commandOf(resolveObjectAction(selection, "copy_text", block!.id))).toEqual({
+      kind: "copy",
+      text: "ANSWER line one\nline two",
+      done: "copied 24 chars",
+    });
+  });
+
+  test("copy text: a turn copies its user line and its answer", () => {
+    const selection = selectionOf(failedTurn().view);
+    const turn = selection.objects.find((object) => object.kind === "turn");
+    expect(turn).toBeDefined();
+    const action = resolveObjectAction(selection, "copy_text", turn!.id);
+    const text = turn!.turn.user;
+    expect(text).not.toBe("");
+    expect(commandOf(action)).toMatchObject({ kind: "copy" });
+    expect((commandOf(action) as Extract<VerbCommand, { kind: "copy" }>).text.startsWith(text)).toBe(true);
+    expect(objectMenu(selection, turn!.id).some((item) => item.id === "copy_text" && item.label === "copy text")).toBe(true);
+  });
+
+  test("copy text: an object with no text says so and is not offered", () => {
+    const selection = selectionOf(taskView());
+    expect(resolveObjectAction(selection, "copy_text", "t1/future")).toMatchObject({ kind: "unavailable" });
   });
 
   test("turn/block copy_id copies only the exact raw id", () => {

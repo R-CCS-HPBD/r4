@@ -9,6 +9,7 @@
  * address, no credential: the snapshot is the server's own `snapshot()`.
  */
 
+import { inventoryHandlers } from "./inventory";
 import { nowIso, SESSION_ID } from "./wire-out";
 
 type Json = Record<string, unknown>;
@@ -74,6 +75,37 @@ function eventLog(): Json {
   };
 }
 
+/** The display-only identity of the snapshot's `config` (plan 2026-12-04,
+ * gap CN5): what `/status` shows. No address, no credential value. */
+const IDENTITY = { username: "probe-user", credential: "jwt", profile: "default", source_name: "rccs" };
+
+/** get_status: the readiness with UMRS and HPC checks, and the snapshot
+ * with the identity in its `config`. */
+function status(snapshot: () => unknown): Json {
+  const state = snapshot() as Json;
+  const config = { ...((state.config as Json | undefined) ?? {}), ...IDENTITY };
+  return {
+    readiness: { ready: true, status: "ready", mode: "fixture", components: { umrs: { status: "ok" }, hpc: "ok" } },
+    state: { ...state, config },
+  };
+}
+
+/** get_job (`/job <id>`, gap J3): one attempt for the fixture's job. The
+ * inventory scenario's jobs keep their own answers. */
+function jobDetail(params: Json): Json {
+  const id = String(params.job_id ?? "");
+  const inventory = inventoryHandlers().get_job;
+  if (id !== "fx-job-1" && inventory) return inventory(params) as Json;
+  if (id !== "fx-job-1") throw new Error(`job not found: ${id}`);
+  const attempt = { attempt_id: "fx-attempt-1", attempt_no: 1, status: "running", backend: "slurm", started_at: "2025-10-20T00:00:02Z", ended_at: null, detail: "fixture attempt" };
+  return { job: { id, job_id: id, state: "running", status: "running", job_type: "fx-train-job", attempts: [attempt] } };
+}
+
+/** session.side_question (`/btw`, gap S10): a canned answer, never a turn. */
+function sideQuestion(params: Json): Json {
+  return { question: String(params.question ?? ""), answer: "FIXTURE-BTW-ANSWER: 4" };
+}
+
 export interface PageScenarioHooks {
   currentProject?: () => string;
   switchProject?: (project: string) => void;
@@ -89,7 +121,9 @@ export function pageHandlers(snapshot: () => unknown, hooks: PageScenarioHooks =
       if (hooks.afterGetState) setTimeout(hooks.afterGetState, 0);
       return result;
     },
-    get_status: () => ({ readiness: { status: "ready", mode: "fixture" }, state: snapshot() }),
+    get_status: () => status(snapshot),
+    get_job: jobDetail,
+    "session.side_question": sideQuestion,
     get_event_log: eventLog,
     "workflow.list": workflowList,
     workflow_describe: workflowDescribe,
@@ -99,7 +133,7 @@ export function pageHandlers(snapshot: () => unknown, hooks: PageScenarioHooks =
     }),
     list_skills: () => ({ skills: [{ name: "code", description: "run and edit code", active: true, source: "builtin", tools: ["a", "b"] }] }),
     list_jobs: () => ({ jobs: [{ id: "job-1", task_description: "train the picker", status: "running" }] }),
-    list_stoppable_endpoints: () => ({ endpoints: [] }),
+    list_stoppable_endpoints: () => ({ endpoints: [{ id: "fx-ep-1", label: "fx-endpoint-model", status: "ready" }] }),
     project_list: () => {
       const alpha = hooks.currentProject?.() ?? "";
       const projects = [

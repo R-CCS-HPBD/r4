@@ -1,122 +1,58 @@
-<!-- r4-source-sha256: 41d5fe49ad5f348f85bdb96766f9a02e3116f384773767bdc56f236cc6363443 -->
+<!-- r4-source-sha256: 98e763d9ce356940c12f82d87513a4ac89e620a5a1543bca5eb155a2ac9e81ea -->
 
 # 19. Kubernetes デプロイ
 
-マルチテナント本番環境向けに、Kubernetes 上に R4 をデプロイします。
+プラットフォームの個別の部分には Kubernetes アセットが存在します。このチェックアウトには、
+**検証済みで、チャート主導のフルスタック R4 デプロイ手順はありません**。
 
-## 前提条件
+> **過去の手順に関する注記（2026-12-03）：** この章の以前の版では、
+> `helm/r4-platform`、`helm/gateway`、`helm/umrs` を、プラットフォーム全体を
+> インストールできるかのように説明していました。これらのチャートパスは存在しません。
+> MinIO とエアギャップ環境へのコピー手順を含む旧手順は、履歴としてのみ残されており、
+> 現在のデプロイ手順ではありません。検証されていないフルスタック手順ではなく、
+> 以下の範囲を限定したアセットへの案内に置き換えました。
 
-- Kubernetes クラスター（≥ 1.28）
-- Helm 3
-- NVIDIA GPU Operator（GPU ノード用）
-- 永続ボリュームプロビジョナー（モデル、データ用）
-- Ingress コントローラー（NGINX 推奨）
+## 現在のアセットの範囲
 
-## Helm チャート
+| アセット | 実際の範囲 | 重要な境界 |
+|-------|--------------|--------------------|
+| [`helm/rivault/`](../../helm/rivault/README.md) | RiVault の**推論プレーン**：vLLM、LiteLLM、および関連するストレージ／ネットワークオブジェクト | ここで挙げる、範囲を限定した唯一の Helm チャートです。Gateway + UMRS プラットフォーム全体はインストールしません |
+| [`gateway/k8s/`](../../gateway/k8s/README.md) | 独立した Gateway の Kubernetes マニフェスト | デプロイ済みで到達可能な UMRS と、レビュー済みのシークレット／ネットワークポリシーが必要です。アンブレラチャートではありません |
+| [`umrs/docker/k8s/`](../../umrs/docker/k8s/) | 独立した UMRS 側の Kubernetes オブジェクト | サイト固有の構成で組み立てて検証してください。ファイルの存在から、サポート対象のフルスタックと推定しないでください |
+| [`umrs/docker/k8s/seaweedfs.yaml`](../../umrs/docker/k8s/seaweedfs.yaml) | S3 オブジェクトストア用の SeaweedFS Service と StatefulSet | 現在のオブジェクトストアの例です。認証情報、永続化、公開範囲、バックアップポリシーは各サイトの責任です |
 
-```bash
-cd helm/
+各アセットの限定的な範囲については、そのアセット自身のソースと構成を根拠としてください。
+これらを組み合わせるには、レビュー済みのサービス URL、イメージのビルド／プルポリシー、
+PostgreSQL、シークレット、ストレージクラス、Ingress、NetworkPolicy の動作、モデル
+ボリューム、サイト固有の検証計画が必要です。ここでは、そのような統合インストールを
+提供しているとは主張しません。
 
-# Install the full platform
-helm install r4 ./r4-platform \
-  --namespace r4-system \
-  --create-namespace \
-  --values values-production.yaml
-```
+## 実行権限はインストールチャートではありません
 
-## コンポーネントのデプロイ
+`scheduler.kind: k8s` を指定すると、対象となるジョブの実行に UMRS が Kubernetes を
+使用できます。しかし、存在しないプラットフォーム全体の Helm チャートが作成されるわけではなく、
+NGINX + auth-sidecar エッジと UMRS を個別にデプロイする必要もなくなりません。
 
-### Gateway
+廃止された汎用 Slurm + `SingularityWrapper` に関する
+[第 18 章](18-hpc-deployment.md)の説明は、K8s Job ランタイムには適用されません。AI4S Apptainer と直接 SGLang Singularity の
+例外は、それぞれ範囲を限定したサービス／HPC レーンであり、Kubernetes の
+インストールオプションではありません。
 
-```bash
-helm install r4-gateway ./gateway \
-  --set gateway.auth.jwtSecret=<secret> \
-  --set gateway.upstream.umrs=http://umrs:8000
-```
+## オブジェクトストレージ
 
-### UMRS
+現在の例では、SeaweedFS またはレビュー済みのその他の S3 互換デプロイを使用してください。
+MinIO は引き続きサポート対象のバックエンドアダプターであり、S3 操作には `mc` を使用できますが、
+このガイドで MinIO はフルスタックのデフォルトストアではありません。オプションの MinIO
+オブジェクトを含むレガシーチャートやマニフェストを、現在のプラットフォーム全体の
+デフォルトの根拠として解釈してはいけません。
 
-```bash
-helm install umrs ./umrs \
-  --set database.url=postgresql://... \
-  --set storage.endpoint=http://minio:9000 \
-  --set orchestrator.backend=k8s
-```
+## 起動とホスト運用の規律
 
-### PostgreSQL + pgvector
-
-```bash
-helm install postgres bitnami/postgresql \
-  --set image.tag=15-pgvector \
-  --set primary.persistence.size=50Gi
-```
-
-### MinIO
-
-```bash
-helm install minio bitnami/minio \
-  --set persistence.size=100Gi
-```
-
-## Kubernetes オーケストレーター
-
-UMRS が K8s バックエンドを使用する場合、エンドポイントのプロビジョニングでは Slurm ジョブではなく Kubernetes Job が作成されます。
-
-| コンポーネント | Slurm での相当物 | K8s リソース |
-|-----------|-----------------|--------------|
-| ExecutionTarget | SlurmTarget | K8sTarget |
-| RuntimeWrapper | SingularityWrapper | K8sJobWrapper |
-| ジョブ追跡 | sbatch/squeue | K8s Job API |
-
-## GPU スケジューリング
-
-```yaml
-# Pod spec for Mini-RiVault
-resources:
-  limits:
-    nvidia.com/gpu: 1
-  requests:
-    nvidia.com/gpu: 1
-nodeSelector:
-  nvidia.com/gpu.present: "true"
-```
-
-## モデルストレージ
-
-モデルは次の方法で提供できます。
-
-- **PVC** — 共有モデルストレージ用の Persistent Volume Claim
-- **NFS** — ネットワークファイルシステムのマウント
-- **ホストパス** — ノードローカルのモデルディレクトリー
-
-```yaml
-volumes:
-  - name: models
-    persistentVolumeClaim:
-      claimName: shared-models
-```
-
-## エアギャップ環境のセットアップ
-
-切断された環境の場合：
-
-```bash
-# Prepare air-gap bundle on connected machine
-python deploy/airgap_bundle.py --output ./bundle/
-
-# Transfer bundle to air-gap cluster
-scp -r ./bundle/ admin@cluster:/opt/r4/
-
-# Install on air-gap cluster
-./deploy/k8s-worker-airgap-setup.sh
-```
-
-## テスト
-
-```bash
-# Run K8s tests with Kind
-./tests/run_k8s_tests.sh
-```
+承認されたデプロイの前に、ローカル／サイトのチェックアウトで変更をレンダリングし、レビューして、
+テストしてください。レビュー済みのソースをコミットしてプッシュした後、サイトの
+構成管理／コンバージプロセスを使用します。コミットされていないソースをクラスターや
+管理対象ホストに同期しないでください。また、個別の `kubectl apply` コマンドを集めただけのものを、
+日付のある別個の受け入れ記録なしに、検証済みの R4 本番インストールと呼ばないでください。
 
 ## 次のステップ
 

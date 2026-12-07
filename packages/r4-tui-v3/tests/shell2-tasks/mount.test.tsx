@@ -29,6 +29,7 @@ class PollBridge extends FakeBridge {
       "loops.list": () => ({ loops: this.loops }),
       "workflow.executions.list": () => ({ status: "ok", count: 0, executions: [], next_cursor: null }),
       "jobs.durable.list": () => ({ jobs: [], total: 0, next_cursor: null }),
+      "team.runs": () => ({ runs: [], count: 0 }),
       "teamup.status": () => ({ ...TEAM, agents: AGENTS }),
       "loops.status": () => this.loops.find((loop) => loop.loop_id === params.loop_id),
     };
@@ -57,8 +58,11 @@ async function mount(width: number, height: number, loops: Rec[] = []) {
   bridge.initResult = initResult();
   let runtime: SessionRuntime | undefined;
   const seen: ComposerProps[] = [];
+  const drafts: string[] = [];
   const composer = (props: ComposerProps) => {
     seen.push(props);
+    // The model the shell writes a draft into (`/` from the list, lane L4).
+    props.onModel?.({ draft: () => drafts.at(-1) ?? "", setDraft: (text: string) => drafts.push(text), key: () => false } as never);
     return <text height={1}>{" ¶ composer"}</text>;
   };
   const setup = await testRender(
@@ -74,8 +78,69 @@ async function mount(width: number, height: number, loops: Rec[] = []) {
   const rt = runtime as SessionRuntime;
   expect(await rt.pollTasks()).toBeGreaterThan(0);
   const events = (): ComposerEvents => (seen[0] as ComposerProps).events;
-  return { setup, bridge, runtime: rt, frame, events, props: () => seen[0] as ComposerProps, done: () => setup.renderer.destroy() };
+  return { setup, bridge, runtime: rt, frame, events, drafts, props: () => seen[0] as ComposerProps, done: () => setup.renderer.destroy() };
 }
+
+describe("Tasks beside the composer: Tab, `/` and Esc (lane L4, plan P2/P3)", () => {
+  it("Tab in the drawer gives the keys to the composer and the drawer stays; Tab on an empty composer gives them back", async () => {
+    const app = await mount(120, 30);
+    app.events().onGlobalKey?.("ctrl+t");
+    let rows = await app.frame();
+    expect(app.props().focused).toBe(false);
+    expect(rows[29]).toContain("tab chat");
+    app.setup.mockInput.pressTab();
+    rows = await app.frame();
+    expect(app.props().focused).toBe(true);
+    expect(rows[1]).toMatch(/│ Tasks/u);
+    expect(rows[29]).toContain("tab tasks");
+    app.events().onFocusThread?.();
+    rows = await app.frame();
+    expect(app.props().focused).toBe(false);
+    expect(rows[29]).toContain("tab chat");
+    app.done();
+  });
+
+  it("`/` on an empty filter puts `/` in the composer, which gets the keys; the drawer stays", async () => {
+    const app = await mount(120, 30);
+    app.events().onGlobalKey?.("ctrl+t");
+    await app.frame();
+    app.setup.mockInput.pressKey("/");
+    const rows = await app.frame();
+    expect(app.drafts).toEqual(["/"]);
+    expect(app.props().focused).toBe(true);
+    expect(rows[1]).toMatch(/│ Tasks\s+type to filter$/u);
+    app.done();
+  });
+
+  it("a typed filter keeps `/` as filter text; Esc on the composer closes a drawer without the keys", async () => {
+    const app = await mount(120, 30);
+    app.events().onGlobalKey?.("ctrl+t");
+    await app.frame();
+    app.setup.mockInput.pressKey("p");
+    app.setup.mockInput.pressKey("/");
+    let rows = await app.frame();
+    expect(app.drafts).toEqual([]);
+    expect(rows[1]).toContain("p/");
+    app.setup.mockInput.pressTab();
+    await app.frame();
+    app.events().onEscape?.();
+    rows = await app.frame();
+    expect(rows[1] ?? "").not.toContain("│ Tasks");
+    expect(app.props().focused).toBe(true);
+    app.done();
+  });
+
+  it("at 80 columns Tab has no column to leave: `/` closes the page and types `/`", async () => {
+    const app = await mount(80, 24);
+    app.events().onGlobalKey?.("ctrl+t");
+    await app.frame();
+    app.setup.mockInput.pressKey("/");
+    const rows = await app.frame();
+    expect(app.drafts).toEqual(["/"]);
+    expect(rows[0]).not.toContain("› Tasks");
+    app.done();
+  });
+});
 
 describe("Tasks mounted in shell2", () => {
   it("the poll folds the team-up; Ctrl+T at 80 columns is a page with the keys", async () => {
@@ -85,7 +150,8 @@ describe("Tasks mounted in shell2", () => {
     expect(app.bridge.requests.map((made) => made.method)).toEqual(["list_sessions"]);
     app.events().onGlobalKey?.("ctrl+t");
     const rows = await app.frame();
-    expect(rows[0]).toMatch(/^ example · fixture session/);
+    // Lane ux (2026-12-04): the Tasks page is a pane, as every page.
+    expect(rows[0]).toMatch(/^ example › Tasks +1 running$/u);
     expect(rows[1]).toBe(" RUNNING (1)");
     expect(rows[2]).toMatch(/paper-review/);
     expect(rows.join("\n")).toMatch(/⤷ pm/u);
@@ -101,7 +167,8 @@ describe("Tasks mounted in shell2", () => {
     expect(rows[1]).toMatch(/│ Tasks\s+type to filter$/u);
     expect(rows[1]?.indexOf("│")).toBe(80);
     expect(rows[2]?.slice(80)).toBe("│ RUNNING (1)");
-    expect(rows[29]).toContain("enter open · . actions · esc close");
+    // Lane L4 (plan P2): a drawer names Tab, which gives the keys to the composer.
+    expect(rows[29]).toContain("enter open · tab chat · esc close");
     app.setup.mockInput.pressEnter();
     rows = await app.frame();
     expect(rows[0]).toContain("paper-review");

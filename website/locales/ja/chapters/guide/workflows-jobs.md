@@ -1,8 +1,39 @@
-<!-- r4-source-sha256: 0be3da679a9cdf471f64bde47f878b0a1e2a73c72fe81fef8e532e9ff281ff3e -->
+<!-- r4-source-sha256: a4a657c3ec035b6beb37de667c48eef5786e4c1a2c93b65d5f8560c00855df91 -->
 
 # 9. ワークフローとジョブ
 
 R4 は、複雑な複数ステップのタスク向けに、宣言型ワークフローと永続ジョブ追跡をサポートします。
+
+## 基本的な考え方
+
+**R4 で作成し、UMRS を通じて実行し、R4 で実行状況を確認します。**
+
+<ol class="doc-step-flow" aria-label="Workflow ownership and execution path">
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">R4 · define</span>
+    <strong>Describe the steps</strong>
+    <span>Entry points, dependencies, inputs and resources</span>
+  </li>
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">R4 · submit</span>
+    <strong>Lint and upload</strong>
+    <span>Catch definition errors before creating a durable run</span>
+  </li>
+  <li data-owner="UMRS">
+    <span class="doc-step-flow__owner">UMRS · execute</span>
+    <strong>Schedule and track</strong>
+    <span>Sandboxed work, retries and recorded attempts</span>
+  </li>
+  <li data-owner="R4">
+    <span class="doc-step-flow__owner">R4 · inspect</span>
+    <strong>Review the outcome</strong>
+    <span>Status, logs and outputs remain available after disconnect</span>
+  </li>
+</ol>
+
+**ワークフローとジョブの違い：** ワークフローは再利用可能な定義です。実行すると、
+試行と出力を UMRS が追跡する永続ジョブが作成されます。ジョブの実行中に
+クライアントを接続したままにしておく必要はありません。
 
 ## ワークフロー
 
@@ -119,7 +150,7 @@ r4 workflow run ./my-workflow/ --param data_path=/projects/team/data.csv --wait
     "properties": {"data_path": {"type": "string", "description": "CSV of protein measurements."}},
     "required": ["data_path"]
   },
-  "execution_mode": "in_process",
+  "execution_mode": "slurm",
   "steps": [
     {"name": "preprocess", "entrypoint": "preprocess:Preprocess", "depends_on": []},
     {"name": "analyze", "entrypoint": "analyze:Analyze",
@@ -144,6 +175,24 @@ r4 workflow run ./my-workflow/ --param data_path=/projects/team/data.csv --wait
 ワークフローカードにはトリガー時のコマンド行として表示されます。列挙値は小文字です
 （`local_path`、`in_process`、`slurm`、…）。このルール以前に登録された
 ワークフローは、変更なく引き続き実行できます。
+
+アップロードされたステップコードでは、`execution_mode: in_process` を指定しても、
+通常は UMRS 内でステップが実行されるわけでは**ありません**。
+[ADR-074](../adr/074-uploaded-step-code-runs-sandboxed.md) に基づき、サイトの
+connected-HPC レーンが開いている場合、UMRS は HPC 以外のリクエストをそのレーンへ
+リダイレクトします。レーンが閉じている場合は、アップロードコードの実行を名前を
+示して拒否します。このレーンを明示的に対象とする場合は、上記のように
+`execution_mode: slurm` を使用してください。
+
+オペレーターは代わりに、明示的なレガシー移行設定
+`step_executor.uploaded_code: legacy_in_process`（または
+`UMRS_STEP_UPLOADED_CODE=legacy_in_process`）を選択できます。これにより、
+ADR-074 以前の、マニフェスト／デプロイ環境で選択されたレーンが維持されます。
+選択されたレーンが `inproc` の場合は、インプロセス実行も含まれます。この設定は、
+レガシー移行としてオペレーターの同意がある場合にのみ有効にしてください。新しい
+デプロイ環境のデフォルトや、アップロードコードのレーンポリシーを回避する
+ユーザーごとの手段として使用してはいけません。この移行設定の適用外では、
+ローカル専用の Pipeline SDK 開発では引き続き `in_process` を利用できます。
 
 完全な例は [demos/06_complex_workflow/workflow.json](../../demos/06_complex_workflow/workflow.json)
 を参照してください。
@@ -358,6 +407,98 @@ r4 workflow cancel <execution-id>
 ヘッダーに `linear (no definition)` と表示します。詳細は
 [TUI リファレンス](../r4/TUI_REFERENCE.md)を参照してください。
 
+### 実行のサービング状態
+
+`r4 workflow status`（2026-12-05）は、モデルエンドポイント上で動く各ステップについて、そのステップが使うエンドポイント、その状態、あとどれだけ提供を続けるかも表示します。残り時間を含むすべての事実は UMRS が計算し、
+`r4` はそれを整形するだけで、自分の時計は読みません。
+
+```text
+$ r4 workflow status 3f9c2a61
+execution_id : 3f9c2a61
+status       : running
+workflow     : cell-seg@1.4.0
+progress     : 40.0%
+
+L0 ● [STEP] fetch
+L1 ◐ [STEP] segment ← fetch
+     └ serve: ● READY sam3.1/fp16 1h12m left
+L1 ◐ [STEP] measure ← fetch
+     └ serve: ◦ WAITING qwen3-32b · PROVISIONING · gives up in 40m
+L2 ○ [STEP] report ← segment, measure
+     └ serve: ◦ PLANNED any llm model
+
+serving (2 endpoints · 1/2 ready)
+  STATE           MODEL        REMAINING     KEEP           ORIGIN   ENDPOINT  STEPS
+  ● READY         sam3.1/fp16  1h12m left    run            started  ep-7f3a   segment
+  ◦ PROVISIONING  qwen3-32b    window@ready  run (default)  started  ep-91bc   measure
+  extend: r4 endpoint extend ep-7f3a --by 30m
+```
+
+**バッジの読み方。** `<glyph> <STATE> <model>[/<variant>] [<time>]`。状態が先頭に来るため、狭い端末で切り詰められるのはモデル名で、状態は切れません。時間は次のいずれかです。
+
+- `1h12m left`：ウィンドウが進行中のハードデッドライン付きエンドポイント。
+- `window@ready`：まだ起動中のハードデッドライン付きエンドポイント。ウィンドウは準備完了時に始まります。
+- `idle 40m`：ハードデッドラインのないエンドポイント。その時間アイドルが続くと期限切れになります。
+- 表示なし：エンドポイントがもう提供していない場合。
+
+エンドポイントを待っているステップは
+`◦ WAITING <model> · <endpoint state> · gives up in 40m` と表示されます。能力だけを要求するステップは `◦ PLANNED any llm model` と表示されます。エンドポイント行には、` · ` で区切って次が付きます：`keep:run`、`keep:window`、または `keep:service`（ワークフローが選ばなかった場合は `(default)`、誰かが保持した後は `(kept)`）、`shared`、`reused`、そして `release pending` または `releasing`。
+
+**状態。**
+
+| 記号 | 状態 | 意味 |
+|---|---|---|
+| `◦` | PENDING、PROVISIONING、STARTING、QUEUED、PLANNED、WAITING、DEFERRED | まだ提供していない |
+| `●` | READY | 提供中 |
+| `⊘` | DEGRADED、NOT VISIBLE | 提供が不調、または閲覧権限がない |
+| `■` | DRAINING、EXPIRED、STOPPED、GONE、NOT RUN | もう提供していない、またはステップが実行されなかった |
+| `✗` | FAILED、REFUSED、NO ROUTE、GAVE UP | エンドポイントのためにステップが失敗した |
+| `✓` | HOSTED | この実行が起動していない外部エンドポイント |
+
+遅延したステップには `· after <gate>`（エンドポイントが待つゲート）が付きます。
+
+**起点と可視性。** ORIGIN は何が起きたかを示します：`started`（この実行がエンドポイントを起動した）、`reused`（すでに提供中だった）、`planned`、
+`refused`、`external`、`gone`、または `unknown`。行のどこまでが見えるかは、そのエンドポイントに対する実行の権限で決まります。
+
+- **full**：実行のプロジェクトのエンドポイントで、実行ユーザーが管理できるもの。エンドポイント ID とエラーを含め、すべての項目が表示されます。
+- **shared**：実行が使えるが所有していないエンドポイント（他のユーザーのもの、またはサービスレプリカ）。状態と残り時間だけが表示され、ORIGIN は `shared`、ENDPOINT は `-` になります。
+- **hidden**：実行が使えないエンドポイント。モデル名だけが
+  `⊘ NOT VISIBLE` として表示されます。
+
+管理者にも、実行が見たものだけが表示され、それ以上は表示されません。`r4` 自身もこの規則を適用します。サーバーが shared や hidden の行にエンドポイント ID やエラーを送ってきても、`r4` はそれを表示しません。
+
+**表の幅。** 100 桁以上では 7 列の表になります。70 から 99 桁では ORIGIN と ENDPOINT を省き、そのぶん KEEP のセルに `shared` または `reused` も表示します。70 桁未満では各エンドポイントが 2 行になります。どの幅でも、該当する場合は KEEP のセルの末尾に `release pending` または `releasing` が付きます（`run · release pending`）。full 行のエラーは、その下にインデントした `error:` 行として表示されます。見出しは実行が提供するエンドポイントの数とそのうち準備完了の数を示し、ホスト型（外部）エンドポイントは別に数えます：`serving (2 endpoints · 1/2 ready · 1 hosted)`。
+
+**ヒント。** ウィンドウが進行中の自分のハードデッドライン付きエンドポイントには、表に `extend: r4 endpoint extend <endpoint-id> --by 30m` が表示されます。実行が終わった後もある行が `keep:window` または保留中の解放を持つ場合、見出しの末尾に `(as of run end)` が付き、続けて `now: r4 endpoint list` が表示されます。エンドポイントはまだ提供している可能性があり、現在の状態は [エンドポイントのライフサイクル](06-endpoints.md#endpoint-lifecycle)
+で確認できます。サービングのほかの行はすべて端末の幅で切り詰めますが、ヒントの行は切り詰めません。そこからコピーするコマンドが欠けないようにするためです。
+
+**実行時の上書き（2026-12-05）。** `r4 workflow run|trigger` には、その実行が起動するエンドポイントに対する 2 つのフラグがあります。`--serve-for 2h` はそれらの提供時間枠を設定し、各ステップの `serve` を置き換えます。上限のあるサイトは、上限を超える時間枠をトリガーの時点で拒否します。`--keep-endpoints` はそれらを `keep:window` にします。実行の後に停止せず、時間枠が終わるまで提供を続けます。実行が始まった後で 1 つのエンドポイントだけを残すには、そのエンドポイントの所有者（または管理者）が `r4 endpoint keep <endpoint-id>` を実行します。その後は時間枠まで提供を続け、`extend` や `down` もこれまでどおり使えます。実行は、自分が起動していないエンドポイントを停止しません。
+
+**通知。** このビューを返すサーバーでは、サービングするステップがない実行にサービングの行は何も表示されません。それ以外でビューが得られない場合は、表の代わりに 1 行が表示されます。
+
+- `serving: not reported by this server`：UMRS がこのビューより古い。ヘッダーと DAG は表示されます。そのようなサーバーはビューを一切返さないため、サービングの有無にかかわらず、すべての `status` にこの行が付きます。
+- `serving: newer format (v2), update r4`：UMRS が、この `r4` が読めるより新しい形式のビューを送っている。
+- `serving: detail unavailable (run record not in memory)`：実行のレコードが UMRS のメモリから消えている。
+- `serving: detail unavailable (server error)`：UMRS がビューの構築に失敗した。ステータスの残りは表示されます。
+
+**再起動の制限。** このビューは UMRS メモリ上の実行レコードから作られます。UMRS の再起動後、データベースから復元された実行は
+`run record not in memory` と表示されます。その実行が起動したエンドポイントはウィンドウを保持しており、
+`r4 endpoint list` で確認できます。
+
+**ほかのコマンド。**
+
+- `r4 workflow status --json` は既存のキーを保ったまま、`serving`（サーバーが送ったブロックそのもの、古いサーバーからは `null`）と `steps`（`name`、
+  `status`、`depends_on`、`layer`、`serving`）を追加します。ステップの `status` はサーバーが使う語そのもの（`succeeded`、`running` など）です。
+- `r4 workflow status --watch`（または `r4 workflow watch`）は、バッジ付きの DAG を再描画し、実行が終わった時点でサービングの表を 1 回表示します。
+  `--no-graph` を付けると、代わりにサービングするステップとそのバッジを一覧表示します。
+  `--json` はポーリングごとに JSON オブジェクトを 1 つ出力します（NDJSON）。
+- `r4 workflow logs` は、エンドポイントのために失敗したステップの下に `endpoint for <model>: NO ROUTE`、`GAVE UP`、または
+  `REFUSED` を表示し、ステップのエンドポイント待ちについて 1 行を表示します。待機をあきらめた場合は
+  `waited 12m for an endpoint`、エンドポイントが用意できた場合は `waited for an endpoint (the step time includes the wait)`
+  （その待ちの終了時刻はレコードに残りません）、まだ待っている間は `waiting for an endpoint` です。
+- `r4 workflow show --graph` は、ステップのエンドポイントポリシーをその下に表示します：
+  `└ serve: sam3.1 · serve:2h00m · start:after_gate lead:10m · keep:run`。
+
 ## ジョブ
 
 ジョブは、UMRS の永続ジョブシステムによって追跡される個々の作業単位です。ワークフローはジョブを作成しますが、ジョブは単独でも存在できます。
@@ -389,11 +530,14 @@ r4 job describe <job-id>
 
 # Cancel a running job
 r4 job cancel <job-id>
-r4 job cancel <job-id> --force
 
 # Retry a failed job
 r4 job retry <job-id>
 ```
+
+強制キャンセルする独立した機能はありません。`r4 job cancel --force` は CLI
+互換性のために解析されますが、無視されます。通常の `r4 job cancel
+<job-id>` コマンドを使用してください。
 
 ### ジョブの状態
 
@@ -511,11 +655,16 @@ execution = client.workflows.trigger("my-pipeline@1.2.0", parameters={"key": "va
 status = client.workflows.status(execution.execution_id)
 print(status.workflow_version, status.source_sha256)
 
-# Jobs
+# Jobs: choose an ID only when the corresponding list contains a match
 jobs = client.jobs.list(status="running")
-job = client.jobs.get(job_id)
-client.jobs.cancel(job_id)
-client.jobs.retry(job_id)
+if jobs:
+    job_id = jobs[0].job_id
+    job = client.jobs.get(job_id)
+    client.jobs.cancel(job_id)
+
+failed_jobs = client.jobs.list(status="failed")
+if failed_jobs:
+    client.jobs.retry(failed_jobs[0].job_id)
 ```
 
 ## UMRS Monitor TUI

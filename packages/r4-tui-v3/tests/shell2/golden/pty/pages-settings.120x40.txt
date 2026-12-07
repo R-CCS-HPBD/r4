@@ -6,6 +6,10 @@
    Local sandbox   unknown                                                                              /sandbox changes
    Venue           local
    Project         none                                                                                      enter picks
+ CONSOLE (3)
+   Theme           /theme                                                                                    enter opens
+   Rules           /settings rules                                                                           enter opens
+   Status line     /statusline                                                                               enter opens
  ACCESSIBILITY (4)
    Plain           r4 console --plain                                                                        enter shows
    No colour       NO_COLOR=1 r4 console --shell next                                                        enter shows
@@ -32,9 +36,5 @@
 
 
 
-
-
-
  › type to filter
- › Message R4…
- enter choose · f5 refresh · esc back
+ fixture-model · chat · ctx 0%                                              enter open · f5 reload · esc close · f1 help

@@ -9,6 +9,8 @@
 import { nextAsk } from "../../../../r4-console-core/src/tasks/index";
 import { type SessionView, type Task, type ViewState, TASK_KINDS, sessionView } from "../../../../r4-console-core/src/view/index";
 import { tableGet } from "../../../../r4-console-core/src/view/state";
+import { SEP } from "../../../../r4-console-core/src/render/index";
+import { KEY } from "../keys-vocab";
 import type { EnterResult, GotoAsk, ThreadPath } from "./types";
 
 export const TASK_GONE = "that task is no longer listed";
@@ -92,7 +94,7 @@ export function readOnlyLabel(view: SessionView, path: ThreadPath): string | nul
   if (taskId === undefined) return null;
   const task = tableGet(view.tasks, taskId);
   if (!task || task.steerable) return null;
-  return task.kind === "step" ? "read-only step · esc back" : "read-only child · esc back";
+  return `read-only ${task.kind === "step" ? "step" : "child"}${SEP}${KEY.back}`;
 }
 
 /**

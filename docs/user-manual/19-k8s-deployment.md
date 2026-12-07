@@ -1,120 +1,57 @@
 # 19. Kubernetes Deployment
 
-Deploy R4 on Kubernetes for multi-tenant production environments.
+Kubernetes assets exist for separate parts of the platform. There is **no
+validated, chart-driven full-stack R4 deployment recipe in this checkout**.
 
-## Prerequisites
+> **Historical notice (2026-12-03):** the previous version of this chapter
+> described `helm/r4-platform`, `helm/gateway`, and `helm/umrs` as if they could
+> install the full platform. Those chart paths do not exist. The old sequence,
+> including its MinIO and air-gapped copy steps, is retained only as history and
+> is not a current deployment procedure. It has been replaced by the scoped
+> asset pointer below rather than an unverified full-stack recipe.
 
-- Kubernetes cluster (≥ 1.28)
-- Helm 3
-- NVIDIA GPU Operator (for GPU nodes)
-- Persistent volume provisioner (for models, data)
-- Ingress controller (NGINX recommended)
+## Current asset scope
 
-## Helm Charts
+| Asset | Actual scope | Important boundary |
+|-------|--------------|--------------------|
+| [`helm/rivault/`](../../helm/rivault/README.md) | RiVault **inference plane**: vLLM, LiteLLM, and supporting storage/network objects | This is the only scoped Helm chart named here; it does not install the complete Gateway + UMRS platform |
+| [`gateway/k8s/`](../../gateway/k8s/README.md) | Separate Gateway Kubernetes manifests | Requires an already deployed, reachable UMRS and reviewed secrets/network policy; not an umbrella chart |
+| [`umrs/docker/k8s/`](../../umrs/docker/k8s/) | Separate UMRS-side Kubernetes objects | Assemble and validate with site-owned configuration; do not infer a supported full stack from file presence |
+| [`umrs/docker/k8s/seaweedfs.yaml`](../../umrs/docker/k8s/seaweedfs.yaml) | SeaweedFS service and StatefulSet for the S3 object store | Current object-store example; credentials, persistence, exposure, and backup policy remain site responsibilities |
 
-```bash
-cd helm/
+Use each asset's own source and configuration as the authority for its limited
+scope. Combining them requires reviewed service URLs, image build/pull policy,
+PostgreSQL, secrets, storage classes, ingress, NetworkPolicy behavior, model
+volumes, and a site-specific validation plan. No such combined installation is
+claimed here.
 
-# Install the full platform
-helm install r4 ./r4-platform \
-  --namespace r4-system \
-  --create-namespace \
-  --values values-production.yaml
-```
+## Execution authority is not an installation chart
 
-## Component Deployment
+`scheduler.kind: k8s` lets UMRS use Kubernetes execution for eligible jobs. It
+does not create the missing full-platform Helm charts and does not remove the
+need to deploy the NGINX + auth-sidecar edge and UMRS separately.
 
-### Gateway
+The retired generic Slurm + `SingularityWrapper` discussion in
+[Chapter 18](18-hpc-deployment.md) does not apply to the K8s Job runtime. The
+AI4S Apptainer and direct-SGLang Singularity exceptions are separately scoped
+service/HPC lanes, not Kubernetes installation options.
 
-```bash
-helm install r4-gateway ./gateway \
-  --set gateway.auth.jwtSecret=<secret> \
-  --set gateway.upstream.umrs=http://umrs:8000
-```
+## Object storage
 
-### UMRS
+Use SeaweedFS or another reviewed S3-compatible deployment for current
+examples. MinIO remains a supported backend adapter, and `mc` can be used for S3
+operations, but MinIO is not the default full-stack store in this guide.
+Legacy charts or manifests carrying optional MinIO objects must not be read as
+evidence of a current platform-wide default.
 
-```bash
-helm install umrs ./umrs \
-  --set database.url=postgresql://... \
-  --set storage.endpoint=http://minio:9000 \
-  --set orchestrator.backend=k8s
-```
+## Bring-up and host discipline
 
-### PostgreSQL + pgvector
-
-```bash
-helm install postgres bitnami/postgresql \
-  --set image.tag=15-pgvector \
-  --set primary.persistence.size=50Gi
-```
-
-### MinIO
-
-```bash
-helm install minio bitnami/minio \
-  --set persistence.size=100Gi
-```
-
-## Kubernetes Orchestrator
-
-When UMRS uses the K8s backend, endpoint provisioning creates Kubernetes Jobs instead of Slurm jobs:
-
-| Component | Slurm Equivalent | K8s Resource |
-|-----------|-----------------|--------------|
-| ExecutionTarget | SlurmTarget | K8sTarget |
-| RuntimeWrapper | SingularityWrapper | K8sJobWrapper |
-| Job tracking | sbatch/squeue | K8s Job API |
-
-## GPU Scheduling
-
-```yaml
-# Pod spec for Mini-RiVault
-resources:
-  limits:
-    nvidia.com/gpu: 1
-  requests:
-    nvidia.com/gpu: 1
-nodeSelector:
-  nvidia.com/gpu.present: "true"
-```
-
-## Model Storage
-
-Models can be served via:
-
-- **PVC** — Persistent Volume Claims for shared model storage
-- **NFS** — Network filesystem mounts
-- **Host path** — Node-local model directories
-
-```yaml
-volumes:
-  - name: models
-    persistentVolumeClaim:
-      claimName: shared-models
-```
-
-## Air-Gap Setup
-
-For disconnected environments:
-
-```bash
-# Prepare air-gap bundle on connected machine
-python deploy/airgap_bundle.py --output ./bundle/
-
-# Transfer bundle to air-gap cluster
-scp -r ./bundle/ admin@cluster:/opt/r4/
-
-# Install on air-gap cluster
-./deploy/k8s-worker-airgap-setup.sh
-```
-
-## Testing
-
-```bash
-# Run K8s tests with Kind
-./tests/run_k8s_tests.sh
-```
+Render, review, and test changes from a local/site checkout before an authorized
+deployment. Commit and push the reviewed source, then use the site's
+configuration-management/converge process. Never synchronize uncommitted source
+to a cluster or managed host, and do not call a collection of individual
+`kubectl apply` commands a validated R4 production installation without a
+separate dated acceptance record.
 
 ## Next Steps
 

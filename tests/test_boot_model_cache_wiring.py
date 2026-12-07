@@ -18,14 +18,13 @@ pins keep the compose half agreeing with the code half:
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import yaml
+from ops_fixtures import FRONT_COMPOSE, FRONTS, PRIMARY
 from umrs.shared.bounded_load import LoadPolicy
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = REPO_ROOT / "umrs/deploy/umrs-front/docker-compose.yaml"
-CLUSTERS = ("rccs", "ai4s", "bdrt", "octopus")
+COMPOSE = FRONT_COMPOSE
+CLUSTERS = FRONTS
 CACHE_VOLUME = "umrs_hf_cache"
 
 
@@ -49,8 +48,8 @@ def test_every_server_keeps_its_hf_cache_on_the_named_volume() -> None:
         assert f"{CACHE_VOLUME}:{hf_home}" in service["volumes"], cluster
 
 
-def test_rccs_health_window_covers_two_bounded_cold_model_loads() -> None:
-    health = _compose()["services"]["umrs-server-rccs"]["healthcheck"]
+def test_primary_health_window_covers_two_bounded_cold_model_loads() -> None:
+    health = _compose()["services"][f"umrs-server-{PRIMARY}"]["healthcheck"]
     worst = LoadPolicy().worst_case_s()
     assert _seconds(health["start_period"]) >= 2 * worst
     # The 2026-10-27 stall (9 min) would also have fit the new window.

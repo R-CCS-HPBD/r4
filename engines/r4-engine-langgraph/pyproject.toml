@@ -24,7 +24,7 @@ classifiers = [
 dependencies = [
     "r4-contracts>=0.1.0",
     "r4-teamengine-spi>=0.1.0",
-    "langgraph>=1.0,<2.0",
+    "langgraph>=1.2.14,<2.0",
 ]
 
 [project.optional-dependencies]

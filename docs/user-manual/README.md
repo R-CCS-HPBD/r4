@@ -64,7 +64,7 @@ This manual covers everything needed to use, administer, and extend the R4 platf
 |---------|----------|-------------|
 | [22. Demo Suite](22-demos.md) | All users | Guided walkthrough of the full R4 demo workflow |
 | [23. UMRS Demos](23-umrs-demos.md) | Operators | 32 self-contained UMRS demos covering every feature |
-| 25. Site Deployment | Maintainers | The maintainers' own sites; not part of the public repository |
+| 25. Shared-Front Deployment | Operators | Generic external-configuration boundary; real site values stay in private operations |
 
 ### Appendices
 

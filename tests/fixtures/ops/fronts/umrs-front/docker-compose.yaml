@@ -1,0 +1,142 @@
+# Synthetic two-front Compose input for wiring tests; never used for deployment.
+name: fixture-front
+
+x-knowledge-limits: &knowledge-limits
+  UMRS_KNOWLEDGE_DOCLING_MAX_PAGES: ${UMRS_KNOWLEDGE_DOCLING_MAX_PAGES:-80}
+  UMRS_KNOWLEDGE_DOCLING_MAX_BYTES: ${UMRS_KNOWLEDGE_DOCLING_MAX_BYTES:-67108864}
+  UMRS_KNOWLEDGE_DOCMODELS_TOKEN: ${UMRS_DOCMODELS_TOKEN:-}
+
+services:
+  umrs-server-alpha:
+    image: localhost/umrs-server:latest
+    container_name: umrs-server-alpha
+    build: {context: "../../../", dockerfile: "umrs/docker/Dockerfile.server"}
+    env_file: .env
+    network_mode: host
+    security_opt: [label=disable]
+    environment:
+      HF_HOME: /var/cache/huggingface
+      HF_HUB_DISABLE_XET: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "15"
+      UMRS_JOBS_DB: ${UMRS_JOBS_DB:-umrs_db}
+      UMRS_PUBLIC_GATEWAY_URL: ${UMRS_ALPHA_PUBLIC_GATEWAY_URL:-}
+      UMRS_STEP_IMAGE: ${UMRS_ALPHA_STEP_IMAGE:-}
+      UMRS_STEP_IMAGE_ARCHIVE_DIR: ${UMRS_ALPHA_STEP_IMAGE_ARCHIVE_DIR:-}
+      UMRS_STEP_HELPER: ${UMRS_ALPHA_STEP_HELPER:-}
+      UMRS_STEP_VENUE_SCRIPT: ${UMRS_ALPHA_STEP_VENUE_SCRIPT:-}
+      UMRS_KNOWLEDGE_DOC_PARSER: ${UMRS_ALPHA_KNOWLEDGE_DOC_PARSER:-docling}
+      UMRS_KNOWLEDGE_DOCLING_ARTIFACTS: ${UMRS_ALPHA_KNOWLEDGE_DOCLING_ARTIFACTS:-}
+      UMRS_KNOWLEDGE_GLINER_MODEL: ${UMRS_ALPHA_KNOWLEDGE_GLINER_MODEL:-}
+      UMRS_KNOWLEDGE_DOCMODELS_URL: ${UMRS_ALPHA_KNOWLEDGE_DOCMODELS_URL:-http://127.0.0.1:8091}
+      UMRS_KNOWLEDGE_DOCMODELS_LOCAL_FALLBACK: ${UMRS_ALPHA_KNOWLEDGE_DOCMODELS_LOCAL_FALLBACK:-sandbox}
+      UMRS_KNOWLEDGE_EXTRACT_MODEL: ${UMRS_ALPHA_KNOWLEDGE_EXTRACT_MODEL:-}
+      UMRS_KNOWLEDGE_EXTRACT_AUTO_MODE: ${UMRS_ALPHA_KNOWLEDGE_EXTRACT_AUTO_MODE:-lite}
+      <<: *knowledge-limits
+    volumes:
+      - ${UMRS_FRONT_CONFIG_ROOT:-..}/alpha-front/site.yaml:/etc/umrs/site.yaml:ro,z
+      - ${UMRS_FRONT_CONFIG_ROOT:-..}/alpha/pool-alpha.yaml:/etc/umrs/pool-alpha.yaml:ro,z
+      - ./conf_umrs_alpha.json:/etc/umrs/conf_umrs.json:z
+      - ./user_files_alpha:/etc/umrs/user_files:z
+      - ./workflow_state:/var/lib/umrs-workflows:z
+      - ./s3cfg:/etc/umrs/s3cfg:ro,z
+      - ./models:/models:ro,z
+      - ${UMRS_STEP_DIGESTS_DIR:-/srv/fixture/step-digests}/alpha:/etc/umrs/step-digests:ro
+      - umrs_hf_cache:/var/cache/huggingface
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:18000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20m
+
+  umrs-server-beta:
+    image: localhost/umrs-server:latest
+    container_name: umrs-server-beta
+    build: {context: "../../../", dockerfile: "umrs/docker/Dockerfile.server"}
+    env_file: .env
+    network_mode: host
+    security_opt: [label=disable]
+    environment:
+      HF_HOME: /var/cache/huggingface
+      HF_HUB_DISABLE_XET: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "15"
+      UMRS_JOBS_DB: ${UMRS_JOBS_DB:-umrs_db}
+      UMRS_PUBLIC_GATEWAY_URL: ${UMRS_BETA_PUBLIC_GATEWAY_URL:-}
+      UMRS_STEP_IMAGE: ${UMRS_BETA_STEP_IMAGE:-}
+      UMRS_STEP_IMAGE_ARCHIVE_DIR: ${UMRS_BETA_STEP_IMAGE_ARCHIVE_DIR:-}
+      UMRS_STEP_HELPER: ${UMRS_BETA_STEP_HELPER:-}
+      UMRS_STEP_VENUE_SCRIPT: ${UMRS_BETA_STEP_VENUE_SCRIPT:-}
+      UMRS_KNOWLEDGE_DOC_PARSER: ${UMRS_BETA_KNOWLEDGE_DOC_PARSER:-docling}
+      UMRS_KNOWLEDGE_DOCLING_ARTIFACTS: ${UMRS_BETA_KNOWLEDGE_DOCLING_ARTIFACTS:-}
+      UMRS_KNOWLEDGE_GLINER_MODEL: ${UMRS_BETA_KNOWLEDGE_GLINER_MODEL:-}
+      UMRS_KNOWLEDGE_DOCMODELS_URL: ${UMRS_BETA_KNOWLEDGE_DOCMODELS_URL:-http://127.0.0.1:8091}
+      UMRS_KNOWLEDGE_DOCMODELS_LOCAL_FALLBACK: ${UMRS_BETA_KNOWLEDGE_DOCMODELS_LOCAL_FALLBACK:-sandbox}
+      UMRS_KNOWLEDGE_EXTRACT_MODEL: ${UMRS_BETA_KNOWLEDGE_EXTRACT_MODEL:-}
+      UMRS_KNOWLEDGE_EXTRACT_AUTO_MODE: ${UMRS_BETA_KNOWLEDGE_EXTRACT_AUTO_MODE:-lite}
+      <<: *knowledge-limits
+    volumes:
+      - ${UMRS_FRONT_CONFIG_ROOT:-..}/beta-front/site.yaml:/etc/umrs/site.yaml:ro,z
+      - ./conf_umrs_beta.json:/etc/umrs/conf_umrs.json:z
+      - ./user_files_beta:/etc/umrs/user_files:z
+      - ./workflow_state:/var/lib/umrs-workflows:z
+      - ./s3cfg:/etc/umrs/s3cfg:ro,z
+      - ./models:/models:ro,z
+      - ${UMRS_STEP_DIGESTS_DIR:-/srv/fixture/step-digests}/beta:/etc/umrs/step-digests:ro
+      - umrs_hf_cache:/var/cache/huggingface
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:18002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5m
+
+  umrs-docmodels:
+    image: localhost/umrs-server:latest
+    container_name: umrs-docmodels
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=536870912,mode=1777]
+    command: [python, -m, umrs.knowledge.docmodels_server]
+    environment:
+      UMRS_DOCMODELS_PORT: "8091"
+      UMRS_DOCMODELS_TOKEN: ${UMRS_DOCMODELS_TOKEN:-}
+      UMRS_DOCMODELS_HOST_PORT: ${UMRS_DOCMODELS_HOST_PORT:-8091}
+      UMRS_KNOWLEDGE_DOC_PARSER: ${UMRS_DOCMODELS_DOC_PARSER:-docling}
+      UMRS_KNOWLEDGE_DOCLING_ARTIFACTS: ${UMRS_KNOWLEDGE_DOCLING_ARTIFACTS:-}
+      UMRS_KNOWLEDGE_GLINER_MODEL: ${UMRS_KNOWLEDGE_GLINER_MODEL:-}
+      UMRS_KNOWLEDGE_DOCLING_MAX_PAGES: ${UMRS_KNOWLEDGE_DOCLING_MAX_PAGES:-80}
+      UMRS_KNOWLEDGE_DOCLING_MAX_BYTES: ${UMRS_KNOWLEDGE_DOCLING_MAX_BYTES:-67108864}
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    ports: ["127.0.0.1:${UMRS_DOCMODELS_HOST_PORT:-8091}:8091"]
+    networks: [docmodels-net]
+    volumes: ["./models:/models:ro,z"]
+    mem_limit: ${UMRS_DOCMODELS_MEM_LIMIT:-6g}
+    cpus: ${UMRS_DOCMODELS_CPUS:-4}
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8091/livez"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  mcp-apps:
+    image: localhost/mcp-apps:fixture
+    build: {context: "../../../mcp-apps"}
+
+  seaweedfs:
+    image: docker.io/chrislusf/seaweedfs:4.47
+    ports:
+      - "${S3_BIND:-0.0.0.0}:${S3_PORT:-9000}:9000"
+      - "127.0.0.1:${S3_IAM_PORT:-8111}:8111"
+    volumes:
+      - ./seaweedfs/data:/data:z
+      - ./seaweedfs/iam.json:/etc/seaweedfs/iam.json:ro,z
+
+networks:
+  docmodels-net: {internal: true}
+
+volumes:
+  umrs_hf_cache:

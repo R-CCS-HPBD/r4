@@ -11,10 +11,12 @@
  */
 
 import { ESC_INTERRUPT_WINDOW_MS, NO_CHORD, escArmedHint, tapEsc, type EscChord } from "../../lib/esc-interrupt";
+import { CTRL_C_WINDOW_MS, CTRL_D_WINDOW_MS, DOUBLE_ESC_WINDOW_MS } from "../../lib/tui-parity";
 import { collapseChipsOnBackspace } from "../../lib/mention-chips";
 import { createPasteTracker } from "../../lib/paste-tracker";
 import { PLACEHOLDER } from "../../../../r4-console-core/src/render";
-import { applyMention, isSlashDraft, popupFor, slashCompletion, slashEnter } from "./completion";
+import { applyMention, isSlashDraft, popupFor, slashCompletion, slashEnter, slashHint } from "./completion";
+import { POPUP_ROWS } from "./render";
 import { createHistoryNav } from "./history-nav";
 import { chordOf } from "./keys";
 import type {
@@ -37,10 +39,16 @@ export { PLACEHOLDER };
 export const AUTOPILOT_NOTICE =
   "autopilot: tools run without asking · deleting your files still asks · shift+tab changes mode";
 export const QUIT_HINT = "press Ctrl+C again to quit";
+export const QUIT_HINT_CTRL_D = "press Ctrl+D again to quit";
 export const NO_SHELL_HINT = "shell commands are not available here";
+/** Ctrl+C on an empty composer while a turn runs (shell2 parity, K1). */
+export const STOPPING_HINT = "stopping the turn";
+/** Esc Esc on an idle, empty composer (classic rewind, C5). */
+export const REWIND_LINE = "/rewind";
 
 const MODE_ORDER: readonly ComposerMode[] = ["chat", "plan", "autopilot"];
-export const QUIT_WINDOW_MS = 1000;
+/** The classic window (`lib/tui-parity.ts`): 2 s, was 1 s until 2026-12-04. */
+export const QUIT_WINDOW_MS = CTRL_C_WINDOW_MS;
 /** The plan's global chords: forwarded, never typed or used as edit keys. */
 export const GLOBAL_CHORDS: ReadonlySet<string> = new Set(["ctrl+t", "ctrl+k", "ctrl+g", "ctrl+o", "ctrl+p", "f1"]);
 const NEWLINE_CHORDS = ["shift+enter", "alt+enter", "ctrl+enter", "ctrl+j"];
@@ -90,7 +98,14 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
   /** Esc taps right after a stop are swallowed (a mashed Esc must not
    * close the page under the user). */
   let swallowUntil = 0;
-  let lastCtrlC: number | null = null;
+  /** The first Ctrl+C (or Ctrl+D) of a quit, on an idle, empty composer. */
+  let quitArm: { chord: string; at: number } | null = null;
+  /** The first Esc of a rewind, on an idle, empty composer. */
+  let idleEsc: number | null = null;
+  /** The argument hint of the slash draft (`/login <token> — …`). */
+  let hint: string | null = null;
+  /** A stop was asked of the running turn (Esc Esc or Ctrl+C). */
+  let stopAsked = false;
 
   const emit = () => {
     for (const listener of listeners) listener();
@@ -109,11 +124,13 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
     editor.setText(text, caret);
     last = text;
     popup = null;
+    hint = null;
     emit();
   };
 
   const refresh = () => {
     popup = nav.search() ? null : popupFor(last, ports);
+    hint = nav.search() ? null : slashHint(last, popup, ports.slash);
     emit();
   };
 
@@ -182,7 +199,8 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
 
   const runSlash = (text: string): boolean => {
     const selected = popup?.kind === "slash" ? popup.index : -1;
-    const enter = isSlashDraft(text) ? slashEnter(text, selected, ports.slash) : { run: text };
+    const chosen = popup?.kind === "slash" && popup.moved === true;
+    const enter = isSlashDraft(text) ? slashEnter(text, selected, ports.slash, chosen) : { run: text };
     if ("complete" in enter) {
       replace(enter.complete);
       refresh();
@@ -270,9 +288,19 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
   // ── completion popup ─────────────────────────────────────────────────
 
   const movePopup = (step: -1 | 1): boolean => {
-    if (!popup) return false;
+    if (!popup || popup.rows.length === 0) return false;
     const count = popup.rows.length;
-    popup = { ...popup, index: (popup.index + step + count) % count };
+    popup = { ...popup, index: (popup.index + step + count) % count, moved: true };
+    emit();
+    return true;
+  };
+
+  /** PgUp, PgDn, Home, End on the list: a window at a time, or an end
+   * (no wrap). */
+  const jumpPopup = (to: (index: number, last: number) => number): boolean => {
+    if (!popup || popup.rows.length === 0) return false;
+    const lastRow = popup.rows.length - 1;
+    popup = { ...popup, index: Math.max(0, Math.min(lastRow, to(popup.index, lastRow))), moved: true };
     emit();
     return true;
   };
@@ -300,11 +328,24 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
 
   const dismissPopup = (): boolean => {
     popup = null;
+    // A lone `/` only opened the menu: Esc takes it too, so the next words
+    // are not `//word` sent as chat (review R10).
+    if (editor.text() === "/") {
+      replace("");
+      refresh();
+      return true;
+    }
     emit();
     return true;
   };
 
   // ── Esc, Ctrl+C, mode, $EDITOR ───────────────────────────────────────
+
+  /** Ask the host to stop the turn; remembered until the composer sees it idle. */
+  const stop = (): void => {
+    stopAsked = true;
+    events.onStop();
+  };
 
   /** Esc while a turn runs: only the last tap of the chord stops it. */
   const tapStop = (now: number): boolean => {
@@ -315,36 +356,66 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
       return true;
     }
     swallowUntil = now + ESC_INTERRUPT_WINDOW_MS;
-    events.onStop();
+    stop();
+    return true;
+  };
+
+  /** Esc Esc on an idle, empty composer: the classic rewind (`/rewind`
+   * through the slash port). The first Esc still does its job; an Esc that
+   * closed a page, a viewer or a list is not the first of the pair (R3). */
+  const idleEscape = (now: number): boolean => {
+    const second = last === "" && idleEsc !== null && now - idleEsc <= DOUBLE_ESC_WINDOW_MS;
+    if (second) {
+      idleEsc = null;
+      dispatch(REWIND_LINE);
+      return true;
+    }
+    const closed = events.onEscape?.() === true;
+    idleEsc = closed || last !== "" ? null : now;
     return true;
   };
 
   const escape = (): boolean => {
     const now = ports.now();
     if (host.busy()) return tapStop(now);
-    if (now >= swallowUntil) events.onEscape?.();
-    return true;
+    if (now < swallowUntil) return true;
+    return idleEscape(now);
   };
 
-  /** Clears the draft (it stays recallable with Up); twice on an empty
-   * composer quits. */
-  const ctrlC = (): boolean => {
+  /** The second press of `chord` within `windowMs` quits; the first says so. */
+  const armQuit = (chord: string, windowMs: number, text: string): boolean => {
     const now = ports.now();
-    if (last !== "") {
-      nav.note(pastes.expand(last));
-      clear();
-      lastCtrlC = null;
-      return true;
-    }
-    if (lastCtrlC !== null && now - lastCtrlC <= QUIT_WINDOW_MS) {
-      lastCtrlC = null;
+    if (quitArm?.chord === chord && now - quitArm.at <= windowMs) {
+      quitArm = null;
       events.onQuit?.();
       return true;
     }
-    lastCtrlC = now;
-    events.onToast?.(QUIT_HINT);
+    quitArm = { chord, at: now };
+    events.onToast?.(text);
     return true;
   };
+
+  /** Clears the draft (it stays recallable with Up); on an empty composer
+   * it stops a running turn, and twice on an idle one quits. */
+  const ctrlC = (): boolean => {
+    if (last !== "") {
+      nav.note(pastes.expand(last));
+      clear();
+      quitArm = null;
+      return true;
+    }
+    // Idle, or a stop already asked of a turn that has not ended yet: the
+    // quit chord (a hung turn can still be left with Ctrl+C twice).
+    if (!host.busy() || stopAsked) return armQuit("ctrl+c", QUIT_WINDOW_MS, QUIT_HINT);
+    quitArm = null;
+    stop();
+    events.onToast?.(STOPPING_HINT);
+    return true;
+  };
+
+  /** Ctrl+D (classic `input.eof`): twice on an idle, empty composer quits;
+   * otherwise the text input's own (delete forward). */
+  const ctrlD = (): boolean => (last === "" && !host.busy() ? armQuit("ctrl+d", CTRL_D_WINDOW_MS, QUIT_HINT_CTRL_D) : false);
 
   const cycleMode = (): boolean => {
     events.onModeCycle(nextMode(host.mode()));
@@ -392,6 +463,7 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
     down: () => browse(1),
     escape,
     "ctrl+c": ctrlC,
+    "ctrl+d": ctrlD,
     "ctrl+r": startSearch,
     "ctrl+e": openEditor,
     "?": help,
@@ -407,6 +479,10 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
   const popupKeys: KeyTable = {
     up: () => movePopup(-1),
     down: () => movePopup(1),
+    pageup: () => jumpPopup((index) => index - POPUP_ROWS),
+    pagedown: () => jumpPopup((index) => index + POPUP_ROWS),
+    home: () => jumpPopup(() => 0),
+    end: () => jumpPopup((_index, lastRow) => lastRow),
     tab: completeSelected,
     enter: () => (popup?.kind === "mention" ? completeSelected() : submit()),
     escape: dismissPopup,
@@ -443,8 +519,13 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
   /** Only presses in a row make a chord: another key between two Esc, or
    * between two Ctrl+C, disarms it. */
   const disarm = (chord: string) => {
-    if (chord !== "escape") esc = NO_CHORD;
-    if (chord !== "ctrl+c") lastCtrlC = null;
+    if (chord !== "escape") {
+      esc = NO_CHORD;
+      idleEsc = null;
+    }
+    if (chord !== quitArm?.chord) quitArm = null;
+    // The turn ended: the next Ctrl+C stops the next turn again.
+    if (!host.busy()) stopAsked = false;
   };
 
   const key = (event: ComposerKey): boolean => {
@@ -475,6 +556,7 @@ export function createComposerModel(options: ComposerModelOptions): ComposerMode
       readOnly: host.readOnly?.() ?? null,
       placeholder: PLACEHOLDER,
       popup,
+      hint,
       search: search ? { query: search.query, match: search.match?.text ?? null } : null,
       notice,
       shell: last.startsWith("!"),

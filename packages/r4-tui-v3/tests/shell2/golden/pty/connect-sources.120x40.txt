@@ -1,0 +1,40 @@
+ fixture session                                                                                                    idle
+
+
+
+
+
+                   sources — active gateway switch
+                   ▸ ● rccs · platform ✗ (…)
+                     ○ ai4s · platform ✗ (…)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                    https://gw.invalid/rccs
+
+                   ↑↓ select · Enter switch · p push · u unpush · h recheck health · Esc close
+
+
+
+
+
+
+
+ › Message R4…
+ fixture-model · chat · ctx 0%                                                                      ^K sessions · ? help

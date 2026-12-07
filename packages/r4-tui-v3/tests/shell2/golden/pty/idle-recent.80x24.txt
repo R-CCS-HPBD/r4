@@ -1,20 +1,20 @@
  fixture session                                                            idle
+   ██████╗ ██╗  ██╗
+   ██╔══██╗██║  ██║
+   ██████╔╝███████║
+   ██╔══██╗╚════██║
+   ██║  ██║     ██║
+   ╚═╝  ╚═╝     ╚═╝
+   Research Companion Console · v0.3.1
+
    R4 · fixture-model via local
    Type to chat · / commands · ^K sessions · ^T tasks · ? keys
+   New here? /tour
 
    Recent
      ◦ fixture session 0 with a de…                                      3h ago
      ✓ fixture session 1 with a de…                                      6h ago
      ✓ fixture session 2 with a de…                                      9h ago
-
-
-
-
-
-
-
-
-
 
 
 

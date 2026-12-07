@@ -1038,6 +1038,319 @@
         "title": "ReceiptWarning",
         "type": "object"
       },
+      "ServingEndpoint": {
+        "additionalProperties": true,
+        "description": "One endpoint a run's steps use (slice 5a), as the run may see it.\n\n``hidden`` rows carry key, model, origin, visibility and steps only;\n``shared`` rows add status and remaining time; ``full`` rows add the\nendpoint id and the run's keep / release facts.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cleaned, at most 160 chars",
+            "title": "Error"
+          },
+          "expires_in_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Idle-TTL rows (server clock)",
+            "title": "Expires In Sec"
+          },
+          "hard_deadline": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hard Deadline"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Endpoint id (full rows only)",
+            "title": "Job Id"
+          },
+          "keep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "run | window | service",
+            "title": "Keep"
+          },
+          "keep_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "policy | default | trigger | kept | service | other_run",
+            "title": "Keep Source"
+          },
+          "key": {
+            "description": "Stable row key: e1, e2, ... (plan order)",
+            "title": "Key",
+            "type": "string"
+          },
+          "lead_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Sec"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "started | reused | planned | refused | external | gone | unknown",
+            "title": "Origin"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pending | releasing",
+            "title": "Release"
+          },
+          "serve_ceiling_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serve Ceiling At"
+          },
+          "serve_remaining_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hard-deadline rows once READY (server clock)",
+            "title": "Serve Remaining Sec"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "at_trigger | after_gate | before_step",
+            "title": "Start"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Registry status, lowercase",
+            "title": "Status"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "full | shared | hidden",
+            "title": "Visibility"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "ServingEndpoint",
+        "type": "object"
+      },
+      "StepServing": {
+        "additionalProperties": true,
+        "description": "Where one serving step stands (slice 5a).",
+        "properties": {
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ServingEndpoint.key",
+            "title": "Endpoint"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "planned | deferred | waiting | routed | routing_error | gave_up | not_run",
+            "title": "Phase"
+          },
+          "requires": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requires"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "{status, since, gives_up_in_sec} while waiting",
+            "title": "Wait"
+          },
+          "waits_for": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Upstream gates not passed yet (deferred)",
+            "title": "Waits For"
+          }
+        },
+        "title": "StepServing",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -1553,6 +1866,17 @@
               }
             ],
             "title": "Progress"
+          },
+          "serving": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowServing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's serving status (status routes only)"
           },
           "source_sha256": {
             "anyOf": [
@@ -2221,6 +2545,70 @@
           "status"
         ],
         "title": "WorkflowResultsResponse",
+        "type": "object"
+      },
+      "WorkflowServing": {
+        "additionalProperties": true,
+        "description": "``execution.serving`` v1: absent on older servers; ``unavailable``\nwhen the run record is not in memory; else endpoints and steps.",
+        "properties": {
+          "endpoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ServingEndpoint"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoints"
+          },
+          "run_terminal": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Terminal"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/StepServing"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "record_not_in_memory | error",
+            "title": "Unavailable"
+          },
+          "v": {
+            "default": 1,
+            "title": "V",
+            "type": "integer"
+          }
+        },
+        "title": "WorkflowServing",
         "type": "object"
       },
       "WorkflowTriggerRequest": {

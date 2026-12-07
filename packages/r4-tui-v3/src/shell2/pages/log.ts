@@ -19,11 +19,13 @@
  * - `durationMs`: `e.tool_duration_ms` when it is a finite number, else null.
  * An entry whose `type`, `message` and `tool` are all "" is skipped.
  *
- * ## `clockOf(at)`
+ * ## `clockOf(at, tzOffsetMin)`
  *
- * The `HH:MM:SS` right after the `T` of an ISO time (the first match of
- * `/T(\d\d:\d\d:\d\d)/`); `--:--:--` when there is none. The time is shown
- * as the server wrote it: no time-zone conversion.
+ * `hh:mm:ss` of the timestamp (the core's `parseStamp`) on the clock
+ * `tzOffsetMin` minutes east of UTC; `--:--:--` when it is no time.
+ * *Changed 2026-12-04 (lane ux): it was the digits after the `T` of the
+ * wire's string, and the server writes UTC, so a user in Tokyo read a
+ * clock nine hours behind the wall.*
  *
  * ## `isFailure(event)`
  *
@@ -58,10 +60,15 @@
 
 import type { DocLine, LogEvent } from "./types";
 import { oneLine } from "../sessions/entry";
+import { formatClockSeconds, parseStamp, stateRowSpans } from "../../../../r4-console-core/src/render/index";
 import { type Span, SEP, pad, span } from "../sessions/render-kit";
 
 export const FAILED_WORDS: ReadonlySet<string> = new Set(["error", "failed", "failure", "timeout"]);
-export const LOG_EMPTY = " no events yet";
+export const LOG_EMPTY = "no events yet";
+/** The clock of an event whose timestamp cannot be read. */
+export const NO_CLOCK = "--:--:--";
+/** A state row of the document is cut by `docRows`; it is built this wide. */
+const STATE_ROW_WIDTH = 400;
 /** How many events `/log` asks for. */
 export const LOG_LIMIT = 200;
 
@@ -108,9 +115,12 @@ export function parseEventLog(reply: unknown): LogEvent[] {
   return events;
 }
 
-export function clockOf(at: string): string {
-  const match = /T(\d\d:\d\d:\d\d)/.exec(at);
-  return match?.[1] ?? "--:--:--";
+/** `hh:mm:ss` of the event on the user's clock (`tzOffsetMin` minutes east
+ * of UTC), never the digits of the wire's string: the server writes UTC.
+ * A timestamp that is no time: `NO_CLOCK`. */
+export function clockOf(at: string, tzOffsetMin = 0): string {
+  const ms = parseStamp(at);
+  return ms === undefined ? NO_CLOCK : formatClockSeconds(ms, tzOffsetMin);
 }
 
 export function isFailure(event: LogEvent): boolean {
@@ -127,8 +137,8 @@ function toolSpans(event: LogEvent): Span[] {
   return spans;
 }
 
-export function logLine(event: LogEvent): DocLine {
-  const spans: Span[] = [span(` ${clockOf(event.at)}`, "dim"), pad(2)];
+export function logLine(event: LogEvent, tzOffsetMin = 0): DocLine {
+  const spans: Span[] = [span(` ${clockOf(event.at, tzOffsetMin)}`, "dim"), pad(2)];
   if (event.type !== "") spans.push(span(event.type, isFailure(event) ? "failed" : "bold"), pad(2));
   const tools = toolSpans(event);
   spans.push(...tools);
@@ -145,10 +155,26 @@ function matches(event: LogEvent, words: readonly string[]): boolean {
   return words.every((word) => haystack.includes(word));
 }
 
-export function logLines(events: readonly LogEvent[], filter: string): DocLine[] {
+export function logLines(events: readonly LogEvent[], filter: string, tzOffsetMin = 0): DocLine[] {
   const words = filter.toLowerCase().split(/\s+/u).filter((word) => word !== "");
   const shown = events.filter((event) => matches(event, words));
-  if (shown.length > 0) return shown.map(logLine);
-  const empty = words.length === 0 ? LOG_EMPTY : ` no event matches "${filter.trim()}"`;
-  return [[span(empty, "dim")]];
+  if (shown.length > 0) return shown.map((event) => logLine(event, tzOffsetMin));
+  const empty = words.length === 0 ? LOG_EMPTY : `no event matches "${filter.trim()}"`;
+  return [stateRowSpans({ kind: "empty", text: empty }, { width: STATE_ROW_WIDTH })];
+}
+
+/** The heading of the console's own notices under the session's events. */
+export const NOTICES_HEADING = "Console notices";
+/** At most this many notices are listed (the newest). */
+export const NOTICES_MAX = 50;
+
+/** The console's own notices (toasts and warnings the shell raised; `at`
+ * epoch ms) as a section after the events: a blank line, the heading, one
+ * line each (2026-12-04, P10: the classic Notifs pane listed them). None:
+ * no section. */
+export function noticeLines(notices: readonly { at: number; text: string }[], tzOffsetMin = 0): DocLine[] {
+  const shown = notices.filter((one) => Number.isFinite(one.at) && text(one.text) !== "").slice(-NOTICES_MAX);
+  if (shown.length === 0) return [];
+  const rows = shown.map((one): DocLine => [span(` ${formatClockSeconds(one.at, tzOffsetMin)}`, "dim"), pad(2), span(text(one.text))]);
+  return [[], [span(` ${NOTICES_HEADING} (${shown.length})`, "bold")], ...rows];
 }

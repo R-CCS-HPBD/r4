@@ -18,6 +18,7 @@ import {
   type Region,
   type Row,
   type ThreadUi,
+  liveLine,
   makeCtx,
   renderLines,
   threadRows,
@@ -25,7 +26,10 @@ import {
 import { attention, sessionAttention } from "../../../../r4-console-core/src/tasks/index";
 import { type SessionView, type ViewState, turnsOf } from "../../../../r4-console-core/src/view/index";
 import { type DockFace, dockCap, dockFaceRows, dockFooterKeys, placeDock } from "../dock";
+import { KEY, helpKey } from "../keys-vocab";
 import { type ObjectControllerState, type ObjectSelection, initialObjectState, updateObjectSelection } from "../objects";
+import { type StatuslineContext, refreshStatusline } from "../../lib/statusline";
+import { SHELL_VERSION } from "../brand";
 import { activeGlyphOptions } from "../settings/active";
 import { type NavState, toastAt } from "./nav";
 
@@ -66,17 +70,95 @@ export interface ScreenInput {
   /** The app's one Thread-object state, scoped to this session and Task.
    * Focus and disclosure go through the core's existing ThreadUi fields. */
   objects?: ObjectControllerState;
+  /** Minutes east of UTC for every `hh:mm` on screen (`localOffsetMin`).
+   * Absent: UTC, which is what a test wants and what a user must never see. */
+  tzOffsetMin?: number;
+  /** The `/statusline` footer segment. Absent: the module cache
+   * (`statuslineSegment`), which a lazy timer keeps fresh. */
+  statusline?: string;
+  /** The Side region has the keys (lane L4 may fill it; unused here). */
+  sideFocused?: boolean;
+}
+
+// ── /statusline ─────────────────────────────────────────────────────────────
+
+/** How often the user's `/statusline` command runs: the classic status
+ * bar's 5 s (`layout/status-bar.tsx`; review F10: it is the user's own
+ * command, every second was too often). The app's clock repaint shows it. */
+export const STATUSLINE_TICK_MS = 5000;
+
+let statusText = "";
+let statusTimer: ReturnType<typeof setInterval> | undefined;
+let statusCtx: StatuslineContext = { model: "", project: "", session: "", permission: "" };
+
+function refreshStatus(): void {
+  void refreshStatusline(statusCtx).then((text) => {
+    statusText = text;
+  });
+}
+
+/** The first stdout line of the user's `/statusline` command ("" with
+ * none): read from a module cache. The first read starts the timer that
+ * fills it (`src/lib/statusline.ts`, single-flight, 2 s timeout); no file,
+ * no process. The timer never keeps the process alive. */
+export function statuslineSegment(view: SessionView): string {
+  const { model, project, id, mode } = view.session;
+  statusCtx = { model, project, session: id, permission: mode };
+  if (statusTimer === undefined) {
+    refreshStatus();
+    statusTimer = setInterval(refreshStatus, STATUSLINE_TICK_MS);
+    statusTimer.unref?.();
+  }
+  return statusText;
+}
+
+/** Stop the timer and forget the cache (the app on unmount, review F10; tests). */
+export function resetStatusline(): void {
+  if (statusTimer !== undefined) clearInterval(statusTimer);
+  statusTimer = undefined;
+  statusText = "";
+}
+
+/** The footer exception of a console started with no bridge
+ * (`state/runtime.ts`: `offline: no bridge`). */
+function isOffline(input: ScreenInput): boolean {
+  return input.exceptions.some((text) => text.startsWith("offline"));
+}
+
+/** The R4 logo and version on the idle welcome (`brand.ts` of the core),
+ * the offline row, and the `/statusline` segment of the footer. The logo
+ * is on every empty Thread with room for it, work running or not (review
+ * R7, 2026-12-04: a researcher with a live job saw it never); the core
+ * drops it when the welcome's own rows (Recent, work) need the room. */
+function brandUi(input: ScreenInput): Pick<ThreadUi, "brand" | "offline" | "statusline"> {
+  const statusline = input.statusline ?? statuslineSegment(input.view);
+  return {
+    brand: { version: SHELL_VERSION },
+    ...(isOffline(input) ? { offline: true } : {}),
+    ...(statusline === "" ? {} : { statusline }),
+  };
+}
+
+/** Minutes east of UTC of this host at `ms`: what turns a wire time into
+ * the clock on the user's wall. The one place shell2 reads the time zone. */
+export function localOffsetMin(ms: number): number {
+  const offset = -new Date(ms).getTimezoneOffset();
+  return Number.isFinite(offset) ? offset : 0;
 }
 
 /** Selection metadata travels with spreads of a Screen, but is not a region. */
 export const OBJECT_SELECTION: unique symbol = Symbol("shell2.object-selection");
 export const OBJECT_THREAD_ROWS: unique symbol = Symbol("shell2.object-thread-rows");
+/** The composer region holds a pane's own prompt row (`pane.ts`): the
+ * layout draws it and hides the composer component. */
+export const PANE_PROMPT: unique symbol = Symbol("shell2.pane-prompt");
 
 export type Screen = Record<Region, Row[]> & {
   /** Selection derived from this actual base frame, before page/side output. */
   [OBJECT_SELECTION]?: ObjectSelection;
   /** The cached full rows behind that selection (not cropped rows). */
   [OBJECT_THREAD_ROWS]?: readonly Row[];
+  [PANE_PROMPT]?: boolean;
 };
 
 /** The smallest screen the shell lays out; a smaller terminal is drawn as this. */
@@ -92,7 +174,7 @@ function emptyScreen(): Screen {
  * `.` on the composer types a dot and the Thread has no focus of its own
  * yet, so the footer still names the key that exists. */
 function footerKeys(view: SessionView): { keys?: readonly string[] } {
-  return turnsOf(view).at(-1)?.status === "failed" ? { keys: ["^O details"] } : {};
+  return turnsOf(view).at(-1)?.status === "failed" ? { keys: [KEY.details] } : {};
 }
 
 /** The footer keys of what has the keys: the Tasks list or its menu
@@ -115,6 +197,14 @@ function scopedObjects(input: ScreenInput): ObjectControllerState {
   return initialObjectState(input.view.session.id, input.taskId);
 }
 
+/** The help key of the footer (`keys-vocab.ts`, rule 5): `? help` while
+ * the composer has the keys; `f1 help` while a list, a viewer, a Thread
+ * object (`keys`) or an open card has them, where `?` is typed text. */
+function helpUi(input: ScreenInput): { help?: string } {
+  const elsewhere = input.keys !== undefined || input.dock?.mode === "card";
+  return elsewhere ? { help: helpKey("typing") } : {};
+}
+
 /** The UI state `renderLines` takes, from the shell's own state. */
 export function threadUi(input: ScreenInput): ThreadUi {
   const toast = toastAt(input.nav, input.now);
@@ -133,11 +223,14 @@ export function threadUi(input: ScreenInput): ThreadUi {
     queued: input.queued,
     exceptions: input.exceptions,
     ...focusKeys(input),
+    ...helpUi(input),
+    ...(input.tzOffsetMin === undefined ? {} : { tzOffsetMin: input.tzOffsetMin }),
     ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
     ...(input.answering === undefined ? {} : { answering: input.answering }),
     ...(input.liveTokens === undefined ? {} : { liveTokens: input.liveTokens }),
     ...(toast === "" && input.nav.notice === "" ? {} : { toast: toast || input.nav.notice }),
     ...(input.recent === undefined ? {} : { recent: input.recent }),
+    ...brandUi(input),
   };
 }
 
@@ -147,8 +240,10 @@ function width(input: ScreenInput): number {
 
 /** Every row of the Thread, not cut to the screen. */
 function wholeThread(input: ScreenInput): Row[] {
-  const { height: _height, ...ui } = threadUi(input);
-  return threadRows(makeCtx(input.view, width(input), ui));
+  // `threadRows` never cuts to the height; the one thing in it that reads
+  // the height is the R4 logo's budget (core `brand.ts`), which must judge
+  // the screen the rows go on (the dock path draws these rows).
+  return threadRows(makeCtx(input.view, width(input), threadUi(input)));
 }
 
 /** How far up the Thread can scroll: its rows that do not fit the region. */
@@ -181,7 +276,12 @@ export function composeScreen(input: ScreenInput): Screen {
   for (const row of renderLines(input.view, width(input), threadUi(input))) screen[row.region].push(row);
   if (input.dock) withDock(input, input.dock, screen, allThread());
   if (input.nav.scroll > 0) {
-    const window = scrolled(input, screen.thread.length, allThread());
+    const all = allThread();
+    const below = Math.min(Math.max(0, input.nav.scroll), Math.max(0, all.length - screen.thread.length));
+    if (below > 0 && screen.live.length > 0) {
+      screen.live = liveLine(makeCtx(input.view, width(input), { ...threadUi(input), newBelow: below }));
+    }
+    const window = scrolled(input, screen.thread.length, all);
     if (window.length === screen.thread.length) screen.thread = window;
   }
   if (input.objects) {

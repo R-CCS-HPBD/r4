@@ -37,9 +37,10 @@ r4 endpoint up --model Qwen/Qwen2.5-32B-Instruct \
 r4 endpoint up --model sam3 --backend bentoml --service-kind bentoml_vision
 </code></pre>
 <h3 id="shorthand">Shorthand</h3>
-<pre><code class="language-bash">r4 up --model my-qwen --wait     # Shorthand for r4 endpoint up
-r4 up                            # Interactive model picker
-r4 down &lt;endpoint-id&gt;            # Shorthand for r4 endpoint down
+<pre><code class="language-bash">r4 up --model my-qwen                 # Shorthand; already waits for readiness
+r4 endpoint up --model my-qwen --wait # Explicit equivalent
+r4 up                                # Interactive model picker
+r4 down &lt;endpoint-id&gt;                # Shorthand for r4 endpoint down
 r4 down --all                    # Stop all active endpoints
 r4 down --force &lt;endpoint-id&gt;    # Force stop without graceful shutdown
 </code></pre>
@@ -94,6 +95,12 @@ r4 endpoint logs &lt;endpoint-id&gt; --tail 100
 r4 endpoint down &lt;endpoint-id&gt;
 r4 endpoint down &lt;endpoint-id&gt; --force
 </code></pre>
+<p>A workflow run's endpoints (2026-12-05): <code>r4 workflow status &lt;execution-id&gt;</code>
+lists each endpoint the run's steps use, its state, how long it still serves,
+and its keep mode (<code>keep:run</code> is released when the run ends, <code>keep:window</code>
+serves until its window ends). A hard-deadline endpoint that is still
+starting reads <code>window@ready</code>: its window starts when it is ready. See
+<a href="workflows-jobs.html#serving-status-of-a-run">Serving status of a run</a>.</p>
 <h3 id="endpoint-tiers">Endpoint Tiers</h3>
 <table>
 <thead>
@@ -273,11 +280,11 @@ never shareable: they carry credentials and stay project-locked.</p>
 </tr>
 <tr>
 <td>Groq</td>
-<td><code>r4 up --public groq --api-key gsk_xxxx --model llama-3.3-70b</code></td>
+<td><code>r4 up --public groq --api-key gsk_xxxx --model openai/gpt-oss-120b</code></td>
 </tr>
 <tr>
 <td>Together AI</td>
-<td><code>r4 up --public together --api-key xxxx --model meta-llama/Meta-Llama-3-70B</code></td>
+<td><code>r4 up --public together --api-key xxxx --model Qwen/Qwen3.5-9B</code></td>
 </tr>
 <tr>
 <td>DeepSeek</td>
@@ -293,6 +300,9 @@ never shareable: they carry credentials and stay project-locked.</p>
 </tr>
 </tbody>
 </table>
+<p>Provider and account entitlements determine which models are actually available.
+Confirm the model ID against the provider's <code>/v1/models</code> listing before relying
+on an example; for a named source, use <code>r4 model list --source NAME</code>.</p>
 <h3 id="custom-endpoint-url">Custom Endpoint URL</h3>
 <pre><code class="language-bash">r4 up --public http://my-server:8080 --api-key xxxx --model my-model
 </code></pre>
@@ -354,9 +364,10 @@ r4 endpoint up --model Qwen/Qwen2.5-32B-Instruct \
 r4 endpoint up --model sam3 --backend bentoml --service-kind bentoml_vision
 </code></pre>
 <h3 id="ja-shorthand">短縮形式</h3>
-<pre><code class="language-bash">r4 up --model my-qwen --wait     # Shorthand for r4 endpoint up
-r4 up                            # Interactive model picker
-r4 down &lt;endpoint-id&gt;            # Shorthand for r4 endpoint down
+<pre><code class="language-bash">r4 up --model my-qwen                 # Shorthand; already waits for readiness
+r4 endpoint up --model my-qwen --wait # Explicit equivalent
+r4 up                                # Interactive model picker
+r4 down &lt;endpoint-id&gt;                # Shorthand for r4 endpoint down
 r4 down --all                    # Stop all active endpoints
 r4 down --force &lt;endpoint-id&gt;    # Force stop without graceful shutdown
 </code></pre>
@@ -411,6 +422,12 @@ r4 endpoint logs &lt;endpoint-id&gt; --tail 100
 r4 endpoint down &lt;endpoint-id&gt;
 r4 endpoint down &lt;endpoint-id&gt; --force
 </code></pre>
+<p>ワークフロー実行のエンドポイント（2026-12-05）：<code>r4 workflow status &lt;execution-id&gt;</code>
+は、実行のステップが使う各エンドポイントについて、その状態、あとどれだけ提供するか、
+保持モードを一覧表示します（<code>keep:run</code> は実行の終了時に解放され、<code>keep:window</code>
+はウィンドウが終わるまで提供します）。まだ起動中のハードデッドライン付きエンドポイントは
+<code>window@ready</code> と表示されます。ウィンドウは準備完了時に始まります。
+<a href="workflows-jobs.html#serving-status-of-a-run">実行のサービング状態</a>を参照してください。</p>
 <h3 id="ja-endpoint-tiers">エンドポイントの階層</h3>
 <table>
 <thead>
@@ -590,11 +607,11 @@ r4 endpoint access &lt;endpoint-id&gt; --private          # owning project only
 </tr>
 <tr>
 <td>Groq</td>
-<td><code>r4 up --public groq --api-key gsk_xxxx --model llama-3.3-70b</code></td>
+<td><code>r4 up --public groq --api-key gsk_xxxx --model openai/gpt-oss-120b</code></td>
 </tr>
 <tr>
 <td>Together AI</td>
-<td><code>r4 up --public together --api-key xxxx --model meta-llama/Meta-Llama-3-70B</code></td>
+<td><code>r4 up --public together --api-key xxxx --model Qwen/Qwen3.5-9B</code></td>
 </tr>
 <tr>
 <td>DeepSeek</td>
@@ -610,6 +627,9 @@ r4 endpoint access &lt;endpoint-id&gt; --private          # owning project only
 </tr>
 </tbody>
 </table>
+<p>実際に利用できるモデルは、プロバイダーとアカウントの利用権限によって決まります。
+例を使用する前に、プロバイダーの <code>/v1/models</code> の一覧でモデル ID を確認してください。
+名前付きソースの場合は、<code>r4 model list --source NAME</code> を使用します。</p>
 <h3 id="ja-custom-endpoint-url">カスタムエンドポイント URL</h3>
 <pre><code class="language-bash">r4 up --public http://my-server:8080 --api-key xxxx --model my-model
 </code></pre>

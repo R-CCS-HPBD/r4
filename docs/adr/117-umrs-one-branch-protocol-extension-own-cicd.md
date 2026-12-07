@@ -182,3 +182,84 @@ octopus `46025300300` / `46025831114`. Every apply ended with `failed=0` and
 workflow-list success. The host deployment record names canonical UMRS
 `1b19cf8d`; read-only database inspection confirms migrations `0140` through
 `0152`. The old fork mirror is no longer a managed deployment dependency.
+
+## Rollout-status (2026-12-05, selected UMRS 0.3.0 R4-free port prepared)
+
+The maintainer selected missing behavior from the previous R4-free work for a
+separate PR onto UMRS 0.3.0 `main`, not a wholesale merge of the old 0.2
+branch. The review candidate integrates parent `origin/main` `ce9dfc`
+cleanly. It preserves D-2 through D-5: core and `umrs-protocol` are R4-free;
+R4 support remains the `packages/umrs-r4` extension; the current
+125-migration inventory, `host_lost` and the new view APIs remain; and the
+three import-linter contracts report zero broken contracts. Gap D-04 stays
+**Implemented → Implemented**; the 165 protocol tests do not claim a protocol
+version change.
+
+The selected runtime behavior is deliberately narrower than the old branch:
+strict enabled-extension missing-loader failures; serialized once-per-pool
+startup with a strong reference and retry; one store/pool/scheduler in both
+direct and combined operation, with real plan resume; transactional trust
+replay before publication and typed 503 failures; dynamic per-pool lane
+availability; typed new-job admission with persisted pending timeout;
+site-scoped live venue drain including unlinked and terminal attempts;
+truthful podman/network/filesystem teardown with retry; and terminal
+settlement that preserves the job outcome. Adversarial review additionally
+settled every ordinary backend/startup exception, made drain refuse missing
+job authority, pinned the site-scoped drain guard, added the R4-specific
+module runner and corrected the dependency-refresh lane-first argument. The
+complete behavior and local receipts are in [wave-ledger entry
+475](../development/wave-ledger.md).
+
+Source installation now has explicit core client and server acceptance in the
+current 0.3 line, alongside the independent UMRS CI. The measured local runs
+were 15,388 core passes with six allowed skips, 840 extension passes with
+zero skips, source client/server acceptance, and migration checks from fresh
+zero to 125 and archived 22 to 125 including the deliberate 0016/0018/0019
+gaps. The ordinary parent-gate UMRS stage measured 14,885 passes and 489
+ordinary skips. These counts describe the final ported tree at that run;
+later focused review tests are included without extrapolating new totals.
+
+There are two image variants. `docker/Dockerfile.server` builds core from the
+**UMRS repository root only**. The R4+MCP variant retains its parent-workspace
+build context because it consumes the parent R4 packages; its smoke covers
+extension entry-point registration, plan, traces and host surfaces. Actual
+local builds passed in 117 s (2,670,400,514 bytes) and 28 s (2,659,450,455
+bytes), respectively. This supplements, rather than rewrites, the U4-b…e
+receipt above: that record described the then-current parent-root production
+build, not a claim that no later core-root variant could exist.
+
+No private-history operation, public push, hosted PR CI, merge, release,
+public export or deployment has occurred for this candidate. The owner must
+review and merge the UMRS and parent PRs and obtain hosted CI. Release
+metadata, image publication and export belong to the later 0.3.1 gate. U4-f
+still requires ten consecutive same-SHA agreements before deleting any parent
+UMRS jobs; `ci-verdict comparison` uses the existing
+`scripts/ci/umrs_agreement.py`, not the earlier old duplicate comparator.
+Live acceptance is a separate owner-authorized step after merge and rollout.
+
+## Rollout-status (2026-12-06, UMRS #202 merged; parent repin pending)
+
+UMRS PR #202 merged on 2026-12-06 at canonical `main`
+`a03220e8afd5338e86130e548a3ba1c3ea9b91ab`, from reviewed head
+`0b449ece76cbb850500b58ac6838056ad3d8f74d`; their trees were verified equal.
+The conflict integration included current `main` #206 (PyJWT and the ephemeral
+cache), the latest dependency remediation, filelock 4.3.3, a self-contained
+`NONSENSE_EVAL_V1` fixture, and final cross-site drain, trust-cleanup and
+MCP-validation review fixes. Zero first-party modules import `jose`.
+Independent re-review closed its three findings. Gap D-04 remains
+**Implemented → Implemented**, with no protocol-version or status change.
+
+Canonical-main UMRS CI `47612245117` and Security `47612245134` are green. The
+receipts include clean client and server source installs, protocol/no-`jose`
+and strict-skip checks, fresh 125 and archived-upgrade migration tracks, full
+core and R4-extension tracks, PyJWT remediation, and the core image. These are
+merge and hosted-CI receipts, not deployment or release acceptance.
+
+The parent candidate now pins `a03220e8`. Its benchmark consumes UMRS's
+`NONSENSE_EVAL_V1`, and root `uv.lock` was regenerated coherently with the
+canonical UMRS lock. Parent gate, commit and PR remain pending; details are in
+wave-ledger entry 476. U4-f still requires ten
+consecutive same-SHA JUnit agreements before any parent UMRS jobs are deleted,
+so those jobs remain in place. The 0.3.1 metadata, image-digest/publication and
+public-export tasks remain future owner-gated work. No deployment or public
+push occurred; live acceptance remains separately owner-authorized.

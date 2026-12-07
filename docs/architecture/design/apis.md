@@ -1,6 +1,6 @@
 # Design: APIs
 
-> **Updated 2026-09-22 (design reset)**; §2–§3 corrected 2026-10-18
+> **Updated 2026-09-22 (design reset)**; current-family and protocol corrections through 2026-12-03; §2–§3 corrected 2026-10-18
 > (hardening H-10.1 follow-up: the `pipelines` and `verification` families
 > and the `/gw/pipelines` locations are deleted; `buckets` and
 > `scientific-catalogs` were missing from the `v1beta` row)
@@ -23,7 +23,7 @@
 | Surface | Protocol | Entry | Auth |
 |---|---|---|---|
 | Edge | HTTPS + JWT | `/gw/<family>/*` on the NGINX + auth-sidecar edge (Apache 443 in front on umrs-front) | `auth_request /auth/validate` on every route |
-| UMRS HTTP sidecar | HTTP (internal) | `/umrs/<family>/*`, 42 families in three lanes | `X-User-ID` + `X-Verified-*` with HMAC (strict mode) |
+| UMRS HTTP sidecar | HTTP (internal) | `/umrs/<family>/*`, 45 families in three lanes | `X-User-ID` + `X-Verified-*` with HMAC (strict mode) |
 | UMRS ZeroMQ | string commands, CURVE + ZAP in `session` mode | control socket + per-user data sockets | JWT in the command; session-CURVE key |
 | Bridge | JSONL JSON-RPC, protocol v1 | console ↔ companion, local | none (local process) |
 | ACP | JSON-RPC (custom vocabulary) | `r4 acp` for editors | local (ADR-042) |
@@ -62,6 +62,7 @@ which always adds `X-Forwarded-For`) and "direct" (the converge's probe on
 | `/gw/knowledge/`, `/gw/knowledge/ingest/` (→ `/umrs/k2/`; `/gw/knowledge/k2` 308-redirects), `/gw/research/`, `/gw/loops/` | knowledge, research sessions, loops |
 | `/gw/loopjob/`, `/gw/loopjob/approvals/`, `/gw/loopjob/workflows/` | cluster-hosted loop lane: pre-signed `X-Verified-HMAC`, no JWT |
 | `/gw/grants/`, `/gw/projects/`, `/gw/circles/`, `/gw/quota/`, `/gw/sites/` (the caller's own view of this site, multi-HPC S2, 2026-10-24), `/gw/user-sources/`, `/gw/secrets/` | policy and identity families |
+| `/gw/scopes`, `/gw/scopes/` | work-level scope-token issue/revoke (ADR-108 D-3) |
 | `/gw/ops/ping`, `/gw/ops/connect-info`, `/gw/ops/` | client discovery (connect-info also carries the `s3cfg`, D-16) |
 | `/gw/zmq/`, `/umrs/zmq/` (raw passthrough) | session-CURVE bootstrap; marked `X-API-Lane: internal`, `Deprecation: true` |
 | `/gw/files/upload` | `/umrs/files/upload`, `client_max_body_size 0` |
@@ -102,12 +103,16 @@ publish the backend's component summary or site capabilities. Tests:
 
 ## 3. UMRS families by lane (`umrs/src/umrs/shared/lanes.py`)
 
+`FAMILY_LANES` classifies **45 families** in three lanes:
+
 | Lane | Families (prefix `/umrs/…`) |
 |---|---|
-| `v1-stable` (6) | `endpoints`, `models`, `llm`, `jobs`, `workflows`, `files` |
-| `v1beta` (30) | `knowledge`, `k2`, `loops`, `research`, `grants`, `user-sources`, `projects`, `buckets`, `quota`, `circles`, `scientific-catalogs`, `mcp`, `rag`, `uploads`, `companion`, `chat`, `catalog`, `artifacts`, `assets`, `provenance`, `traces`, `evidence`, `experiment-registry`, `scientific-memory`, `reflective-memory`, `vision`, `a2l`, `components`, `usage`, `web` |
-| `internal` (5) | `ops`, `secrets`, `skills`, `zmq`, `egress` |
+| `v1-stable` (7) | `endpoints`, `models`, `llm`, `jobs`, `workflows`, `files`, `status` |
+| `v1beta` (32) | `knowledge`, `k2`, `loops`, `research`, `grants`, `user-sources`, `projects`, `buckets`, `quota`, `sites`, `scopes`, `circles`, `scientific-catalogs`, `mcp`, `rag`, `uploads`, `companion`, `chat`, `catalog`, `artifacts`, `assets`, `provenance`, `traces`, `evidence`, `experiment-registry`, `scientific-memory`, `reflective-memory`, `vision`, `a2l`, `components`, `usage`, `web` |
+| `internal` (6) | `ops`, `secrets`, `skills`, `zmq`, `egress`, `admin` |
 | dormant | `context` — router exists, never mounted (ADR-056) |
+
+`admin` is deliberately internal: there is no `/gw/admin` edge route.
 
 `umrs/tests/test_surface_characterization.py` fails if a served family has
 no lane or a declared family serves nothing. Several families are served by
@@ -162,11 +167,12 @@ is development or test.
   proposal (`umrs/src/umrs/api/_knowledge_mutation_guard.py`).
 - **Correlation.** `X-Request-ID` from NGINX or `X-Correlation-ID` from the
   SDK (`umrs/src/umrs/server/correlation.py`).
-- **Errors.** Every `HTTPException` is projected to a structured body with
-  `error_id` and `request_id` (`umrs/src/umrs/api/error_responses.py`);
-  typed platform errors add the `x-platform-error-code` header
-  (`typed_errors.py`); RFC 7807 problem+json is an opt-in projection
-  (`problem_json.py`, `UMRS_PROBLEM_JSON`).
+- **Errors.** Structured error bodies carry `error_id` and `message`, with
+  optional `request_id`, `details` and `suggestion`
+  (`umrs/src/umrs/api/error_responses.py`). Only typed platform errors add the
+  `x-platform-error-code` header (`typed_errors.py`); a plain `HTTPException`
+  without that header does not acquire it. RFC 7807 problem+json is an opt-in
+  projection (`problem_json.py`, `UMRS_PROBLEM_JSON`).
 - **Idempotency.** `POST /umrs/jobs` accepts `idempotency_key` and answers
   409 on a repeat (`umrs/src/umrs/api/jobs.py`).
 - **Streaming.** Chat completions stream as SSE end to end (`proxy_buffering
@@ -186,7 +192,8 @@ implemented by `umrs/src/umrs/core/MessageQueue.py` (server) and
 `r4/src/r4/umrs_transport.py` (client).
 
 - Control channel `DEALER → ROUTER`; message form `CMD:client_id:payload`.
-- Commands: `HAND_CHECK` / `READY?` → `READY!`; `CREATE_DATA_QUEUE:<user>` →
+- Commands: `HAND_CHECK` / legacy `READY?` → `READY!:v1.0` (bare `READY!`
+  from a pre-1.0 server remains accepted); `CREATE_DATA_QUEUE:<user>` →
   `tcp://<host>:<port>` (per-user `PUSH → PULL` data socket);
   `FILE:<user>:<count>` and `OBJECT:<user>:<count>` → `ACKNOWLEDGE` |
   `NO_DATA_QUEUE`; `STATUS`, `RECOMPUTE` / `UPDATE` / `CHECK` / `RELOAD`,
@@ -208,8 +215,10 @@ implemented by `umrs/src/umrs/core/MessageQueue.py` (server) and
   `mcp_register_server`), with `R4_TRANSPORT_MODE = gateway | direct | auto`
   and HTTP fallback in `r4/src/r4/_transport_router.py`.
 
-Protocol strings are stable but unversioned; there is no handshake
-version field and no wire-contract test on both sides (D-04).
+The ZeroMQ handshake is versioned and has contract tests on both sides
+(`tests/test_protocol_v1.py`). That protocol version is separate from the
+per-family HTTP route shapes, which do not each carry an independent version
+field.
 
 ---
 
@@ -256,15 +265,15 @@ under `r4/src/r4/_cli/`.
 
 The design (suggestion 5) treats the R4–UMRS message schema as a public,
 versioned API so that R4 and UMRS evolve separately and other clients (web
-UI, notebooks) become possible. Today there are three unversioned contracts
-(HTTP families, ZeroMQ strings, bridge v1). Closing this is D-04, and it
-depends on the transport/edge decision D-01/D-02: either a ZeroMQ RPC
-surface for the control-plane families or a versioned HTTPS API terminated
-by UMRS. Until then new client features use the HTTP families and new data
-movement uses ZeroMQ, exactly as above. (2026-10-18: both are settled —
-ADR-059 kept the two lanes (D-01/D-02 Implemented by design amendment) and
-protocol v1.0 covers both lanes, [R4-UMRS-PROTOCOL.md](../../R4-UMRS-PROTOCOL.md),
-D-04 Implemented.)
+UI, notebooks) become possible. ADR-059 settled the two lanes (D-01/D-02), and
+protocol v1.0 covers both ([R4-UMRS-PROTOCOL.md](../../R4-UMRS-PROTOCOL.md);
+D-04 Implemented): the ZeroMQ handshake carries `READY!:v1.0`, with bare
+legacy `READY!` accepted, and the companion bridge pins protocol version 1.
+
+That protocol versioning must not be confused with route-local versioning:
+the individual HTTP family route shapes do not each carry their own version
+field. New client features use the HTTP families and new data movement uses
+ZeroMQ, exactly as above.
 
 ---
 

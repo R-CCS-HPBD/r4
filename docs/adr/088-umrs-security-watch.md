@@ -273,8 +273,169 @@ The rules engine of D-4.1 exists as code; nothing runs it yet.
   rule: the first needs a site calendar, the other two have no audit row.
   UMRS `auth.failed` and `egress.denied` rows carry no actor, so neither
   rule groups by actor (review, 2026-11-27).
-- **Next (S-D61b):** incident rows, site-config sinks, shadow T1, the kill
-  switch, the runner in the server lifespan, admin route and CLI.
+## Rollout-status (2026-12-02) — W1 second slice (S-D61b), review worktree
+
+The operational T0/shadow runner is implemented and tested in the
+`wave/2026-12-02-security-watch-s-d61b` worktree; it is not merged or deployed.
+
+- `security_watch/incidents.py` and migration `0153` deduplicate an incident per
+  venue/rule/group/day, retain only redacted ids, enum codes, timestamps and
+  counts, and union bounded evidence-id sets without recounting overlapping
+  windows as new events. Action rows allow `mode = 'shadow'` only.
+- `sinks.py` resolves opt-in webhook, Grafana and GitHub-issue sinks from site
+  configuration. Their payloads hold the incident/rule/venue ids, severity,
+  tier and counts only. The durable incident row and the admin notice remain
+  the always-on channels (DEC-D61-088W1). Credentials are resolved only from
+  the site's named secret environment variables and are never logged.
+- `runner.py` has no containment interface. Site-selected shadow actions are
+  recorded once per incident/action/target and emit `security.action` with
+  `mode=shadow`; no shadow policy is enabled by default. A detector, store or
+  sink failure emits at most one `security.watch_degraded` notice per
+  reason/process and cannot alter admission. `UMRS_SECURITY_WATCH=off` starts
+  no thread or reader connection.
+- The sidecar composes dedicated reader-DSN connections (never the owner
+  pool), an ordinary pool-backed incident store and background start/stop.
+  `GET /umrs/admin/security/incidents[/{id}]` and
+  `umrs-server admin security list|show` provide admin-only reads; non-admin
+  callers receive 403 and there is no execute route or CLI verb.
+- Next at that point was W2 triage/investigation; W3 real containment stays
+  separately gated on shadow precision and an owner decision. The later W0 and
+  W2 review-worktree tranches below cover step-lane, skill-scanner and
+  flood-safe ZAP telemetry plus model enrichment.
+
+## Rollout-status (2026-12-02, later) — W0 `step.refused` tranche
+
+`step.refused` now reaches the same redacted audit stream, closing W0's named
+telemetry tail. `umrs.audit.step_events` emits only at actual policy refusal
+branches, never for ordinary runtime failures:
+
+- `server/workflow_runner._settle_before_run()` for an unavailable or identity-refused lane;
+- `server/workflow_runner._execute_step()` for a disallowed image;
+- `_require_gated_lane()` when an intent-bearing run reaches an ungated Slurm executor;
+- `api/workflows._quote_resolved()` for plan-time lane refusal and its HPC identity refusal.
+
+`execution_id`, durable `job_id`, `workflow_name`, step id, `stage` (`plan` or
+`run`) and stable `reason` are the only fields. No image ref, source path or raw
+error text is retained. Default `step-refusal-burst` groups by workflow name,
+fires at five refusals in 15 minutes, and uses rules pack
+`2026.12.02-step-refused`. A failing audit store leaves every refusal result
+unchanged. Scanner registration wiring and flood-safe ZAP counters remain the
+only W0 telemetry residuals. W2 model triage/investigation remains unstarted.
+
+## Rollout-status (2026-12-02, final review tranche) — W0 residuals and W2 S-D61c
+
+The maintainer confirmed the three W2 interface choices on 2026-12-02:
+**decision then chat then rules**, **SQL plus optional Loki**, and
+**high/critical or needs-human**. These choices are now implemented in the
+review worktree, not deployed and not exercised against a live model:
+
+- **W0 admission and scanner coverage.** The final run-admission boundary writes
+  `step.refused` for `signature_required`, `intent_invalid` and direct-ZMQ
+  `HpcAccessRefused`, in addition to the earlier lane/image/API branches. Plan
+  and run events use the canonical workflow name; reason codes are structured,
+  with an explicit `other` instead of a guessed lane refusal. Real
+  `POST /umrs/skills` registration scans the raw manifest (including egress)
+  and `SKILL.md`, with verified actor/project attribution and unchanged
+  admission. Dormant recipe registration has no production route to wire.
+- **Flood-safe ZAP accounting.** Unknown-key and expired-session refusals use
+  two lock-protected process-local counters. The existing sweep/stop drains
+  them into aggregate `auth.failed` rows, never a synchronous write per
+  handshake. Auth-burst SQL sums `details.count` (legacy rows weigh one);
+  edge rows remain row-counted. The default pack is
+  `2026.12.02-scanner-zap`. A crash can lose only the unflushed interval.
+- **W2 state and monotone response.** Migration `0154` adds triage and
+  investigation state to the existing incident row, not a second store.
+  `SecurityWatchEnricher` runs after `record_hit` and before the first external
+  notification. Triage uses three `svc-decision` completion calls, with one
+  strict-JSON `svc-chat` fallback; decision authentication errors do not fall
+  back. Missing/unavailable in-site models leave rules-only state and one
+  normalized degradation notice per process. Model severity can only raise
+  effective severity.
+- **Bounded investigation.** Effective `high`/`critical` severity or persisted
+  `needs_human` invokes `svc-fast` once per incident through an atomic claim.
+  Sticky started/failed/completed states are not automatically retried. Three
+  HTTP rounds, two tool rounds and four tool calls are the hard caps. Reports
+  have a redacted ≤2,000-character admin-only summary, evidence/actor id
+  allowlists, limitations and recommended tier; `needs_human` enforces at least
+  T2, while the actual incident tier remains T0. Reports and model prose never
+  select a shadow action, target or execution.
+- **Evidence and transport.** Read-only tools support only `triggering_audit`,
+  `actor_history`, `job_status`, `endpoint_status` and `loki_logs`. Tables,
+  parameterized SQL, time windows and evidence-derived job ids are
+  server-owned; every SQL call repeats the writer-role refusal and rolls back.
+  Loki is explicitly unavailable unless configured. Model calls use only the
+  site's `/gw/llm` (or deliberately exposed `/umrs/llm`) through
+  `svc-decision`, `svc-chat` and `svc-fast`; HTTPS is required except loopback,
+  redirects and environment proxies are disabled, and request/response bodies
+  are bounded. `security.model_call` stores a digest, model and evidence ids,
+  latency and stable outcomes/errors, with bounded numeric-score support;
+  computed triage scores live on the incident. It never stores prompts, tool
+  args, response bodies or report text.
+- **Review hardening.** Loopback sinks cannot use environment proxies; shadow
+  policies require typed, unredacted targets compatible with their rule pack;
+  degraded audits have `outcome=error`; audit-store failure cannot change a
+  refusal response. Enrichment/store failure still sends deterministic T0 and
+  shadow records. Existing-incident investigation does not repeat external
+  incident notifications, whose seven-field sink projection is unchanged.
+
+Real reader principals/DSNs, service tokens, migrations and converge remain
+owner legs. Live model/Loki and T0 acceptance are still required. The recipe
+route, W3 real containment and W4 admission review are not introduced.
+
+## Rollout-status (2026-12-03) — canonical UMRS merge and hosted acceptance prep
+
+UMRS [#173](https://github.com/UMRS-org/umrs/pull/173) closed the W0 residuals
+and W1/W2 implementation at commits `a22222df`, `eb963e26` and `10294160`.
+The canonical merge is **`298cf6b513bf51a4ed0d4bb1d10a1432d0032f95`**.
+The first hosted run exposed a native JSONB/in-memory comparison mismatch:
+`_json_list` and `_merged` now both retain tuple evidence-id shape.
+Both real-Postgres/core and r4-ext variants passed after that precise fix.
+
+Hosted `UMRS CI` run **47017744950** is green on the final head, including
+both service-backed suites, fresh and upgraded migrations, image build/smoke,
+lint/complexity/import/protocol checks and `ci-success`. The local four-worker
+gate reports **ALL CHECKS PASSED** with **14,695 passed, 501 skipped**; its
+nested temp-leak guard also passed in a clean invocation.
+
+This is canonical source integration, not deployment or production acceptance.
+Owner reader/service principals, DSNs/tokens, migrations/converge and live
+model/Loki/T0 acceptance remain pending. Shadow-only T1 and default-non-strict
+admission behavior are unchanged. W3 remains gated on measured T1 precision;
+the next admission slice must be shadow-first rather than inventing a hold or
+approval surface.
+
+## Rollout-status (2026-12-03) — W4a MCP admission telemetry
+
+Parent PR [#1065](https://github.com/mnagaso/r4/pull/1065) merged the W0/W1/W2
+integration as `2efa068b3de710f65d8de0fe2db198ce1a22ed67`, retaining canonical
+UMRS `298cf6b5`. UMRS PR [#175](https://github.com/UMRS-org/umrs/pull/175)
+then merged W4a's first admission-observation seam at canonical
+**`eb2d6391e999c27ab57269273c60cbe1b1fe51f5`**. Dispatched hosted run
+**47039084606** and all automatic required checks are green; the local gate
+reports **ALL CHECKS PASSED** with **14,724 passed, 502 skipped**, and the
+R4/UMRS temporary-leak guards pass separately.
+
+After every committed MCP registration or upsert, UMRS now emits one ordinary
+`admission.mcp_registered` audit row. It carries a fresh per-call `review_id`,
+verified caller attribution, persisted `server_id` and tool count, validated
+trust class, normalized placement kind, `severity=info` and `mode=shadow`. The
+closed schema excludes server names, URLs, versions, descriptions, auth types
+and configs, metadata, tool names/descriptions/schemas, and raw placement
+hosts or addresses. Event creation follows the completed store write and
+ordinary registration/governance audits. The API response is unchanged, and a
+failure anywhere in the observation helper cannot change that response or the
+committed registration.
+
+This is **telemetry, not a substantive review or verdict**. No default rule
+consumes the event; it creates no incident, notification or model call, and no
+hold, approval, unregister or trust mutation path exists. A later reviewer
+would need a separately designed read-only/redacted evidence path and explicit
+contracts for commit timing, covered operations, pending/resume semantics,
+human release authority and reviewer thresholds. Inline W4 holds and research-
+loop approval-inbox reuse remain undecided and unimplemented. W3 containment
+still requires its measured precision evidence and owner approval. No
+migration, deployment, credential action, live model/Loki call or real
+containment activation was part of this slice.
 
 ## Related
 

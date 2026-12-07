@@ -77,6 +77,28 @@ def test_render_ascii_no_steps():
     assert "no steps" in render_ascii([])
 
 
+def test_render_ascii_badges_second_line():
+    out = render_ascii(_steps(), badges={"b": "● READY sam3.1/fp16 1h12m left", "zz": "x"})
+    lines = out.splitlines()
+    assert lines[1].startswith("L1 ○ [LLM] extract ← a")
+    assert lines[2] == "     └ serve: ● READY sam3.1/fp16 1h12m left"
+    assert lines[3].startswith("L1 ○ [MCP] notify ← a")
+    assert len(lines) == 5
+
+
+def test_render_ascii_without_badges_unchanged():
+    expected = (
+        "L0 ● [JOB] ingest  (ingest)\n"
+        "L1 ○ [LLM] extract ← a\n"
+        "L1 ○ [MCP] notify ← a\n"
+        "L2 ○ [GATE] approve ← b ⇒ 1 output(s)"
+    )
+    statuses = {"a": "completed"}
+    assert render_ascii(_steps(), statuses=statuses) == expected
+    assert render_ascii(_steps(), statuses=statuses, badges=None) == expected
+    assert render_ascii(_steps(), statuses=statuses, badges={}) == expected
+
+
 def test_render_mermaid_nodes_edges_gate_shape():
     out = render_mermaid(_steps(), title="demo")
     assert out.startswith("flowchart TD")

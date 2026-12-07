@@ -123,6 +123,19 @@
           "items": {
             "type": "string"
           }
+        },
+        "step_type": {
+          "type": "string"
+        },
+        "endpoint": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

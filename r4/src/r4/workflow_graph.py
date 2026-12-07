@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
+from .workflow_serving import clean
+
 _STEP_ICON = {
     "mcp_call": "MCP",
     "umrs_job": "JOB",
@@ -44,12 +46,19 @@ def _step_id(step: Mapping[str, Any], index: int) -> str:
 
 
 def _step_label(step: Mapping[str, Any]) -> str:
-    return str(step.get("name") or step.get("id") or "step")
+    """The step's name as printed: definitions are user-uploaded, so control
+    and bidi characters are dropped (never sent to a terminal)."""
+    return clean(step.get("name") or step.get("id") or "step")
 
 
 def _step_deps(step: Mapping[str, Any]) -> List[str]:
     deps = step.get("depends_on") or []
     return [str(d) for d in deps]
+
+
+def _shown(texts: Iterable[Any]) -> List[str]:
+    """Step ids and names as printed (control and bidi characters dropped)."""
+    return [clean(text) for text in texts]
 
 
 def _build_dag(
@@ -83,7 +92,7 @@ def layers(steps: List[Mapping[str, Any]]) -> List[List[int]]:
         result.append(sorted(frontier))
         frontier = _advance(frontier, edges, indegree, remaining)
     if remaining:
-        cyclic = ", ".join(sorted(ids[i] for i in remaining))
+        cyclic = ", ".join(sorted(_shown(ids[i] for i in remaining)))
         raise WorkflowGraphError(f"cyclic dependency among: {cyclic}")
     return result
 
@@ -110,21 +119,41 @@ def render_ascii(
     statuses: Optional[Mapping[str, str]] = None,
     *,
     show_action: bool = True,
+    badges: Optional[Mapping[str, str]] = None,
 ) -> str:
     """Layered ASCII DAG — dependency heads first.
 
     ``statuses`` maps step-id → StepStatus value; default glyph is pending.
+    ``badges`` maps step-id → one line printed under the step as
+    ``     └ serve: <badge>`` (slice 5c); without it the output is unchanged.
     """
     if not steps:
         return "(workflow has no steps)"
     statuses = statuses or {}
     lines: List[str] = [
-        _ascii_row(depth, _step_line(step, idx, statuses, show_action), idx, steps)
+        row
         for depth, layer in enumerate(layers(steps))
         for idx in layer
-        for step in [steps[idx]]
+        for row in _rows_for(depth, idx, steps, statuses, show_action, badges or {})
     ]
     return "\n".join(lines)
+
+
+def _rows_for(
+    depth: int,
+    idx: int,
+    steps: List[Mapping[str, Any]],
+    statuses: Mapping[str, str],
+    show_action: bool,
+    badges: Mapping[str, str],
+) -> List[str]:
+    """A step's DAG row, then its ``└ serve:`` line when it has a badge."""
+    step = steps[idx]
+    rows = [_ascii_row(depth, _step_line(step, idx, statuses, show_action), idx, steps)]
+    badge = badges.get(_step_id(step, idx))
+    if badge:
+        rows.append(f"     └ serve: {badge}")
+    return rows
 
 
 def _ascii_row(depth: int, line: str, _idx: int, _steps: List[Mapping[str, Any]]) -> str:
@@ -141,8 +170,8 @@ def _step_line(
     sid = _step_id(step, idx)
     glyph = _STATUS_GLYPH.get(statuses.get(sid, "pending"), "?")
     icon = _STEP_ICON.get(str(step.get("step_type", "")), "STEP")
-    dep_txt = f" ← {', '.join(_step_deps(step))}" if _step_deps(step) else ""
-    action_txt = f"  ({step.get('action', '')})" if show_action and step.get("action") else ""
+    dep_txt = f" ← {', '.join(_shown(_step_deps(step)))}" if _step_deps(step) else ""
+    action_txt = f"  ({clean(step.get('action'))})" if show_action and step.get("action") else ""
     outputs = step.get("outputs") or []
     out_txt = f" ⇒ {len(outputs)} output(s)" if outputs else ""
     return f"{glyph} [{icon}] {_step_label(step)}{dep_txt}{action_txt}{out_txt}"
@@ -159,17 +188,17 @@ def render_mermaid(
     """Mermaid flowchart — paste-friendly for docs and web views."""
     lines = [f"flowchart {_MERMAID_DIRECTION}"]
     for i, step in enumerate(steps):
-        sid = _step_id(step, i)
+        sid = clean(_step_id(step, i))
         label = _step_label(step).replace('"', "'")
         icon = _STEP_ICON.get(str(step.get("step_type", "")), "STEP")
         shape_l, shape_r = ("[[", "]]") if icon == "GATE" else ("[", "]")
         lines.append(f'  {sid}{shape_l}"[{icon}] {label}"{shape_r}')
     for i, step in enumerate(steps):
-        sid = _step_id(step, i)
-        for dep in _step_deps(step):
+        sid = clean(_step_id(step, i))
+        for dep in _shown(_step_deps(step)):
             lines.append(f"  {dep} --> {sid}")
     if title:
-        lines.append(f"  %% {title}")
+        lines.append(f"  %% {clean(title)}")
     return "\n".join(lines)
 
 

@@ -1,7 +1,7 @@
 /** Owner refs in, existing viewer targets / verb commands / target ids out. Never dispatch. */
 import { safeText } from "../../../../r4-console-core/src/render/index";
 import { taskVerbIds, taskVerbs } from "../../../../r4-console-core/src/tasks/index";
-import { BLOCK_KINDS } from "../../../../r4-console-core/src/view/index";
+import { BLOCK_KINDS, type Block } from "../../../../r4-console-core/src/view/index";
 import { verbCommand } from "../menu/actions";
 import { turnVerbs } from "../menu/model";
 import type { VerbCommand } from "../menu/types";
@@ -31,6 +31,30 @@ function rawCopy(object: ThreadObject): ObjectAction {
   const text = object.kind === "turn" ? object.turn.id : (object.block?.id ?? object.id);
   if (!cleanId(text)) return unavailable("copy_id", "that id contains control characters and cannot be copied");
   return { kind: "run_verb", command: { kind: "copy", text, done: `copied ${text}` } };
+}
+
+/** Controls other than newline and tab: never put on the clipboard. */
+const COPY_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
+
+function blockText(block: Block | undefined): string {
+  return block?.body ?? block?.summary ?? "";
+}
+
+/** The text a `copy text` takes (plan M3, lane L4 2026-12-04): a turn is
+ * its user line and its answer (the text blocks); a block is its body, else
+ * the line it shows folded. Controls are dropped; "" when there is none. */
+export function objectText(object: ThreadObject): string {
+  const text =
+    object.kind === "turn"
+      ? [object.turn.user, ...object.turn.blocks.filter((block) => block.kind === "text").map(blockText)].filter((part) => part !== "").join("\n\n")
+      : blockText(object.block);
+  return text.replace(COPY_CONTROL, "").trim();
+}
+
+function copyTextAction(object: ThreadObject): ObjectAction {
+  const text = objectText(object);
+  if (text === "") return unavailable("copy_text", "this object has no text to copy");
+  return { kind: "run_verb", command: { kind: "copy", text, done: `copied ${[...text].length} chars` } };
 }
 
 function commandSafe(command: VerbCommand): boolean {
@@ -120,6 +144,7 @@ function openAction(object: ThreadObject, verb: string): ObjectAction {
 export function resolveObjectAction(selection: ObjectSelection, verb: string, id?: string): ObjectAction {
   const object = objectAt(selection, id);
   if (!object) return unavailable(verb, NO_OBJECT);
+  if (verb === "copy_text") return copyTextAction(object);
   if (rawCopyRequested(object, verb)) return rawCopy(object);
   if (verb === "copy_id" || verb === "open" || object.kind === "task") return openAction(object, verb);
   if (object.kind === "turn") return turnAction(object, verb);
@@ -143,17 +168,24 @@ function taskMenu(selection: ObjectSelection, object: ThreadObject): ObjectMenuI
   return [...items, ...verbs.map((verb) => menuItem(selection, object, verb.id, verb.label))];
 }
 
+/** `copy text` for a turn or a block that has text, before `copy id` so it
+ * takes the letter `c`; none for an object without text. */
+function textCopy(selection: ObjectSelection, object: ThreadObject): ObjectMenuItem[] {
+  const texted = (object.kind === "turn" || object.kind === "block") && objectText(object) !== "";
+  return texted ? [menuItem(selection, object, "copy_text", "copy text")] : [];
+}
+
 function baseMenu(selection: ObjectSelection, object: ThreadObject): ObjectMenuItem[] {
-  const copy = menuItem(selection, object, "copy_id", "copy id");
-  if (object.kind === "artifact") return [menuItem(selection, object, "open", "open viewer"), copy];
-  if (object.kind === "ask") return [menuItem(selection, object, "open", "open Ask"), copy];
+  const copy = [...textCopy(selection, object), menuItem(selection, object, "copy_id", "copy id")];
+  if (object.kind === "artifact") return [menuItem(selection, object, "open", "open viewer"), ...copy];
+  if (object.kind === "ask") return [menuItem(selection, object, "open", "open Ask"), ...copy];
   if (object.kind === "turn") {
-    return [...turnVerbs(object.turn).map((verb) => menuItem(selection, object, verb.id, verb.label)), copy];
+    return [...turnVerbs(object.turn).map((verb) => menuItem(selection, object, verb.id, verb.label)), ...copy];
   }
   if (object.kind === "block" && object.block && !(BLOCK_KINDS as readonly string[]).includes(object.block.kind)) {
-    return [menuItem(selection, object, "open", "open"), copy];
+    return [menuItem(selection, object, "open", "open"), ...copy];
   }
-  return [copy];
+  return copy;
 }
 
 /** Actual-owner menu. Future kinds offer no made-up lifecycle actions. */

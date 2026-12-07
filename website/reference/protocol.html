@@ -40,12 +40,43 @@ verbs).</p>
 </tbody>
 </table>
 <p>For R4↔UMRS protocol traffic, the workstation's outbound connections are the
-ZeroMQ channel (direct TCP 50110–50118) and HTTPS to the edge (443). There is
-no plaintext protocol channel. This is not a claim about every optional user
-operation: ADR-112 deliberately adds direct interactive SSH to the researcher's
-own HPC account for gate/profile setup, log witnessing and signed controls.
-Those flows are not workstation-created UMRS tunnels and do not make R4 a
-scheduler client.</p>
+selected site's ZeroMQ channel and HTTPS to the edge (443). There is no
+plaintext protocol channel. Port assignments are site-specific:</p>
+<table>
+<thead>
+<tr>
+<th>Site</th>
+<th style="text-align:right">Control port</th>
+<th style="text-align:right">Per-client data-port range</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>rccs</td>
+<td style="text-align:right">50090</td>
+<td style="text-align:right">50091–50098</td>
+</tr>
+<tr>
+<td>ai4s</td>
+<td style="text-align:right">50100</td>
+<td style="text-align:right">50101–50108</td>
+</tr>
+<tr>
+<td>bdrt</td>
+<td style="text-align:right">50110</td>
+<td style="text-align:right">50111–50118</td>
+</tr>
+<tr>
+<td>octopus</td>
+<td style="text-align:right">50120</td>
+<td style="text-align:right">50121–50128</td>
+</tr>
+</tbody>
+</table>
+<p>This is not a claim about every optional user operation: ADR-112 deliberately
+adds direct interactive SSH to the researcher's own HPC account for
+gate/profile setup, log witnessing and signed controls. Those flows are not
+workstation-created UMRS tunnels and do not make R4 a scheduler client.</p>
 <h2 id="2-handshake-and-version-negotiation">2. Handshake and version negotiation</h2>
 <ul>
 <li>Liveness on the ZMQ control socket: <code>HAND_CHECK</code> → <code>READY!:v&lt;MAJOR.MINOR&gt;</code>
@@ -107,10 +138,15 @@ error frames.</p>
 <li>Families are lane-classified in <code>umrs/src/umrs/shared/lanes.py</code>
 (<code>v1-stable</code>, <code>v1beta</code>, <code>internal</code>; the sidecar route table pinned by
 <code>test_surface_characterization.py</code>).</li>
-<li>Every platform route answers success JSON or a FastAPI problem detail
-carrying the shared typed error taxonomy in the
-<code>x-platform-error-code</code> header (<code>r4_contracts.errors</code> families — the
-taxonomy, not the body text, is the contract).</li>
+<li>Successful routes return their declared representation: JSON for ordinary
+API routes, bytes for file downloads, and streams for SSE routes; JSON is
+not universal.</li>
+<li>The structured HTTP error projection uses a JSON body with <code>error_id</code> and
+<code>message</code>, plus optional <code>request_id</code>, <code>details</code> and <code>suggestion</code>.
+<code>x-platform-error-code</code> is added only to <strong>typed platform errors</strong>; it is
+not present on every route or on a plain <code>HTTPException</code> that carries no
+such header. Untyped routes can still use FastAPI's ordinary problem detail.
+The <code>r4_contracts.errors</code> taxonomy governs typed codes, not body text.</li>
 <li>Identity arrives as gateway-verified headers with an HMAC signature
 (<code>x-user-id</code>, <code>x-verified-project-id</code>, <code>x-verified-hmac</code>, … —
 <code>_verified_headers</code>); routes never trust raw <code>x-user-id</code>.</li>
@@ -119,12 +155,15 @@ this lane with its lease-token auth and read-only family subset (D-42).</li>
 </ul>
 <h2 id="5-companion-bridge-tui-runtime">5. Companion bridge (TUI ↔ runtime)</h2>
 <p>The companion runtime bridge speaks <strong>protocol v1</strong> over JSONL
-(newline-delimited JSON objects): request verbs (<code>get_science_loop</code>,
-<code>send_chat</code>, approvals, session ops — see
-<code>r4/companion/ui/bridge_server.py</code>) and streamed events
-(<code>chat.delta</code>, <code>chat.done</code>, job progress). v1 rule: unknown keys are
-ignored by readers (additive-safe); a v2 shape change requires a named
-<code>protocol</code> field bump on the hello frame.</p>
+(newline-delimited JSON objects). The current turn method is <strong><code>send_message</code></strong>
+(with <code>confirm_plan</code> and session/approval methods alongside it), not
+<code>send_chat</code>. One-way notifications include <code>event</code>, <code>project_job_event</code> and
+<code>turn_stopped</code>; typed control/read-model envelopes use top-level
+<code>{&quot;type&quot;, &quot;payload&quot;}</code> objects. See <code>r4/src/r4/companion/ui/bridge_server.py</code>
+and <code>packages/r4-tui-v3/src/bridge/wire.ts</code>.</p>
+<p>v1 rule: unknown keys are ignored by readers (additive-safe). Both sides pin
+<code>BRIDGE_PROTOCOL_VERSION = 1</code> and a version mismatch is a named initialization
+error; reconnect fails pending requests and never replays mutating commands.</p>
 <h2 id="6-error-and-version-honesty">6. Error and version honesty</h2>
 <ul>
 <li>Every lane reports what it knows, refuses by name what it doesn't
@@ -164,13 +203,45 @@ the transport boundary audit (lane separation).</li>
 </tr>
 </tbody>
 </table>
-<p>R4↔UMRS プロトコルトラフィックについて、ワークステーションからのアウトバウンド接続は、
-ZeroMQ チャネル（直接 TCP 50110–50118）とエッジへの HTTPS（443）である。
-平文のプロトコルチャネルは存在しない。これは、オプションのユーザー操作すべてについての
-主張ではない。ADR-112 では、ゲート／プロファイルの設定、ログの立ち会い確認、署名付き制御のために、
-研究者自身の HPC アカウントへの直接的な対話型 SSH を意図的に追加している。
+<p>R4↔UMRS プロトコルトラフィックでは、ワークステーションからのアウトバウンド接続は、
+選択したサイトの ZeroMQ チャネルとエッジへの HTTPS（443）です。
+平文のプロトコルチャネルは存在しません。ポートの割り当てはサイトごとに異なります。</p>
+<table>
+<thead>
+<tr>
+<th>サイト</th>
+<th style="text-align:right">制御ポート</th>
+<th style="text-align:right">クライアントごとのデータポート範囲</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>rccs</td>
+<td style="text-align:right">50090</td>
+<td style="text-align:right">50091–50098</td>
+</tr>
+<tr>
+<td>ai4s</td>
+<td style="text-align:right">50100</td>
+<td style="text-align:right">50101–50108</td>
+</tr>
+<tr>
+<td>bdrt</td>
+<td style="text-align:right">50110</td>
+<td style="text-align:right">50111–50118</td>
+</tr>
+<tr>
+<td>octopus</td>
+<td style="text-align:right">50120</td>
+<td style="text-align:right">50121–50128</td>
+</tr>
+</tbody>
+</table>
+<p>これは、オプションのユーザー操作すべてについての主張ではありません。ADR-112 では、
+ゲート／プロファイルの設定、ログのウィットネス、署名付き制御のために、
+研究者自身の HPC アカウントへの直接的な対話型 SSH を意図的に追加しています。
 これらのフローはワークステーションが作成する UMRS トンネルではなく、R4 を
-スケジューラクライアントにするものでもない。</p>
+スケジューラクライアントにするものでもありません。</p>
 <h2 id="ja-2-handshake-and-version-negotiation">2. ハンドシェイクとバージョンネゴシエーション</h2>
 <ul>
 <li>ZMQ 制御ソケットでの疎通確認：<code>HAND_CHECK</code> → <code>READY!:v&lt;MAJOR.MINOR&gt;</code>
@@ -232,10 +303,13 @@ v1 の公開面は次のとおり。</p>
 <li>ファミリーは <code>umrs/src/umrs/shared/lanes.py</code>
 でレーン分類されている（<code>v1-stable</code>、<code>v1beta</code>、<code>internal</code>。サイドカーのルートテーブルは
 <code>test_surface_characterization.py</code> によって固定されている）。</li>
-<li>すべてのプラットフォームルートは、成功
-JSON、または共有の型付きエラー分類を
-<code>x-platform-error-code</code> ヘッダーに持つ FastAPI problem detail を返す（<code>r4_contracts.errors</code> ファミリー。
-契約となるのは本文テキストではなく分類である）。</li>
+<li>成功したルートは、宣言された表現を返します。通常の API ルートでは JSON、ファイルダウンロードではバイト列、
+SSE ルートではストリームです。応答が常に JSON とは限りません。</li>
+<li>構造化 HTTP エラー投影は、<code>error_id</code> と <code>message</code> に加え、オプションの <code>request_id</code>、<code>details</code>、
+<code>suggestion</code> を持つ JSON 本文を使用します。<code>x-platform-error-code</code> が追加されるのは
+<strong>型付きプラットフォームエラー</strong>だけです。すべてのルートに存在するわけではなく、このヘッダーを持たない
+プレーンな <code>HTTPException</code> にも存在しません。型なしルートでも、FastAPI の通常の problem detail は使用できます。
+<code>r4_contracts.errors</code> の分類体系は、本文テキストではなく型付きコードを規定します。</li>
 <li>アイデンティティは、HMAC 署名付きのゲートウェイ検証済みヘッダーとして渡される
 （<code>x-user-id</code>、<code>x-verified-project-id</code>、<code>x-verified-hmac</code>、… —
 <code>_verified_headers</code>）。ルートは未検証の <code>x-user-id</code> を決して信用しない。</li>
@@ -244,12 +318,13 @@ JSON、または共有の型付きエラー分類を
 </ul>
 <h2 id="ja-5-companion-bridge-tui-runtime">5. コンパニオンブリッジ（TUI ↔ ランタイム）</h2>
 <p>コンパニオンランタイムブリッジは、JSONL（改行区切りの JSON オブジェクト）上で<strong>プロトコル v1</strong> を使用する。
-リクエストの動詞（<code>get_science_loop</code>、
-<code>send_chat</code>、承認、セッション操作。
-<code>r4/companion/ui/bridge_server.py</code> を参照）と、ストリーミングイベント
-（<code>chat.delta</code>、<code>chat.done</code>、ジョブ進行状況）からなる。v1 の規則：未知のキーは
-読み取り側で無視される（追加しても安全）。v2 で形式を変更するには、hello フレームの
-<code>protocol</code> フィールドのバージョンを明示的に上げる必要がある。</p>
+現在のターンメソッドは <strong><code>send_message</code></strong> です（<code>confirm_plan</code> とセッション／承認メソッドも併存します）。
+<code>send_chat</code> ではありません。一方向通知には <code>event</code>、<code>project_job_event</code>、<code>turn_stopped</code> があり、
+型付き制御／読み取りモデルのエンベロープにはトップレベルの <code>{&quot;type&quot;, &quot;payload&quot;}</code> オブジェクトを使います。
+<code>r4/src/r4/companion/ui/bridge_server.py</code> と <code>packages/r4-tui-v3/src/bridge/wire.ts</code> を参照してください。</p>
+<p>v1 の規則では、未知のキーは読み取り側で無視されます（追加しても安全）。両側とも
+<code>BRIDGE_PROTOCOL_VERSION = 1</code> を固定しており、バージョン不一致は名前付き初期化エラーになります。
+再接続では保留中のリクエストが失敗し、変更を伴うコマンドが再生されることはありません。</p>
 <h2 id="ja-6-error-and-version-honesty">6. エラーとバージョンの正直な報告</h2>
 <ul>
 <li>各レーンは、把握している内容を報告し、把握していないものは名前を示して拒否する

@@ -105,6 +105,7 @@ Also fixed with D-5: a streamed round (TUI path) that produced only reasoning, s
   - tests: `r4/tests/test_harness_think_budget.py` (13); the r4 suite passes (4,110).
 - Live check (2026-10-06, rikyu glm-5.3 via the bench proxy, R4's captured biped mid-task request, budget 4,000 tokens): both the blocking and the streamed path stopped at 16,000 chars, closed the deliberation and returned a `shell_exec` call 3.5 min after the start. Without the budget the same request ran past 16k tokens in 24/24 samples.
 - Not verified: whether the UMRS route (`/gw/llm` → LiteLLM → vLLM) passes `continue_final_message` through. If it does not, the first refusal turns the budget off for that session and D-3 applies as before.
+- **Correction verified repo-side 2026-12-07 (issue #1014 H3):** the refused-close synthetic `length` response had been passing through G19a before D-3, so a backend without prefill support could repeat the original deliberation with thinking limits disabled. That one synthetic response now goes directly to D-3 continuation without output-cap escalation; later genuine provider `length` responses keep G19a. Fail-before/after coverage makes exactly the initial, refused-prefill and continuation requests, and the existing genuine-escalation suite stays green. This does not assert that any additional backend supports `continue_final_message`.
 
 ## Related
 

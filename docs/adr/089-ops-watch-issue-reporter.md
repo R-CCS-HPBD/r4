@@ -102,4 +102,4 @@ Both stages call in-site models through the edge only (ADR-062), with a non-admi
 ## Related
 
 - [ADR-088](088-umrs-security-watch.md), [ADR-076](076-decision-model-role.md), [ADR-062](062-model-locality-data-class.md), [ADR-039](039-untrusted-content-provenance-taint.md)
-- `.github/workflows/converge-umrs-front.yaml` (runner and issue pattern), `.github/instructions/deployment-operations.instructions.md` (read-only diagnostics)
+- `.github/workflows/converge-umrs-front.yaml` (runner and issue pattern), `.github/instructions/deployment-operations.instructions.md` (read-only diagnostics). 2026-12-05 (ADR-107 O-3): `ops-watch.yaml` and the converge workflow moved to private `mnagaso/r4-ops`; `tools/ops_watch.py` stays here.

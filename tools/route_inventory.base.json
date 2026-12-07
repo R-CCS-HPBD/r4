@@ -1035,6 +1035,22 @@
       "auth": "edge-auth(nginx)"
     },
     {
+      "path": "/umrs/endpoints/{job_id}/extend",
+      "methods": [
+        "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "edge-auth(nginx)"
+    },
+    {
+      "path": "/umrs/endpoints/{job_id}/keep",
+      "methods": [
+        "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "edge-auth(nginx)"
+    },
+    {
       "path": "/umrs/endpoints/{job_id}/location",
       "methods": [
         "PUT"
@@ -3750,7 +3766,7 @@
   "summary": {
     "open(white)": 6,
     "verified": 275,
-    "edge-auth(nginx)": 141,
+    "edge-auth(nginx)": 143,
     "open(probe)": 1,
     "admin(jwt|verified-admin)": 10,
     "lease-token": 23,

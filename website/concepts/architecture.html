@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="R4 + UMRS — Architecture · R4 + UMRS documentation manual"><title>R4 + UMRS — Architecture · R4 + UMRS Manual</title>
-<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../vendor/mermaid-11.12.0.min.js" defer></script><script src="../diagrams.js" defer></script><script src="../manual.js" defer></script></head>
 <body data-root=".." data-title-en="R4 + UMRS — Architecture" data-title-ja="R4 + UMRS — アーキテクチャ"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
@@ -24,7 +24,24 @@ encrypted transport pair — a ZeroMQ data plane and an HTTPS control plane,
 both terminated by UMRS (<a href="../../docs/adr/059-transport-and-edge-dual-transport-umrs-edge.md">ADR-059</a>);
 everything heavy runs behind UMRS. (Corrected 2026-10-18: this said &quot;one
 channel&quot;, the design before its 2026-09-22 amendment.)</p>
-<pre><code class="language-mermaid">flowchart TD
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="en" data-diagram-label="1. Target architecture — Mermaid diagram">
+  <div class="diagram-toolbar"><strong>Diagram</strong><span id="en-mermaid-help-1">Scroll horizontally · source below</span><button class="diagram-fit" type="button" hidden>Fit width</button><button class="diagram-expand" type="button" hidden>Full screen</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="1. Target architecture — Mermaid diagram; Scroll horizontally · source below" aria-describedby="en-mermaid-help-1" aria-controls="en-mermaid-source-1" tabindex="0"><p class="mermaid-loading">Diagram rendering needs JavaScript. Open Diagram source below to read it.</p></div>
+  <details class="mermaid-details" id="en-mermaid-source-1"><summary>Diagram source</summary><pre><code class="language-mermaid mermaid-source">flowchart TD
+    S[Scientist] --&gt; R4[R4 client&lt;br/&gt;TUI · agent harness · research loop]
+    R4 &lt;--&gt; SC[Scientific Catalog&lt;br/&gt;RAG · vector DB · KG · skills]
+    R4 &lt;--&gt; MCP[Custom MCP servers&lt;br/&gt;Hatch / Hatchling]
+    R4 -- ZeroMQ data plane + HTTPS control plane --&gt; U[UMRS server + edge&lt;br/&gt;front-end]
+    U --&gt; JOB[Workflow jobs&lt;br/&gt;mini-RiVault on Slurm / k8s / Podman]
+    U --&gt; AG[Remote agent sessions&lt;br/&gt;front-end or CPU-only servers]
+    U --&gt; S3[(S3 buckets&lt;br/&gt;raw + processed data)]
+    U -- raw → vector --&gt; PG[(Postgres + pgvector)]
+    PG -. vector DB .-&gt; SC
+    JOB --&gt; MOD[Self-deployed&lt;br/&gt;LLM · Vision · VLM]
+    AG &lt;--&gt; SC
+    U -.registry.-&gt; MCP
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart TD
     S[Scientist] --&gt; R4[R4 client&lt;br/&gt;TUI · agent harness · research loop]
     R4 &lt;--&gt; SC[Scientific Catalog&lt;br/&gt;RAG · vector DB · KG · skills]
     R4 &lt;--&gt; MCP[Custom MCP servers&lt;br/&gt;Hatch / Hatchling]
@@ -38,6 +55,8 @@ channel&quot;, the design before its 2026-09-22 amendment.)</p>
     AG &lt;--&gt; SC
     U -.registry.-&gt; MCP
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript is off. Open Diagram source to read this Mermaid diagram.</p></noscript>
+</figure>
 <table>
 <thead>
 <tr>
@@ -107,8 +126,8 @@ Postgres + pgvector) — the design's wording since ADR-059 (this file said
 </tr>
 <tr>
 <td>Multi-agent</td>
-<td><code>r4/src/r4/teamup/</code> (VibeCodeHPC roles), <code>r4/src/r4/teams/</code> + <code>packages/r4-teamengine-spi/</code> (ADR-020) + <code>engines/r4-engine-langgraph/</code>, <code>r4/src/r4/research_loop/team.py</code>, companion sub-agents; team plans (ADR-092, branch <code>feat/adr-092-team-plans</code>): <code>r4-contracts/.../team_engine/plan.py</code>, <code>r4/src/r4/teams/plan/</code>, <code>r4/src/r4/teams/agent_broker.py</code></td>
-<td>Fragmented (D-29); one seam (ADR-072), plans proposed (ADR-092)</td>
+<td><code>r4/src/r4/teamup/</code> (VibeCodeHPC roles), <code>r4/src/r4/teams/</code> + <code>packages/r4-teamengine-spi/</code> (ADR-020) + <code>engines/r4-engine-langgraph/</code>, companion sub-agents; declarative plan engine: <code>r4-contracts/.../team_engine/plan.py</code>, <code>r4/src/r4/teams/plan/</code>, <code>r4/src/r4/teams/agent_broker.py</code></td>
+<td>Older mechanisms still fragmented (D-29); one seam (ADR-072), plan engine implemented and ADR-092 Accepted</td>
 </tr>
 <tr>
 <td>Research loop</td>
@@ -156,9 +175,9 @@ Postgres + pgvector) — the design's wording since ADR-059 (this file said
 <td>Text implemented; image partial; video absent (D-14, D-15)</td>
 </tr>
 <tr>
-<td>Retrieval core (ADR-093, branch <code>feat/adr-093-retrieval</code>)</td>
+<td>Retrieval core (ADR-093)</td>
 <td><code>umrs/src/umrs/knowledge/retrieval/</code> (pipeline, dense, lexical + fusion, hydrate, cutoff + calibrate, rerank, expand, graph_lane, profiles), <code>GET /umrs/rag/retrieve</code> + <code>/umrs/rag/passages/{id}</code> (<code>api/rag_retrieve.py</code>), migrations 0120/0121; R4: <code>r4_contracts/retrieval.py</code>, <code>context_pack.py</code>, <code>models.py</code>, <code>r4/src/r4/model_scale.py</code>, <code>companion/retrieval_router.py</code>, <code>citation_check.py</code>; eval <code>benchmarks/retrieval/</code></td>
-<td>Built and measured on the branch; proposed (D-60)</td>
+<td>Implemented and measured; ADR-093 Accepted (D-60)</td>
 </tr>
 <tr>
 <td>Data catalog</td>
@@ -172,8 +191,8 @@ Postgres + pgvector) — the design's wording since ADR-059 (this file said
 </tr>
 <tr>
 <td>MCP</td>
-<td><code>umrs/src/umrs/mcp/</code> + <code>/umrs/mcp/*</code>; <code>mcp-servers/</code> (<code>r4_mcp</code> servers, <code>hatch-registry/</code> with six default packages, stdio adapters); <code>r4/src/r4/integrations/hatchling.py</code>, <code>r4/src/r4/mcp.py</code></td>
-<td>Registry + Hatch tooling implemented; placement/trust classes absent (D-19…D-24)</td>
+<td><code>umrs/src/umrs/mcp/</code> + <code>/umrs/mcp/*</code>; <code>mcp-servers/</code> (<code>r4_mcp</code> servers, <code>hatch-registry/</code> with six default packages, stdio adapters); <code>r4/src/r4/integrations/hatchling.py</code>, <code>r4/src/r4/mcp.py</code>; placement/trust migrations 0105/0108</td>
+<td>Registry, Hatch tooling and placement/trust enforcement implemented (D-19/D-24); only the dedicated trusted-host execution and lifecycle rail remains (D-21/D-49)</td>
 </tr>
 <tr>
 <td>Accounts and policy</td>
@@ -182,8 +201,8 @@ Postgres + pgvector) — the design's wording since ADR-059 (this file said
 </tr>
 <tr>
 <td>Gateway (edge)</td>
-<td><code>gateway/nginx/</code> (routes <code>/gw/*</code>, rate limits, X-Accel downloads), <code>gateway/sidecar/main.py</code> (JWT validation, audit)</td>
-<td>Today's authentication edge; not in the design (D-02)</td>
+<td><code>gateway/nginx/</code> (routes <code>/gw/*</code>, rate limits, <code>/gw/files/download/</code> streamed through UMRS with Range/HEAD), <code>gateway/sidecar/main.py</code> (JWT validation, audit)</td>
+<td>UMRS's edge process (D-02 Implemented by ADR-059); the Python Gateway remains removed (ADR-014)</td>
 </tr>
 <tr>
 <td>Transport security</td>
@@ -240,7 +259,7 @@ Postgres + pgvector) — the design's wording since ADR-059 (this file said
 <tr>
 <td>Data plane</td>
 <td>ZeroMQ + CurveZMQ + ZAP</td>
-<td>ZeroMQ control port 50110 + data ports 50111–50118, direct TCP from the client (no SSH tunnels), CURVE session keys minted at <code>r4 auth login</code>; operations routed by <code>r4/src/r4/config.py</code> (<code>OPERATION_ZMQ_ELIGIBLE</code>: status, models, jobs, workflows, file upload/download, embedding export; <code>OPERATION_GATEWAY_ONLY</code>: chat, MCP)</td>
+<td>Direct TCP with CURVE session keys minted at <code>r4 auth login</code>. Ports are site-specific on umrs-front: RCCS 50090 + 50091–50098; AI4S 50100 + 50101–50108; BDRT 50110 + 50111–50118; Octopus 50120 + 50121–50128. Clients normally adopt them from <code>/gw/ops/connect-info</code> during login, not hard-coded profiles. Operations are routed by <code>r4/src/r4/config.py</code> (<code>OPERATION_ZMQ_ELIGIBLE</code>: status, models, jobs, workflows, file upload/download, embedding export; <code>OPERATION_GATEWAY_ONLY</code>: chat, MCP)</td>
 </tr>
 <tr>
 <td>Identity</td>
@@ -289,9 +308,19 @@ described 2026-09-22 and now follow gap rows D-03 and D-04.)</p>
 <td>mini-RiVault <code>cpu-agent</code></td>
 </tr>
 <tr>
-<td>Embedding / ingest compute</td>
-<td>in the UMRS server process</td>
+<td>Docling + GLiNER ingest</td>
+<td>Default warm <code>umrs-docmodels</code> container; an optional one-shot ingest sandbox is a bounded fallback, with process placement otherwise configuration-dependent</td>
+<td>Broader mini-RiVault <code>embedding-job</code> coverage remains a target (D-12)</td>
+</tr>
+<tr>
+<td>Text embedding</td>
+<td>Separate text-embedding backend; <code>UMRS_EMBEDDING_SANDBOX=podman</code> opts into the one-shot sandbox, otherwise it runs in the configured backend/server process</td>
 <td>mini-RiVault <code>embedding-job</code> (D-12)</td>
+</tr>
+<tr>
+<td>Other knowledge extraction</td>
+<td>Not universally sandboxed; follows the configured server/API process path</td>
+<td>Universal mini-RiVault coverage remains a target (D-12)</td>
 </tr>
 <tr>
 <td>Default MCP runtimes</td>
@@ -318,7 +347,7 @@ described 2026-09-22 and now follow gap rows D-03 and D-04.)</p>
 <tr>
 <td>S3</td>
 <td>raw uploads, attempt-scoped job outputs, bundles, RAG payloads</td>
-<td>presigned URLs are internal to compute nodes; per-user <code>s3cfg</code> delivery is gap D-16</td>
+<td>Presigned URLs are internal to compute nodes. Clients use UMRS files/bucket APIs; <code>s3cfg</code> is neither emitted nor written by default. <code>UMRS_EMIT_S3CFG</code> and <code>R4_WRITE_S3CFG</code> are legacy opt-ins only (D-16).</td>
 </tr>
 <tr>
 <td>User records</td>
@@ -435,7 +464,24 @@ binding regardless of the open design decisions.</p>
 <hr />
 <h2 id="ja-1-target-architecture">1. 目標アーキテクチャ</h2>
 <p>4 つの柱があります。R4（科学者が作業する場所）、UMRS（コンピュート、データ、モデルが存在する場所）、Scientific Catalog（エージェントが知っていること）、カスタム MCP サーバー（エージェントが実行できること）です。R4 は、認証・暗号化された一対の転送、すなわち ZeroMQ データプレーンと HTTPS コントロールプレーンを通じて UMRS と通信し、どちらも UMRS で終端します（<a href="../../docs/adr/059-transport-and-edge-dual-transport-umrs-edge.md">ADR-059</a>）。高負荷な処理はすべて UMRS の背後で実行されます。（2026-10-18 修正：ここには、2026-09-22 の修正前の設計に従って「1 つのチャネル」と記載されていました。）</p>
-<pre><code class="language-mermaid">flowchart TD
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="ja" data-diagram-label="1. 目標アーキテクチャ — Mermaid 図">
+  <div class="diagram-toolbar"><strong>図</strong><span id="ja-mermaid-help-1">横にスクロール · ソースは下</span><button class="diagram-fit" type="button" hidden>幅に合わせる</button><button class="diagram-expand" type="button" hidden>全画面</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="1. 目標アーキテクチャ — Mermaid 図; 横にスクロール · ソースは下" aria-describedby="ja-mermaid-help-1" aria-controls="ja-mermaid-source-1" tabindex="0"><p class="mermaid-loading">図の描画には JavaScript が必要です。下の「図のソース」を開いて確認できます。</p></div>
+  <details class="mermaid-details" id="ja-mermaid-source-1"><summary>図のソース</summary><pre><code class="language-mermaid mermaid-source">flowchart TD
+    S[Scientist] --&gt; R4[R4 client&lt;br/&gt;TUI · agent harness · research loop]
+    R4 &lt;--&gt; SC[Scientific Catalog&lt;br/&gt;RAG · vector DB · KG · skills]
+    R4 &lt;--&gt; MCP[Custom MCP servers&lt;br/&gt;Hatch / Hatchling]
+    R4 -- ZeroMQ data plane + HTTPS control plane --&gt; U[UMRS server + edge&lt;br/&gt;front-end]
+    U --&gt; JOB[Workflow jobs&lt;br/&gt;mini-RiVault on Slurm / k8s / Podman]
+    U --&gt; AG[Remote agent sessions&lt;br/&gt;front-end or CPU-only servers]
+    U --&gt; S3[(S3 buckets&lt;br/&gt;raw + processed data)]
+    U -- raw → vector --&gt; PG[(Postgres + pgvector)]
+    PG -. vector DB .-&gt; SC
+    JOB --&gt; MOD[Self-deployed&lt;br/&gt;LLM · Vision · VLM]
+    AG &lt;--&gt; SC
+    U -.registry.-&gt; MCP
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart TD
     S[Scientist] --&gt; R4[R4 client&lt;br/&gt;TUI · agent harness · research loop]
     R4 &lt;--&gt; SC[Scientific Catalog&lt;br/&gt;RAG · vector DB · KG · skills]
     R4 &lt;--&gt; MCP[Custom MCP servers&lt;br/&gt;Hatch / Hatchling]
@@ -449,6 +495,8 @@ binding regardless of the open design decisions.</p>
     AG &lt;--&gt; SC
     U -.registry.-&gt; MCP
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript が無効です。「図のソース」を開いて Mermaid 図を確認してください。</p></noscript>
+</figure>
 <table>
 <thead>
 <tr>
@@ -514,8 +562,8 @@ binding regardless of the open design decisions.</p>
 </tr>
 <tr>
 <td>マルチエージェント</td>
-<td><code>r4/src/r4/teamup/</code>（VibeCodeHPC の役割）、<code>r4/src/r4/teams/</code> + <code>packages/r4-teamengine-spi/</code>（ADR-020）+ <code>engines/r4-engine-langgraph/</code>、<code>r4/src/r4/research_loop/team.py</code>、companion のサブエージェント。チームプラン（ADR-092、ブランチ <code>feat/adr-092-team-plans</code>）：<code>r4-contracts/.../team_engine/plan.py</code>、<code>r4/src/r4/teams/plan/</code>、<code>r4/src/r4/teams/agent_broker.py</code></td>
-<td>断片化（D-29）。単一の接合点（ADR-072）、プランは提案中（ADR-092）</td>
+<td><code>r4/src/r4/teamup/</code>（VibeCodeHPC の役割）、<code>r4/src/r4/teams/</code> + <code>packages/r4-teamengine-spi/</code>（ADR-020）+ <code>engines/r4-engine-langgraph/</code>、companion のサブエージェント。宣言型プランエンジン：<code>r4-contracts/.../team_engine/plan.py</code>、<code>r4/src/r4/teams/plan/</code>、<code>r4/src/r4/teams/agent_broker.py</code></td>
+<td>古い仕組みは依然として断片化（D-29）。単一の接合点（ADR-072）、プランエンジンは実装済みで ADR-092 は Accepted</td>
 </tr>
 <tr>
 <td>研究ループ</td>
@@ -563,9 +611,9 @@ binding regardless of the open design decisions.</p>
 <td>テキストは実装済み。画像は一部実装。動画は未実装（D-14、D-15）</td>
 </tr>
 <tr>
-<td>検索コア（ADR-093、ブランチ <code>feat/adr-093-retrieval</code>）</td>
+<td>検索コア（ADR-093）</td>
 <td><code>umrs/src/umrs/knowledge/retrieval/</code>（pipeline、dense、lexical + fusion、hydrate、cutoff + calibrate、rerank、expand、graph_lane、profiles）、<code>GET /umrs/rag/retrieve</code> + <code>/umrs/rag/passages/{id}</code>（<code>api/rag_retrieve.py</code>）、マイグレーション 0120/0121。R4：<code>r4_contracts/retrieval.py</code>、<code>context_pack.py</code>、<code>models.py</code>、<code>r4/src/r4/model_scale.py</code>、<code>companion/retrieval_router.py</code>、<code>citation_check.py</code>。評価 <code>benchmarks/retrieval/</code></td>
-<td>ブランチ上で構築・測定済み。提案中（D-60）</td>
+<td>実装・測定済み。ADR-093 は Accepted（D-60）</td>
 </tr>
 <tr>
 <td>データカタログ</td>
@@ -579,8 +627,8 @@ binding regardless of the open design decisions.</p>
 </tr>
 <tr>
 <td>MCP</td>
-<td><code>umrs/src/umrs/mcp/</code> + <code>/umrs/mcp/*</code>。<code>mcp-servers/</code>（<code>r4_mcp</code> サーバー、6 つのデフォルトパッケージを持つ <code>hatch-registry/</code>、stdio アダプター）。<code>r4/src/r4/integrations/hatchling.py</code>、<code>r4/src/r4/mcp.py</code></td>
-<td>レジストリー + Hatch ツールは実装済み。配置／信頼区分なし（D-19…D-24）</td>
+<td><code>umrs/src/umrs/mcp/</code> + <code>/umrs/mcp/*</code>。<code>mcp-servers/</code>（<code>r4_mcp</code> サーバー、6 つのデフォルトパッケージを持つ <code>hatch-registry/</code>、stdio アダプター）。<code>r4/src/r4/integrations/hatchling.py</code>、<code>r4/src/r4/mcp.py</code>。配置／信頼のマイグレーション 0105/0108</td>
+<td>レジストリー、Hatch ツール、配置／信頼の強制は実装済み（D-19/D-24）。残るのは専用の信頼されたホストでの実行とライフサイクルレールのみ（D-21/D-49）</td>
 </tr>
 <tr>
 <td>アカウントとポリシー</td>
@@ -589,8 +637,8 @@ binding regardless of the open design decisions.</p>
 </tr>
 <tr>
 <td>ゲートウェイ（エッジ）</td>
-<td><code>gateway/nginx/</code>（ルート <code>/gw/*</code>、レート制限、X-Accel ダウンロード）、<code>gateway/sidecar/main.py</code>（JWT 検証、監査）</td>
-<td>現在の認証エッジ。設計にはない（D-02）</td>
+<td><code>gateway/nginx/</code>（ルート <code>/gw/*</code>、レート制限、<code>/gw/files/download/</code> を UMRS 経由で Range/HEAD 対応にストリーミング）、<code>gateway/sidecar/main.py</code>（JWT 検証、監査）</td>
+<td>UMRS のエッジプロセス（ADR-059 により D-02 は実装済み）。Python Gateway は削除されたまま（ADR-014）</td>
 </tr>
 <tr>
 <td>転送セキュリティ</td>
@@ -647,7 +695,7 @@ binding regardless of the open design decisions.</p>
 <tr>
 <td>データプレーン</td>
 <td>ZeroMQ + CurveZMQ + ZAP</td>
-<td>ZeroMQ コントロールポート 50110 + データポート 50111–50118。クライアントからの直接 TCP（SSH トンネルなし）。CURVE セッション鍵は <code>r4 auth login</code> で発行。<code>r4/src/r4/config.py</code> で操作をルーティング（<code>OPERATION_ZMQ_ELIGIBLE</code>：status、models、jobs、workflows、ファイルのアップロード／ダウンロード、埋め込みエクスポート。<code>OPERATION_GATEWAY_ONLY</code>：chat、MCP）</td>
+<td>直接 TCP。CURVE セッション鍵は <code>r4 auth login</code> で発行。umrs-front のポートはサイトごとに異なり、RCCS は 50090 + 50091–50098、AI4S は 50100 + 50101–50108、BDRT は 50110 + 50111–50118、Octopus は 50120 + 50121–50128。通常、クライアントはハードコードされたプロファイルではなく、ログイン時に <code>/gw/ops/connect-info</code> からこれらを取得。<code>r4/src/r4/config.py</code> で操作をルーティング（<code>OPERATION_ZMQ_ELIGIBLE</code>：status、models、jobs、workflows、ファイルのアップロード／ダウンロード、埋め込みエクスポート。<code>OPERATION_GATEWAY_ONLY</code>：chat、MCP）</td>
 </tr>
 <tr>
 <td>アイデンティティー</td>
@@ -688,9 +736,19 @@ binding regardless of the open design decisions.</p>
 <td>mini-RiVault の <code>cpu-agent</code></td>
 </tr>
 <tr>
-<td>埋め込み / ingest のコンピュート処理</td>
-<td>UMRS サーバープロセス内</td>
+<td>Docling + GLiNER の ingest</td>
+<td>デフォルトはウォーム状態の <code>umrs-docmodels</code> コンテナー。オプションのワンショット ingest サンドボックスは境界付きフォールバックで、それ以外のプロセス配置は設定に依存</td>
+<td>mini-RiVault <code>embedding-job</code> の対象範囲拡大は依然として目標（D-12）</td>
+</tr>
+<tr>
+<td>テキスト埋め込み</td>
+<td>独立したテキスト埋め込みバックエンド。<code>UMRS_EMBEDDING_SANDBOX=podman</code> でワンショットサンドボックスをオプトインし、それ以外は設定された backend/server プロセス内で実行</td>
 <td>mini-RiVault の <code>embedding-job</code>（D-12）</td>
+</tr>
+<tr>
+<td>その他のナレッジ抽出</td>
+<td>普遍的にはサンドボックス化されず、設定された server/API プロセスのパスに従う</td>
+<td>すべてを mini-RiVault の対象とすることは依然として目標（D-12）</td>
 </tr>
 <tr>
 <td>デフォルト MCP ランタイム</td>
@@ -717,7 +775,7 @@ binding regardless of the open design decisions.</p>
 <tr>
 <td>S3</td>
 <td>生データのアップロード、attempt スコープのジョブ出力、バンドル、RAG ペイロード</td>
-<td>事前署名済み URL はコンピュートノード内部に限定。ユーザーごとの <code>s3cfg</code> 配布はギャップ D-16</td>
+<td>事前署名済み URL はコンピュートノード内部に限定。クライアントは UMRS の files/bucket API を使用し、<code>s3cfg</code> はデフォルトでは出力も書き込みもされない。<code>UMRS_EMIT_S3CFG</code> と <code>R4_WRITE_S3CFG</code> はレガシーなオプトイン専用（D-16）</td>
 </tr>
 <tr>
 <td>ユーザーレコード</td>

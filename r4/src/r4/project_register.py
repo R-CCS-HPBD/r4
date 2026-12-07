@@ -52,7 +52,18 @@ def _taken(exc: APIError) -> bool:
     return exc.status_code == 409 or code.endswith("conflict") or "taken" in exc.message
 
 
+def _over_limit(exc: APIError) -> bool:
+    code = str(exc.details.get("code") or "")
+    return code.endswith("active_projects_exceeded") or "active project budget" in exc.message
+
+
 def _api_error_text(exc: APIError, project_id: str, gateway: str) -> str:
+    if _over_limit(exc):
+        return (
+            f"you already own as many active projects as {gateway} allows "
+            f"({exc.message}) — remove one you no longer need: `r4 project owned`, "
+            "then `r4 project retire <id>`"
+        )
     if _taken(exc):
         return f"project id '{project_id}' is already taken on {gateway} — pick another id"
     return f"the platform at {gateway} refused to register '{project_id}': {exc.message}"

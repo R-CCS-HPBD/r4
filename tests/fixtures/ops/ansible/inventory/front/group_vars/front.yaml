@@ -1,0 +1,56 @@
+# Synthetic inventory values for generic behavior tests. Not a deployable site.
+umrs_front_clusters: [alpha, beta]
+umrs_front_fqdn: gateway.test
+umrs_front_rag_registry_venue: alpha-front
+umrs_front_obs_host_label: front-test
+umrs_front_backup_dir: /srv/fixture/backups
+umrs_front_alpha_http_port: 18000
+umrs_front_beta_http_port: 18002
+
+umrs_front_obs_compose_name: compose.observability.rendered.yaml
+umrs_front_obs_node_exporter_image: docker.io/prom/node-exporter:v1.9.1
+umrs_front_obs_grafana_image: docker.io/grafana/grafana:11.3.0
+umrs_front_venue_nginx_image: docker.io/library/nginx:1.30.7-alpine
+
+umrs_front_knowledge_ingest_env: {}
+umrs_front_docmodels_enabled: true
+umrs_front_docmodels_mem_limit: 6g
+umrs_front_docmodels_cpus: "4"
+
+umrs_front_reserved_local_ports: 41000-41005,43000,43100,44000
+umrs_front_alpha_gateway_port: 41000
+umrs_front_beta_gateway_port: 41004
+umrs_front_default_mcp_gateway_url: http://127.0.0.1:41000
+umrs_front_default_mcp_gateway_ports: [41000, 41004]
+umrs_front_default_mcp_rikyu_host: hpc-login.test
+umrs_front_alpha_data_port_range: 41001-41002
+umrs_front_metrics_port: 43000
+umrs_front_alpha_control_port: 18010
+
+umrs_front_step_image_build_host: front
+umrs_front_step_image_build_dir: /srv/fixture/step-build
+umrs_front_step_image_build_tmp: /srv/fixture/step-tmp
+umrs_front_step_image_digests_dir: /srv/fixture/step-digests
+umrs_front_alpha_hpc_repo_dir: /srv/fixture/code
+umrs_front_beta_hpc_repo_dir: /srv/fixture/code
+umrs_front_alpha_step_image_stage_enabled: true
+umrs_front_alpha_step_image_archive_dir: /srv/fixture/step-images
+umrs_front_alpha_step_image_arch: aarch64
+umrs_front_alpha_step_smoke: false
+umrs_front_beta_step_image_stage_enabled: false
+umrs_front_beta_step_image_arch: x86_64
+umrs_front_beta_step_smoke: false
+umrs_front_beta_slurm_delegation_enabled: false
+
+umrs_front_model_allowed_paths: /srv/models/exact:/srv/models/snapshots/0123456789abcdef
+
+umrs_front_demo_user_enabled: false
+umrs_front_demo_user_project: example-shared
+umrs_front_demo_user_token_days: 2
+umrs_front_knowledge_orphan_repair: "off"
+umrs_front_knowledge_orphan_repair_projects: []
+
+# Active behavior rendering uses this non-production value, never as a default pin.
+umrs_front_active_projects_per_user_max: 7
+umrs_front_user_disk_bytes_max: 123456789
+umrs_front_gateway_loopback_only: true

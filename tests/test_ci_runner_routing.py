@@ -86,7 +86,7 @@ def test_deep_suite_jobs_install_their_runtime_dependencies():
     text = (ROOT / ".github" / "workflows" / "ci.yaml").read_text()
     assert "-e './umrs/src[client-full]'" in text
     assert "pip install fastapi" in text
-    assert "python-multipart aiohttp jsonschema pyzmq diskcache" in text
+    assert "python-multipart aiohttp jsonschema pyzmq 'PyJWT[crypto]>=2.15.0'" in text
     assert "requests uvicorn rich pillow jinja2" in text
     assert "ruff==0.16.6 uv==0.9.5" in text
     assert 'echo "R4_UV=' in text

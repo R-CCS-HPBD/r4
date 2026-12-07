@@ -19,6 +19,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from ops_fixtures import OPS_ROOT
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Test 1: Vision-capable model detection (Kimi-K2.7-Code)
@@ -82,46 +83,9 @@ class TestVisionModelDetection:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-class TestServeSlurmMultimodalDetection:
-    """Verify that serve.slurm automatically detects multimodal models."""
-
-    @pytest.fixture
-    def serve_slurm_path(self) -> Path:
-        return Path(__file__).parent.parent / "umrs" / "deploy" / "ai4s" / "serve.slurm"
-
-    def test_serve_slurm_has_multimodal_auto_detection(self, serve_slurm_path: Path) -> None:
-        """serve.slurm should have automatic multimodal capability detection."""
-        content = serve_slurm_path.read_text()
-        assert "_detect_multimodal" in content, (
-            "serve.slurm should have _detect_multimodal function for auto-detection"
-        )
-        assert "VLLM_AUTO_DETECT_MULTIMODAL" in content, (
-            "serve.slurm should support VLLM_AUTO_DETECT_MULTIMODAL env var"
-        )
-        assert "--mm-encoder-tp-mode" in content, (
-            "serve.slurm should pass --mm-encoder-tp-mode flag"
-        )
-        assert "--limit-mm-per-prompt" in content, (
-            "serve.slurm should pass --limit-mm-per-prompt flag"
-        )
-
-    def test_serve_slurm_auto_detects_vision_keys(self, serve_slurm_path: Path) -> None:
-        """serve.slurm should check for vision_config, visual, image_size, vision_tower keys."""
-        content = serve_slurm_path.read_text()
-        # The _detect_multimodal function should check for these vision keys
-        for key in ["vision_config", "visual", "image_size", "vision_tower"]:
-            assert key in content, (
-                f"serve.slurm should check for '{key}' in config.json for multimodal detection"
-            )
-
-    def test_serve_slurm_mm_encoder_tp_mode_defaults_to_data_for_multimodal(
-        self, serve_slurm_path: Path
-    ) -> None:
-        """serve.slurm should default VLLM_MM_ENCODER_TP_MODE to 'data' for multimodal models."""
-        content = serve_slurm_path.read_text()
-        assert (
-            'VLLM_MM_ENCODER_TP_MODE="data"' in content or "VLLM_MM_ENCODER_TP_MODE=data" in content
-        ), "serve.slurm should default VLLM_MM_ENCODER_TP_MODE to 'data' for multimodal models"
+# Site-wrapper flag pins moved to the operations repository with the wrappers.
+# The portable model detector above and the generic client/API paths below stay
+# exercised here; no production file is read or conditionally skipped.
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -262,29 +226,28 @@ class TestEndpointUpEnvVar:
 class TestPoolUpEnvVars:
     """Verify that `r4 pool up` passes env_vars from the pool config correctly."""
 
-    def test_pool_config_kimi_k27_code_has_mm_encoder_tp_mode(self) -> None:
-        """pool-ai4s.yaml should set VLLM_MM_ENCODER_TP_MODE=data for Kimi-K2.7-Code."""
+    def test_pool_roster_forwards_env_vars_to_the_shared_provision_api(self) -> None:
+        """A synthetic roster exercises the generic env-var forwarding contract.
+
+        Whether a real production model needs a particular setting is an
+        operations-repository assertion, not a skip-prone source-tree test.
+        """
         import yaml
 
-        pool_path = Path(__file__).parent.parent / "umrs" / "deploy" / "ai4s" / "pool-ai4s.yaml"
-        if not pool_path.exists():
-            pytest.skip("pool-ai4s.yaml not found")
+        from r4._cli.pool import provision_pool_roster
 
-        data = yaml.safe_load(pool_path.read_text())
-        endpoints = data.get("endpoints", [])
+        roster_path = OPS_ROOT / "sites/alpha/pool-alpha.yaml"
+        roster = yaml.safe_load(roster_path.read_text())
+        assert roster["endpoints"][0]["env_vars"] == {"VLLM_MM_ENCODER_TP_MODE": "data"}
 
-        # Find the kimi-k2.7-code entry
-        kimi_entries = [e for e in endpoints if "kimi-k2.7" in (e.get("name", "") or "")]
-        assert len(kimi_entries) > 0, "pool-ai4s.yaml should have Kimi-K2.7-Code entries"
+        with patch("r4.client.Client") as client_type:
+            client = client_type.return_value
+            client.provision_endpoint.return_value = {"status": "provisioning"}
+            assert provision_pool_roster(roster, parallel=False) == 0
 
-        # At least one entry should have VLLM_MM_ENCODER_TP_MODE=data
-        found = False
-        for entry in kimi_entries:
-            env_vars = entry.get("env_vars", {})
-            if env_vars.get("VLLM_MM_ENCODER_TP_MODE") == "data":
-                found = True
-                break
-        assert found, "pool-ai4s.yaml should set VLLM_MM_ENCODER_TP_MODE=data for Kimi-K2.7-Code"
+        assert client.provision_endpoint.call_args.kwargs["env_vars"] == {
+            "VLLM_MM_ENCODER_TP_MODE": "data"
+        }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -465,18 +428,19 @@ class TestNonAdminUserEndpointCreation:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Test 7: Manual launch vs R4 launch command comparison
+# Test 7: Canonical serving wrapper flags
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-class TestManualVsR4LaunchComparison:
-    """Compare manual vLLM launch command vs R4-generated command."""
+class TestCanonicalServingWrapper:
+    """Generic serving-wrapper flags, independent of site customizations."""
 
     @pytest.fixture
     def serve_slurm_content(self) -> str:
-        serve_slurm_path = Path(__file__).parent.parent / "umrs" / "deploy" / "ai4s" / "serve.slurm"
-        if not serve_slurm_path.exists():
-            pytest.skip("serve.slurm not found")
+        serve_slurm_path = (
+            Path(__file__).parent.parent / "umrs/src/umrs/mini-rivault-llm/serve-model.slurm"
+        )
+        assert serve_slurm_path.is_file()
         return serve_slurm_path.read_text()
 
     def test_serve_slurm_passes_trust_remote_code(self, serve_slurm_content: str) -> None:
@@ -495,28 +459,21 @@ class TestManualVsR4LaunchComparison:
         """serve.slurm should pass --enable-auto-tool-choice flag."""
         assert "--enable-auto-tool-choice" in serve_slurm_content
 
-    def test_serve_slurm_passes_mm_encoder_tp_mode(self, serve_slurm_content: str) -> None:
-        """serve.slurm should pass --mm-encoder-tp-mode flag for multimodal models."""
-        assert "--mm-encoder-tp-mode" in serve_slurm_content
-
-    def test_serve_slurm_passes_limit_mm_per_prompt(self, serve_slurm_content: str) -> None:
-        """serve.slurm should pass --limit-mm-per-prompt flag for multimodal models."""
-        assert "--limit-mm-per-prompt" in serve_slurm_content
+    def test_serve_slurm_passes_extra_args_through_environment(
+        self, serve_slurm_content: str
+    ) -> None:
+        """Site-specific flags arrive through the generic extra-args hook."""
+        assert "VLLM_EXTRA_ARGS" in serve_slurm_content
 
     def test_serve_slurm_passes_gpu_memory_utilization(self, serve_slurm_content: str) -> None:
         """serve.slurm should pass --gpu-memory-utilization flag."""
         assert "--gpu-memory-utilization" in serve_slurm_content
 
-    def test_serve_slurm_passes_enable_prefix_caching(self, serve_slurm_content: str) -> None:
-        """serve.slurm should pass --enable-prefix-caching flag."""
-        assert "--enable-prefix-caching" in serve_slurm_content
-
-    def test_serve_slurm_uses_model_path_mounted_read_only(self, serve_slurm_content: str) -> None:
-        """serve.slurm should mount model path as read-only at /models."""
-        assert "/models" in serve_slurm_content
-        assert (
-            "--model /models" in serve_slurm_content or '--model "/models"' in serve_slurm_content
-        )
+    def test_serve_slurm_model_path_is_container_configurable(
+        self, serve_slurm_content: str
+    ) -> None:
+        """The model mount is configured by deployment values, not a fixture."""
+        assert "VLLM_CONTAINER_MODEL_PATH" in serve_slurm_content
 
     def test_serve_slurm_offline_mode_enforced(self, serve_slurm_content: str) -> None:
         """serve.slurm should enforce offline mode (TRANSFORMERS_OFFLINE=1)."""

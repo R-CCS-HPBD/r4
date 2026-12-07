@@ -125,7 +125,7 @@ results = client.vision.get(task_id, model="sam3")
 submit tasks and inspect results from the browser:
 
 ```bash
-r4 vision ui --model sam3
+r4 vision ui --model sam3 --adapter sam3  # the default adapter is hmae
 ```
 
 ## Next Steps

@@ -1,0 +1,7 @@
+pool: example
+endpoints:
+  - name: example-text
+    model: example/model
+    tier: user
+    env_vars:
+      VLLM_MM_ENCODER_TP_MODE: data

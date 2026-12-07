@@ -1,6 +1,6 @@
 # 13. CLI Reference
 
-Complete command tree for the `r4` CLI. For exact flags on any command, use `r4 <command> --help`. (Project-loop, knowledge-transport and skill-review entries refreshed 2026-09-24; `r4 project storage` added 2026-10-01; `r4 bucket`, `r4 files list/--bucket/--recursive`, `r4 workflow results` added 2026-10-02; access verbs — `endpoint/graph/catalog/workflow/bucket access`, `rag corpus-access` — and the `r4 circle` / `r4 grant` sections added 2026-10-03; groups renamed to project-scoped circles 2026-10-05; `r4 model scale` added 2026-10-10; `r4 project data-class` added 2026-10-16; `r4 rag ingest` retired 2026-10-18; `r4 --sandbox` and `r4 config sandbox` added 2026-10-30; `r4 workflow export` added 2026-11-07; workflow versions — `NAME@VERSION` / `--version`, `r4 workflow versions`, `adopt`, `list --all-versions`, `triggers --pin/--unpin` — added 2026-11-08; `r4 files tree` and `r4 files stat` added 2026-11-27.)
+Complete command tree for the `r4` CLI. For exact flags on any command, use `r4 <command> --help`. (Project-loop, knowledge-transport and skill-review entries refreshed 2026-09-24; `r4 project storage` added 2026-10-01; `r4 bucket`, `r4 files list/--bucket/--recursive`, `r4 workflow results` added 2026-10-02; access verbs — `endpoint/graph/catalog/workflow/bucket access`, `rag corpus-access` — and the `r4 circle` / `r4 grant` sections added 2026-10-03; groups renamed to project-scoped circles 2026-10-05; `r4 model scale` added 2026-10-10; `r4 project data-class` added 2026-10-16; `r4 rag ingest` retired 2026-10-18; `r4 --sandbox` and `r4 config sandbox` added 2026-10-30; `r4 workflow export` added 2026-11-07; workflow versions — `NAME@VERSION` / `--version`, `r4 workflow versions`, `adopt`, `list --all-versions`, `triggers --pin/--unpin` — added 2026-11-08; `r4 files tree` and `r4 files stat` added 2026-11-27; `r4 project owned` and `r4 project retire` added 2026-12-04; `r4 workflow status --watch/--no-graph` and its serving table, `watch --json` added 2026-12-05.)
 
 ## Command Ownership
 
@@ -212,6 +212,11 @@ r4 project storage {show|set|check|clear} [ID]
                                     # Keep the project's objects / Postgres outside the
                                     # front-end: locators are sent once, sealed
                                     # server-side, never shown back; set probes first
+r4 project owned [--all] [--json]   # Projects you own on the platform (server rows)
+r4 project retire ID [--yes] [--keep-local]
+                                    # Owner/admin: remove a project from the platform
+                                    # (tombstone: data kept, id not reusable, frees an
+                                    # active-project slot); asks you to type the id
 r4 project data-class get [ID] [--json]
                                     # The project's data class and what it allows
 r4 project data-class set [ID] {sensitive|non_sensitive}
@@ -237,7 +242,7 @@ r4 model register NAME --path PATH [--scope SCOPE] [--project ID]
 r4 model publish NAME --project ID
 r4 model detect [NAME]              # Detect capabilities from model files
 r4 model use NAME                   # Set the active model for chat
-r4 model route NAME --source SRC    # Bind model to a named source for cross-source routing
+r4 model route NAME TARGET          # Bind model to a named source for cross-source routing
 r4 model delete NAME [--force]
 r4 model scale [MODEL] [--source S] [--refresh] [--json]
                                     # Detected size class (small/medium/large) and retrieval profile
@@ -279,7 +284,7 @@ or a guided pool with `--pool-file`). The full flag surface lives on
 
 ```
 r4 up [--model NAME] [--source NAME] [--max-model-len N]
-      [--ttl-sec N] [--timeout SECS] [--json]
+      [--ttl-sec N] [--for DURATION] [--timeout SECS] [--json]
       [--pool-file FILE] [--dry-run] [--continue-on-error] [--sequential]
       [--public URL_OR_PROVIDER] [--api-key KEY]
       [--aws-region REGION] [--aws-profile PROFILE]
@@ -295,7 +300,7 @@ r4 endpoint up [--model NAME] [--tier {system|project|user}] [--wait]
                [--gpu-count N] [--node-count N]
                [--partition NAME] [--nodelist NODES]
                [--parallel-strategy {tp_pp|tep}]
-               [--ttl-sec N] [--container-image IMAGE]
+               [--ttl-sec N] [--for DURATION] [--container-image IMAGE]
                [--vision-adapter NAME] [--vision-task TASK] [--env-var K=V]
                [--backend {vllm|bentoml}] [--service-kind KIND]
                [--launch-profile NAME] [--co-locate-vllm]
@@ -306,6 +311,8 @@ r4 endpoint describe ID
 r4 endpoint status ID
 r4 endpoint logs ID [--tail N]
 r4 endpoint upgrade ID --model NAME   # Rolling model-version upgrade (no downtime)
+r4 endpoint extend ID --by DURATION   # more serving time for a --for endpoint, up to the ceiling
+r4 endpoint keep ID                   # a run-started endpoint serves to its window after the run
 r4 endpoint down ID [--force]
 r4 endpoint access ID [--set SCOPE ...] [--private]   # who may use it
 ```
@@ -314,6 +321,13 @@ r4 endpoint access ID [--set SCOPE ...] [--private]   # who may use it
 authenticated user; admin only). The owning project always keeps access.
 The same grammar drives the access lists on graphs, catalogs,
 workflows, buckets, and RAG corpora below.
+
+`DURATION` is a number with `s`, `m` or `h` (`90s`, `30m`, `2h`) or plain
+seconds. `--for` gives an endpoint a serving window on every site; the
+ceiling is the site's cap (RIKYU: 1 h default, 4 h ceiling; admins are not
+capped) or else its Slurm time limit. The window starts when the endpoint is
+READY; at the deadline the endpoint stops. See
+[Chapter 6](06-endpoints.md#serving-windows).
 
 ### RAG (`r4 rag`)
 
@@ -327,8 +341,11 @@ r4 rag docs delete ID [--project ID] [--yes]
 r4 rag corpus-access PROJECT [--set SCOPE ...] [--private]
                                             # corpus read-sharing
 r4 rag ingest ...                           # retired 2026-10-18: prints the replacement
-r4 rag retriever {list|show|create|update|delete} [--project ID]
+r4 rag retriever {list|show|create|update|delete} ...
+                                            # retirement stubs: print the reason,
+                                            # make no request and exit 2
 r4 rag retriever components {chunkers|embedders|rerankers}
+                                            # the only current retriever operation
 ```
 
 ### Vision (`r4 vision`)
@@ -359,23 +376,26 @@ r4 workflow list [--scope SCOPE] [--name NAME] [--all] [--all-versions]   # --al
 r4 workflow versions NAME [--json]     # every registered version; * = the default
 r4 workflow access NAME [--set SCOPE ...] [--private]   # who may run it (every version)
 r4 workflow export NAME[@VERSION] [--version V] [-o PATH] [--force] [--extract DIR] [--json]   # download a workflow you can see as a verified zip
-r4 workflow upload WORKFLOW_DIR|.zip [--name NAME]
+r4 workflow upload WORKFLOW_DIR|.zip [--name NAME] [--scope {user,system}]   # --scope system: admin only
 r4 workflow run WORKFLOW_DIR|.zip [--param KEY=VALUE ...] [--wait]   # upload + trigger
+                         [--serve-for DURATION] [--keep-endpoints]   # window / keep for its endpoints
 r4 workflow lint PATH                  # Check a bundle against the upload contract (description, depends_on), offline
 r4 workflow adopt OLD_NAME --as NAME --version V   # re-register a name-versioned workflow as NAME@V
 r4 workflow delete NAME[@VERSION] [--version V] [--yes]   # one version, or every version
 r4 workflow trigger NAME[@VERSION] [--version V] [--param KEY=VALUE] [--params-file FILE]
                          [--params-json JSON] [--input-file FILE_ID_OR_S3]
-                         [--project ID] [--wait]
+                         [--project ID] [--wait] [--serve-for DURATION] [--keep-endpoints]
+                                       # window / keep for the endpoints the run starts
 r4 workflow trigger NAME[@VERSION] --site SITE [--project ID] [--param KEY=VALUE]
                          [--params-file FILE] [--params-json JSON]
                          [--input-file FILE_ID_OR_S3] [--listed-input STEP S3_URI FILE]
                          [--show-inputs] [--yes]
                                        # sign one run under my own account at SITE (chapter 31)
-r4 workflow status EXEC_ID
+r4 workflow status EXEC_ID [--json] [-w|--watch [--interval SEC]] [--no-graph]
+                                       # Status, step DAG with serve badges, serving table
 r4 workflow results EXEC_ID [--json]   # Per-step output keys + extras, and the
                                        # `r4 files download … --recursive` line
-r4 workflow watch EXEC_ID [--interval SEC]
+r4 workflow watch EXEC_ID [--interval SEC] [--json]   # --json: one object per poll (NDJSON)
 r4 workflow show NAME[@VERSION] [--version V] [--graph [--mermaid]]
 r4 workflow triggers NAME[@VERSION] [--pin VERSION | --unpin] [--owner USER] [--json]
 r4 workflow approve EXEC_ID STEP [--approver NAME] [--comment TEXT]
@@ -384,7 +404,14 @@ r4 workflow cancel EXEC_ID
 ```
 
 - `upload` takes a workflow **directory or .zip bundle** (containing
-  `workflow.json` + sources), not a single YAML file.
+  `workflow.json` + sources), not a single YAML file. Without `--name` it is
+  registered under the `name` in workflow.json, not under the folder or file
+  name.
+- `upload --scope system` (2026-12-04) registers the workflow in the `system`
+  catalog scope: every user lists it (`r4 workflow list --scope system`) and
+  may read, export and run it. UMRS accepts it from admins only and refuses
+  it from anyone else. The default is `--scope user`. A `system` upload
+  always goes over the Gateway HTTP route.
 - `export` writes `./NAME.zip` (or `DIR/NAME.zip` when `-o` is a directory or ends in `/`;
   a missing `DIR/` is created)
   for any workflow you can see — own, `system`, or shared with you or your
@@ -400,9 +427,13 @@ r4 workflow cancel EXEC_ID
   `status`, `results` and `watch` print `NAME@VERSION` and the code digest
   (§9, Workflow versions).
 - **`trigger --site SITE`: a signed run under my own account**
-  (2026-11-09; not yet deployed). For a site that offers
-  `user_account`, where I have an active account and a link for the
-  project (`r4 hpc add`, `r4 hpc link`). See
+  (B2/C/D merged and deployed; personal-account acceptance remains open). For a site that offers
+  `user_account` — all four fronts since 2026-12-04 — where I have an active account and a link for the
+  project (`r4 hpc add`, `r4 hpc link`). Unlinked projects keep the service-account default on
+  rccs/bdrt/octopus; AI4S permits unlinked work only in the separately reviewed named `demo-commons`
+  project. Every other AI4S project needs an active personal account and allocation link, including
+  admins, with no service-account fallback; active personal links always win. The first non-maintainer grant-backed run,
+  direct-verified cancel and usage witness are still pending, and no signed production release exists. See
   [Chapter 31 §31.7](31-own-hpc-accounts.md#317-run-work).
   - `SITE` is named as for `r4 hpc status`. Without `--site`, a plain
     trigger that UMRS answers with `hpcaccess.signature_required` starts
@@ -439,12 +470,33 @@ r4 workflow cancel EXEC_ID
     the autopilot policy update).
 
 - `r4 workflow show --graph` — layered ASCII DAG of the step dependencies
-  (with step-type icon and status glyph).
+  (with step-type icon and status glyph). A step that declares an
+  `endpoint` policy shows it under the step:
+  `└ serve: sam3.1 · serve:2h00m · start:after_gate lead:10m · keep:run`.
 - `r4 workflow show --graph --mermaid` — same DAG emitted as a Mermaid
   flowchart (pasteable for docs/web).
 - `r4 workflow watch` — live poll of the execution, re-rendering the DAG
   with per-step status until terminal (advisory-lock durability: executions
-  are restored from Postgres on UMRS restart).
+  are restored from Postgres on UMRS restart). It reads the workflow's
+  describe once; the last frame adds the serving table. `--json` prints one
+  JSON object per poll (NDJSON) instead of frames: `execution_id`, `status`,
+  `progress`, `error`, `workflow_name`, `workflow_version`, `source_sha256`,
+  `steps` and `serving`.
+- `r4 workflow status` (2026-12-05) — the status lines, the step DAG with
+  each serving step's badge under it (`└ serve: ● READY sam3.1/fp16 1h12m left`),
+  then the serving table. The table has the columns STATE, MODEL, REMAINING,
+  KEEP, ORIGIN, ENDPOINT and STEPS at 100 terminal columns or more, drops
+  ORIGIN and ENDPOINT from 70 to 99, and prints two lines per endpoint below
+  70. `--no-graph` skips the DAG and lists the serving steps under the table;
+  `-w`/`--watch` runs `watch` (with `--interval`). `--json` keeps its keys
+  and adds `steps` (`name`, `status`, `depends_on`, `layer`, `serving`) and
+  `serving` (the server's block as sent, `null` from an older server). The
+  wording, the states and the notices are in
+  [§9, Serving status of a run](09-workflows-jobs.md#serving-status-of-a-run).
+- `r4 workflow logs` — under a step whose endpoint failed it,
+  `endpoint for <model>: NO ROUTE`, `GAVE UP` or `REFUSED`, and the step's
+  wait for its endpoint (`waited 12m for an endpoint`, `waited for an
+  endpoint (the step time includes the wait)`, or `waiting for an endpoint`).
 - `r4 workflow approve|reject EXEC STEP` — decision for a waiting manual
   gate step (`gate: true` steps park in `waiting_approval` until approval,
   deadline expiry, or cancel; outcomes land in the execution's gate audit).
@@ -548,7 +600,7 @@ r4 knowledge graph-create NAME [--description TEXT] [--project-id ID] [--kind KI
 r4 knowledge graph-archive ID_OR_NAME      # soft delete (archive is the only delete)
 r4 knowledge graph-access ID_OR_NAME [--set SCOPE ...] [--private]
                                         # who may read the graph
-r4 knowledge graph-ingest ID_OR_NAME PATH... [--url URL ...]
+r4 knowledge graph-ingest ID_OR_NAME [--file PATH]... [--url URL]...
 r4 knowledge graph-bind ID_OR_NAME ONTOLOGY_ID[@VERSION] [--json]
                                     # Bind a graph to an ontology (2026-11-12)
 r4 knowledge allowlist [--check URL] [--project ID] [--json]
@@ -751,7 +803,7 @@ r4 team cancel ID
 r4 team logs ID
 r4 team report ID
 r4 team engines                    # List installed team engines
-r4 team launch --spec FILE         # Spec-driven run via engine SPI (supersedes create+run)
+r4 team launch NAME --spec FILE    # Spec-driven run via engine SPI (supersedes create+run)
 r4 team launch NAME --team research --goal TEXT [--dry-run]
                                    # The research crew's plan (research-round)
 r4 team create NAME --crew CREW [--goal TEXT] [--start]
@@ -850,7 +902,7 @@ r4 run update EXEC_ID [--status {running|completed|failed|cancelled}]
 r4 run ledger JOB_ID [--json]
 ```
 
-> **Requires the A2L sidecar.** See [24. A2L](24-a2l.md) for deployment details.
+> **UMRS-native ledger.** `r4 run` and `r4 artifact` use `/gw/a2l/*`, rewritten by the gateway to `/umrs/a2l/ledger/*` (also used directly in direct-UMRS mode). The current path has no separate A2L service, poller or database; `A2L_HOST`/`A2L_PORT` only select the gateway's UMRS upstream.
 
 > **Note (2026-10-17):** `r4 run create` / `update` take no `--input`,
 > `--output` or `--json` — the ledger records no artifact links on an
@@ -1277,7 +1329,7 @@ r4 hpc status <site> --witness --ack ID   # (wave B2) clear an unsigned intent I
 r4 hpc status <site> --live               # (wave B2) ask the site for a live hello of my gate: version, site profile, log head
 ```
 
-*(2026-11-09: B2 is merged through #815; deployment and each site's first receipt are separate acceptance steps.)* `add` re-run upgrades
+*(2026-12-03: B2 and C/D are merged and deployed; gate-v3 setup and the first non-maintainer grant/cancel/usage-witness receipts are separate acceptance steps.)* `add` re-run upgrades
 the gate to version 2: it replaces the gate and `gate.json`, writes the
 site profile `~/.umrs/gate/site.json` (0600, shown with a diff first, its
 hash recorded in `~/.config/r4/hpc/sites/<site>.json`), and keeps
@@ -1324,12 +1376,18 @@ hash recorded in `~/.config/r4/hpc/sites/<site>.json`), and keeps
   then prints the comment of the line to delete. With `--remove-line` it
   removes that line over your own ssh session instead.
 
-**Standing permissions (grants) and usage** (2026-11-09, waves C and D;
-on `wave/gated-cd-grants-ledger` (UMRS `22dffbd1`), pending review, unmerged and undeployed;
+**Standing permissions (grants) and usage** (waves C and D; merged and deployed on all fronts;
 [Chapter 31](31-own-hpc-accounts.md)). A grant
 lets UMRS start runs of the workflow versions you list, at one site, under
 your own login, within limits you set, until it expires or you cancel it.
-Your gate checks every run against it.
+Your gate checks every run against it. All four fronts declare
+`user_account` since 2026-12-04 (bdrt, rccs and ai4s read back live). Unlinked
+projects keep the service-account default on rccs/bdrt/octopus; AI4S permits
+unlinked work only in the separately reviewed named `demo-commons` project. Every
+other AI4S project needs an active personal account and allocation link,
+including admins, with no service-account fallback; active personal links always
+win. The first non-maintainer grant-backed run, direct-verified cancel and usage witness
+remain pending, and there is no signed production release.
 
 ```
 r4 hpc grant --site S --project P --workflow NAME[@VERSION] [--workflow ...]
@@ -1444,9 +1502,9 @@ r4 source add-ollama [--use]      # Add a local Ollama source (OpenAI-compatible
 r4 source set NAME [--api-key-stdin | --api-key-env VAR | --api-key KEY]
               [--allow-insecure-http] [--default-model NAME] [--project ID]
                                   # change the named fields; every other field is kept
-r4 source remove NAME             # also deletes the UMRS profile JSON, .token,
-                                  # auth-store row and CURVE session file for
-                                  # the source (audit G-2); local files only
+r4 source remove NAME             # removes the local source and its UMRS profile
+                                  # JSON, .token, auth-store row and CURVE session
+                                  # file (audit G-2); see remote-unpush rule below
 r4 source use [NAME]              # Omit NAME to clear active source
 r4 source push NAME [--allow-paths P,..] [--yes] [--json]   # public, non-loopback sources only
 r4 source unpush NAME [--json]
@@ -1494,8 +1552,12 @@ Per-source isolation (2026-10-15). See
   source whose URL is this machine in any spelling (including the IDNA full
   stops `。．｡`); a public row on a registered platform source's deployment;
   a key that is a token naming a gateway.
-- `source remove` deletes local files only. It contacts no gateway for those
-  sources (no unpush, no ZMQ-session revoke).
+- `source remove` is local-only for sources that can never be pushed (platform
+  and loopback sources): no gateway unpush or ZMQ-session revoke is attempted.
+  For a public source that may have been pushed, it also makes a **best-effort**
+  remote unpush: a sealed-source tombstone and revocation of referencing venue
+  leases. A remote error is reported but does not undo the completed local
+  removal.
 - Recovery hints read the token from a pipe:
   `printf '%s' "$TOKEN" | r4 auth login --api-key-stdin`.
 

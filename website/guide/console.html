@@ -927,8 +927,8 @@ exist today.</p>
 <td>Evidence plane rows: claims/retractions, caller-scoped (2026-09-27)</td>
 </tr>
 <tr>
-<td><code>/job &lt;job-id&gt;</code> · <code>/traces [&lt;job-id&gt; | get &lt;trace-id&gt;]</code> · <code>/provenance &lt;job-id&gt; [lineage]</code> · <code>/loops [list | status &lt;id&gt; | detail &lt;id&gt; | stop|pause|resume &lt;id&gt;]</code> · <code>/checkpoint save|list</code></td>
-<td>Job attempt timeline · execution traces · provenance · research loops (detail = recent iterations — auto-follows a live loop, 2026-09-27) · manual checkpoints</td>
+<td><code>/job &lt;job-id&gt;</code> · <code>/traces [&lt;job-id&gt; | get &lt;trace-id&gt;]</code> · <code>/provenance &lt;job-id&gt; [lineage]</code> · <code>/loops [list | status &lt;id&gt; | detail &lt;id&gt; | stop|pause|resume &lt;id&gt;]</code></td>
+<td>Job attempt timeline · execution traces · provenance · research loops (detail = recent iterations — auto-follows a live loop, 2026-09-27). For durable-run inspection use <code>/job</code> and <code>/traces</code>. The legacy job-checkpoint <code>/checkpoint list|latest|show|delete</code> surface is retired and unavailable.</td>
 </tr>
 <tr>
 <td><code>/rag &lt;question&gt; [top_k=&lt;n&gt;] [project=&lt;id&gt;]</code> · <code>/admin …</code></td>
@@ -978,13 +978,17 @@ exist today.</p>
 <td><code>/workflow</code></td>
 <td>Bare: opens Work; <code>graph [id|latest]</code> opens the live execution DAG overlay (2026-10-24; local, see Work above); <code>list | trigger | upload | delete | status | cancel</code> ride the bridge (<code>delete</code>, 2026-10-19: the typed name is the confirmation; owner/admin server-side)</td>
 </tr>
+<tr>
+<td><code>/context</code></td>
+<td>Graphical context-window popup: the turn-initial request's estimated window gauge and token composition, then cumulative session totals (later tool rounds are not re-measured). The read-only snapshot also answers while the model or a tool is running; <code>r</code> refreshes and <code>Esc</code>/<code>q</code> closes only the popup (2026-11-29)</td>
+</tr>
 </tbody>
 </table>
 <p><strong>Companion registry verbs</strong> (dispatched over the bridge; a representative
 set — <code>F12</code> lists them all): <code>/trust</code> (<code>/yolo</code>, = <code>/mode autopilot</code>),
 <code>/plan</code>, <code>/new</code>, <code>/export [path.md]</code>, <code>/save path.md</code> (a file;
 <code>/save [n] [mine] [--vouch]</code> keeps a turn in project knowledge, K1.6),
-<code>/share</code>, <code>/context</code>, <code>/cost</code>, <code>/history</code>, <code>/retry</code>, <code>/system</code>, <code>/config</code>,
+<code>/share</code>, <code>/cost</code>, <code>/history</code>, <code>/retry</code>, <code>/system</code>, <code>/config</code>,
 <code>/tools</code>, <code>/research list|status|start|stop|session</code>,
 <code>/rag query|upload|docs</code> (<code>/rag upload &lt;file&gt;</code> uploads into the project; <code>/rag docs delete &lt;id&gt; --yes</code> deletes a document, and without <code>--yes</code> says what it would delete; K1.3), <code>/dashboard</code> (<code>/status</code>, <code>/refresh</code>), <code>/probe</code>,
 <code>/template</code>, <code>/lessons</code>, <code>/progress</code>, <code>/decision-model on [model]|off|status</code>
@@ -2414,8 +2418,8 @@ Bun のみの <code>/project</code> ファミリーです。所有権（local �
 <td>Evidence plane 行：claims/retractions、caller スコープ（2026-09-27）</td>
 </tr>
 <tr>
-<td><code>/job &lt;job-id&gt;</code> · <code>/traces [&lt;job-id&gt; | get &lt;trace-id&gt;]</code> · <code>/provenance &lt;job-id&gt; [lineage]</code> · <code>/loops [list | status &lt;id&gt; | detail &lt;id&gt; | stop|pause|resume &lt;id&gt;]</code> · <code>/checkpoint save|list</code></td>
-<td>ジョブ試行タイムライン · 実行トレース · provenance · 研究ループ（detail = 最近の反復。ライブループを自動追跡、2026-09-27）· 手動 checkpoints</td>
+<td><code>/job &lt;job-id&gt;</code> · <code>/traces [&lt;job-id&gt; | get &lt;trace-id&gt;]</code> · <code>/provenance &lt;job-id&gt; [lineage]</code> · <code>/loops [list | status &lt;id&gt; | detail &lt;id&gt; | stop|pause|resume &lt;id&gt;]</code></td>
+<td>ジョブ試行タイムライン · 実行トレース · provenance · 研究ループ（detail = 最近の反復。ライブループを自動追跡、2026-09-27）。永続実行の検査には <code>/job</code> と <code>/traces</code> を使用します。レガシーのジョブチェックポイント <code>/checkpoint list|latest|show|delete</code> 画面は廃止され、利用できません。</td>
 </tr>
 <tr>
 <td><code>/rag &lt;question&gt; [top_k=&lt;n&gt;] [project=&lt;id&gt;]</code> · <code>/admin …</code></td>
@@ -2465,13 +2469,17 @@ Bun のみの <code>/project</code> ファミリーです。所有権（local �
 <td><code>/workflow</code></td>
 <td>裸：Work を開く。<code>graph [id|latest]</code> はライブ実行 DAG オーバーレイを開く（2026-10-24。ローカル。上記 Work を参照）。<code>list | trigger | upload | delete | status | cancel</code> はブリッジ経由（<code>delete</code>、2026-10-19：型付けされた名前が確認となり、サーバー側では owner/admin）</td>
 </tr>
+<tr>
+<td><code>/context</code></td>
+<td>グラフィカルなコンテキストウィンドウポップアップ：ターン開始時リクエストの推定ウィンドウ使用量ゲージとトークン構成、続いてセッション累計（後続のツールラウンドは再測定しません）。読み取り専用スナップショットはモデルまたはツールの実行中にも応答し、<code>r</code> で更新、<code>Esc</code>/<code>q</code> でポップアップのみを閉じます（2026-11-29）</td>
+</tr>
 </tbody>
 </table>
 <p><strong>Companion レジストリ動詞</strong>（ブリッジ経由でディスパッチ。代表的な
 セット。<code>F12</code> ですべて一覧表示）：<code>/trust</code>（<code>/yolo</code>、= <code>/mode autopilot</code>）、
 <code>/plan</code>、<code>/new</code>、<code>/export [path.md]</code>、<code>/save path.md</code>（ファイル。
 <code>/save [n] [mine] [--vouch]</code> はターンをプロジェクトナレッジへ保存、K1.6）、
-<code>/share</code>、<code>/context</code>、<code>/cost</code>、<code>/history</code>、<code>/retry</code>、<code>/system</code>、<code>/config</code>、
+<code>/share</code>、<code>/cost</code>、<code>/history</code>、<code>/retry</code>、<code>/system</code>、<code>/config</code>、
 <code>/tools</code>、<code>/research list|status|start|stop|session</code>、
 <code>/rag query|upload|docs</code>（<code>/rag upload &lt;file&gt;</code> はプロジェクトへアップロード。<code>/rag docs delete &lt;id&gt; --yes</code>
 はドキュメントを削除し、<code>--yes</code> がなければ何を削除するかを表示。K1.3）、<code>/dashboard</code>（<code>/status</code>、<code>/refresh</code>）、<code>/probe</code>、

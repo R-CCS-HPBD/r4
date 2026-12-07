@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -81,6 +82,47 @@ def accessibility_issues(site_path: Path) -> list[str]:
         page = site_path / relative
         if page.exists():
             issues.extend(chapter_language_issues(page))
+    return issues
+
+
+def page_diagram_issues(document: str, expected: int, page: Path) -> list[str]:
+    issues = []
+    actual = document.count("data-mermaid-figure")
+    if actual != expected:
+        issues.append(f"{page}: {expected} bilingual Mermaid figures expected, found {actual}")
+    for language in ("en", "ja"):
+        count = document.count(f'data-mermaid-language="{language}"')
+        if count * 2 != expected:
+            issues.append(f"{page}: wrong Mermaid figure count for {language}: {count}")
+    if document.count('<details class="mermaid-details"') != expected:
+        issues.append(f"{page}: every diagram needs a readable source fallback")
+    if document.count('<pre class="mermaid-print-source"') != expected:
+        issues.append(f"{page}: every diagram needs a print-visible source fallback")
+    if not actual:
+        return issues
+    if "vendor/mermaid-11.12.0.min.js" not in document:
+        issues.append(f"{page}: diagram page lacks the local Mermaid bundle")
+    if not re.search(r'<script src="[^"]*diagrams\.js" defer>', document):
+        issues.append(f"{page}: diagram page lacks its local renderer invocation")
+    return issues
+
+
+def diagram_issues(site_path: Path) -> list[str]:
+    issues = []
+    repo = Path(__file__).resolve().parents[1]
+    for url, source, _section, _description, _notice in ROUTES:
+        source_text = (repo / source).read_text(encoding="utf-8")
+        expected = source_text.count("```mermaid") * 2
+        if expected:
+            document = (site_path / url).read_text(encoding="utf-8")
+            issues.extend(page_diagram_issues(document, expected, site_path / url))
+    for asset in (
+        "vendor/mermaid-11.12.0.min.js",
+        "vendor/mermaid-11.12.0.LICENSE.txt",
+        "diagrams.js",
+    ):
+        if not (site_path / asset).is_file():
+            issues.append(f"missing diagram asset: {site_path / asset}")
     return issues
 
 
@@ -241,6 +283,26 @@ def catalogue_sections_issues(
     return issues
 
 
+def catalogue_provenance_issues(
+    site_path: Path, english: dict[str, object], japanese: dict[str, object]
+) -> list[str]:
+    tree = english.get("sourceTree", {})
+    if not isinstance(tree, dict):
+        return ["catalogue.json: sourceTree must be an object"]
+    issues = []
+    if tree != japanese.get("sourceTree"):
+        issues.append("Bilingual function catalogue sourceTree metadata differs")
+    parent = tree.get("parent", "")
+    if not isinstance(parent, str) or not re.fullmatch(r"[0-9a-f]{7,40}", parent):
+        issues.append(f"catalogue.json: invalid parent commit: {parent!r}")
+    expected_umrs = subprocess.check_output(
+        ["git", "rev-parse", "--short", "HEAD:umrs"], cwd=site_path.parent, text=True
+    ).strip()
+    if tree.get("umrs") != expected_umrs:
+        issues.append(f"catalogue.json: UMRS provenance {tree.get('umrs')!r} != {expected_umrs!r}")
+    return issues
+
+
 def function_catalogue_issues(site_path: Path) -> list[str]:
     try:
         english = json.loads((site_path / "catalogue.json").read_text(encoding="utf-8"))
@@ -248,6 +310,7 @@ def function_catalogue_issues(site_path: Path) -> list[str]:
     except (OSError, json.JSONDecodeError) as error:
         return [f"Bilingual function catalogue is missing or invalid: {error}"]
     issues = catalogue_sections_issues(site_path, english, japanese)
+    issues.extend(catalogue_provenance_issues(site_path, english, japanese))
     identifiers = [
         record["id"]
         for section in english.get("sections", [])
@@ -313,12 +376,13 @@ def main(site_path: Path = SITE) -> None:
     issues.extend(accessibility_issues(site_path))
     issues.extend(fallback_claim_issues(site_path, pages))
     issues.extend(chapter_translation_issues(site_path))
+    issues.extend(diagram_issues(site_path))
     issues.extend(function_catalogue_issues(site_path))
     issues.extend(search_manifest_issues(site_path, len(pages)))
     fail_if_needed(issues)
     print(
         f"Manual validation passed: {len(pages)} pages, two complete languages, 112 Japanese functions, "
-        "unique IDs, valid local links, source provenance, search and manifest checks"
+        "bilingual diagrams, unique IDs, valid local links, source provenance, search and manifest checks"
     )
 
 

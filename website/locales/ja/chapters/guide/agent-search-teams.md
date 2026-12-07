@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: faa2c79729c2405b41800027ff2067ba86d4edcfeb72968cc86b4cd5745646b7 -->
+<!-- r4-source-sha256: 0d384b98aa301d808953ee7f90e1e98abf86573a8437d8a51d06b57a44711571 -->
 
 # 12. エージェント、検索、チーム
 
@@ -38,7 +38,7 @@ r4 agent create "daily sync of the lab S3 bucket"   # build without running
 ```bash
 r4 agent sessions
 r4 agent tools [--search rag]
-r4 agent scan ./notes.md      # Scan content for sensitive data
+r4 agent scan --file ./notes.md      # Scan content for sensitive data
 r4 agent audit                # Your egress audit trail
 ```
 
@@ -130,7 +130,7 @@ r4 team report <session-id>
 ```bash
 r4 team engines               # List installed team engines
 r4 team hardware              # List hardware profiles
-r4 team launch --spec spec.yaml   # Spec-driven run; supersedes create+run
+r4 team launch code-review --spec spec.yaml   # Spec-driven run; supersedes create+run
 ```
 
 ## 概要
@@ -178,11 +178,13 @@ Companion（ターミナルの `r4` または Webview のチャット）は、�
 ## プロジェクトステータスの概要
 
 Companion に「プロジェクトステータスを表示して」と依頼するか（ツール `project_status`）、
-`/overview` [PROJECT] を TUI で入力します。1 つの読み取り専用スナップショットには、プラットフォームの健全性、
-エンドポイント、モデルレジストリ、登録済みワークフローと実行中のジョブ、MCP サーバー
-とツール数、ナレッジグラフ、研究ループ／セッション、RAG ドキュメント、
-科学カタログを、1 つの読み取り専用スナップショットで確認できます。一部の機能が利用できない場合でも、
-各セクションは独立して縮退動作します（`/status` は引き続きライブダッシュボードのエイリアスです）。
+Console で `/overview <project-id>` を入力すると、プラットフォームの読み取り専用
+スナップショットを 1 つ取得できます。内容は、プラットフォームの健全性、
+エンドポイント、モデルレジストリ、登録済みワークフローと実行中のジョブ、
+MCP サーバーとツール数、ナレッジグラフ、研究ループ／セッション、RAG ドキュメント、
+科学カタログです。一部の機能を利用できない場合でも、各セクションは独立して
+縮退動作します。引数なしの `/overview` は、代わりに小さな **Context** ペインを開きます。
+`/dashboard` または `/status` は、引き続きバックエンドダッシュボードのコマンドです。
 
 ## 次のステップ
 

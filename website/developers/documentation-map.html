@@ -55,7 +55,7 @@ applies.</p>
 <tr>
 <td>5</td>
 <td><a href="../status/current-state.html">R4-UMRS-PLATFORM-OVERVIEW.md</a></td>
-<td>What runs today, where the code lives, test baselines</td>
+<td>Dated implementation snapshot (2026-09-22), valuable for code layout, durable planes and test baselines; not authoritative current production inventory. Current state follows actual code/validators, newest dated ADR rollouts and private operations profiles/receipts</td>
 </tr>
 <tr>
 <td>6</td>
@@ -123,8 +123,12 @@ AI agents with <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/AGE
 <td><a href="../status/gap-analysis.html">R4-UMRS-GAP-ANALYSIS-2026-09-22.md</a></td>
 </tr>
 <tr>
-<td>What runs in production</td>
-<td><a href="../status/current-state.html">R4-UMRS-PLATFORM-OVERVIEW.md</a></td>
+<td>Current implementation and deployed-site state</td>
+<td>Actual code and validator output; newest dated ADR rollout blocks; private operations profiles and deployment receipts</td>
+</tr>
+<tr>
+<td>Dated implementation snapshot (2026-09-22)</td>
+<td><a href="../status/current-state.html">R4-UMRS-PLATFORM-OVERVIEW.md</a> — code layout, durable planes and test baselines with later dated notes; not authoritative current production inventory</td>
 </tr>
 <tr>
 <td>Order of work</td>
@@ -137,6 +141,10 @@ AI agents with <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/AGE
 <tr>
 <td>Decisions and their rollout</td>
 <td><a href="adrs.html">adr/</a></td>
+</tr>
+<tr>
+<td>Operations configuration, code pins, deploys and host facts</td>
+<td>Private <code>mnagaso/r4-ops</code>: <code>versions.yaml</code>, <code>sites/</code>, <code>fronts/</code>, <code>ansible/</code>, <code>runbooks/</code>, <code>ops/</code>, <code>STATE.md</code> (ADR-107). O-3 removes real profiles, rosters, inventories, baselines and live operational workflows from code; generic roles/templates and hermetic fixtures stay here. O-2 (deploying from <code>r4-ops</code>) has not run yet (2026-12-05 correction: this cell said it completed in ledger 464, which used the legacy converge); this O-3 lane performs no production action, and no deploy claim follows from a source merge.</td>
 </tr>
 <tr>
 <td>Plans and their progress tables</td>
@@ -165,8 +173,9 @@ AI agents with <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/AGE
 </tbody>
 </table>
 <p><strong>When two sources disagree about state</strong> (what exists, what runs): code and
-validator output win; then the newest dated ADR rollout block; then the
-gap-analysis row; then the overview; then plans.</p>
+validator output win; then the newest dated ADR rollout block, with private
+operations profiles and deployment receipts deciding deployment claims; then the gap-analysis
+row; then the dated overview; then plans.</p>
 <p><strong>When two sources disagree about a rule:</strong> CONSTITUTION.md binds; AGENTS.md,
 <code>.github/instructions/</code> and R4.md are shorter or path-scoped forms of it and
 lose to it. One exception: where the constitution states a fact that a later
@@ -295,7 +304,7 @@ living-documentation ポリシー、<a href="../../docs/development/README.md">d
 <tr>
 <td>5</td>
 <td><a href="../status/current-state.html">R4-UMRS-PLATFORM-OVERVIEW.md</a></td>
-<td>現在稼働しているもの、コードの所在、テストのベースライン</td>
+<td>日付のある実装スナップショット（2026-09-22）。コードレイアウト、永続プレーン、テストのベースラインを把握するのに有用ですが、現在の本番インベントリーの権威ある情報源ではありません。現在の状態は、実際のコード／バリデーター、日付の最も新しい ADR ロールアウト、プライベート運用プロファイルとデプロイレシートに従います</td>
 </tr>
 <tr>
 <td>6</td>
@@ -363,8 +372,12 @@ AI エージェントは <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r
 <td><a href="../status/gap-analysis.html">R4-UMRS-GAP-ANALYSIS-2026-09-22.md</a></td>
 </tr>
 <tr>
-<td>本番で稼働しているもの</td>
-<td><a href="../status/current-state.html">R4-UMRS-PLATFORM-OVERVIEW.md</a></td>
+<td>現在の実装とデプロイ済みサイトの状態</td>
+<td>実際のコードとバリデーターの出力、日付の最も新しい ADR ロールアウトブロック、プライベート運用プロファイルとデプロイレシート</td>
+</tr>
+<tr>
+<td>日付のある実装スナップショット（2026-09-22）</td>
+<td><a href="../status/current-state.html">R4-UMRS-PLATFORM-OVERVIEW.md</a> — 後から追加された日付付き注記を含むコードレイアウト、永続プレーン、テストのベースライン。現在の本番インベントリーの権威ある情報源ではありません</td>
 </tr>
 <tr>
 <td>作業の順序</td>
@@ -377,6 +390,10 @@ AI エージェントは <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r
 <tr>
 <td>決定事項とそのロールアウト</td>
 <td><a href="adrs.html">adr/</a></td>
+</tr>
+<tr>
+<td>運用設定、コードピン、デプロイ、ホスト情報</td>
+<td>プライベート <code>mnagaso/r4-ops</code>：<code>versions.yaml</code>、<code>sites/</code>、<code>fronts/</code>、<code>ansible/</code>、<code>runbooks/</code>、<code>ops/</code>、<code>STATE.md</code>（ADR-107）。O-3 では実サイトのプロファイル、ロースター、インベントリー、ベースライン、ライブ運用ワークフローをコードから除去し、汎用ロール／テンプレートと閉じたフィクスチャだけを残す。O-2（<code>r4-ops</code> からのデプロイ）はまだ実行されていない（2026-12-05 訂正：この欄は ledger 464 で完了したと書いていたが、464 は従来の converge を使っていた）。この O-3 lane では本番操作を行わず、ソースのマージを本番反映の証跡とはみなさない</td>
 </tr>
 <tr>
 <td>計画とその進捗表</td>
@@ -405,8 +422,9 @@ AI エージェントは <a href="https://raw.githubusercontent.com/R-CCS-HPBD/r
 </tbody>
 </table>
 <p><strong>2つの情報源が状態について一致しない場合</strong>（何が存在し、何が稼働しているか）:
-コードとバリデーターの出力が優先されます。次に日付が最も新しい ADR のロールアウトブロック、
-次にギャップ分析の行、次に概要、最後に計画の順です。</p>
+コードとバリデーターの出力が優先されます。次に日付が最も新しい ADR のロールアウトブロックが
+優先され、デプロイに関する主張はプライベート運用プロファイルとデプロイレシートで
+判断します。次にギャップ分析の行、日付のある概要、最後に計画の順です。</p>
 <p><strong>2つの情報源が規則について一致しない場合:</strong> CONSTITUTION.md が拘束力を持ちます。
 AGENTS.md、<code>.github/instructions/</code>、R4.md は、その短縮形またはパス限定の形であり、
 CONSTITUTION.md に劣後します。例外が1つあります。憲法に記載された事実を後の

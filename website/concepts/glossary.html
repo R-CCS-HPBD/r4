@@ -116,18 +116,18 @@ Naming decisions still pending (expansions of R4 and UMRS) are gap row D-53.</p>
 </tr>
 <tr>
 <td><strong>ZeroMQ / CurveZMQ / ZAP</strong></td>
-<td>Messaging library, its Curve25519 encryption, and its authentication protocol; the design's only client–server transport.</td>
-<td><code>umrs/src/umrs/core/</code> (<code>MessageQueue</code>, <code>zmq_security</code>, <code>session_curve_provider</code>); today one of two transports (gap D-01).</td>
+<td>Messaging library, its Curve25519 encryption, and its authentication protocol; the data plane of the dual transport. HTTPS/JWT is the control plane, and both lanes terminate at UMRS (ADR-059).</td>
+<td><code>umrs/src/umrs/core/</code> (<code>MessageQueue</code>, <code>zmq_security</code>, <code>session_curve_provider</code>); D-01 Implemented by ADR-059.</td>
 </tr>
 <tr>
 <td><strong>Gateway (edge)</strong></td>
-<td>Today's authentication and routing edge in front of UMRS: NGINX + auth sidecar, routes <code>/gw/*</code>, JWT validation, rate limits, X-Accel downloads. Not a design component; its future is gap D-02.</td>
-<td><code>gateway/</code>.</td>
+<td>UMRS's edge process: NGINX + auth sidecar, routes <code>/gw/*</code>, JWT validation and rate limits. Generic downloads stream through UMRS at <code>/gw/files/download/</code> with Range/HEAD support; the Python Gateway remains removed (ADR-014).</td>
+<td><code>gateway/</code>; D-02 Implemented by ADR-059, not an undecided future component.</td>
 </tr>
 <tr>
 <td><strong>S3 buckets</strong></td>
 <td>Object storage for raw and processed data, addressed by project, written only through UMRS.</td>
-<td>SeaweedFS on umrs-front (ADR-055), MinIO elsewhere; per-user <code>s3cfg</code> delivery is gap D-16.</td>
+<td>SeaweedFS on umrs-front (ADR-055), MinIO elsewhere. Clients use UMRS files/bucket APIs; <code>s3cfg</code> is no longer emitted or written by default. <code>UMRS_EMIT_S3CFG</code> and <code>R4_WRITE_S3CFG</code> are legacy opt-ins only.</td>
 </tr>
 <tr>
 <td><strong>Postgres + pgvector</strong></td>
@@ -355,18 +355,18 @@ Naming decisions still pending (expansions of R4 and UMRS) are gap row D-53.</p>
 </tr>
 <tr>
 <td><strong>ZeroMQ / CurveZMQ / ZAP</strong></td>
-<td>メッセージングライブラリー、その Curve25519 暗号化、およびその認証プロトコル。設計上の唯一のクライアント・サーバー間転送です。</td>
-<td><code>umrs/src/umrs/core/</code>（<code>MessageQueue</code>、<code>zmq_security</code>、<code>session_curve_provider</code>）。現在は 2 つの転送のうちの 1 つです（ギャップ D-01）。</td>
+<td>メッセージングライブラリー、その Curve25519 暗号化、およびその認証プロトコル。2 系統の転送のうちデータプレーンを担います。HTTPS/JWT はコントロールプレーンで、両レーンとも UMRS で終端します（ADR-059）。</td>
+<td><code>umrs/src/umrs/core/</code>（<code>MessageQueue</code>、<code>zmq_security</code>、<code>session_curve_provider</code>）。ADR-059 により D-01 は実装済みです。</td>
 </tr>
 <tr>
 <td><strong>Gateway (edge)</strong></td>
-<td>現在、UMRS の前面に置かれる認証・ルーティングエッジ。NGINX + auth sidecar で構成され、<code>/gw/*</code> のルーティング、JWT 検証、レート制限、X-Accel ダウンロードを行います。設計上のコンポーネントではなく、その将来はギャップ D-02 です。</td>
-<td><code>gateway/</code>。</td>
+<td>UMRS のエッジプロセス。NGINX + auth sidecar で構成され、<code>/gw/*</code> のルーティング、JWT 検証、レート制限を行います。通常のダウンロードは <code>/gw/files/download/</code> で UMRS を通じてストリーミングされ、Range/HEAD に対応します。Python Gateway は削除されたままです（ADR-014）。</td>
+<td><code>gateway/</code>。ADR-059 により D-02 は実装済みであり、将来が未定のコンポーネントではありません。</td>
 </tr>
 <tr>
 <td><strong>S3 buckets</strong></td>
 <td>プロジェクト単位でアドレス指定され、UMRS を通じてのみ書き込まれる、生データおよび処理済みデータ用のオブジェクトストレージ。</td>
-<td>umrs-front では SeaweedFS（ADR-055）、その他では MinIO。ユーザーごとの <code>s3cfg</code> 配布はギャップ D-16 です。</td>
+<td>umrs-front では SeaweedFS（ADR-055）、その他では MinIO。クライアントは UMRS の files/bucket API を使用し、<code>s3cfg</code> はデフォルトでは出力も書き込みもされません。<code>UMRS_EMIT_S3CFG</code> と <code>R4_WRITE_S3CFG</code> はレガシーなオプトイン専用です。</td>
 </tr>
 <tr>
 <td><strong>Postgres + pgvector</strong></td>

@@ -15,7 +15,7 @@ the containers) and come from a private docker address (172.16.0.0/12,
 10.0.0.0/8, 192.168.0.0/16 or loopback). Anything else answers 403/404.
 
     .venv/bin/python benchmarks/harness/terminal/nimble_proxy.py \
-        --profile rccs-cloud --port 8331 --token "$TOKEN"
+        --profile <external-profile> --model <decision-model> --port 8331 --token "$TOKEN"
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ from typing import Any
 
 logger = logging.getLogger("nimble_proxy")
 
-DEFAULT_MODEL = "Bespoke-Nimble-9B"
 _PRIVATE = [
     ipaddress.ip_network(n)
     for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
@@ -128,8 +127,8 @@ def make_handler(profile: str, model: str, token: str, stats: dict[str, int]):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--profile", default="rccs-cloud")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--profile", required=True)
+    parser.add_argument("--model", required=True)
     parser.add_argument("--host", default="0.0.0.0")  # noqa: S104 - peer + token checked per request
     parser.add_argument("--port", type=int, default=8331)
     parser.add_argument("--token", required=True)

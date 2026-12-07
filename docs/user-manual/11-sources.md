@@ -423,18 +423,29 @@ r4 chat "Hello" --model gpt-4o          # Routes to openai-prod
 r4 chat "Hello" --model qwen3:8b        # Routes to my-hpc
 ```
 
-### Per-Endpoint Source Auth
+### Named Source Routing
 
-Each endpoint can be scoped to a specific source with its own authentication:
+Register each provider as a separate named source, then route explicitly:
 
 ```bash
-r4 up --public openai --api-key sk-xxxx --model gpt-4o
-r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash
+r4 source add openai \
+  --url https://api.openai.com --kind public --api-key sk-xxxx
+r4 source add gemini \
+  --url https://generativelanguage.googleapis.com/v1beta/openai \
+  --kind public --api-key AIza-xxxx
 
-# Both endpoints are usable simultaneously
-r4 chat "Hello" --model gpt-4o
-r4 chat "Hello" --model gemini-2.0-flash
+r4 chat "Hello" --model gpt-4o --source openai
+r4 chat "Hello" --model gemini-2.0-flash --source gemini
+
+# Inline model@source references work too
+r4 chat "Hello" --model gpt-4o@openai
+r4 chat "Hello" --model gemini-2.0-flash@gemini
 ```
+
+Each quick `r4 up --public` invocation instead overwrites the active profile's
+single public endpoint configuration and routes its model to the shared
+`public` route. Running it once for OpenAI and again for Gemini does not leave
+both independently usable; use separate named sources as above for that setup.
 
 ## Role-specific service models (2026-11-03; boundary clarified 2026-11-20)
 

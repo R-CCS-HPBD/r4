@@ -4,7 +4,7 @@
  * UX-S4's (`../tasks/types.ts`), so Tasks and the viewer share one column.
  */
 
-import { DOCK_COLS, DOCK_FROM, DRAWER_COLS, PAGE_BELOW } from "../tasks/types";
+import { DOCK_COLS, DOCK_FROM, PAGE_BELOW, drawerCols } from "../tasks/types";
 import { TASKS_MIN_ROWS, VIEWER_MIN_ROWS, type ViewerPlacement } from "./types";
 
 /**
@@ -19,8 +19,8 @@ import { TASKS_MIN_ROWS, VIEWER_MIN_ROWS, type ViewerPlacement } from "./types";
  *
  * | Width | Result |
  * |---|---|
- * | `w < PAGE_BELOW` (120) | `{ mode: "page", sideWidth: w, threadWidth: 0, tasksRows: 0, viewerRows: h }` |
- * | `PAGE_BELOW <= w < DOCK_FROM` (160) | `{ mode: "drawer", sideWidth: DRAWER_COLS, threadWidth: w - DRAWER_COLS, tasksRows: 0, viewerRows: h }` |
+ * | `w < PAGE_BELOW` (100) | `{ mode: "page", sideWidth: w, threadWidth: 0, tasksRows: 0, viewerRows: h }` |
+ * | `PAGE_BELOW <= w < DOCK_FROM` (160) | `{ mode: "drawer", sideWidth: drawerCols(w), threadWidth: w - drawerCols(w), tasksRows: 0, viewerRows: h }` (`min(40, floor(0.38 * w))`, the Tasks drawer's table) |
  * | `w >= DOCK_FROM`, not `tasksShown` | `{ mode: "drawer", sideWidth: DOCK_COLS, threadWidth: w - DOCK_COLS, tasksRows: 0, viewerRows: h }` |
  * | `w >= DOCK_FROM`, `tasksShown` | `{ mode: "below", sideWidth: DOCK_COLS, threadWidth: w - DOCK_COLS, tasksRows: t, viewerRows: h - t }` |
  *
@@ -33,7 +33,7 @@ export function viewerPlacement(width: number, height: number, tasksShown: boole
     return { mode: "page", sideWidth: w, threadWidth: 0, tasksRows: 0, viewerRows: h };
   }
   if (w < DOCK_FROM) {
-    return column("drawer", w, DRAWER_COLS, h);
+    return column("drawer", w, drawerCols(w), h);
   }
   return tasksShown ? below(w, h) : column("drawer", w, DOCK_COLS, h);
 }

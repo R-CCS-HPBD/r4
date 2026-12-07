@@ -97,6 +97,8 @@ async function rig(): Promise<Rig> {
   bridge.initResult = snapshot(ALPHA);
   bridge.routes.set("teamup.list", () => ({ sessions: [] }));
   bridge.routes.set("loops.list", () => ({ loops: [] }));
+  // The poll reads TeamService plan runs last (G8, 2026-12-04).
+  bridge.routes.set("team.runs", () => ({ runs: [], count: 0 }));
   bridge.routes.set("workflow.detail", (params) => ({
     execution: { execution_id: params.execution_id, durable_job_id: `job-${params.execution_id}`, status: "running" },
   }));

@@ -8,7 +8,7 @@
 |---------|-------|----------|
 | `Authentication failed` | Invalid or expired token | Regenerate: `umrs-server admin token generate-jwt --user USERNAME` |
 | `bash: GATEWAY_URL: No such file or directory` | A pasted `<GATEWAY_URL>` placeholder (bash reads `<X>` as an input redirect) | Tokens minted on the front after the 2026-10-03 converge embed the gateway URL: `r4 auth login --api-key TOKEN`; older tokens: `--gateway-url https://HOST/SITE` with the real URL |
-| Login "succeeded" but every call fails to reach `https://HOST/SITE` (2026-10-03) | The example login line (`--gateway-url https://HOST/SITE`, printed for a token without a gateway URL) was pasted unchanged; it is shell-safe, so r4 saved the example as the profile's URL (the post-login identity check fails silently) | Run the login again with the site's real URL, e.g. `r4 auth login --gateway-url https://data0.ai.r-ccs.riken.jp/rccs --api-key TOKEN` (an accepted tradeoff: the old `<GATEWAY_URL>` failed in bash at once) |
+| Login "succeeded" but every call fails to reach `https://HOST/SITE` (2026-10-03) | The example login line (`--gateway-url https://HOST/SITE`, printed for a token without a gateway URL) was pasted unchanged; it is shell-safe, so r4 saved the example as the profile's URL (the post-login identity check fails silently) | Run the login again with the site's real URL, e.g. `r4 auth login --gateway-url https://HOST/SITE --api-key TOKEN` (an accepted tradeoff: the old `<GATEWAY_URL>` failed in bash at once) |
 | `Connection refused` | Wrong Gateway URL | Check `r4 config show` |
 | OIDC login hangs | Browser not opening | Set `$BROWSER` or copy URL manually |
 | `403 Forbidden` | Missing project access | Admin: `umrs-server admin user add-to-project` |

@@ -77,6 +77,7 @@ describe("dagModel", () => {
       ],
       linear: false,
       topology: "definition",
+      cost: "cost: 2 completed step(s) unmeasured (sacct stamp absent — never approximated)",
     });
   });
 
@@ -162,5 +163,110 @@ describe("dagModel", () => {
     for (const pkg of [undefined, null, {}, { steps: [] }, { steps: "x" }]) {
       expect(dagModel(DETAIL, pkg)).toMatchObject({ topology: "record" });
     }
+  });
+});
+
+describe("dagModel: run detail (shell2 parity D7, 2026-12-04)", () => {
+  const RECORD = {
+    execution: {
+      execution_id: "ex-9",
+      workflow_name: "fit",
+      workflow_version: "1.2.0",
+      source_sha256: "3f2a9c1d0b7e55aa",
+      status: "running",
+      steps: [
+        { name: "pick", status: "succeeded" },
+        { name: "fit", status: "failed" },
+      ],
+      results: {
+        steps: {
+          pick: { status: "succeeded", extra: { slurm: { elapsed_seconds: 12.4, gpu_seconds: 3, job_id: "4711" } } },
+          fit: { status: "failed", error: "OOM\nkilled", extra: { slurm: { job_id: "4712" } } },
+        },
+      },
+    },
+  };
+
+  test("each step carries elapsed, GPU seconds, the Slurm job and the error; the run its version, digest and cost", () => {
+    const model = dagModel(RECORD);
+    if ("error" in model) throw new Error(model.error);
+    expect(model.steps.map((step) => [step.name, step.detail])).toEqual([
+      ["pick", "12s · gpu 3.0s · job 4711"],
+      ["fit", "job 4712 · OOM killed"],
+    ]);
+    expect(model.label).toBe("fit@1.2.0 · 3f2a9c1d0b7e");
+    expect(model.cost).toBe("cost (sacct-measured): gpu 3.0s");
+  });
+
+  test("a record with no detail adds no key", () => {
+    const model = dagModel({ execution: { execution_id: "e", status: "running", steps: [{ name: "a", status: "running" }] } });
+    expect(model).toEqual({ runId: "e", workflow: "", status: "running", steps: [{ name: "a", dependsOn: [], state: "running" }], linear: true, topology: "record" });
+  });
+});
+
+describe("dagModel: serving (ADR-123 slice 5e, 2026-12-05)", () => {
+  const SERVING = {
+    v: 1,
+    run_terminal: false,
+    endpoints: [
+      { key: "e1", model: "sam3.1", variant: "fp16", origin: "started", visibility: "full", status: "ready", hard_deadline: true, serve_remaining_sec: 4320, keep: "run", keep_source: "policy", steps: ["train"] },
+      { key: "e2", model: "qwen3-32b", origin: "started", visibility: "full", status: "provisioning", hard_deadline: true, serve_remaining_sec: null, keep: "run", keep_source: "default", steps: ["eval"] },
+    ],
+    steps: {
+      train: { endpoint: "e1", phase: "routed" },
+      report: { endpoint: null, phase: "planned", model: null, requires: ["llm"] },
+    },
+  };
+  const withServing = (serving: unknown) => ({ execution: { ...DETAIL.execution, serving } });
+
+  test("serving record yields model.serving and tags steps", () => {
+    const model = dagModel(withServing(SERVING), PACKAGE);
+    if ("error" in model) throw new Error(model.error);
+    expect(model.serving).toEqual({
+      summary: "serving 1/2 ready",
+      rows: [
+        { state: "runningStatic", text: "READY sam3.1/fp16 1h12m left · keep:run" },
+        { state: "waiting", text: "PROVISIONING qwen3-32b window@ready · keep:run (default)" },
+      ],
+      note: "",
+      asOfRunEnd: false,
+      live: false,
+    });
+    const serve = Object.fromEntries(model.steps.map((step) => [step.name, step.serve]));
+    expect(serve).toEqual({
+      fetch: undefined,
+      prep: undefined,
+      train: { state: "runningStatic", text: "READY sam3.1/fp16 1h12m left" },
+      report: { state: "waiting", text: "PLANNED any llm model" },
+      eval: undefined,
+    });
+    expect(model.steps.find((step) => step.name === "fetch")).not.toHaveProperty("serve");
+  });
+
+  test("record without serving adds no key", () => {
+    for (const detail of [DETAIL, withServing({ v: 1, endpoints: [], steps: {} })]) {
+      const model = dagModel(detail, PACKAGE);
+      if ("error" in model) throw new Error(model.error);
+      expect(model).not.toHaveProperty("serving");
+      expect(model.steps.some((step) => "serve" in step)).toBe(false);
+    }
+  });
+
+  test("an unavailable block is one note; an ended run with a kept window stays live", () => {
+    const gone = dagModel(withServing({ v: 1, unavailable: "record_not_in_memory" }));
+    if ("error" in gone) throw new Error(gone.error);
+    expect(gone.serving).toMatchObject({ rows: [], note: "serving: detail unavailable (run record not in memory)", live: false });
+    const kept = { ...SERVING, run_terminal: true, endpoints: [{ ...SERVING.endpoints[0], keep: "window" }] };
+    const ended = dagModel(withServing(kept));
+    if ("error" in ended) throw new Error(ended.error);
+    // Read again while live, so the section is current: no `(as of run end)`.
+    expect(ended.serving).toMatchObject({ asOfRunEnd: false, live: true });
+  });
+
+  test("as of run end only once the reads stop (review 2026-12-05)", () => {
+    const stopped = { ...SERVING, run_terminal: true, endpoints: [{ ...SERVING.endpoints[0], keep: "window", status: "expired" }] };
+    const ended = dagModel(withServing(stopped));
+    if ("error" in ended) throw new Error(ended.error);
+    expect(ended.serving).toMatchObject({ asOfRunEnd: true, live: false });
   });
 });

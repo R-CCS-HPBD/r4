@@ -24,6 +24,8 @@ bridge line → WireTap → project() → ops → applyOps → SessionView → r
 | `index.tsx` | `startShell2`: the renderer, the bridge client, the exit path (bridge first, then the terminal) |
 | `app.tsx` | `Shell2App`: the runtime, the clock and spinner timer, the view keys, the composer's host and events |
 | `layout.tsx` | `ShellLayout` (one column: header, Thread, live line, dock, composer, footer; it measures the composer; a drawer or dock column beside the middle rows) |
+| `pane.ts` | Lane ux (2026-12-04): the one frame of a full-width pane (`paneScreen`). Every page of `pages/`, the Sessions inbox, the Tasks page, a viewer page and the help or output page are drawn through it: crumbs, the state of the read and the attention summary in the header; the body; the pane's own prompt row in the composer's place (the composer stays mounted, hidden); the session, the pane's keys and the help key in the footer. Fixed chrome stays 3 rows |
+| `keys-vocab.ts` | Lane ux (2026-12-04): the one place a footer key label is written (`KEY`), what Esc is called (`escKey`: `clear` over a filter, `back` in a stack, `close` at the top), the help key that works for a focus (`helpKey`: `? help` on the composer, `f1 help` where `?` is typed text, none on the Sessions inbox), and the cap of three keys before it (`footerKeys`). A footer never names a key that only answers with a toast |
 | `composer/` | The composer (lane UX-S2): the prompt row, with its own [README](composer/README.md) |
 | `dock/` | The dock (lane UX-S3): the Ask card, its keys, the note and the dock cap, with its own [README](dock/README.md) |
 | `tasks/` | Lane UX-S4, all pure but `controller.ts`: `types.ts` (the seam), `placement.ts`, `window.ts`, `folds.ts`, `list-state.ts` (the list's keys), `panel.ts` (the region as rows), `thread-nav.ts` (child Thread, Ctrl+G), `poll.ts` (the restart rebuild), `side.ts` (one `SideState` and its keys), `side-screen.ts` (the frame with Tasks), `run-verb.ts` (a verb's command to a port), `controller.ts` (the signal and the effects in the app) |
@@ -76,9 +78,11 @@ While an Ask card has the keys (it takes them when it arrives):
 
 | Key | Action |
 |---|---|
-| Ctrl+T | open Tasks: a page under 120 columns, a drawer of 40 from 120; from 160 the dock of 44 is on screen already (`tasks: auto`) and Ctrl+T gives it the keys. The list has the keys until Esc or Ctrl+T |
+| Ctrl+T | open Tasks: a page under 100 columns, a drawer of `min(40, 38 %)` from 100 (lane L4, 2026-12-04; it was 120); from 160 the dock of 44 is on screen already (`tasks: auto`) and Ctrl+T gives it the keys. The list has the keys until Esc, Ctrl+T or Tab |
+| Tab | in a drawer or the dock: the composer gets the keys and the list stays drawn (`tab chat` in the footer, `tab tasks` on the composer's side); Tab on an empty composer gives them back |
+| `/` | on an empty filter: the composer gets the keys with `/` typed (under 100 columns the page closes first) |
 | Up, Down, PgUp, PgDn, Home, End | move the focus bar; the list is windowed, nothing is capped |
-| Enter | a Task: its Thread replaces the session's (breadcrumb in the header, `read-only child · esc back`; a steerable Task reads `steering is not in this preview · esc back` until a steering path exists, so nothing typed there reaches the session's turn); a Needs you row: the asking Task with its card open in the dock |
+| Enter | a workflow run, or a step of one: its DAG viewer; a job: its logs viewer (lane L4, as the classic shell); another Task: its Thread replaces the session's (breadcrumb in the header, `read-only child · esc back`; a steerable Task reads `steering is not in this preview · esc back` until a steering path exists, so nothing typed there reaches the session's turn); a Needs you row: the asking Task with its card open in the dock |
 | Esc | in the list: clear the filter, then close; in a child Thread: up one level |
 | 1 to 9 | answer the selected row's Ask with that option (an Ask of another session: a toast) |
 | Left, Right | fold and open a subtree; Left on a child goes to its parent |
@@ -121,6 +125,23 @@ Plain mode (lane UX-S7, `--plain`) is not in this order: it is a line printer wi
 
 A refused Enter (offline, a command) never empties the composer: the draft stays, and the toast says why.
 
+### Panes, the mouse and notices (lane L4, 2026-12-04)
+
+A region is **drawn** or **has the keys**; the two are apart from 100 columns. Tab from the Tasks list, a viewer or a page beside the chat gives the keys to the composer and the region stays drawn; the composer's side names the way back (`tab tasks`, `tab pane`), and Tab on an empty composer takes it (before Thread objects). Esc on the composer closes a drawn region without the keys. A click focuses the region it lands in; a click on the chat gives the keys back to the composer. Under 100 columns a region is a page and always has the keys.
+
+From 120 columns a page of lane UX-S6a (pickers, documents, `/log`, …) is a pane beside the chat, 38 % of the width below 140 and 45 % from 140 (`tasks/aside.ts`, as the classic panes); the Thread keeps the rest. Settings and the run form stay full width: their rows name long commands, and a pane would cut them.
+
+| Key | Action |
+|---|---|
+| Home, End (empty composer); Ctrl+Home, Ctrl+End | the top and the tail of the Thread |
+| wheel | scrolls what it is over: the Thread (3 rows), a page, the Tasks list, the command page |
+| drag | selects text; it is copied on release (OSC 52) with a `copied N chars` toast; Ctrl+Y copies it again while it is selected |
+| Ctrl+Alt+M | mouse on and off (off: the terminal selects text itself) |
+| Ctrl+L | redraws the screen |
+| `!cmd` | runs `cmd` in a local shell (secrets masked in the echo) and sends its output to the agent as the next message; offline, the output is a toast |
+
+A Thread object's menu has `copy text` (a turn: its question and answer text; a block: its body). An error toast (`✗ …`, `… failed`, an unknown command) stays until the next key; every toast goes into the notice history (`nav.history`, the last 50). When a turn of 20 s or more ends, the completion bell rings and the title reads `R4 ✓` (`lib/completion-attention.ts`, as the classic shell), unless the bell is off in the workspace settings (the classic `src/stores` switch, read lazily).
+
 ## The composer seam (lane UX-S2)
 
 `app.tsx` mounts `Composer` of `composer/`; a caller may pass another component of the same props through the `composer` prop (`tests/shell2/app.test.tsx` does).
@@ -142,9 +163,13 @@ The seam has one definition: `composer/types.ts` declares `ComposerProps`, `Comp
 | Shell | The view keys. Ctrl+T, Ctrl+G, Ctrl+O, Ctrl+P and F1 arrive as `onGlobalKey(chord)`. While an Ask card has the keys the composer is not focused (`focused={false}`); the shell feeds the keys the card does not use to the composer model it got through `onModel`. PgUp and PgDn it reads from the keyboard itself (`SHELL_KEYS` in `state/nav.ts`); a composer must leave those two alone. Ctrl+K, and every key while the Sessions page is open, the shell reads before the composer and stops there (`preventDefault` + `stopPropagation`); the composer is unfocused while the page is open. Enter is the composer's alone, so no key press is handled twice. |
 | Shell | The row budget. `ShellLayout` measures the composer's box; `composeScreen` takes the rows above one from the Thread, so the frame is always the terminal's height. |
 
-`host.mode()` is the session's mode from the view; `host.readOnly()` is the child Thread's label (lane UX-S4), and `onEscape` goes up one Task level. `onHelp` opens the help page (lane UX-S6c). `onModeCycle` sends `set_interaction_mode` to the owner and changes only from its canonical reply, including the plan card's explicit pending facts; `onShell` still answers with its unavailable toast. An empty-composer Tab calls `onFocusThread`, which moves focus to the last semantic Thread object. `onNotice` keeps the autopilot warning in the footer until the next key, with an untruncated mode label. While the Tasks list or its verb menu has the keys the shell passes `focused={false}` and reads the keyboard itself (`chordOf`).
+`host.mode()` is the session's mode from the view; `host.readOnly()` is the child Thread's label (lane UX-S4), and `onEscape` goes up one Task level. `onHelp` opens the help page (lane UX-S6c). `onModeCycle` sends `set_interaction_mode` to the owner and changes only from its canonical reply, including the plan card's explicit pending facts; `onShell` runs the line in a local shell (lane L4, 2026-12-04; it answered with an unavailable toast). An empty-composer Tab calls `onFocusThread`, which moves focus to the last semantic Thread object. `onNotice` keeps the autopilot warning in the footer until the next key, with an untruncated mode label. While the Tasks list or its verb menu has the keys the shell passes `focused={false}` and reads the keyboard itself (`chordOf`).
 
 Thread-object focus uses the core's semantic row id: both the initial viewport crop and shell2's second dock-placement crop retain it. The existing PTYs prove tool disclosure and stable ids through later blocks, child-Task, local-Ask and citation-Artifact activation at 80/120/180, and return to the composer. Cold-start Tasks independently prove two 50-row inventories, real workflow/durable-attempt detail, nested jobs, project-bound late replies and retirement on a terminal list.
+
+Scrolling a running or waiting Thread (2026-12-07): `composeScreen` supplies the existing core live line with the clamped count of whole rows below the final dock/composer viewport, rendered as `N new ↓` on both ordinary live rows and `waiting for you` rows. PgUp/wheel scrolling uses the same offset as the Thread window; End returns to the latest frame and removes the pill. Stale overscroll and content that fits produce no invented count. This is rows currently below the viewport, not classic's separate clickable message-arrival anchor.
+
+Empty Tasks footers (2026-12-07): `sideKeys` receives whether the filtered frame has rows. An empty page shows only `esc close`, or `esc clear` while the filter is active; an empty drawer adds `tab chat`. Nonempty pages, drawers and the verb menu retain `enter open`, `. actions` and the other existing hints. Pure/controller cases and the real no-tasks PTY pin the truthful labels.
 
 ## What is not here yet
 
@@ -152,12 +177,14 @@ Thread-object focus uses the core's semantic row id: both the initial viewport c
 |---|---|
 | The note of an approval in its closed row (`(rejected: "use venv")`): the wire's `approval_response` carries no text | projection (r4-console-core) |
 | Genuine child-Ask lineage on the current child JSONL stream (the stream has no pending-approval event with a stable answer id). Native taskId projection and breadcrumbs work, but end-to-end child approval is not claimed. Plan gates are answerable through the owner's `execute_auto`, `execute_ask` and `keep_planning`; failed execution requires a fresh owner snapshot rather than reopening a stale card | child event contract; plan lifecycle landed |
-| `. retry · edit · details` of a failed turn: the Thread object exists, but the action explicitly reports unavailable rather than inventing an RPC | owner verb contract |
+| `. details` of a turn reports unavailable rather than inventing an RPC. (2026-12-04: `. edit` and `. retry` work: they rewind the session to that prompt with `session.truncate`, then edit puts it in the composer and retry sends it again) | owner verb contract |
 | `tasks: auto / docked / off` has no store: the app takes it as a prop (default `auto`) | settings lane |
 | One active session on one bridge: Tasks and Ctrl+G aggregate retained views correctly, but more than one concurrently active session (`tabs/registry.ts` of the plan) still needs the session architecture, not another polling source | UX-S5 follow-up |
-| Sessions: a new session (`^N`) and the project switch (`^E`) from the inbox remain unavailable | UX-S5 follow-up, UX-S6a |
+| Sessions: the project switch (`^E`) from the inbox remains unavailable. (2026-12-04: a new session, `^N` from anywhere, `/new` and `/tab new`, works: `SessionsController.startNew`) | UX-S5 follow-up, UX-S6a |
 | Accessibility (UX-S7, landed 2026-11-27: [settings/](settings/README.md), [plain/](plain/README.md)): a saved `mouse: off`; no colour in the composer, the frame background and the command layer's setup overlays (classic components on the theme palette); the classic shell ignores the switches. Plain mode is the line printer: it has no pages, viewers or help page (it refuses those verbs) | UX-S6a, UX-RM |
-| `N new ↓` when scrolled up | not assigned: the plan lists it under UX-S1 |
+
+| Two columns at 120 cut long summaries (a DAG's `graph (4 step…`, Compute's model note): the page beside the chat is the classic 38 % pane; at 140 and wider it is 45 % | by design (UI-D2 widths) |
+
 | Viewers: opening an artifact by command (`viewers.openArtifact`; `/workflow graph <id>` is wired since the wave-4 join) | not assigned |
 | Viewers: a traces viewer and a PTY golden of a viewer. Citation Artifacts now have live-label projection/opening PTYs at 80/120/180 with the exact `{sid}` owner call; other Artifact kinds and evicted/reconstructed citation labels stay unproved. Bridge-backed inventory has its cold-start PTY, not a live production-inventory acceptance receipt | traces/viewer and other Artifact/citation-history owner decisions |
 
@@ -169,6 +196,7 @@ Thread-object focus uses the core's semantic row id: both the initial viewport c
 - **The PTY tier runs in CI.** (2026-11-27: this row said it did not; `tests/pty-live/journeys-shell2.test.ts` is in the `tui-pty-live` job's step "pty-live journeys (offline fixture bridge)" of `.github/workflows/ci.yaml`.)
 - **The Sessions row at 80 columns.** A session that asks shows `1 running · 1 needs you · on screen · waiting 3s` at the right, and `justify` never cuts the right side first: at 80 columns the question itself has no room. 120 columns show it.
 - **The terminal title** is written to stdout beside the renderer, as the classic shell does (`src/lib/completion-attention.ts`); not yet checked under tmux.
+- **Start-up opens a fresh session** (by design, gap R-resume, 2026-12-04). The classic shell resumes the last session; shell2 starts a new one. Resume from the Recent rows of the welcome, `^K`, or `/resume <id>`.
 - **Clocks are the console's.** The wire has no tool duration, so the PTY goldens mask the digits of every duration.
 
 ## Tests

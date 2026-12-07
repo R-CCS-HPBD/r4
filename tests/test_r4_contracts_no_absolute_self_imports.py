@@ -28,6 +28,7 @@ CLOSURE = (
     "a2l",
     "ask_policy",
     "context_pack",
+    "endpoint_policy",
     "errors",
     "handshake_hmac",
     "hpc_gate",

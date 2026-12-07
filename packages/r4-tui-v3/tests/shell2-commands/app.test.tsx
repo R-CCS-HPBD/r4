@@ -10,7 +10,8 @@ import { describe, expect, it } from "bun:test";
 import { testRender } from "@opentui/solid";
 import { createSignal } from "solid-js";
 import { Shell2App } from "../../src/shell2/app";
-import type { Classic, ClassicHost, OverlayEntry } from "../../src/shell2/commands";
+import type { Classic, ClassicHost, CommandHost, OverlayEntry } from "../../src/shell2/commands";
+import { NEW_SESSION_HINT } from "../../src/shell2/commands/controller";
 import { turnsOf } from "../../../r4-console-core/src/view/index";
 import type { SlashBackend } from "../../src/shell2/composer/slash-adapter";
 import { type MigratedOverrides, migrateOverrides } from "../../src/shell2/keymap";
@@ -58,7 +59,7 @@ function standIn(): { stand: Stand; load: (host: ClassicHost) => Promise<Classic
     };
   };
   const view = () => (
-    <box position="absolute" top={3} left={4} width={30} height={3}>
+    <box position="absolute" top={3} left={4} width={30} height={3} backgroundColor="#000000">
       <text>STAND-IN PALETTE</text>
     </box>
   );
@@ -73,22 +74,31 @@ interface Mounted {
   stand: Stand;
   quits: () => number;
   frame: () => Promise<string[]>;
+  until: (ready: (rows: string[]) => boolean) => Promise<string[]>;
   done: () => void;
+  /** The `!cmd` lines the app ran: never the user's real shell (review F8). */
+  shellRuns: string[];
 }
 
-async function mount(overrides: MigratedOverrides = migrateOverrides({})): Promise<Mounted> {
+async function mount(overrides: MigratedOverrides = migrateOverrides({}), extra: Partial<CommandHost> = {}): Promise<Mounted> {
   const bridge = new FakeBridge();
   bridge.initResult = initResult();
   const parts = standIn();
   let runtime: SessionRuntime | undefined;
   let quits = 0;
+  const shellRuns: string[] = [];
+  const runShell = async (command: string) => {
+    shellRuns.push(command);
+    return { command, exitCode: 0, stdout: "fake-shell-out\n", stderr: "", durationMs: 1 };
+  };
   const setup = await testRender(
     () => (
       <Shell2App
         bridge={bridge}
         onQuit={() => (quits += 1)}
         onRuntime={(made) => (runtime = made)}
-        commandHost={{ loadClassic: parts.load, loadOverlays: parts.overlays, overrides }}
+        commandHost={{ loadClassic: parts.load, loadOverlays: parts.overlays, overrides, ...extra }}
+        runShell={runShell}
       />
     ),
     { width: 80, height: 24, exitOnCtrlC: false },
@@ -99,8 +109,21 @@ async function mount(overrides: MigratedOverrides = migrateOverrides({})): Promi
     return rowsOf(setup.captureCharFrame());
   };
   await frame();
-  return { setup, bridge, runtime: runtime as SessionRuntime, stand: parts.stand, quits: () => quits, frame, done: () => setup.renderer.destroy() };
+  /** Frames until `ready` holds: a lone Esc is handled and repainted late on
+   * a loaded machine, and a pane has its own prompt row where the composer
+   * was (lane ux), so one frame after Esc can still be the pane. The last
+   * frame either way. */
+  const until = async (ready: (rows: string[]) => boolean): Promise<string[]> => {
+    let rows = await frame();
+    for (let tries = 0; tries < 25 && !ready(rows); tries += 1) rows = await frame();
+    return rows;
+  };
+  const done = (): void => setup.renderer.destroy();
+  return { setup, bridge, runtime: runtime as SessionRuntime, stand: parts.stand, quits: () => quits, frame, until, done, shellRuns };
 }
+
+/** No pane is on screen: the header has no crumb (` example › Help`). */
+const composerBack = (rows: string[]): boolean => !(rows[0] ?? "").includes("›");
 
 const sends = (bridge: FakeBridge) => bridge.requests.filter((made) => made.method === "send_message");
 
@@ -142,11 +165,12 @@ describe("commands in Shell2App", () => {
     await app.setup.mockInput.typeText("?");
     const help = await app.frame();
     expect(help[0]).toBe(" example › Help");
-    expect(help[1]).toBe(" THE COMPOSER");
+    expect(help[1]).toMatch(/^ r4 console v\d/u);
+    expect(help[2]).toBe(" THE COMPOSER");
     expect(help.join("\n")).toContain(" EVERYWHERE");
     expect(help[23]).toContain("esc close");
     app.setup.mockInput.pressEscape();
-    const back = await app.frame();
+    const back = await app.until(composerBack);
     expect(back[22]).toBe(" › Message R4…");
     expect(back.join("\n")).not.toContain("EVERYWHERE");
     // The composer has the keys again.
@@ -155,12 +179,32 @@ describe("commands in Shell2App", () => {
     app.done();
   });
 
-  it("help advertises the working mode cycle but not shell execution", async () => {
+  it("review: over a multi-row draft the help page keeps the pane's rows: prompt row directly above the footer", async () => {
+    const app = await mount();
+    await app.setup.mockInput.typeText("word ".repeat(40));
+    const draft = await app.frame();
+    // The draft is three rows tall: the composer starts above row 22.
+    expect(draft[20]).toStartWith(" ›word word");
+    app.setup.mockInput.pressKey("F1");
+    const help = await app.until((rows) => (rows[0] ?? "").includes("Help"));
+    expect(help[0]).toBe(" example › Help");
+    expect(help[21]).not.toBe("");
+    expect(help[22]).toMatch(/^ {3}read-only · 1–21 of \d+$/u);
+    expect(help[23]).toContain("esc close");
+    expect(help.join("\n")).not.toContain("word word");
+    // The draft is still there when the page closes.
+    app.setup.mockInput.pressEscape();
+    const back = await app.until(composerBack);
+    expect(back[20]).toStartWith(" ›word word");
+    app.done();
+  });
+
+  it("help advertises the mode cycle and `!cmd`, which runs in the injected shell (C10, R9)", async () => {
     const app = await mount();
     await app.setup.mockInput.typeText("?");
     const help = (await app.frame()).join("\n");
     expect(help).toContain("mode: chat → plan → autopilot");
-    expect(help).not.toContain("run a shell command");
+    expect(help).toContain("!cmd");
 
     app.setup.mockInput.pressEscape();
     await app.frame();
@@ -173,11 +217,12 @@ describe("commands in Shell2App", () => {
     await settle();
     expect(app.runtime.view().session.mode).toBe("plan");
 
-    await app.setup.mockInput.typeText("!printf should-not-run");
+    await app.setup.mockInput.typeText("!printf fake");
     app.setup.mockInput.pressEnter();
-    const shellRefusal = await app.frame();
-    expect(shellRefusal[23]).toContain("shell commands are not in this preview yet");
-    expect(sends(app.bridge)).toHaveLength(0);
+    await settle();
+    await app.frame();
+    expect(app.shellRuns).toEqual(["printf fake"]);
+    expect(String(sends(app.bridge)[0]?.params.text ?? "")).toContain("fake-shell-out");
     expect(app.stand.dispatched).toEqual([]);
     app.done();
   });
@@ -221,9 +266,89 @@ describe("commands in Shell2App", () => {
     expect(rows[2]).toBe(" second line of output");
     expect(sends(app.bridge)).toHaveLength(0);
     app.setup.mockInput.pressEscape();
-    expect((await app.frame())[22]).toBe(" › Message R4…");
+    expect((await app.until(composerBack))[22]).toBe(" › Message R4…");
     app.done();
   });
+
+  it("S15: a key typed over the output page closes it and is typed into the composer (the first character kept)", async () => {
+    const app = await mount();
+    await app.setup.mockInput.typeText("/echo");
+    app.setup.mockInput.pressEnter();
+    expect((await app.frame())[0]).toBe(" example › /echo");
+    await app.setup.mockInput.typeText("/ec");
+    const rows = await app.until(composerBack);
+    expect(rows[0]).not.toContain("/echo");
+    expect(rows[22]).toBe(" › /ec");
+    app.setup.mockInput.pressEnter();
+    await app.frame();
+    expect(app.stand.dispatched).toEqual(["/echo", "/echo"]);
+    app.done();
+  });
+
+  it("S15: the help page does not hand typed keys on (typing there is no draft)", async () => {
+    const app = await mount();
+    await app.setup.mockInput.typeText("?");
+    expect((await app.frame())[0]).toBe(" example › Help");
+    await app.setup.mockInput.typeText("x");
+    expect((await app.frame())[0]).toBe(" example › Help");
+    app.done();
+  });
+
+  it("S6: the help page lists every command of the backend catalog, and the version", async () => {
+    const app = await mount();
+    await app.setup.mockInput.typeText("?");
+    const first = await app.frame();
+    expect(first[1]).toMatch(/^ r4 console v\d+\.\d+\.\d+$/u);
+    app.setup.mockInput.pressKey("END");
+    const end = await app.until((rows) => rows.join("\n").includes("ALL COMMANDS"));
+    expect(end.join("\n")).toContain("ALL COMMANDS");
+    expect(end.join("\n")).toMatch(/\/echo +two lines/u);
+    app.done();
+  });
+
+  it("C4: a host without a newSession member: Ctrl+N opens Sessions and says how to start one", async () => {
+    const app = await mount(migrateOverrides({}), { newSession: undefined });
+    app.setup.mockInput.pressKey("n", { ctrl: true });
+    const rows = await app.frame();
+    expect(rows[0]).toContain("Sessions");
+    expect(rows.join("\n")).toContain(NEW_SESSION_HINT);
+    app.done();
+  });
+
+  it("C4, C5, S13, D3: the host's members run Ctrl+N, /new, /undo, /rewind, /resume <id>, Alt+W", async () => {
+    const calls: string[] = [];
+    const app = await mount(migrateOverrides({}), {
+      newSession: () => calls.push("new"),
+      undo: () => calls.push("undo"),
+      rewind: () => calls.push("rewind"),
+      resume: (id) => calls.push(`resume:${id}`),
+      openGraph: (id) => calls.push(`graph:${id}`),
+    });
+    app.setup.mockInput.pressKey("n", { ctrl: true });
+    for (const line of ["/new", "/tab new", "/undo", "/rewind", "/resume fx-2", "/sessions resume fx-3", "/workflow graph"]) {
+      await app.setup.mockInput.typeText(line);
+      app.setup.mockInput.pressEnter();
+      await app.frame();
+    }
+    app.setup.mockInput.pressKey("w", { meta: true });
+    await app.frame();
+    expect(calls).toEqual(["new", "new", "new", "undo", "rewind", "resume:fx-2", "resume:fx-3", "graph:", "graph:"]);
+    expect(app.stand.dispatched).toEqual([]);
+    expect(sends(app.bridge)).toHaveLength(0);
+    app.done();
+  });
+
+  it("C5: Esc Esc on an idle, empty composer runs the host's rewind", async () => {
+    const calls: string[] = [];
+    const app = await mount(migrateOverrides({}), { rewind: () => calls.push("rewind") });
+    app.setup.mockInput.pressEscape();
+    await app.frame();
+    app.setup.mockInput.pressEscape();
+    await app.frame();
+    expect(calls).toEqual(["rewind"]);
+    app.done();
+  });
+
   it("review: a saved Sessions chord opens the Sessions page", async () => {
     const app = await mount(migrateOverrides({ "tab.new": "F10" }));
     app.setup.mockInput.pressKey("F10");
@@ -238,7 +363,7 @@ describe("commands in Shell2App", () => {
     app.setup.mockInput.pressKey("F1");
     const help = await app.frame();
     expect(help[0]).toBe(" example › Help");
-    expect(help[1]).toBe(" TASKS");
+    expect(help[2]).toBe(" TASKS");
     app.done();
   });
 
@@ -254,8 +379,9 @@ describe("commands in Shell2App", () => {
     expect((await app.frame()).some((row) => row.startsWith("▌"))).toBe(true);
     app.setup.mockInput.pressKey("F1");
     const help = await app.frame();
-    expect(help[0]).toBe(" example › Help");
-    expect(help[1]).toBe(" THREAD OBJECTS");
+    // Lane ux (2026-12-04): the help page is a pane; its header has the summary.
+    expect(help[0]).toMatch(/^ example › Help +1 running$/u);
+    expect(help[2]).toBe(" THREAD OBJECTS");
     expect(app.stand.dispatched).toEqual([]);
     expect(sends(app.bridge)).toHaveLength(0);
     app.done();
@@ -268,8 +394,9 @@ describe("commands in Shell2App", () => {
     app.setup.mockInput.pressKey("k", { ctrl: true });
     expect((await app.frame())[0]).toContain("Sessions");
     app.setup.mockInput.pressEscape();
-    const back = await app.frame();
+    const back = await app.until(composerBack);
     expect(back.join("\n")).not.toContain("EVERYWHERE");
+    expect(back[0]).not.toContain("Sessions");
     expect(back[0]).not.toContain("Help");
     expect(back[22]).toBe(" › Message R4…");
     app.done();

@@ -173,13 +173,13 @@ vs design**. Package-level import rules are in
 - **Key modules:** `mcp-servers/src/r4_mcp/` — `servers/` (`filesystem`, `database`, `webfetch`, `code`, `platform`, `rag_proxy`, `vision`), `runners/custom_mcp.py` (manifest validation: `sandbox.network = egress_guard`, `filesystem = read_only`, positive `max_memory_mb` / `max_runtime_sec`) + `sandbox_enforcer.py`, `stdio_adapters/` (`frontend_default`, `hpc_job`, `slurm_status`, `science_mesh`, `registry`), `egress_guard.py` (deny-by-default forward proxy), `security.py`, `registry.py`, `chain_scanner.py`, `workflow_policy.py`; `hatch-registry/` (`registry.json`, packages `platform-tools`, `rag-search`, `knowledge-tools`, `rikyu-hpc`, `rikyu-docs`, `fugaku`, each `hatch.json` + `server.py` exposing `create_server()`).
 - **Owner:** the group that wraps the tool; the platform ships the defaults (ADR-022, ADR-023).
 - **Boundary:** agents reach registered servers through UMRS (`/umrs/mcp/call`); local Hatch packages run through the R4 bridge (`r4/src/r4/integrations/hatch_runtime.py`).
-- **Status:** registry and tooling implemented; placement, lifecycle-as-job, trust classes and trusted-host venue absent (D-19 … D-24, D-49).
+- **Status:** registry and tooling implemented; registry and tooling implemented; placement and trust-class declarations/call-time enforcement exist (migrations 0105/0108), while lifecycle-as-job and the trusted-host execution venue remain open (D-19 … D-24, D-49).
 
 ---
 
-## 5. The edge today (`gateway/`) — not a design component
+## 5. UMRS's edge process (`gateway/`) — ADR-059
 
-- **Purpose:** the NGINX + auth-sidecar edge: JWT validation on every `/gw/*` route, rate limits, UMRS-streamed downloads (ranged, ADR-115 D-1), session-CURVE bootstrap, audit. (2026-11-13: said "X-Accel downloads" and listed the sidecar `/validate-download/{path}`; both removed in ADR-115 S1.)
+- **Purpose:** the NGINX + auth-sidecar edge: JWT validation on authenticated `/gw/*` routes, with reviewed anonymous health/login/public-status exceptions, rate limits, UMRS-streamed downloads (ranged, ADR-115 D-1), session-CURVE bootstrap, audit. (2026-11-13: said "X-Accel downloads" and listed the sidecar `/validate-download/{path}`; both removed in ADR-115 S1.)
 - **Key modules:** `gateway/nginx/` (`nginx.conf` rate zones `llm_limit` 10 r/s, `upload_limit` 5 r/s, `general_limit` 50 r/s; `conf.d/server.conf` route table), `gateway/sidecar/main.py` (`/validate`, `/validate-optional`, `/audit`, `/health`, `/ready-aggregate`, `/auth/cli-callback`, `/auth/web-login`; HS256 and JWKS/RS256; `gateway_audit_log`), `sidecar/saml_sp.py`, `sidecar/otel.py`, `gateway/k8s/`, `gateway/tests/`.
 - **Boundary:** stateless proxy/policy layer only; imports neither `umrs` nor `r4` (CONSTITUTION §1.5).
 - **Status:** UMRS's edge process by ADR-059 (2026-10-18: said "contradicts the design's single gateway (D-02); its future is decision D-01/D-02" — D-02 Implemented by design amendment 2026-09-22). `gateway/gateway/` holds only `__pycache__` — the Python gateway is gone (ADR-014).

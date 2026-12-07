@@ -12,7 +12,7 @@
 
 [project]
 name = "ai-platform"
-version = "0.3.0"
+version = "0.3.1"
 description = "R4 Platform - HPC-first GenAI infrastructure for science"
 readme = "README.md"
 license = "Apache-2.0"
@@ -65,6 +65,18 @@ all = [
     "r4",
     "r4[companion]",
     "r4-mcp",
+    "umrs-r4[mcp]",
+]
+
+# R4-enabled UMRS server images. These explicit root closures add the optional
+# extension and its MCP extra without making either a core umrs dependency.
+umrs-r4-image = [
+    "umrs[server]",
+    "umrs-r4[mcp]",
+]
+umrs-r4-image-lean = [
+    "umrs[server-lean]",
+    "umrs-r4[mcp]",
 ]
 
 # What the remote-session worker image (r4/Dockerfile, built by the
@@ -73,8 +85,7 @@ all = [
 r4-worker-image = [
     "r4[chat]",
     "umrs[client]",
-    "diskcache",
-    "python-jose[cryptography]",
+    "PyJWT[crypto]>=2.15.0",
 ]
 
 [project.urls]
@@ -126,6 +137,8 @@ members = [
     "umrs/src",
     # umrs-protocol (ADR-117 D-2, U2.0a): stdlib-only, inside the umrs submodule.
     "umrs/protocol",
+    # Optional R4 integration; core umrs remains installable without R4.
+    "umrs/packages/umrs-r4",
 ]
 # Exclude directories that are not Python packages
 exclude = [
@@ -144,6 +157,7 @@ r4-engine-langgraph = { workspace = true }
 r4-science = { workspace = true }
 umrs = { workspace = true }
 umrs-protocol = { workspace = true }
+umrs-r4 = { workspace = true }
 
 # Cooldown exemptions (ADR-100), generated: a package whose LOCKED version is
 # newer than the cutoff keeps it (pinned at its upload time), so the refresh
@@ -245,7 +259,7 @@ markers = [
     "asyncio: marks tests as async tests",
 ]
 asyncio_mode = "auto"
-pythonpath = [".", "r4/src", "mcp-servers/src"]
+pythonpath = [".", "r4/src", "mcp-servers/src", "umrs/tests"]
 
 # =============================================================================
 # Coverage Configuration

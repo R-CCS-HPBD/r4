@@ -8,18 +8,20 @@
  * { loop_id }`, `workflow.cancel { execution_id }`,
  * `session.venue_stop|venue_pause|venue_resume { session_id }`) and
  * `packages/r4-tui-v3/src/adapters/types.ts` (`cancelJob(id)`,
- * `retryJob(id)`: jobs have no bridge RPC).
+ * `retryJob(id)`: jobs have no bridge RPC of their own; since 2026-12-04
+ * `run-verb.ts` runs them as the companion's `/job cancel|retry <id>`).
+ * 2026-12-04 (G2, G8): a team-up's `run` and `report`; a plan run's stop
+ * (`team.plan_cancel`, `team_plan_bridge.py`).
  */
 
 import { type VerbId, taskVerbIds } from "../../../../r4-console-core/src/tasks/index";
 import type { Task } from "../../../../r4-console-core/src/view/index";
-import type { VerbCommand } from "./types";
+import type { VerbCommand, VerbView } from "./types";
 
 /** The fields of a Task a command needs. */
 export type VerbTask = Pick<Task, "id" | "sessionId" | "kind" | "state" | "steerable" | "external">;
 
 type LifecycleVerb = "stop" | "pause" | "resume";
-type ViewId = "logs" | "traces" | "dag";
 type CommandBuilder = (task: VerbTask, verb: VerbId) => VerbCommand;
 type LifecycleBuilder = (task: VerbTask, verb: LifecycleVerb) => VerbCommand | undefined;
 
@@ -66,8 +68,24 @@ function jobCommand(task: VerbTask, action: "cancelJob" | "retryJob"): VerbComma
   return { kind: "adapter", action, id, done: `${word} job ${id}` };
 }
 
-function teamupLifecycle(task: VerbTask, verb: LifecycleVerb): VerbCommand {
+function teamupLifecycle(task: VerbTask, verb: LifecycleVerb): VerbCommand | undefined {
+  const runId = task.external?.runId;
+  if (runId !== undefined) return planLifecycle(runId, verb);
   return rpcCommand(TEAMUP_METHODS[verb], { session_id: idTail(task.id) }, `${LIFECYCLE_WORDS[verb]} the team-up`);
+}
+
+/** A TeamService plan run (`team.runs`): stop is the human's own cancel
+ * (`team.plan_cancel`, no approval card, as the classic Work pane's `c`). */
+function planLifecycle(runId: string, verb: LifecycleVerb): VerbCommand | undefined {
+  if (verb !== "stop") return undefined;
+  return rpcCommand("team.plan_cancel", { run_id: runId, reason: "console stop" }, "stopping the plan run");
+}
+
+/** `run`: the team-up's next iteration (`teamup.run`, the classic Team
+ * detail's `r`). A plan run has no iteration to step. */
+function teamupRun(task: VerbTask): VerbCommand {
+  if (task.kind !== "teamup" || task.external?.runId !== undefined) return refused(`run is not wired for a ${task.kind} yet`);
+  return rpcCommand("teamup.run", { session_id: idTail(task.id) }, "running the next iteration");
 }
 
 function loopLifecycle(task: VerbTask, verb: LifecycleVerb): VerbCommand {
@@ -100,7 +118,7 @@ function lifecycleCommand(task: VerbTask, verb: LifecycleVerb): VerbCommand {
   return refused(`${verb} is not wired for a ${task.kind} yet`);
 }
 
-function viewCommand(task: VerbTask, view: ViewId): VerbCommand {
+function viewCommand(task: VerbTask, view: VerbView): VerbCommand {
   return { kind: "view", view, taskId: task.id };
 }
 
@@ -113,7 +131,9 @@ const COMMANDS: Readonly<Record<VerbId, CommandBuilder>> = {
   stop: (task, verb) => lifecycleCommand(task, verb as LifecycleVerb),
   pause: (task, verb) => lifecycleCommand(task, verb as LifecycleVerb),
   resume: (task, verb) => lifecycleCommand(task, verb as LifecycleVerb),
+  run: (task) => teamupRun(task),
   retry: (task) => jobCommand(task, "retryJob"),
+  report: (task) => viewCommand(task, "report"),
   logs: (task) => viewCommand(task, "logs"),
   traces: (task) => viewCommand(task, "traces"),
   dag: (task) => viewCommand(task, "dag"),
@@ -138,10 +158,13 @@ export function idTail(id: string): string {
  * | Verb | Command |
  * |---|---|
  * | `stop`, `pause`, `resume` on a `teamup` | `rpc` `teamup.cancel` (for stop), `teamup.pause`, `teamup.resume` with `{ session_id: idTail(task.id) }`; `done`: `stopping the team-up`, `pausing the team-up`, `resuming the team-up` |
+ * | `stop` on a `teamup` plan run (`external.runId`, from `team.runs`) | `rpc` `team.plan_cancel` with `{ run_id, reason: "console stop" }`; `done`: `stopping the plan run` |
+ * | `run` on a `teamup` | `rpc` `teamup.run` with `{ session_id: idTail(task.id) }`; `done`: `running the next iteration` |
+ * | `report` on a `teamup` | `{ kind: "view", view: "report", taskId: task.id }` (`teamup.report` in a text viewer) |
  * | the same on a `loop` | `rpc` `loops.stop`, `loops.pause`, `loops.resume` with `{ loop_id: idTail(task.id) }`; `done`: `stopping the loop`, `pausing the loop`, `resuming the loop` |
  * | `stop` on a `workflow` | `rpc` `workflow.cancel` with `{ execution_id: task.external.runId ?? idTail(task.id) }`; `done`: `stopping the run` |
  * | `stop`, `pause`, `resume` on an `agent` or a `role` that is `steerable` | `rpc` `session.venue_stop`, `session.venue_pause`, `session.venue_resume` with `{ session_id: task.sessionId }`; `done`: `stopping the task`, `pausing the task`, `resuming the task` |
- * | `stop` on a `job`, or on any kind without a row above that carries `external.jobId` | `adapter` `cancelJob` with `id` = `external.jobId`, or `idTail(task.id)` for a job without one; `done`: `stopping job <id>` |
+ * | `stop` on a `job`, or on any kind without a row above that carries `external.jobId` | `adapter` `cancelJob` with `id` = `external.jobId`, or `idTail(task.id)` for a job without one; `done`: `stopping job <id>` (`run-verb.ts` sends `/job cancel <id>`) |
  * | `retry` on a `job` | `adapter` `retryJob`, the same id; `done`: `retrying job <id>` |
  * | `logs`, `traces`, `dag` | `{ kind: "view", view: "logs" | "traces" | "dag", taskId: task.id }` |
  * | `copy_id` | `copy` with `text` = `external.jobId ?? external.runId ?? idTail(task.id)`; `done`: `copied <text>` |

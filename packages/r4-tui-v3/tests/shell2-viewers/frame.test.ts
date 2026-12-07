@@ -17,16 +17,30 @@ const texts = (state: ViewerState, width: number, height: number, border = true)
 
 test("the footer keys", () => {
   expect(viewerFooterKeys()).toEqual(VIEWER_KEYS);
+  // Lane ux (2026-12-04): three keys of the vocabulary, by what is on screen.
+  expect(VIEWER_KEYS).toEqual(["pgup pgdn scroll", "f5 reload", "esc close"]);
+  expect(viewerFooterKeys(viewer(LOG, { phase: "loading" }))).toEqual(["end follow", "f5 reload", "esc close"]);
+  expect(viewerFooterKeys(viewer(LOG, { phase: "error", message: "boom" }))).toEqual(["f5 retry", "esc close"]);
 });
 
 test("loading and failed reads are one line under the head; the error is cleaned", () => {
   const loading = texts(viewer(LOG, { phase: "loading" }), 60, 3);
   expect(loading[0]).toMatch(/^│ ▤ job 468124 +log · loading$/u);
   expect(loading[0]).toHaveLength(60);
-  expect(loading.slice(1)).toEqual([`│${LOADING}`, "│"]);
+  expect(loading.slice(1)).toEqual([`│⠋ ${LOADING}`, "│"]);
   const failed = texts(viewer(LOG, { phase: "error", message: "boom\x1b[31m\x1b]52;c;eA==\x07" }), 60, 2);
-  expect(failed[1]).toBe("│✗ boom");
+  expect(failed[1]).toBe("│✗ failed: boom · f5 retry");
+  // A narrow column gives the row to the reason: the footer names the key.
+  expect(texts(viewer(LOG, { phase: "error", message: "the job log is not there" }), 36, 2)[1]).toBe("│✗ failed: the job log is not there");
   expect(failed.join("")).not.toContain("\x1b");
+});
+
+test("a long failure reason wraps under the mark instead of being cut (shell2 parity P16, 2026-12-04)", () => {
+  const why = "workflow.not_found: execution fxwf-run-9999 not found in project fx";
+  const rows = texts(viewer(LOG, { phase: "error", message: why }), 40, 5);
+  expect(rows[1]).toStartWith("│✗ failed: workflow.not_found:");
+  expect(rows.slice(2).some((row) => row.startsWith("│  "))).toBe(true);
+  expect(rows.join(" ").replace(/[│\s]+/gu, " ")).toContain("fxwf-run-9999");
 });
 
 describe("text bodies", () => {
@@ -87,6 +101,30 @@ describe("dag body", () => {
     const painted = rows.flatMap((row) => row.spans.map((s) => s.text)).join("\n");
     expect(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(painted)).toBe(false);
     expect(painted).toContain("fe␇tch");
+  });
+
+  test("ESC in serving strings cleaned (ADR-123 slice 5e)", () => {
+    const dag: ViewerTarget = { kind: "dag", sid: "s1", title: "run r", executionId: "r" };
+    const model = {
+      runId: "r",
+      workflow: "wf",
+      status: "running",
+      steps: [{ name: "a", dependsOn: [], state: "running" as const, serve: { state: "waiting" as const, text: "PLANNED m\x1b]0;x\x07" } }],
+      linear: true,
+      topology: "record" as const,
+      serving: {
+        summary: "serving 0/1 ready\x1b[2J",
+        rows: [{ state: "failed" as const, text: "FAILED sam\x1b[31m3.1\x07" }],
+        note: "",
+        asOfRunEnd: false,
+        live: false,
+      },
+    };
+    const rows = viewerFrame(viewer(dag, ready({ kind: "dag", model })), { width: 80, height: 12, border: true }).rows;
+    const painted = rows.flatMap((row) => row.spans.map((s) => s.text)).join("\n");
+    expect(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(painted)).toBe(false);
+    expect(painted).toContain("FAILED sam3.1");
+    expect(painted).toContain("PLANNED m");
   });
 });
 

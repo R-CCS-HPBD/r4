@@ -18,6 +18,7 @@ export {
   projectLoop,
   projectTasks,
   projectTeam,
+  projectTeamRun,
   projectWorkflow,
   taskEnded,
   taskIds,
@@ -80,5 +81,5 @@ export {
   taskRowParts,
   taskRowText,
 } from "./row";
-export { type TaskListOptions, renderTaskLines, sectionLines } from "./render";
+export { type TaskListOptions, emptyTasksLine, renderTaskLines, sectionLines } from "./render";
 export { type Phase, type Verb, type VerbId, type VerbTask, VERB_IDS, taskVerbIds, taskVerbs, verbLine, verbPhase } from "./verbs";

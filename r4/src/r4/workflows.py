@@ -169,9 +169,27 @@ def upload_provenance(workflow_path: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def _upload_form(workflow_name: str, provenance: Optional[Dict[str, Any]]) -> Dict[str, str]:
-    """The upload's form fields; ``provenance`` as JSON when there is one."""
+#: Catalog scopes an upload may ask for; UMRS refuses ``system`` to non-admins.
+UPLOAD_SCOPES = ("user", "system")
+
+
+def _upload_scope(scope: Optional[str]) -> str:
+    """The catalog scope to send: ``user`` unless the caller named another."""
+    chosen = scope or "user"
+    if chosen not in UPLOAD_SCOPES:
+        raise R4Error(f"Workflow upload scope must be one of {', '.join(UPLOAD_SCOPES)}: {scope}")
+    return chosen
+
+
+def _upload_form(
+    workflow_name: str, provenance: Optional[Dict[str, Any]], scope: str = "user"
+) -> Dict[str, str]:
+    """The upload's form fields; ``provenance`` as JSON when there is one.
+    ``scope`` is sent only when it is not UMRS's default (``user``), so a
+    plain upload's form is what it was before 2026-12-04."""
     form = {"workflow_name": workflow_name}
+    if scope != "user":
+        form["scope"] = scope
     if provenance:
         form["provenance"] = json.dumps(provenance, sort_keys=True)
     return form
@@ -442,18 +460,25 @@ class WorkflowClient:
         workflow_name: Optional[str] = None,
         force_http: bool = False,
         timeout: Optional[int] = None,
+        scope: Optional[str] = None,
     ) -> WorkflowUploadResult:
         """Upload a workflow directory or zip archive.
 
         Args:
             workflow_path: Local workflow directory or zip archive.
-            workflow_name: Optional workflow name override.
+            workflow_name: Optional workflow name override (default: the
+                ``name`` in workflow.json).
             force_http: Force Gateway HTTP even if direct ZMQ is available.
             timeout: Request timeout in seconds.
+            scope: Catalog scope, ``user`` (default) or ``system`` (every
+                user sees and may run it; UMRS accepts it from admins only).
+                A ``system`` upload always goes over HTTP: the ZMQ upload
+                has no scope field.
 
         Returns:
             WorkflowUploadResult describing the accepted upload.
         """
+        scope = _upload_scope(scope)
         archive_path, resolved_workflow_name, should_cleanup = self._prepare_upload_archive(
             workflow_path,
             workflow_name,
@@ -463,9 +488,9 @@ class WorkflowClient:
         provenance = upload_provenance(workflow_path)
 
         try:
-            if force_http:
+            if force_http or scope != "user":
                 return self._upload_via_http(
-                    resolved_workflow_name, archive_path, timeout, provenance
+                    resolved_workflow_name, archive_path, timeout, provenance, scope
                 )
 
             return self._router.execute(
@@ -956,6 +981,7 @@ class WorkflowClient:
         archive_path: str,
         timeout: Optional[int],
         provenance: Optional[Dict[str, Any]] = None,
+        scope: str = "user",
     ) -> WorkflowUploadResult:
         import httpx
 
@@ -970,7 +996,7 @@ class WorkflowClient:
                 with httpx.Client(timeout=req_timeout, verify=verify) as client:
                     response = client.post(
                         url,
-                        data=_upload_form(workflow_name, provenance),
+                        data=_upload_form(workflow_name, provenance, scope),
                         files={"file": (f"{workflow_name}.zip", archive, "application/zip")},
                         headers=headers,
                     )
@@ -1105,14 +1131,21 @@ class WorkflowClient:
         execution_id: str,
     ) -> WorkflowStatus:
         """Get the current status of a workflow execution."""
-        url = self._execution_url(execution_id)
-        try:
-            data = self._parent.http.get(url, timeout=self._config.timeout)
-        except R4Error:
-            raise
-        except Exception as e:
-            raise R4Error(f"Failed to fetch execution status: {e}")
+        data = self._get_execution(execution_id, "status")
         return self._workflow_status_from_response(data, execution_id)
+
+    def status_with_detail(self, execution_id: str) -> tuple[WorkflowStatus, Dict[str, Any]]:
+        """The mapped status and the raw execution record, from ONE GET.
+
+        ``r4 workflow status`` (slice 5c) prints both: the status lines, and
+        the step records plus ``serving`` (UMRS ``execution.serving`` v1,
+        absent on older servers) that the mapped status does not carry.
+        """
+        data = self._get_execution(execution_id, "status")
+        return (
+            self._workflow_status_from_response(data, execution_id),
+            data.get("execution", data) or {},
+        )
 
     def get_execution_detail(self, execution_id: str) -> Dict[str, Any]:
         """Raw execution record (unmangled dict).
@@ -1121,14 +1154,18 @@ class WorkflowClient:
         (``r4 workflow watch``) without changing the mapped
         :class:`WorkflowStatus` contract.
         """
+        data = self._get_execution(execution_id, "detail")
+        return data.get("execution", data) or {}
+
+    def _get_execution(self, execution_id: str, what: str) -> Dict[str, Any]:
+        """``GET …/executions/<id>``; a transport failure names *what* failed."""
         url = self._execution_url(execution_id)
         try:
-            data = self._parent.http.get(url, timeout=self._config.timeout)
+            return self._parent.http.get(url, timeout=self._config.timeout)
         except R4Error:
             raise
         except Exception as e:
-            raise R4Error(f"Failed to fetch execution detail: {e}")
-        return data.get("execution", data) or {}
+            raise R4Error(f"Failed to fetch execution {what}: {e}") from e
 
     def list_executions(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """``GET .../workflows/executions`` (ADR-105 D-6, S6a), raw.

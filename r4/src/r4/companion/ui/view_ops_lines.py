@@ -29,6 +29,23 @@ _TASKS_LANE = (
     "a Task row: projected from the store's own rows by the task tree (lane UX-T1, plan UI-D9)"
 )
 _NOT_SENT = "in the control schema; the JSONL bridge does not send it"
+_SHELL2_ONLY = "the TypeScript projection only (shell2 parity, 2026-12-04); none here yet"
+
+PORT_PENDING: frozenset[str] = frozenset(
+    {
+        "channel:session_inbox",
+        "request:session.venue_answer",
+        "request:session.venue_decide",
+        "reply:slash_aside",
+        "reply:session.truncate",
+        "reply:session.venue_sync",
+        "reply:session.venue_questions",
+        "reply:session.venue_approvals",
+    }
+)
+"""``ops`` rows the TypeScript projection handles and this port does not yet
+(shell2 parity, 2026-12-04). The emitter test holds the handlers equal to the
+``ops`` rows less this set; the set only shrinks."""
 
 BRIDGE_LINES: dict[str, Disposition] = {
     # -- Legacy events (CompanionEventType, plus the bridge's ``turn_opened``)
@@ -94,9 +111,7 @@ BRIDGE_LINES: dict[str, Disposition] = {
     "channel:search_server_event": {
         "dropped": "connection health: a footer exception and /status, not a block"
     },
-    "channel:session_inbox": {
-        "dropped": "another session's message: a Sessions inbox row (lane UX-S5), not a block"
-    },
+    "channel:session_inbox": {"ops": f"a Thread note for this session's own inbox: {_SHELL2_ONLY}"},
     # -- What the console sent
     "request:send_message": {
         "ops": "none by itself: its text is the user line of the turn.open that follows"
@@ -105,6 +120,8 @@ BRIDGE_LINES: dict[str, Disposition] = {
     "request:dispatch_slash_command": {
         "ops": "none by itself: its command is the user line if a turn follows"
     },
+    "request:session.venue_answer": {"ops": f"ask.resolve (a remote question): {_SHELL2_ONLY}"},
+    "request:session.venue_decide": {"ops": f"ask.resolve (a remote approval): {_SHELL2_ONLY}"},
     "request:*": {"dropped": "remembered by id only, to name its reply"},
     "answer:approval_response": {"ops": "ask.resolve, block.patch (tool running), session.patch"},
     "answer:ask_user_response": {"ops": "ask.resolve, block.close (ask), session.patch"},
@@ -124,9 +141,16 @@ BRIDGE_LINES: dict[str, Disposition] = {
     "reply:dispatch_slash_command": {
         "ops": "as send_message when the command ran a turn; session.snapshot when it cleared"
     },
+    "reply:slash_aside": {
+        "ops": f"session.patch or session.snapshot, never a turn: {_SHELL2_ONLY}"
+    },
     "reply:inspect_subagent": {
         "ops": "task.upsert, turn.open / turn.close with taskId, the child's blocks"
     },
+    "reply:session.truncate": {"ops": f"session.snapshot of the cut session: {_SHELL2_ONLY}"},
+    "reply:session.venue_sync": {"ops": f"blocks of a watched remote turn: {_SHELL2_ONLY}"},
+    "reply:session.venue_questions": {"ops": f"ask.open / ask.resolve: {_SHELL2_ONLY}"},
+    "reply:session.venue_approvals": {"ops": f"ask.open / ask.resolve: {_SHELL2_ONLY}"},
     "reply:*": {
         "ops": "session.patch (title, model, mode) when the result carries this session; else none"
     },

@@ -1,42 +1,140 @@
 /**
- * /tour wizard — a step-by-step walkthrough where the user completes the
- * example project `demo` through real commands. Enter hands the step's
- * command to the composer (you run it — nothing fires hidden), tour advances.
+ * /tour wizard — a step-by-step walkthrough of the product, in chapters.
+ * Enter hands the step's command to the composer (you run it — nothing
+ * fires hidden), tour advances. CLI-only steps show their shell lines as
+ * text. A step that needs a system demo workflow checks the workflow
+ * catalog first and says so when the platform does not publish it.
+ *
+ * Every line is wrapped to the overlay's width (2026-12-04): the fixed
+ * 92-column wrap cut the text, the command and the footer on an 80-column
+ * terminal.
  */
 
-import { For, Show } from "solid-js";
+import { For, Show, createEffect, createSignal, on } from "solid-js";
+import { useTerminalDimensions } from "@opentui/solid";
 import { workspace, actions } from "../stores";
+import { umrsWorkflowActions, umrsWorkflowStore } from "../stores/umrs-workflow";
+import { isOfflineBackend } from "../lib/console-mode";
 import { palette } from "../themes";
 import { truncate } from "../lib/text";
 import { chatContentWidth } from "../lib/term-width";
 import { KeyTrap } from "./key-trap";
 import type { KeyEvent } from "@opentui/core";
-import { tourStepAt, tourStepCount, tourProgressBar } from "../lib/tour-steps";
+import {
+  DEMO_WORKFLOW_NOTES,
+  demoWorkflowAvailability,
+  tourChapterPosition,
+  tourStepAt,
+  tourStepCount,
+  tourProgressBar,
+  type DemoWorkflowAvailability,
+  type TourStep,
+} from "../lib/tour-steps";
 import { Floating } from "../ui/Floating";
 
-/** Wrap explanatory text into visible lines. */
-function wrap(text: string, width = 92): string[] {
-  const words = text.split(" ");
+/** The overlay takes 72% of the terminal; 2 border + 2 padding columns. */
+const WIDTH_SHARE = 0.72;
+const CHROME_COLUMNS = 4;
+const INDENT = "  ";
+
+/** Greedy wrap of `parts` joined by `sep` into lines of at most `width`. */
+function wrapParts(parts: string[], sep: string, width: number): string[] {
   const lines: string[] = [];
   let cur = "";
-  for (const w of words) {
-    const next = cur ? `${cur} ${w}` : w;
+  for (const part of parts) {
+    const next = cur ? `${cur}${sep}${part}` : part;
     if (next.length <= width) cur = next;
     else {
       if (cur) lines.push(cur);
-      cur = w;
+      cur = part;
     }
   }
   if (cur) lines.push(cur);
   return lines;
 }
 
-export function TourWizardOverlay() {
+/** Wrap one line of text at word boundaries. */
+function wrap(text: string, width: number): string[] {
+  return wrapParts(text.split(" "), " ", width);
+}
+
+/** Wrap an indented row; continuation lines sit two columns further in. */
+function wrapRow(text: string, width: number): string[] {
+  if (text.length <= width - INDENT.length) return [`${INDENT}${text}`];
+  const lines = wrap(text, width - INDENT.length * 2);
+  return lines.map((line, i) => (i === 0 ? `${INDENT}${line}` : `${INDENT}${INDENT}${line}`));
+}
+
+function footerParts(step: TourStep, offered: boolean, last: boolean): string[] {
+  if (offered) return ["Enter = put command in composer", "n next", "b back", "s skip to end", "Esc quit"];
+  if (last) return ["Enter/n = close tour", "b back", "Esc quit"];
+  const keys = ["Enter/n next", "b back", "s skip to end", "Esc quit"];
+  return step.shell ? ["run these in a shell", ...keys] : keys;
+}
+
+/** A block of one-row lines in one colour, without gaps between them. */
+function Lines(props: { lines: string[]; fg: string; bg?: string; onMouseDown?: () => void }) {
+  return (
+    <For each={props.lines}>
+      {(line) => (
+        <box
+          height={1}
+          width="100%"
+          overflow="hidden"
+          backgroundColor={props.bg}
+          onMouseDown={props.onMouseDown}
+        >
+          <text fg={props.fg}>{line}</text>
+        </box>
+      )}
+    </For>
+  );
+}
+
+export interface TourWizardProps {
+  /** Reads the workflow catalog into the store (tests pass their own). */
+  loadCatalog?: () => Promise<void>;
+}
+
+export function TourWizardOverlay(props: TourWizardProps = {}) {
   const index = () => workspace.tourStep;
   const step = () => tourStepAt(index());
   const count = tourStepCount();
+  const dims = useTerminalDimensions();
+  const innerWidth = () => Math.max(20, Math.floor(dims().width * WIDTH_SHARE) - CHROME_COLUMNS);
 
   const isLast = () => index() >= count - 1;
+
+  // The catalog is read once each time the tour opens; the demo steps then
+  // know whether this platform publishes the workflow they name.
+  const [catalogLoaded, setCatalogLoaded] = createSignal(false);
+  const readCatalog = async () => {
+    setCatalogLoaded(false);
+    if (isOfflineBackend()) return;
+    await (props.loadCatalog ?? umrsWorkflowActions.loadCatalog)();
+    setCatalogLoaded(true);
+  };
+  createEffect(
+    on(
+      () => workspace.tourOpen,
+      (open) => {
+        if (open) void readCatalog();
+      },
+    ),
+  );
+
+  const availability = (): DemoWorkflowAvailability => {
+    const name = step().requiresWorkflow;
+    if (!name) return "available";
+    return demoWorkflowAvailability(name, {
+      offline: isOfflineBackend(),
+      loaded: catalogLoaded(),
+      error: catalogLoaded() ? umrsWorkflowStore.lastError : null,
+      rows: umrsWorkflowStore.catalog,
+    });
+  };
+  /** The command the step offers: none while the catalog says "missing". */
+  const offered = () => (availability() === "missing" ? "" : (step().command ?? "").trim());
 
   /** n / →: the next step; on the last step it closes the tour, as the
    * footer says ("Enter/n = close tour"; n was a silent no-op there). */
@@ -46,12 +144,13 @@ export function TourWizardOverlay() {
   };
 
   const emit = () => {
-    const command = step().command.trim();
+    const command = offered();
     // A step without a command has nothing to hand over: Enter advances
     // like n (it used to close the tour silently on step 1).
     if (!command) return next();
-    // Prepend-era grammar: pending draft lands in the composer untouched.
-    actions.setPendingChatDraft(step().command);
+    // Prepend-era grammar: pending draft lands in the composer untouched
+    // (a trailing space stays, so the user types the tail right away).
+    actions.setPendingChatDraft(step().command ?? "");
     actions.sendSystemNotice(
       `tour: command "${truncate(command, chatContentWidth(10))}" is in the composer — press Enter to run it`,
     );
@@ -81,6 +180,32 @@ export function TourWizardOverlay() {
     run();
   };
 
+  // "step i of n" comes first: a narrow terminal cuts the chapter name last.
+  const header = () => {
+    const at = tourChapterPosition(index());
+    return truncate(`tour · step ${index() + 1} of ${count} · ${at.number}. ${at.title}`, innerWidth());
+  };
+  /** The chapter bar shows only when it fits beside the header. */
+  const progress = () => {
+    const bar = tourProgressBar(index());
+    return header().length + bar.length + 1 <= innerWidth() ? bar : "";
+  };
+  const bodyLines = () => step().body.flatMap((line) => wrap(line, innerWidth()));
+  const commandLines = () => (offered() ? wrapRow(step().command ?? "", innerWidth()) : []);
+  const hintLines = () => {
+    const hint = offered() ? step().commandHint : undefined;
+    return hint ? wrapRow(`(${hint})`, innerWidth()) : [];
+  };
+  const shellLines = () => (step().shell ?? []).flatMap((line) => wrapRow(`$ ${line}`, innerWidth()));
+  const noteLines = () => {
+    const lines = step().since ? wrapRow(`(from ${step().since}: update r4 if the command is unknown)`, innerWidth()) : [];
+    const state = availability();
+    if (state === "available") return lines;
+    return [...lines, ...wrapRow(`${step().requiresWorkflow}: ${DEMO_WORKFLOW_NOTES[state]}`, innerWidth())];
+  };
+  const actionRows = () => commandLines().length + shellLines().length + noteLines().length;
+  const footerLines = () => wrapParts(footerParts(step(), Boolean(offered()), isLast()), " · ", innerWidth());
+
   return (
     <Show when={workspace.tourOpen}>
       <Floating
@@ -94,38 +219,26 @@ export function TourWizardOverlay() {
         overflow="hidden"
       >
         <box flexDirection="row" height={1} width="100%" overflow="hidden">
-          <text fg={palette.accent}>{`r4/umrs guided tour — step ${index() + 1} of ${count}`}</text>
+          <text fg={palette.accent}>{header()}</text>
           <box flexGrow={1} />
-          <text fg={palette.fgDim}>{tourProgressBar(index())}</text>
+          <text fg={palette.fgDim}>{progress()}</text>
         </box>
         <box height={1} width="100%" overflow="hidden">
-          <text fg={palette.fgBright}>{step().title}</text>
+          <text fg={palette.fgBright}>{truncate(step().title, innerWidth())}</text>
         </box>
-        <For each={wrap(step().why)}>
-          {(line) => (
-            <box height={1} width="100%" overflow="hidden">
-              <text fg={palette.fg}>{line}</text>
-            </box>
-          )}
-        </For>
-        <Show when={step().command.trim()}>
-          <box height={1} width="100%" overflow="hidden" backgroundColor={palette.bgHover} onMouseDown={emit}>
-            <text fg={palette.accent2}>{`  $ ${truncate(step().command, 84)}`}</text>
+        <box flexDirection="column" width="100%" overflow="hidden">
+          <Lines lines={bodyLines()} fg={palette.fg} />
+        </box>
+        <Show when={actionRows() > 0}>
+          <box flexDirection="column" width="100%" overflow="hidden">
+            <Lines lines={commandLines()} fg={palette.accent2} bg={palette.bgHover} onMouseDown={emit} />
+            <Lines lines={hintLines()} fg={palette.fgDim} />
+            <Lines lines={shellLines()} fg={palette.accent2} />
+            <Lines lines={noteLines()} fg={palette.statusWarn} />
           </box>
-          <Show when={step().commandHint}>
-            <box height={1} width="100%" overflow="hidden">
-              <text fg={palette.fgDim}>{`  (${step().commandHint})`}</text>
-            </box>
-          </Show>
         </Show>
-        <box height={1} width="100%" overflow="hidden" marginTop={1}>
-          <text fg={palette.fgDim}>
-            {step().command.trim()
-              ? "Enter = put command in composer · n next · b back · s skip to end · Esc quit"
-              : isLast()
-                ? "Enter/n = close tour · b back · Esc quit"
-                : "Enter/n next · b back · s skip to end · Esc quit"}
-          </text>
+        <box flexDirection="column" width="100%" overflow="hidden">
+          <Lines lines={footerLines()} fg={palette.fgDim} />
         </box>
         <KeyTrap focused={true} captureText onKeyDown={handleKey} />
       </Floating>

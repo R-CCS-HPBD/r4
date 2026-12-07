@@ -23,8 +23,8 @@ Subcommands
       them, --upgrade-package (the fast path) moves PACKAGE, exempt up to now.
   derive-umrs
       Regenerate umrs/src/uv.lock from the workspace lock's versions, so the
-      two locks cannot drift (the umrs project alone cannot be locked: its
-      r4-contracts and umrs-protocol dependencies are on no index).
+      two locks cannot drift. A scratch copy supplies the unpublished local
+      umrs-protocol path source; core UMRS has no R4 package dependency.
   check
       Offline (needs uv, no network): every workspace image lock is exactly
       what `uv export` emits now (no package missing, none extra), every
@@ -74,16 +74,14 @@ SPACY_MODEL = (
 # (uv export --prune) whose names are CUDA's. nvidia-ml-py stays: bentoml
 # needs it (pip check failed the first CPU build without it, 2026-10-26).
 TORCH_PINS = ("torch", "torchvision")
-# Workspace members: in the derived umrs lock, never in an exported image lock.
-LOCAL_PACKAGES = {"umrs", "r4-contracts", "umrs-protocol"}
-# The local projects the derived umrs lock resolves by path: copied into the
-# scratch tree at their checkout paths, named from the scratch umrs/src. No
-# index holds them (umrs-protocol: ADR-117 D-2, U2.0a), so never an index.
-SCRATCH_TREES = ("r4-contracts", "umrs/protocol")
-SCRATCH_SOURCES = (
-    ("r4-contracts", "../../r4-contracts"),
-    ("umrs-protocol", "../protocol"),
-)
+# Standalone UMRS may ignore version drift only for its own local packages.
+# R4 distributions belong to the workspace and R4-front closure, never the
+# derived core lock or its scratch source tree.
+LOCAL_PACKAGES = {"umrs", "umrs-protocol"}
+R4_PACKAGES = {"r4", "r4-contracts", "r4-mcp", "umrs-r4"}
+R4_FRONT_LOCAL_PACKAGES = LOCAL_PACKAGES | R4_PACKAGES
+SCRATCH_TREES = ("umrs/protocol",)
+SCRATCH_SOURCES = (("umrs-protocol", "../protocol"),)
 CUDA_NAMES = re.compile(r"^(nvidia-|cuda-|triton$)")
 
 
@@ -97,6 +95,7 @@ class WorkspaceLock:
     cpu_out: str = ""
     torch_cpu_out: str = ""
     lean_out: str = ""
+    lean_export_args: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -111,11 +110,12 @@ class CompiledLock:
 WORKSPACE_LOCKS: dict[str, WorkspaceLock] = {
     "umrs-server": WorkspaceLock(
         out="umrs/docker/server-image/requirements.lock.txt",
-        export_args=("--package", "umrs", "--extra", "server"),
+        export_args=("--extra", "umrs-r4-image"),
         extra_lines=(SPACY_MODEL,),
         cpu_out="umrs/docker/server-image/requirements-cpu.lock.txt",
         torch_cpu_out="umrs/docker/server-image/torch-cpu.lock.txt",
         lean_out="umrs/docker/server-image/requirements-cpu-lean.lock.txt",
+        lean_export_args=("--extra", "umrs-r4-image-lean"),
     ),
     "r4-worker": WorkspaceLock(
         out="r4/docker/requirements.lock.txt",
@@ -266,19 +266,26 @@ def export_workspace(lock: WorkspaceLock, root: Path = ROOT) -> dict[str, str]:
     head = HEADER.format(cmd="export", source=source)
     tail = "".join(f"{line}\n" for line in lock.extra_lines)
     files = {lock.out: head + body + tail}
+    # Reused for the full and lean CPU exports; a generator would be empty on
+    # the second export and silently keep torch plus every CUDA wheel.
+    prune = tuple(f"--prune={name}" for name in TORCH_PINS)
     if lock.cpu_out:
         cpu_head = head + "# CPU variant: torch/torchvision come from torch-cpu.lock.txt.\n"
-        # Reused for the full and lean CPU exports; a generator would be empty
-        # on the second export and silently keep torch plus every CUDA wheel.
-        prune = tuple(f"--prune={name}" for name in TORCH_PINS)
         pruned = _export(*lock.export_args, *prune, cwd=root)
         files[lock.cpu_out] = cpu_head + cpu_variant(body, cuda_only(body, pruned)) + tail
         files[lock.torch_cpu_out] = head + torch_pins(body)
     if lock.lean_out:
-        lean_args = ("--package", "umrs", "--extra", "server-lean")
+        lean_args = lock.lean_export_args or ("--package", "umrs", "--extra", "server-lean")
         lean = _export(*lean_args, cwd=root)
         pruned = _export(*lean_args, *prune, cwd=root)
-        files[lock.lean_out] = cpu_head + "# Lean variant: no Docling or GLiNER dependencies.\n"
+        lean_source = "uv.lock (uv export " + " ".join(lean_args) + ")"
+        lean_head = HEADER.format(cmd="export", source=lean_source)
+        lean_cpu_head = (
+            lean_head + "# CPU variant: torch/torchvision come from torch-cpu.lock.txt.\n"
+        )
+        files[lock.lean_out] = (
+            lean_cpu_head + "# Lean variant: no Docling or GLiNER dependencies.\n"
+        )
         files[lock.lean_out] += cpu_variant(lean, cuda_only(lean, pruned)) + tail
     return files
 
@@ -518,7 +525,7 @@ def cmd_derive_umrs(_args: argparse.Namespace) -> int:
 
 
 def _workspace_files(lock: WorkspaceLock) -> list[str]:
-    return [rel for rel in (lock.out, lock.cpu_out, lock.torch_cpu_out) if rel]
+    return [rel for rel in (lock.out, lock.cpu_out, lock.torch_cpu_out, lock.lean_out) if rel]
 
 
 def _version_problem(rel: str, pin: tuple[str, str], entry: LockedPackage | None) -> str:
@@ -599,7 +606,10 @@ def umrs_lock_problems(root: Path = ROOT) -> list[str]:
     """umrs/src/uv.lock (derived) must hold the workspace lock's versions."""
     workspace = parse_uv_lock((root / "uv.lock").read_text())
     derived = parse_uv_lock((root / "umrs" / "src" / "uv.lock").read_text())
-    problems = []
+    problems = [
+        f"umrs/src/uv.lock: R4-only package in standalone UMRS: {name}"
+        for name in sorted(R4_PACKAGES & derived.keys())
+    ]
     for name, entry in sorted(derived.items()):
         have = workspace.get(name)
         if name in LOCAL_PACKAGES or (have and entry.versions <= have.versions):

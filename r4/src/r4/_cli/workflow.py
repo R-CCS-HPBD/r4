@@ -23,7 +23,13 @@ from typing import TYPE_CHECKING, Any, Mapping
 from r4_contracts.workflows import resolve_workflow_ref, workflow_ref_label
 
 from ..errors import R4Error
+from ._serve_window import ENDPOINT_OVERRIDES_KEY, endpoint_overrides, parse_duration_sec
 from .base import CommandHandler
+from .commons_guard import (
+    commons_share_refused,
+    print_commons_upload_note,
+    requested_access,
+)
 from .registry import command
 
 if TYPE_CHECKING:
@@ -134,6 +140,7 @@ class WorkflowCommand(CommandHandler):
             help="MCP tool to inject into workflow context (repeatable)",
         )
         sub_trigger.add_argument("--json", "-j", action="store_true", dest="as_json")
+        _add_endpoint_override_flags(sub_trigger)
         _register_gated_trigger(sub_trigger)
 
         sub_run = sub.add_parser(
@@ -169,10 +176,22 @@ class WorkflowCommand(CommandHandler):
         sub_run.add_argument("--project", dest="project_id")
         sub_run.add_argument("--wait", action="store_true", help="Block until run finishes")
         sub_run.add_argument("--json", "-j", action="store_true", dest="as_json")
+        _add_endpoint_override_flags(sub_run)
 
         sub_upload = sub.add_parser("upload", help="Upload a workflow ZIP bundle")
         sub_upload.add_argument("path", help="Path to workflow.zip or workflow dir")
-        sub_upload.add_argument("--name", help="Override workflow name")
+        sub_upload.add_argument(
+            "--name", help="Override workflow name (default: the name in workflow.json)"
+        )
+        sub_upload.add_argument(
+            "--scope",
+            choices=["user", "system"],
+            default="user",
+            help=(
+                "Catalog scope (default: user). system: every user sees and may run "
+                "the workflow; admins only"
+            ),
+        )
         sub_upload.add_argument("--json", "-j", action="store_true", dest="as_json")
 
         sub_delete = sub.add_parser(
@@ -192,9 +211,27 @@ class WorkflowCommand(CommandHandler):
         )
         sub_delete.add_argument("--json", "-j", action="store_true", dest="as_json")
 
-        sub_status = sub.add_parser("status", help="Show workflow execution status")
+        sub_status = sub.add_parser(
+            "status",
+            help="Show an execution's status, step DAG and the endpoints its steps use",
+        )
         sub_status.add_argument("execution_id")
         sub_status.add_argument("--json", "-j", action="store_true", dest="as_json")
+        sub_status.add_argument(
+            "--watch", "-w", action="store_true", help="Re-render until the run ends (as `watch`)"
+        )
+        sub_status.add_argument(
+            "--interval",
+            type=float,
+            default=2.0,
+            help="With --watch: poll interval seconds (default 2)",
+        )
+        sub_status.add_argument(
+            "--no-graph",
+            action="store_true",
+            dest="no_graph",
+            help="Skip the step DAG; serving steps are listed under the table instead",
+        )
 
         sub_results = sub.add_parser(
             "results",
@@ -297,7 +334,13 @@ class WorkflowCommand(CommandHandler):
             default=2.0,
             help="Poll interval seconds (default 2)",
         )
-        sub_watch.add_argument("--json", "-j", action="store_true", dest="as_json")
+        sub_watch.add_argument(
+            "--json",
+            "-j",
+            action="store_true",
+            dest="as_json",
+            help="One JSON object per poll (NDJSON), no screen redraw",
+        )
 
         sub_logs = sub.add_parser(
             "logs",
@@ -471,27 +514,41 @@ def _str_attr(obj: object, attr: str) -> str:
 
 
 def _short_digest(digest: object) -> str:
-    """First 12 hex characters of a ``source_sha256``."""
-    return str(digest or "")[:12]
+    """First 12 hex characters of a ``source_sha256`` (control characters
+    dropped)."""
+    return _clean(digest or "")[:12]
+
+
+def _pin_lines(name: str, version: str, digest: str) -> list[str]:
+    """``workflow : name@version`` and the short code digest a run pinned
+    (ADR-113 D-4); nothing for what an old server does not send."""
+    name, version = _clean(name), _clean(version)
+    lines = []
+    if name:
+        lines.append(f"workflow     : {workflow_ref_label(name, version)}")
+    elif version:
+        lines.append(f"version      : {version}")
+    if digest:
+        lines.append(f"digest       : {_short_digest(digest)}")
+    return lines
 
 
 def _print_pin(name: str, version: str, digest: str) -> None:
-    """``workflow : name@version`` and the short code digest a run pinned
-    (ADR-113 D-4); nothing for what an old server does not send."""
-    if name:
-        print(f"workflow     : {workflow_ref_label(name, version)}")
-    elif version:
-        print(f"version      : {version}")
-    if digest:
-        print(f"digest       : {_short_digest(digest)}")
+    for line in _pin_lines(name, version, digest):
+        print(line)
 
 
-def _print_result_pin(result: object) -> None:
-    _print_pin(
+def _result_pin_lines(result: object) -> list[str]:
+    return _pin_lines(
         _str_attr(result, "workflow_name"),
         _str_attr(result, "workflow_version"),
         _str_attr(result, "source_sha256"),
     )
+
+
+def _print_result_pin(result: object) -> None:
+    for line in _result_pin_lines(result):
+        print(line)
 
 
 #: What to do next for the ADR-113 error codes (``x-platform-error-code``).
@@ -800,18 +857,20 @@ def _cmd_access(wf, args: Namespace) -> int:
     name = _name_only(args, "access applies to every version of a workflow (ADR-113 D-5)")
     if name is None:
         return 2
+    wanted = requested_access(args)
+    if commons_share_refused(wanted):
+        return 2
     client = wf._parent
     try:
-        if args.private or args.access_set:
-            data = client.set_workflow_access(name, [] if args.private else args.access_set)
-        else:
+        if wanted is None:
             data = client.get_workflow_access(name)
+        else:
+            data = client.set_workflow_access(name, wanted)
     except Exception as exc:  # noqa: BLE001
         _print_error(exc)
         return 1
     scopes = data.get("access") or []
-    owner = data.get("owner") or "?"
-    print(f"{name}  owner: {owner}")
+    print(f"{name}  owner: {data.get('owner') or '?'}")
     print("  access: " + (", ".join(scopes) if scopes else "owner only"))
     return 0
 
@@ -886,12 +945,17 @@ def _cmd_show(wf, args: Namespace) -> int:
 
 
 def _print_graph(steps: list[Any], title: str, *, mermaid: bool) -> int:
-    """``show --graph`` (ASCII layers) or ``--mermaid``."""
+    """``show --graph`` (ASCII layers, each step's endpoint policy under it)
+    or ``--mermaid``."""
     from ..workflow_graph import WorkflowGraphError, render_ascii, render_mermaid
+    from ._serving_status import policy_badges
 
     graph = _graph_steps(steps)
     try:
-        print(render_mermaid(graph, title=title) if mermaid else render_ascii(graph))
+        if mermaid:
+            print(render_mermaid(graph, title=title))
+        else:
+            print(render_ascii(graph, badges=policy_badges(graph)))
     except WorkflowGraphError as exc:
         _print_error(exc)
         return 1
@@ -1244,6 +1308,33 @@ def _confirm_at_terminal(args: Namespace) -> Namespace:
     return Namespace(**{**vars(args), "yes": False})
 
 
+def _add_endpoint_override_flags(parser: ArgumentParser) -> None:
+    """ADR-123 D-7: trigger-time overrides for the endpoints the run starts."""
+    parser.add_argument(
+        "--serve-for",
+        dest="serve_for",
+        type=parse_duration_sec,
+        metavar="DURATION",
+        help="Serving window for every endpoint the run starts (e.g. 30m, 2h); "
+        "a capped site refuses one above its ceiling",
+    )
+    parser.add_argument(
+        "--keep-endpoints",
+        action="store_true",
+        help="Keep the endpoints the run starts serving to their window "
+        "instead of stopping them after the run",
+    )
+
+
+def _apply_endpoint_overrides(args: Namespace, params: dict[str, Any]) -> None:
+    """Put ``--serve-for`` / ``--keep-endpoints`` into the reserved run parameter."""
+    overrides = endpoint_overrides(
+        getattr(args, "serve_for", None), bool(getattr(args, "keep_endpoints", False))
+    )
+    if overrides is not None:
+        params[ENDPOINT_OVERRIDES_KEY] = overrides
+
+
 def _cmd_trigger(wf, args: Namespace) -> int:
     params, err = _parse_parameters(args)
     if err:
@@ -1257,6 +1348,7 @@ def _cmd_trigger(wf, args: Namespace) -> int:
     mcp_tools = getattr(args, "mcp_tool", []) or []
     if mcp_tools:
         params["mcp_tools"] = mcp_tools
+    _apply_endpoint_overrides(args, params)
 
     if getattr(args, "site", None):
         return _cmd_trigger_gated(wf, args, params, args.site)
@@ -1289,6 +1381,7 @@ def _cmd_run(wf, args: Namespace) -> int:
     if err:
         print(f"Error: {err}", file=sys.stderr)
         return 2
+    _apply_endpoint_overrides(args, params)
 
     ref, err = _run_upload(wf, args)
     if ref is None:
@@ -1342,6 +1435,14 @@ def _print_upload_warnings(result: object) -> None:
         print(f"warning     : {warning}", file=sys.stderr)
 
 
+def _print_upload_project_note(wf: Any, result: object) -> None:
+    """After an accepted upload from the shared ``default`` project: one
+    stderr line saying the workflow is private and how to share it."""
+    config = getattr(getattr(wf, "_parent", None), "config", None)
+    project = getattr(config, "project_id", None)
+    print_commons_upload_note(project, getattr(result, "accepted", False) is True)
+
+
 def _print_trigger_summary(
     result, args: Namespace, name: str = "", version: str | None = None
 ) -> int:
@@ -1361,24 +1462,34 @@ def _print_trigger_summary(
     return 0
 
 
+def _print_upload_summary(result: object, scope: str) -> None:
+    """The plain lines of an upload: what was registered, and under which
+    catalog scope when it is not the caller's own."""
+    print(f"workflow_id : {getattr(result, 'workflow_id', '-')}")
+    if _str_attr(result, "version"):
+        print(f"version     : {_str_attr(result, 'version')}")
+    print(f"status      : {getattr(result, 'status', '-')}")
+    if scope != "user":
+        print(f"scope       : {scope}")
+    if _str_attr(result, "source_sha256"):
+        print(f"digest      : {_short_digest(_str_attr(result, 'source_sha256'))}")
+    if getattr(result, "message", None):
+        print(f"message     : {getattr(result, 'message', '')}")
+
+
 def _cmd_upload(wf, args: Namespace) -> int:
     # F-001: SDK uses ``workflow_path`` (not ``path``).
+    scope = getattr(args, "scope", None) or "user"
     try:
-        result = wf.upload(workflow_path=args.path, workflow_name=args.name)
+        result = wf.upload(workflow_path=args.path, workflow_name=args.name, scope=scope)
     except R4Error as exc:
         _print_error(exc)
         return 1
+    _print_upload_project_note(wf, result)
     if args.as_json:
         print(json.dumps(_status_to_dict(result), indent=2, default=str))
         return 0
-    print(f"workflow_id : {getattr(result, 'workflow_id', '-')}")
-    if _str_attr(result, "version"):
-        print(f"version     : {result.version}")
-    print(f"status      : {getattr(result, 'status', '-')}")
-    if _str_attr(result, "source_sha256"):
-        print(f"digest      : {_short_digest(result.source_sha256)}")
-    if getattr(result, "message", None):
-        print(f"message     : {result.message}")
+    _print_upload_summary(result, scope)
     _print_upload_warnings(result)
     if getattr(result, "error", None):
         print(f"error       : {result.error}")
@@ -1389,21 +1500,25 @@ def _cmd_upload(wf, args: Namespace) -> int:
 _TERMINAL_STATES = {"completed", "succeeded", "failed", "cancelled", "error"}
 
 
+def _is_terminal(detail: Mapping[str, Any]) -> bool:
+    return str(detail.get("status", "")).lower() in _TERMINAL_STATES
+
+
 def _cmd_watch(wf, args: Namespace) -> int:
-    """Poll the execution; re-render status + step DAG until terminal."""
+    """Poll the execution; re-render status + step DAG until terminal. The
+    describe is read once, from the first record; ``--json`` prints one
+    object per poll (NDJSON)."""
     import time
 
     interval = max(0.5, float(getattr(args, "interval", 2.0) or 2.0))
-    is_tty = sys.stdout.isatty()
+    steps: list[Any] | None = None
     try:
         while True:
             detail = wf.get_execution_detail(args.execution_id)
-            frame = _watch_frame(wf, detail, args.execution_id)
-            if is_tty:
-                print("\033[2J\033[H", end="")
-            sys.stdout.write(frame + "\n")
-            sys.stdout.flush()
-            if str(detail.get("status", "")).lower() in _TERMINAL_STATES:
+            if steps is None:
+                steps = _watch_step_defs(wf, detail, args)
+            _emit_watch(steps, detail, args)
+            if _is_terminal(detail):
                 break
             time.sleep(interval)
     except KeyboardInterrupt:
@@ -1415,36 +1530,140 @@ def _cmd_watch(wf, args: Namespace) -> int:
     return _watch_exit_code(detail)
 
 
-def _watch_frame(wf, detail: dict, execution_id: str) -> str:
-    """Render one watch frame: summary line + step DAG with statuses."""
-    workflow = workflow_ref_label(
-        str(detail.get("workflow_name") or "-"), str(detail.get("workflow_version") or "")
-    )
-    digest = _short_digest(detail.get("source_sha256"))
-    lines = [
-        f"watch {execution_id}",
-        f"status: {detail.get('status', 'unknown')}  workflow: {workflow}"
-        + (f"  digest: {digest}" if digest else ""),
-    ]
-    steps = _execution_step_defs(wf, detail)
-    if steps:
-        from ..workflow_graph import render_ascii
+def _watch_step_defs(wf: Any, detail: Mapping[str, Any], args: Namespace) -> list[Any]:
+    """The describe's steps, unless ``--no-graph`` draws none (``--json``
+    still reports them)."""
+    if getattr(args, "no_graph", False) and not getattr(args, "as_json", False):
+        return []
+    return _execution_step_defs(wf, detail)
 
-        graph = _graph_steps(steps)
-        statuses = _statuses_by_step_id(graph, _step_status_map(detail))
-        lines.append(render_ascii(graph, statuses=statuses, show_action=False))
-        if _deps_missing(steps):
-            lines.append(_DEPS_MISSING_NOTE)
+
+def _emit_watch(steps: list[Any], detail: dict[str, Any], args: Namespace) -> None:
+    """One poll's output: a JSON line, or a frame (the screen cleared first
+    on a terminal)."""
+    if getattr(args, "as_json", False):
+        sys.stdout.write(json.dumps(_watch_json(steps, detail), default=str) + "\n")
     else:
-        progress = detail.get("progress")
-        if progress is not None:
-            lines.append(f"progress: {float(progress) * 100:.1f}%")
+        no_graph = bool(getattr(args, "no_graph", False))
+        frame = _watch_frame(None, detail, args.execution_id, steps=steps, no_graph=no_graph)
+        if sys.stdout.isatty():
+            print("\033[2J\033[H", end="")
+        sys.stdout.write(frame + "\n")
+    sys.stdout.flush()
+
+
+_PIN_KEYS = ("workflow_name", "workflow_version", "source_sha256")
+
+
+def _text_field(detail: Mapping[str, Any], key: str) -> str:
+    value = detail.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _watch_json(steps: list[Any], detail: Mapping[str, Any]) -> dict[str, Any]:
+    """The NDJSON object of one ``watch --json`` poll."""
+    keys = ("execution_id", "status", "progress", "error")
+    return {
+        **{key: detail.get(key) for key in keys},
+        **{key: _text_field(detail, key) for key in _PIN_KEYS},
+        "steps": _status_json_steps(steps, detail),
+        "serving": detail.get("serving"),
+    }
+
+
+def _watch_frame(
+    wf: Any,
+    detail: dict[str, Any],
+    execution_id: str,
+    *,
+    steps: list[Any] | None = None,
+    no_graph: bool = False,
+) -> str:
+    """Render one watch frame: summary line + step DAG with statuses and
+    serve badges (each serving step's badge in a list when no DAG is drawn);
+    the run's last frame adds the serving table. ``watch`` passes the
+    *steps* it described once; without them *wf* describes."""
+    from ..workflow_serving import serving_view, summary
+
+    if steps is None:
+        steps = [] if no_graph else _execution_step_defs(wf, detail)
+    view = serving_view(detail)
+    lines = [f"watch {_clean(execution_id)}", _watch_head(detail, summary(view))]
+    graph = [] if no_graph else _status_graph_lines(steps, detail, view, _terminal_width())
+    lines += graph or _progress_lines(detail)
+    if _is_terminal(detail) and view is not None:
+        lines += _serving_lines(view, dag_drawn=bool(graph))
+    elif not graph and view is not None:
+        lines += _serving_step_lines(view)
     return "\n".join(lines)
 
 
-def _execution_step_defs(wf, detail: dict) -> list:
+def _clean(value: object) -> str:
+    """A server string with its control and bidi characters dropped."""
+    from ..workflow_serving import clean
+
+    return clean(value)
+
+
+def _serving_step_lines(view: Any) -> list[str]:
+    """The serving steps and their badges, for a frame with no DAG."""
+    from ._serving_status import serving_step_lines
+
+    return serving_step_lines(view, _terminal_width())
+
+
+def _watch_head(detail: Mapping[str, Any], serving: str) -> str:
+    """``status: …  workflow: name@version  digest: …  serving 1/2 ready``."""
+    workflow = workflow_ref_label(
+        _clean(detail.get("workflow_name") or "-"), _clean(detail.get("workflow_version") or "")
+    )
+    digest = _short_digest(detail.get("source_sha256"))
+    head = [f"status: {_clean(detail.get('status', 'unknown'))}", f"workflow: {workflow}"]
+    head += [f"digest: {digest}" if digest else "", serving]
+    return "  ".join(part for part in head if part)
+
+
+def _progress_lines(detail: Mapping[str, Any]) -> list[str]:
+    progress = detail.get("progress")
+    return [] if progress is None else [f"progress: {float(progress) * 100:.1f}%"]
+
+
+def _terminal_width() -> int:
+    from ._serving_status import terminal_width
+
+    return terminal_width()
+
+
+def _status_graph_lines(
+    steps: list[Any], detail: Mapping[str, Any], view: Any, width: int
+) -> list[str]:
+    """The step DAG with statuses, each serving step's badge under it."""
+    if not steps:
+        return []
+    from ..workflow_graph import render_ascii
+    from ._serving_status import step_badges
+
+    graph = _graph_steps(steps)
+    statuses = _statuses_by_step_id(graph, _step_status_map(dict(detail)))
+    badges = step_badges(graph, view, width)
+    lines = [render_ascii(graph, statuses=statuses, show_action=False, badges=badges)]
+    if _deps_missing(steps):
+        lines.append(_DEPS_MISSING_NOTE)
+    return lines
+
+
+def _serving_lines(view: Any, *, dag_drawn: bool) -> list[str]:
+    """The serving section after a blank line; [] when there is nothing."""
+    from ._serving_status import serving_section
+
+    lines = serving_section(view, _terminal_width(), dag_drawn=dag_drawn)
+    return ["", *lines] if lines else []
+
+
+def _execution_step_defs(wf: Any, detail: Mapping[str, Any]) -> list[Any]:
     """Step definitions from the describe of the version the run pinned
-    (ADR-113 D-4; best effort)."""
+    (ADR-113 D-4; best effort). A run from before ADR-113 has no
+    ``workflow_version``: the describe then takes the default version."""
     name = detail.get("workflow_name")
     if not name:
         return []
@@ -1453,6 +1672,59 @@ def _execution_step_defs(wf, detail: dict) -> list:
     except Exception:  # noqa: BLE001 — describe may 404 for ad-hoc runs
         return []
     return desc.get("steps") or []
+
+
+def _step_layers(graph: list[Mapping[str, Any]]) -> dict[int, int]:
+    """Graph index -> DAG layer; {} when the graph is malformed."""
+    from ..workflow_graph import WorkflowGraphError, layers
+
+    try:
+        return {idx: depth for depth, layer in enumerate(layers(graph)) for idx in layer}
+    except WorkflowGraphError:
+        return {}
+
+
+def _serving_steps_raw(detail: Mapping[str, Any]) -> Mapping[str, Any]:
+    serving = detail.get("serving")
+    steps = serving.get("steps") if isinstance(serving, Mapping) else None
+    return steps if isinstance(steps, Mapping) else {}
+
+
+def _json_step_rows(
+    graph: list[Mapping[str, Any]], names: list[str]
+) -> list[tuple[str, list[str], int | None]]:
+    """(name, depends_on, layer) per step: the describe's steps, else the
+    names the record and its serving block carry (an ad-hoc run)."""
+    if not graph:
+        return [(name, [], None) for name in dict.fromkeys(names)]
+    depth = _step_layers(graph)
+    return [
+        (
+            str(step.get("name") or step.get("id") or ""),
+            list(step.get("depends_on") or []),
+            depth.get(i),
+        )
+        for i, step in enumerate(graph)
+    ]
+
+
+def _status_json_steps(steps: list[Any], detail: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """``[{name, status, depends_on, layer, serving}]`` for ``--json``;
+    ``status`` is the server's StepProgress word (lowercased), not the
+    graph's glyph alias."""
+    by_name = _raw_step_statuses(dict(detail))
+    raw = _serving_steps_raw(detail)
+    rows = _json_step_rows(_graph_steps(steps), [*by_name, *map(str, raw)])
+    return [
+        {
+            "name": name,
+            "status": by_name.get(name, "pending"),
+            "depends_on": deps,
+            "layer": layer,
+            "serving": raw.get(name),
+        }
+        for name, deps, layer in rows
+    ]
 
 
 #: UMRS StepProgress statuses -> the graph's glyph keys (workflow_graph).
@@ -1474,12 +1746,18 @@ def _step_status_map(detail: dict[str, Any]) -> dict[str, str]:
     StepProgress.to_dict) with ``results`` None; reading only the old
     ``results.steps`` map left every step at ``○`` in watch (dry run
     2026-11-23). :func:`_execution_steps` reads both shapes."""
+    raw = _raw_step_statuses(detail)
+    return {name: _STEP_STATUS_ALIASES.get(status, status) for name, status in raw.items()}
+
+
+def _raw_step_statuses(detail: dict[str, Any]) -> dict[str, str]:
+    """Step name -> the record's status word, lowercased (``pending`` when
+    the record has none)."""
     out: dict[str, str] = {}
     for step in _execution_steps(detail):
         name = str(step.get("id") or step.get("name") or "")
         if name:
-            status = str(step.get("status") or "pending").lower()
-            out[name] = _STEP_STATUS_ALIASES.get(status, status)
+            out[name] = str(step.get("status") or "pending").lower()
     return out
 
 
@@ -1556,11 +1834,22 @@ def _duration(step: dict[str, Any]) -> str:
     return ""
 
 
-def _print_step_log(step: dict[str, Any], tail: int) -> None:
+def _print_step_log(step: dict[str, Any], tail: int, view: Any = None) -> None:
     print(f"── {step.get('name', '?')}  {step.get('status', 'unknown')}{_duration(step)}")
+    for note in _endpoint_log_notes(step, view):
+        print(f"   {note}")
     error = step.get("error")
     for line in _tail(str(error), tail) if error else []:
         print(f"   {line}")
+
+
+def _endpoint_log_notes(step: Mapping[str, Any], view: Any) -> list[str]:
+    """What the step's endpoint did to it: a failure (NO ROUTE, GAVE UP,
+    REFUSED) and the time it waited for the endpoint (slice 5c)."""
+    from ._serving_status import endpoint_failure_note, waited_note
+
+    notes = [endpoint_failure_note(view, str(step.get("name") or "")), waited_note(step)]
+    return [note for note in notes if note]
 
 
 def _pick_steps(steps: list[dict[str, Any]], name: str | None) -> list[dict[str, Any]] | None:
@@ -1578,6 +1867,8 @@ def _pick_steps(steps: list[dict[str, Any]], name: str | None) -> list[dict[str,
 def _cmd_logs(wf: Any, args: Namespace) -> int:
     """Per-step status, timing and error tail of an execution, from the
     execution record (GET …/executions/<id>; tutorial 2026-11-23)."""
+    from ..workflow_serving import serving_view
+
     detail = wf.get_execution_detail(args.execution_id)
     steps = _pick_steps(_execution_steps(detail), getattr(args, "step", None))
     if steps is None:
@@ -1594,8 +1885,9 @@ def _cmd_logs(wf: Any, args: Namespace) -> int:
     print(f"execution_id : {detail.get('execution_id') or args.execution_id}")
     print(f"status       : {detail.get('status', 'unknown')}")
     tail = int(getattr(args, "tail", _LOG_TAIL_LINES))
+    view = serving_view(detail)
     for step in steps:
-        _print_step_log(step, tail)
+        _print_step_log(step, tail, view)
     if not getattr(args, "step", None):
         _print_run_error(detail, steps, tail)
     print(f"\n{_LOGS_NOTE}")
@@ -1619,17 +1911,49 @@ def _watch_exit_code(detail: dict) -> int:
 
 
 def _cmd_status(wf, args: Namespace) -> int:
-    result = wf.status(args.execution_id)
+    """Status header, the step DAG with serve badges, the serving table
+    (slice 5c): one GET for the status and the record, one describe."""
+    if getattr(args, "watch", False):
+        return _cmd_watch(wf, args)
+    from ..workflow_serving import serving_view
+
+    result, detail = wf.status_with_detail(args.execution_id)
+    no_graph = bool(getattr(args, "no_graph", False)) and not args.as_json
+    steps = [] if no_graph else _execution_step_defs(wf, detail)
     if args.as_json:
-        print(json.dumps(_status_to_dict(result), indent=2, default=str))
+        print(json.dumps(_status_json(result, steps, detail), indent=2, default=str))
         return 0
-    print(f"execution_id : {getattr(result, 'execution_id', '-')}")
-    print(f"status       : {getattr(result, 'status', '-')}")
-    _print_result_pin(result)
+    view = serving_view(detail)
+    graph = _status_graph_lines(steps, detail, view, _terminal_width())
+    lines = _status_header_lines(result)
+    lines += ["", *graph] if graph else []
+    lines += _serving_lines(view, dag_drawn=bool(graph))
+    print("\n".join(lines))
+    return 0
+
+
+def _status_json(result: object, steps: list[Any], detail: Mapping[str, Any]) -> dict[str, Any]:
+    """``_status_to_dict`` (its keys unchanged) plus ``steps`` and
+    ``serving`` (the server block as sent; None from an older server)."""
+    return {
+        **_status_to_dict(result),
+        "steps": _status_json_steps(steps, detail),
+        "serving": detail.get("serving"),
+    }
+
+
+def _status_header_lines(result: object) -> list[str]:
+    """``execution_id``, ``status``, the pin and ``progress`` (the server's
+    strings with control and bidi characters dropped)."""
+    lines = [
+        f"execution_id : {_clean(getattr(result, 'execution_id', '-'))}",
+        f"status       : {_clean(getattr(result, 'status', '-'))}",
+        *_result_pin_lines(result),
+    ]
     progress = getattr(result, "progress", None)
     if progress is not None:
-        print(f"progress     : {progress * 100:.1f}%")
-    return 0
+        lines.append(f"progress     : {progress * 100:.1f}%")
+    return lines
 
 
 def _cmd_cancel(wf, args: Namespace) -> int:

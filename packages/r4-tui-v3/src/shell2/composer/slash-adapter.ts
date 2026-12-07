@@ -9,6 +9,7 @@
  * command lane (UX-S6c).
  */
 
+import { type Route, resolveRoute, routeWords } from "../commands/routes";
 import type { SlashOutcome, SlashPort, SlashSuggestion } from "./types";
 
 /** The part of a catalog row the adapter reads. */
@@ -32,6 +33,8 @@ export interface SlashBackend {
   /** A command the manifest owns without a catalog row (`/undo`, `/compact`). */
   manifestKnows(name: string): boolean;
   dispatch(line: string): Promise<SlashOutcome>;
+  /** The frozen `argHintLineForInput` (read-only); absent: no hint. */
+  argHint?(catalog: SlashEntryLike[], line: string, rows: number): string | null;
 }
 
 /** The frozen dispatcher and catalog, loaded on first use. */
@@ -46,7 +49,24 @@ export async function loadFrozenSlash(): Promise<SlashBackend> {
     needsArgs: (entry) => slash.needsArgPrompt(entry, ""),
     manifestKnows: (name) => manifest.MANIFEST_ROWS.some((row) => manifest.rowNames(row).includes(name)),
     dispatch: (line) => slash.dispatchSlashCommand(line),
+    argHint: (catalog, line, rows) => slash.argHintLineForInput(catalog as Catalog, line, rows),
   };
+}
+
+/** Route kinds whose row says where shell2 takes you, not the classic
+ * pane text ("Open detail pane → tasks"). */
+const ROUTED_HELP: ReadonlySet<Route["kind"]> = new Set(["page", "tasks", "sessions", "toast", "graph", "new-session"]);
+
+/** A row's text: where shell2 goes for a navigation verb, else its help. */
+function rowHelp(entry: SlashEntryLike, route: Route | null): string {
+  return route && ROUTED_HELP.has(route.kind) ? `→ ${routeWords(route)}` : entry.help;
+}
+
+/** The help page's catalog row of a navigation verb (review R9): where
+ * shell2 takes you; undefined for a command the frozen code runs. */
+export function routedHelp(name: string): string | undefined {
+  const route = resolveRoute(`/${name}`);
+  return route && ROUTED_HELP.has(route.kind) ? `→ ${routeWords(route)}` : undefined;
 }
 
 export function createSlashAdapter(load: () => Promise<SlashBackend> = loadFrozenSlash): SlashPort {
@@ -63,11 +83,14 @@ export function createSlashAdapter(load: () => Promise<SlashBackend> = loadFroze
     return loading;
   };
 
-  const toSuggestion = (loaded: SlashBackend, entry: SlashEntryLike): SlashSuggestion => ({
-    name: entry.name,
-    help: entry.help,
-    needsArgs: loaded.needsArgs(entry),
-  });
+  const toSuggestion = (loaded: SlashBackend, entry: SlashEntryLike): SlashSuggestion => {
+    // A bare verb that routes (`/models`, `/run`) needs no arguments: Enter
+    // opens its page rather than asking for them.
+    const route = resolveRoute(`/${entry.name}`);
+    const row: SlashSuggestion = { name: entry.name, help: rowHelp(entry, route), needsArgs: route === null && loaded.needsArgs(entry) };
+    if ((entry.aliases ?? []).length > 0) row.aliases = [...(entry.aliases ?? [])];
+    return row;
+  };
 
   return {
     async prime() {
@@ -85,6 +108,9 @@ export function createSlashAdapter(load: () => Promise<SlashBackend> = loadFroze
       if (!backend) return false;
       const needle = name.toLowerCase();
       return backend.exact(catalog, needle) !== undefined || backend.manifestKnows(needle);
+    },
+    hint(line, rows) {
+      return backend?.argHint ? backend.argHint(catalog, line, rows) : null;
     },
     /** The line goes to the dispatcher as typed, whatever is loaded. */
     async dispatch(line) {

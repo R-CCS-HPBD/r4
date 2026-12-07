@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Design: Security · R4 + UMRS documentation manual"><title>Design: Security · R4 + UMRS Manual</title>
-<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../manual.js" defer></script></head>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../manual.css"><script src="../i18n.js" defer></script><script src="../vendor/mermaid-11.12.0.min.js" defer></script><script src="../diagrams.js" defer></script><script src="../manual.js" defer></script></head>
 <body data-root=".." data-title-en="Design: Security" data-title-ja="設計：セキュリティ"><a class="skip-link" href="#manual-content">Skip to chapter</a><header class="doc-header"><div class="doc-header__inner">
       <a class="doc-brand" href="../index.html">R4 + UMRS <span>Documentation manual</span></a>
       <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="doc-navigation">Menu</button>
@@ -37,12 +37,12 @@ without authentication, and nothing runs outside a sandbox.</p>
 <tbody>
 <tr>
 <td>Transport</td>
-<td>ZeroMQ with CurveZMQ (Curve25519) encryption</td>
+<td>ZeroMQ/CurveZMQ/ZAP data plane plus HTTPS/JWT control plane, both terminated by UMRS and its NGINX + auth-sidecar edge (ADR-059)</td>
 <td>Confidentiality and integrity of every client–server message</td>
 </tr>
 <tr>
 <td>Authentication</td>
-<td>ZAP with per-user keys managed by UMRS accounts</td>
+<td>ZAP with per-user/session keys plus JWT validation at UMRS's edge</td>
 <td>Only enrolled users and hosts can connect; every message is attributable</td>
 </tr>
 <tr>
@@ -72,11 +72,39 @@ without authentication, and nothing runs outside a sandbox.</p>
 </tr>
 </tbody>
 </table>
-<p>The intent: one gateway (UMRS), one sandbox type (mini-RiVault), one
-transport (ZeroMQ / Curve / ZAP), two stores (S3, Postgres + pgvector).</p>
+<p>The intent: one gateway (UMRS server plus its NGINX + auth-sidecar edge), one
+sandbox type (mini-RiVault), one authenticated transport pair (ZeroMQ / Curve
+/ ZAP data plus HTTPS / JWT control), two stores (S3, Postgres + pgvector).</p>
 <hr />
 <h2 id="2-boundaries-today">2. Boundaries today</h2>
-<pre><code class="language-mermaid">flowchart TB
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="en" data-diagram-label="2. Boundaries today — Mermaid diagram">
+  <div class="diagram-toolbar"><strong>Diagram</strong><span id="en-mermaid-help-1">Scroll horizontally · source below</span><button class="diagram-fit" type="button" hidden>Fit width</button><button class="diagram-expand" type="button" hidden>Full screen</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="2. Boundaries today — Mermaid diagram; Scroll horizontally · source below" aria-describedby="en-mermaid-help-1" aria-controls="en-mermaid-source-1" tabindex="0"><p class="mermaid-loading">Diagram rendering needs JavaScript. Open Diagram source below to read it.</p></div>
+  <details class="mermaid-details" id="en-mermaid-source-1"><summary>Diagram source</summary><pre><code class="language-mermaid mermaid-source">flowchart TB
+    subgraph WS[Scientist's workstation]
+        R4[r4 console + companion]
+    end
+    subgraph FE[Front-end host]
+        AP[Apache :443 TLS&lt;br/&gt;umrs-front only]
+        EDGE[NGINX + auth-sidecar edge&lt;br/&gt;auth_request · rate limits · audit]
+        UMRS[UMRS server&lt;br/&gt;HTTP sidecar + ZeroMQ]
+        PG[(Postgres + pgvector)]
+        S3[(S3)]
+        FV[frontend venue&lt;br/&gt;rootless Podman · egress-net]
+        IP[inference proxy&lt;br/&gt;sealed provider keys]
+    end
+    subgraph HPC[Compute nodes]
+        MRV[mini-RiVault&lt;br/&gt;podman-compose · offline at boot · EgressGuard]
+    end
+    R4 -- HTTPS + JWT --&gt; AP --&gt; EDGE -- HTTP --&gt; UMRS
+    R4 -- ZeroMQ CURVE · ZAP --&gt; UMRS
+    UMRS --&gt; PG
+    UMRS --&gt; S3
+    UMRS -- sbatch --&gt; MRV
+    MRV -- presigned / STS --&gt; S3
+    UMRS --&gt; FV -- only via --&gt; IP
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart TB
     subgraph WS[Scientist's workstation]
         R4[r4 console + companion]
     end
@@ -100,10 +128,14 @@ transport (ZeroMQ / Curve / ZAP), two stores (S3, Postgres + pgvector).</p>
     MRV -- presigned / STS --&gt; S3
     UMRS --&gt; FV -- only via --&gt; IP
 </code></pre>
+  <noscript><p class="mermaid-noscript">JavaScript is off. Open Diagram source to read this Mermaid diagram.</p></noscript>
+</figure>
 <p>Trust zones today: the workstation (untrusted client), the edge (JWT
 boundary), the UMRS process (authorisation and durable state), the sandboxes
-(mini-RiVault on compute nodes; frontend venue on the front-end), the
-stores. The design collapses the first two zones into UMRS (D-02).</p>
+(mini-RiVault on compute nodes; frontend venue on the front-end), the stores.
+ADR-059 declares the NGINX + auth-sidecar edge part of UMRS, so edge and server
+together form the one trusted gateway (D-01/D-02 Implemented). The Python
+Gateway remains removed (ADR-014).</p>
 <hr />
 <h2 id="3-layer-by-layer-what-enforces-it-today">3. Layer by layer: what enforces it today</h2>
 <h3 id="3-1-transport">3.1 Transport</h3>
@@ -127,9 +159,9 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 <td>D-05</td>
 </tr>
 <tr>
-<td>ZeroMQ direct TCP, CURVE-encrypted when <code>UMRS_ZMQ_AUTH_TYPE</code> is <code>curve</code> or <code>session</code>; server sockets refuse to bind without key material</td>
-<td><code>umrs/src/umrs/core/MessageQueue.py</code>, <code>core/zmq_security.py</code></td>
-<td>D-01 (two transports), D-50</td>
+<td>ZeroMQ direct TCP data plane, CURVE-encrypted when <code>UMRS_ZMQ_AUTH_TYPE</code> is <code>curve</code> or <code>session</code>; server sockets refuse to bind without key material. HTTPS/JWT is the control plane; both terminate at UMRS and its edge.</td>
+<td><code>umrs/src/umrs/core/MessageQueue.py</code>, <code>core/zmq_security.py</code>, <code>gateway/sidecar/main.py</code></td>
+<td>D-01/D-50 Implemented by ADR-059</td>
 </tr>
 <tr>
 <td>Bridge (console ↔ companion) is local JSONL, no network</td>
@@ -138,6 +170,10 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 </tr>
 </tbody>
 </table>
+<p>On <code>umrs-front</code>, the site-specific ZeroMQ control and data ports are RCCS
+50090 + 50091–50098, AI4S 50100 + 50101–50108, BDRT 50110 + 50111–50118, and
+Octopus 50120 + 50121–50128. Clients normally adopt these through
+<code>/gw/ops/connect-info</code> during <code>r4 login</code>, rather than hard-coding them.</p>
 <h3 id="3-2-authentication-and-identity">3.2 Authentication and identity</h3>
 <table>
 <thead>
@@ -149,9 +185,9 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 </thead>
 <tbody>
 <tr>
-<td>JWT (admin-issued HS256, or OIDC RS256 via JWKS; SAML SP flow) validated by the sidecar on every <code>/gw/*</code> route through NGINX <code>auth_request</code>; dev secret refused unless <code>GATEWAY_ALLOW_INSECURE_DEV_AUTH</code> on loopback</td>
+<td>JWT (admin-issued HS256, or OIDC RS256 via JWKS; SAML SP flow) validated by the sidecar on every <code>/gw/*</code> route through NGINX <code>auth_request</code>; dev secret refused unless <code>GATEWAY_ALLOW_INSECURE_DEV_AUTH</code> on loopback. NGINX + auth-sidecar is UMRS's edge process.</td>
 <td><code>gateway/sidecar/main.py</code> (<code>validate_jwt</code>, <code>validate_auth_config</code>), <code>gateway/sidecar/saml_sp.py</code>, <code>gateway/nginx/conf.d/server.conf</code></td>
-<td>D-02</td>
+<td>D-02 Implemented by ADR-059</td>
 </tr>
 <tr>
 <td>Sidecar forwards <code>X-User-ID</code>, <code>X-Project-ID</code>, <code>X-Verified-Project-ID</code>, <code>X-Verified-Is-Admin</code>, <code>X-Verified-Workflow-Author</code>, <code>X-Verified-Project-Memberships</code>, signed as <code>X-Verified-HMAC</code>; UMRS strict mode honours <code>X-Verified-*</code> only with a valid signature (<code>UMRS_HANDSHAKE_HMAC_SECRET</code>)</td>
@@ -236,9 +272,19 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 <td>D-24</td>
 </tr>
 <tr>
-<td>Not sandboxed: embedding and ingest compute (UMRS server process), default MCP runtimes (host venv), the UMRS server itself</td>
-<td><code>umrs/src/umrs/inference/embeddings.py</code>, <code>jobs/knowledge_adapters.py</code>, <code>deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml</code></td>
+<td>Docling + GLiNER understand-stage parsing/pre-tagging defaults to the restricted, warm <code>umrs-docmodels</code> container. Its bounded local fallback can use the optional one-shot ingest sandbox; it is not evidence that every extraction stage is sandboxed.</td>
+<td><code>umrs/src/umrs/knowledge/docmodels_server.py</code>, <code>knowledge/doc_parse.py</code>, <code>knowledge/pretag.py</code>, <code>deploy/standalone/compose.yaml</code> (ADR-116 amendment)</td>
+<td>D-12 (remaining extraction coverage)</td>
+</tr>
+<tr>
+<td>Text embedding uses a separate backend. <code>UMRS_EMBEDDING_SANDBOX=podman</code> opts into the one-shot embedding sandbox; otherwise embedding runs in the configured backend/server process.</td>
+<td><code>umrs/src/umrs/inference/embeddings.py</code>, <code>umrs/src/umrs/knowledge/embed_sandbox.py</code></td>
 <td>D-12</td>
+</tr>
+<tr>
+<td>Not universally sandboxed: other knowledge extraction, default MCP runtimes (host venv), and the UMRS server itself</td>
+<td><code>umrs/src/umrs/jobs/knowledge_adapters.py</code>, <code>deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml</code></td>
+<td>D-12, D-21</td>
 </tr>
 </tbody>
 </table>
@@ -253,7 +299,7 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 </thead>
 <tbody>
 <tr>
-<td>Presigned S3 URLs are minted by UMRS for compute only; clients get bytes streamed by UMRS (<code>/gw/files/download/</code>, ranged since ADR-115 D-1); audit never logs the query string. (2026-11-13: the <code>/internal/s3/</code> X-Accel location and the sidecar <code>/validate-download</code> presign chain were removed.)</td>
+<td>Presigned S3 URLs are minted by UMRS for compute only; ordinary user downloads stream through UMRS via <code>/gw/files/download/</code> with <strong>Range and HEAD</strong>. The removed <code>/internal/s3/</code> X-Accel + sidecar <code>/validate-download</code> presign chain is not the download path; <code>/internal/files/</code> is a different, separately guarded internal location. Audit never logs the query string.</td>
 <td><code>umrs/src/umrs/api/files.py</code>, <code>umrs/src/umrs/api/_ranged_download.py</code>, <code>gateway/nginx/conf.d/server.conf</code> (<code>/gw/files/download/</code>), <code>gateway/tests/test_nginx_audit_runtime.py</code></td>
 <td>—</td>
 </tr>
@@ -263,9 +309,9 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 <td>—</td>
 </tr>
 <tr>
-<td>Per-user <code>s3cfg</code> is still delivered to the client at login</td>
-<td><code>r4/src/r4/_cli/login.py</code> (<code>_write_s3cfg_from_connect_info</code>), <code>umrs/src/umrs/shared/storage/user_s3cfg.py</code></td>
-<td>D-16 (being removed, never extended)</td>
+<td><code>s3cfg</code> is neither emitted by connect-info nor written by the R4 client by default; normal file and bucket operations go through UMRS. <code>UMRS_EMIT_S3CFG=1</code> and <code>R4_WRITE_S3CFG=1</code> are independent legacy opt-ins for the transition only.</td>
+<td><code>umrs/src/umrs/api/ops.py</code>, <code>r4/src/r4/_cli/login.py</code> (<code>_write_s3cfg_from_connect_info</code>)</td>
+<td>D-16 (legacy wind-down, never extended)</td>
 </tr>
 <tr>
 <td>Postgres is reached only by UMRS; <code>EXPORT_EMBEDDINGS</code> returns rows through the server, the client never connects</td>
@@ -278,9 +324,9 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 <td>ambient`) and asset/source grants</td>
 </tr>
 <tr>
-<td>Object store backend: SeaweedFS on umrs-front, MinIO elsewhere</td>
+<td>Object store backend: SeaweedFS on current deployment profiles; MinIO remains only the compatibility/support adapter</td>
 <td><code>umrs/src/umrs/shared/storage/s3.py</code> (<code>S3_BACKEND</code>)</td>
-<td>D-17</td>
+<td>D-17 (bound-knowledge-plane work remains)</td>
 </tr>
 </tbody>
 </table>
@@ -300,13 +346,13 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 <td>—</td>
 </tr>
 <tr>
-<td>Remote sessions may route to a public provider through the credential-injecting inference proxy: per-request lease check, path policy per provider kind, unseal of the sealed key, credential-stripping, no redirect following; worker never sees the key</td>
-<td><code>umrs/src/umrs/infer_proxy/app.py</code>, <code>security/seal.py</code>, <code>security/sealed_sources.py</code> (migration 0086), <code>api/user_sources.py</code> (ADR-046)</td>
-<td>D-51 (no per-project data-class rule)</td>
+<td>Remote sessions may route to a public provider through the credential-injecting inference proxy only for <code>non_sensitive</code> projects: per-request lease and data-class checks, path policy per provider kind, unseal of the sealed key, credential-stripping, no redirect following; worker never sees the key. Sensitive projects reject public providers; site-allowlisted institutional providers remain allowed.</td>
+<td><code>umrs/src/umrs/infer_proxy/app.py</code>, <code>security/seal.py</code>, <code>security/sealed_sources.py</code> (migration 0086), <code>api/user_sources.py</code>, <code>shared/project_data_class.py</code> (ADR-046, ADR-062)</td>
+<td>D-51</td>
 </tr>
 <tr>
-<td>The local companion can call public providers directly with the user's own key</td>
-<td><code>r4/src/r4/providers/</code></td>
+<td>The local companion can call public providers directly with the user's own key only for a <code>non_sensitive</code> project. Sensitive projects are limited to loopback, platform/self-deployed, or site-allowlisted institutional routes.</td>
+<td><code>r4/src/r4/providers/</code>, <code>r4/src/r4/client.py</code>, <code>r4/src/r4/source_locality.py</code></td>
 <td>D-37, D-51</td>
 </tr>
 </tbody>
@@ -329,7 +375,7 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 <tr>
 <td>Per-tool capability flags; dangerous tools filtered at registration; hardening contract C1–C10</td>
 <td><code>mcp-servers/hatch-registry/packages/*/hatch.json</code> (<code>capabilities.tool_capabilities</code>), <code>mcp-servers/src/r4_mcp/security.py</code> (ADR-022, ADR-023)</td>
-<td>D-24 (no trust-class vocabulary)</td>
+<td>D-24 (vocabulary and call-time enforcement exist; only the trusted-host execution/lifecycle tail remains)</td>
 </tr>
 <tr>
 <td>Hatch packages run locally through the R4 bridge; default runtimes on the front-end are a host venv</td>
@@ -367,7 +413,7 @@ stores. The design collapses the first two zones into UMRS (D-02).</p>
 </thead>
 <tbody>
 <tr>
-<td>Every edge request, JWT validation result, download validation</td>
+<td>Authenticated edge request and JWT validation result (route, status and verified identity)</td>
 <td>auth sidecar</td>
 <td>Postgres <code>gateway_audit_log</code> (<code>gateway/sidecar/main.py</code>)</td>
 </tr>
@@ -529,12 +575,12 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 <tbody>
 <tr>
 <td>転送</td>
-<td>CurveZMQ（Curve25519）暗号化を使用する ZeroMQ</td>
+<td>ZeroMQ/CurveZMQ/ZAP データプレーンと HTTPS/JWT コントロールプレーン。どちらも UMRS とその NGINX + auth-sidecar エッジで終端（ADR-059）</td>
 <td>すべてのクライアント・サーバー間メッセージの機密性と完全性</td>
 </tr>
 <tr>
 <td>認証</td>
-<td>UMRS アカウントが管理するユーザーごとの鍵を使用する ZAP</td>
+<td>ユーザー／セッションごとの鍵を使用する ZAP と、UMRS のエッジでの JWT 検証</td>
 <td>登録済みのユーザーとホストだけが接続でき、すべてのメッセージを発信者に帰属させられる</td>
 </tr>
 <tr>
@@ -564,10 +610,37 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 </tr>
 </tbody>
 </table>
-<p>意図するところは、1 つのゲートウェイ（UMRS）、1 つのサンドボックスタイプ（mini-RiVault）、1 つの転送（ZeroMQ / Curve / ZAP）、2 つのストア（S3、Postgres + pgvector）です。</p>
+<p>意図するところは、1 つのゲートウェイ（UMRS サーバーとその NGINX + auth-sidecar エッジ）、1 つのサンドボックスタイプ（mini-RiVault）、認証された 1 対の転送（ZeroMQ / Curve / ZAP データと HTTPS / JWT コントロール）、2 つのストア（S3、Postgres + pgvector）です。</p>
 <hr />
 <h2 id="ja-2-boundaries-today">2. 現在の境界</h2>
-<pre><code class="language-mermaid">flowchart TB
+<figure class="mermaid-figure" data-mermaid-figure data-mermaid-language="ja" data-diagram-label="2. 現在の境界 — Mermaid 図">
+  <div class="diagram-toolbar"><strong>図</strong><span id="ja-mermaid-help-1">横にスクロール · ソースは下</span><button class="diagram-fit" type="button" hidden>幅に合わせる</button><button class="diagram-expand" type="button" hidden>全画面</button></div>
+  <div class="mermaid-canvas" role="region" aria-label="2. 現在の境界 — Mermaid 図; 横にスクロール · ソースは下" aria-describedby="ja-mermaid-help-1" aria-controls="ja-mermaid-source-1" tabindex="0"><p class="mermaid-loading">図の描画には JavaScript が必要です。下の「図のソース」を開いて確認できます。</p></div>
+  <details class="mermaid-details" id="ja-mermaid-source-1"><summary>図のソース</summary><pre><code class="language-mermaid mermaid-source">flowchart TB
+    subgraph WS[Scientist's workstation]
+        R4[r4 console + companion]
+    end
+    subgraph FE[Front-end host]
+        AP[Apache :443 TLS&lt;br/&gt;umrs-front only]
+        EDGE[NGINX + auth-sidecar edge&lt;br/&gt;auth_request · rate limits · audit]
+        UMRS[UMRS server&lt;br/&gt;HTTP sidecar + ZeroMQ]
+        PG[(Postgres + pgvector)]
+        S3[(S3)]
+        FV[frontend venue&lt;br/&gt;rootless Podman · egress-net]
+        IP[inference proxy&lt;br/&gt;sealed provider keys]
+    end
+    subgraph HPC[Compute nodes]
+        MRV[mini-RiVault&lt;br/&gt;podman-compose · offline at boot · EgressGuard]
+    end
+    R4 -- HTTPS + JWT --&gt; AP --&gt; EDGE -- HTTP --&gt; UMRS
+    R4 -- ZeroMQ CURVE · ZAP --&gt; UMRS
+    UMRS --&gt; PG
+    UMRS --&gt; S3
+    UMRS -- sbatch --&gt; MRV
+    MRV -- presigned / STS --&gt; S3
+    UMRS --&gt; FV -- only via --&gt; IP
+</code></pre></details>
+  <pre class="mermaid-print-source" aria-hidden="true"><code class="language-mermaid">flowchart TB
     subgraph WS[Scientist's workstation]
         R4[r4 console + companion]
     end
@@ -591,7 +664,9 @@ private half lives only in the inference proxy. Lifecycle and rotation:
     MRV -- presigned / STS --&gt; S3
     UMRS --&gt; FV -- only via --&gt; IP
 </code></pre>
-<p>現在の信頼ゾーンは、ワークステーション（信頼されないクライアント）、エッジ（JWT 境界）、UMRS プロセス（認可と永続状態）、サンドボックス（コンピュートノード上の mini-RiVault、フロントエンド上の frontend venue）、ストアです。設計では、最初の 2 つのゾーンを UMRS に統合します（D-02）。</p>
+  <noscript><p class="mermaid-noscript">JavaScript が無効です。「図のソース」を開いて Mermaid 図を確認してください。</p></noscript>
+</figure>
+<p>現在の信頼ゾーンは、ワークステーション（信頼されないクライアント）、エッジ（JWT 境界）、UMRS プロセス（認可と永続状態）、サンドボックス（コンピュートノード上の mini-RiVault、フロントエンド上の frontend venue）、ストアです。ADR-059 は NGINX + auth-sidecar エッジを UMRS の一部と定めるため、エッジとサーバーが一体となって 1 つの信頼されたゲートウェイを構成します（D-01/D-02 は実装済み）。Python Gateway は削除されたままです（ADR-014）。</p>
 <hr />
 <h2 id="ja-3-layer-by-layer-what-enforces-it-today">3. レイヤーごとの現状：現在それを強制しているもの</h2>
 <h3 id="ja-3-1-transport">3.1 転送</h3>
@@ -615,9 +690,9 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 <td>D-05</td>
 </tr>
 <tr>
-<td>ZeroMQ は直接 TCP。<code>UMRS_ZMQ_AUTH_TYPE</code> が <code>curve</code> または <code>session</code> の場合は CURVE で暗号化。鍵マテリアルがなければサーバーソケットはバインドを拒否</td>
-<td><code>umrs/src/umrs/core/MessageQueue.py</code>、<code>core/zmq_security.py</code></td>
-<td>D-01（2 つの転送）、D-50</td>
+<td>ZeroMQ は直接 TCP のデータプレーン。<code>UMRS_ZMQ_AUTH_TYPE</code> が <code>curve</code> または <code>session</code> の場合は CURVE で暗号化され、鍵マテリアルがなければサーバーソケットはバインドを拒否。HTTPS/JWT はコントロールプレーンで、どちらも UMRS とそのエッジで終端</td>
+<td><code>umrs/src/umrs/core/MessageQueue.py</code>、<code>core/zmq_security.py</code>、<code>gateway/sidecar/main.py</code></td>
+<td>ADR-059 により D-01/D-50 は実装済み</td>
 </tr>
 <tr>
 <td>ブリッジ（コンソール ↔ companion）はローカルの JSONL であり、ネットワークは使用しない</td>
@@ -626,6 +701,10 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 </tr>
 </tbody>
 </table>
+<p><code>umrs-front</code> では、サイトごとの ZeroMQ コントロールポートとデータポートは、RCCS が
+50090 + 50091–50098、AI4S が 50100 + 50101–50108、BDRT が 50110 + 50111–50118、
+Octopus が 50120 + 50121–50128 です。通常、クライアントはこれらをハードコードせず、
+<code>/gw/ops/connect-info</code> を <code>r4 login</code> 時に通じて取得します。</p>
 <h3 id="ja-3-2-authentication-and-identity">3.2 認証とアイデンティティー</h3>
 <table>
 <thead>
@@ -637,9 +716,9 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 </thead>
 <tbody>
 <tr>
-<td>JWT（管理者発行の HS256、または JWKS 経由の OIDC RS256。SAML SP フロー）は、すべての <code>/gw/*</code> ルートで sidecar が NGINX の <code>auth_request</code> を通じて検証する。開発用シークレットは、ループバック上で <code>GATEWAY_ALLOW_INSECURE_DEV_AUTH</code> が有効な場合を除き拒否される</td>
+<td>JWT（管理者発行の HS256、または JWKS 経由の OIDC RS256。SAML SP フロー）は、すべての <code>/gw/*</code> ルートで sidecar が NGINX の <code>auth_request</code> を通じて検証する。開発用シークレットは、ループバック上で <code>GATEWAY_ALLOW_INSECURE_DEV_AUTH</code> が有効な場合を除き拒否される。NGINX + auth-sidecar は UMRS のエッジプロセス</td>
 <td><code>gateway/sidecar/main.py</code>（<code>validate_jwt</code>、<code>validate_auth_config</code>）、<code>gateway/sidecar/saml_sp.py</code>、<code>gateway/nginx/conf.d/server.conf</code></td>
-<td>D-02</td>
+<td>ADR-059 により D-02 は実装済み</td>
 </tr>
 <tr>
 <td>Sidecar は <code>X-User-ID</code>、<code>X-Project-ID</code>、<code>X-Verified-Project-ID</code>、<code>X-Verified-Is-Admin</code>、<code>X-Verified-Workflow-Author</code>、<code>X-Verified-Project-Memberships</code> を転送し、<code>X-Verified-HMAC</code> として署名する。UMRS の strict モードは、<code>X-Verified-*</code> を有効な署名（<code>UMRS_HANDSHAKE_HMAC_SECRET</code>）がある場合にのみ尊重する</td>
@@ -724,9 +803,19 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 <td>D-24</td>
 </tr>
 <tr>
-<td>サンドボックス化されていないもの：埋め込みおよび ingest のコンピュート処理（UMRS サーバープロセス）、デフォルト MCP ランタイム（ホスト venv）、UMRS サーバー自体</td>
-<td><code>umrs/src/umrs/inference/embeddings.py</code>、<code>jobs/knowledge_adapters.py</code>、<code>deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml</code></td>
+<td>Docling + GLiNER による understand ステージの解析／事前タグ付けは、デフォルトで制限されたウォーム状態の <code>umrs-docmodels</code> コンテナーを使用。境界付きローカルフォールバックではオプションのワンショット ingest サンドボックスを利用できるが、これはすべての抽出ステージがサンドボックス化されている証拠ではない</td>
+<td><code>umrs/src/umrs/knowledge/docmodels_server.py</code>、<code>knowledge/doc_parse.py</code>、<code>knowledge/pretag.py</code>、<code>deploy/standalone/compose.yaml</code>（ADR-116 修正）</td>
+<td>D-12（残りの抽出範囲）</td>
+</tr>
+<tr>
+<td>テキスト埋め込みは独立したバックエンドを使用。<code>UMRS_EMBEDDING_SANDBOX=podman</code> でワンショット埋め込みサンドボックスをオプトインし、それ以外は設定された backend/server プロセス内で実行</td>
+<td><code>umrs/src/umrs/inference/embeddings.py</code>、<code>umrs/src/umrs/knowledge/embed_sandbox.py</code></td>
 <td>D-12</td>
+</tr>
+<tr>
+<td>普遍的にはサンドボックス化されていないもの：その他のナレッジ抽出、デフォルト MCP ランタイム（ホスト venv）、UMRS サーバー自体</td>
+<td><code>umrs/src/umrs/jobs/knowledge_adapters.py</code>、<code>deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml</code></td>
+<td>D-12、D-21</td>
 </tr>
 </tbody>
 </table>
@@ -741,7 +830,7 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 </thead>
 <tbody>
 <tr>
-<td>事前署名済み S3 URL は、UMRS がコンピュート専用に発行する。クライアントは UMRS がストリーミングするバイト列を受け取る（<code>/gw/files/download/</code>。ADR-115 D-1 以降は Range 対応）。監査はクエリー文字列を決して記録しない。（2026-11-13：<code>/internal/s3/</code> X-Accel ロケーションと sidecar の <code>/validate-download</code> 事前署名チェーンは削除された）</td>
+<td>事前署名済み S3 URL は、UMRS がコンピュート専用に発行。通常のユーザーダウンロードは <code>/gw/files/download/</code> で UMRS を通じてストリーミングされ、<strong>Range と HEAD</strong> に対応。削除された <code>/internal/s3/</code> X-Accel + sidecar <code>/validate-download</code> の事前署名チェーンはダウンロード経路ではなく、<code>/internal/files/</code> は個別に保護された別の内部ロケーション。監査はクエリー文字列を決して記録しない</td>
 <td><code>umrs/src/umrs/api/files.py</code>、<code>umrs/src/umrs/api/_ranged_download.py</code>、<code>gateway/nginx/conf.d/server.conf</code>（<code>/gw/files/download/</code>）、<code>gateway/tests/test_nginx_audit_runtime.py</code></td>
 <td>—</td>
 </tr>
@@ -751,9 +840,9 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 <td>—</td>
 </tr>
 <tr>
-<td>ユーザーごとの <code>s3cfg</code> は、ログイン時に今もクライアントへ配布される</td>
-<td><code>r4/src/r4/_cli/login.py</code>（<code>_write_s3cfg_from_connect_info</code>）、<code>umrs/src/umrs/shared/storage/user_s3cfg.py</code></td>
-<td>D-16（削除中。拡張はしない）</td>
+<td><code>s3cfg</code> はデフォルトでは connect-info から出力されず、R4 クライアントによって書き込まれることもない。通常のファイル／バケット操作は UMRS 経由。<code>UMRS_EMIT_S3CFG=1</code> と <code>R4_WRITE_S3CFG=1</code> は、移行期間のみの独立したレガシーオプトイン</td>
+<td><code>umrs/src/umrs/api/ops.py</code>、<code>r4/src/r4/_cli/login.py</code>（<code>_write_s3cfg_from_connect_info</code>）</td>
+<td>D-16（レガシーの縮小。拡張はしない）</td>
 </tr>
 <tr>
 <td>Postgres に到達するのは UMRS のみ。<code>EXPORT_EMBEDDINGS</code> はサーバー経由で行を返し、クライアントが直接接続することはない</td>
@@ -766,9 +855,9 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 <td>ambient`）と asset/source の許可によって制限される</td>
 </tr>
 <tr>
-<td>オブジェクトストアバックエンド：umrs-front では SeaweedFS、その他では MinIO</td>
+<td>オブジェクトストアバックエンド：現在のデプロイメントプロファイルでは SeaweedFS。MinIO は互換性／サポート用アダプターとしてのみ残存</td>
 <td><code>umrs/src/umrs/shared/storage/s3.py</code>（<code>S3_BACKEND</code>）</td>
-<td>D-17</td>
+<td>D-17（バインドされたナレッジプレーンの作業が残存）</td>
 </tr>
 </tbody>
 </table>
@@ -788,13 +877,13 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 <td>—</td>
 </tr>
 <tr>
-<td>リモートセッションは、認証情報を注入する推論プロキシーを通じてパブリックプロバイダーへルーティングできる。リクエストごとのリース検査、プロバイダー種別ごとのパスポリシー、封印された鍵の開封、認証情報の除去、リダイレクトの非追従を行い、ワーカーが鍵を見ることは決してない</td>
-<td><code>umrs/src/umrs/infer_proxy/app.py</code>、<code>security/seal.py</code>、<code>security/sealed_sources.py</code>（マイグレーション 0086）、<code>api/user_sources.py</code>（ADR-046）</td>
-<td>D-51（プロジェクトごとのデータ区分規則なし）</td>
+<td>リモートセッションが認証情報を注入する推論プロキシーを通じてパブリックプロバイダーへルーティングできるのは、<code>non_sensitive</code> プロジェクトの場合のみ。リクエストごとのリースとデータ区分の検査、プロバイダー種別ごとのパスポリシー、封印された鍵の開封、認証情報の除去、リダイレクトの非追従を行い、ワーカーが鍵を見ることは決してない。機密プロジェクトはパブリックプロバイダーを拒否し、サイトの許可リストに登録された機関プロバイダーは引き続き利用可能</td>
+<td><code>umrs/src/umrs/infer_proxy/app.py</code>、<code>security/seal.py</code>、<code>security/sealed_sources.py</code>（マイグレーション 0086）、<code>api/user_sources.py</code>、<code>shared/project_data_class.py</code>（ADR-046、ADR-062）</td>
+<td>D-51</td>
 </tr>
 <tr>
-<td>ローカルの companion は、ユーザー自身の鍵を使ってパブリックプロバイダーを直接呼び出せる</td>
-<td><code>r4/src/r4/providers/</code></td>
+<td>ローカルの companion がユーザー自身の鍵でパブリックプロバイダーを直接呼び出せるのは、<code>non_sensitive</code> プロジェクトの場合のみ。機密プロジェクトはループバック、プラットフォーム／自己デプロイ、またはサイトの許可リストに登録された機関ルートに限定</td>
+<td><code>r4/src/r4/providers/</code>、<code>r4/src/r4/client.py</code>、<code>r4/src/r4/source_locality.py</code></td>
 <td>D-37、D-51</td>
 </tr>
 </tbody>
@@ -817,7 +906,7 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 <tr>
 <td>ツールごとの capability フラグ。危険なツールは登録時に除外。ハードニングコントラクト C1–C10</td>
 <td><code>mcp-servers/hatch-registry/packages/*/hatch.json</code>（<code>capabilities.tool_capabilities</code>）、<code>mcp-servers/src/r4_mcp/security.py</code>（ADR-022、ADR-023）</td>
-<td>D-24（信頼区分の語彙なし）</td>
+<td>D-24（語彙と呼び出し時の強制は存在。残るのは信頼されたホストでの実行／ライフサイクルのみ）</td>
 </tr>
 <tr>
 <td>Hatch パッケージは R4 ブリッジを通じてローカルで実行される。フロントエンド上のデフォルトランタイムはホスト venv</td>
@@ -855,7 +944,7 @@ private half lives only in the inference proxy. Lifecycle and rotation:
 </thead>
 <tbody>
 <tr>
-<td>すべてのエッジリクエスト、JWT 検証結果、ダウンロード検証</td>
+<td>認証されたエッジリクエストと JWT 検証結果（ルート、ステータス、検証された ID）</td>
 <td>auth sidecar</td>
 <td>Postgres の <code>gateway_audit_log</code>（<code>gateway/sidecar/main.py</code>）</td>
 </tr>

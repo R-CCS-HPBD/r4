@@ -161,8 +161,21 @@ keeps security fixes out of that trade. The build-time smoke test and the
 - **Pass `--exclude-newer` on the command line only.** uv records it in the
   lock and the next plain `uv lock`/`uv sync` drops it and upgrades every
   package (tested 2026-10-26).
-- **Dependabot/Renovate.** Not set up for this repository; neither knows the
-  umrs submodule split or the image smoke test.
+- **Dependabot/Renovate for the package/image lock refresh.** Not set up for
+  that path; neither knows the umrs submodule split or the image smoke test.
+  *Clarified 2026-12-07 (issue #1016 C5):* `.github/dependabot.yml` now enables
+  only the `github-actions` ecosystem at `/`, weekly, to update active-workflow
+  full-SHA action pins and their same-line version comments. A version-keyed
+  root-suite test requires the corresponding public-export template pins to be
+  backported in the same PR; a template-only action (currently
+  `actions/download-artifact`) is resolved from its named tag explicitly in that
+  PR, not claimed to be covered by Dependabot. For that template-only action,
+  the monthly dependency-refresh checklist resolves the currently named tag
+  with `gh api repos/actions/download-artifact/commits/<tag> --jq .sha`, updates
+  its template pin/comment, and runs the action-pin root tests; there is no
+  automated update trigger for template-only refs. The config adds no Python,
+  npm, Bun or Docker ecosystem and does not replace this ADR's package/image
+  refresh path.
 
 ## Rollout-status (2026-10-26)
 

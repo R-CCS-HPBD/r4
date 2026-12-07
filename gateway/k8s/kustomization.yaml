@@ -22,6 +22,7 @@ commonLabels:
   app.kubernetes.io/managed-by: kustomize
 
 images:
-  - name: ghcr.io/rccs/rivault-gateway
-    newName: rivault-gateway
+  # Local-development image. An external deployment overlay sets its registry.
+  - name: localhost/rivault-gateway
+    newName: localhost/rivault-gateway
     newTag: latest

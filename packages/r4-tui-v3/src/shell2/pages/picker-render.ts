@@ -31,9 +31,13 @@
  *   where `title` is the `PickerGroup.title` of that key, or the key itself
  *   when `input.groups` has none, and `count` the number of rows of that
  *   group), then the group's rows in the order given (`pickerRowLine`).
- * - With no rows: one row, style `dim`: ` <input.empty>` when `filter` is
- *   "", else ` nothing matches "<filter>"`, cut to the width with
- *   `truncateSpans`.
+ * - With no rows: the core's state row (`stateRowSpans`, glyph plus word):
+ *   `input.status` when it is given and `filter` is "" (` ⠋ loading…`,
+ *   ` ✗ failed: <why> · f5 retry`); else the empty state: ` · <input.empty>`
+ *   when `filter` is "", else ` · nothing matches "<filter>"`.
+ * - With rows and an `input.status` of kind `stale` or `degraded`: that
+ *   state row first (the rows under it are not the whole truth), then the
+ *   groups.
  *
  * The room is `height - 1` rows. A shorter body is padded below with blank
  * rows (`{ region: "thread", spans: [] }`). A longer body is a window of
@@ -52,7 +56,7 @@
  * description must not reach the terminal.
  */
 
-import { safeText } from "../../../../r4-console-core/src/render/index";
+import { type PaneState, fitTail, safeText, stateRowSpans } from "../../../../r4-console-core/src/render/index";
 import {
   MARK,
   displayWidth,
@@ -84,6 +88,10 @@ export interface PickerRenderInput {
   filter: string;
   /** The words of an empty page with no filter (e.g. `no workflows yet`). */
   empty: string;
+  /** What the page's read is doing, when it is not simply done: `loading`
+   * and `error` take the place of the empty words; `stale` and `degraded`
+   * stand above the rows. */
+  status?: PaneState;
   width: number;
   height: number;
   glyphs?: GlyphOptions;
@@ -162,23 +170,9 @@ export function pickerPrompt(filter: string, width: number): Row {
   return { region: "thread", spans: truncateSpans(spans, width) };
 }
 
-/**
- * `text` when it fits in `cols` columns; else `…` then the longest end of
- * `text` that fits in `cols - 1` columns (whole code points; "" when
- * `cols` is 0 or less). A field being typed in shows where the typing is.
- */
-export function fitTail(text: string, cols: number): string {
-  if (displayWidth(text) <= cols) return text;
-  if (cols <= 0) return "";
-  const points = [...text];
-  let start = points.length;
-  let used = 0;
-  while (start > 0 && used + displayWidth(points[start - 1] ?? "") <= cols - 1) {
-    start -= 1;
-    used += displayWidth(points[start] ?? "");
-  }
-  return `${MARK.more}${points.slice(start).join("")}`;
-}
+/** The core's `fitTail` (a field being typed in shows where the typing
+ * is); it lived here until 2026-12-04. */
+export { fitTail };
 
 /** The page: `height` rows (the rules are at the top of this file). */
 export function pickerLines(input: PickerRenderInput): Row[] {
@@ -196,9 +190,20 @@ interface PickerBody {
   selectedLine: number;
 }
 
+function stateRow(state: PaneState, input: PickerRenderInput, width: number): Row {
+  return { region: "thread", spans: stateRowSpans(state, { ...input.glyphs, width }) };
+}
+
 function emptyBodyRow(input: PickerRenderInput, width: number): Row {
-  const text = input.filter === "" ? ` ${safeText(input.empty)}` : ` nothing matches "${safeText(input.filter)}"`;
-  return { region: "thread", spans: truncateSpans([span(text, "dim")], width) };
+  if (input.filter !== "") return stateRow({ kind: "empty", text: `nothing matches "${input.filter}"` }, input, width);
+  return stateRow(input.status ?? { kind: "empty", text: input.empty }, input, width);
+}
+
+/** The state row above rows that are not the whole truth; [] otherwise. */
+function noticeRows(input: PickerRenderInput, width: number): Row[] {
+  const status = input.status;
+  if (status === undefined || (status.kind !== "stale" && status.kind !== "degraded")) return [];
+  return [stateRow(status, input, width)];
 }
 
 function pickerGroupKeys(input: PickerRenderInput): string[] {
@@ -226,7 +231,7 @@ function pickerGroupName(groups: readonly PickerGroup[], key: string): string {
 function buildBody(input: PickerRenderInput, width: number, selected: PickerItem | undefined): PickerBody {
   if (input.rows.length === 0) return { lines: [emptyBodyRow(input, width)], selectedLine: 0 };
   const titleWidth = pickerTitleWidth(input.rows, width);
-  const lines: Row[] = [];
+  const lines: Row[] = noticeRows(input, width);
   let selectedLine = 0;
   for (const key of pickerGroupKeys(input)) {
     const rows = input.rows.filter((row) => row.group === key);

@@ -1,8 +1,8 @@
-<!-- r4-source-sha256: 286a189028ee08077fd1bc3b87c8d8732e21ed69c73a40aaa271812690d82f39 -->
+<!-- r4-source-sha256: 71a80e9e57ed792b47b6c5f1483eee6243c2357bea9da3d7ea004884176aaeee -->
 
 # R4 + UMRS プラットフォーム — 現在稼働しているもの
 
-**2026-09-22 時点のステータス**（親 `91996611` / umrs `0aa92cde`、リリース系 `0.2.0rc1` と照合して事実確認済み） · 対象範囲: 実装 — 何が稼働し、コードがどこにあり、どのようにデプロイ・テストされ、現在のキューがどうなっているか。*目標*は [R4-UMRS-DESIGN.md](R4-UMRS-DESIGN.md)、両者の距離は [R4-UMRS-GAP-ANALYSIS-2026-09-22.md](R4-UMRS-GAP-ANALYSIS-2026-09-22.md)（`D-nn` として引用される行）です。各セクションの末尾に、正準文書と ADR へのポインターを示します。
+**2026-09-22 時点のステータス**（親 `91996611` / umrs `0aa92cde`、リリース系 `0.2.0rc1` と照合して事実確認済み） · 対象範囲: 実装 — 何が稼働し、コードがどこにあり、どのようにデプロイ・テストされ、現在のキューがどうなっているか。*目標*は [R4-UMRS-DESIGN.md](R4-UMRS-DESIGN.md)、両者の距離は [R4-UMRS-GAP-ANALYSIS-2026-09-22.md](R4-UMRS-GAP-ANALYSIS-2026-09-22.md)（`D-nn` として引用される行）です。各セクションの末尾に、正準文書と ADR へのポインターを示します。**2026-12-03 の対象別ロールアップ:** 選択した古い記述を、現在のツリー、最新の ADR ロールアウト、リポジトリ内のサイトプロファイルと照合して整合させました。これは日付のある実装スナップショットのままであり、現在の本番インベントリーの権威ある情報源ではありません。
 
 ---
 
@@ -31,7 +31,7 @@ flowchart LR
     COMP -->|ZeroMQ direct TCP<br/>CURVE session keys| UMRS
     GW -->|HTTP| UMRS[UMRS server<br/>front-end]
     UMRS --> PG[(Postgres + pgvector)]
-    UMRS --> S3[(S3: SeaweedFS / MinIO)]
+    UMRS --> S3[(S3: SeaweedFS 4.47)]
     UMRS -->|sbatch| SLURM[Slurm]
     UMRS --> K8S[Kubernetes]
     UMRS --> FV[frontend venue<br/>rootless Podman sandbox<br/>remote agent session]
@@ -58,9 +58,9 @@ umrs-front は ZeroMQ 認証を `session` モードで実行します。ADR-001�
 
 | プレーン | 権限を持つ対象 | 所在 |
 |---|---|---|
-| Postgres（+ pgvector） | ジョブ、試行、エンドポイント、モデル、プロジェクト、ナレッジグラフ + ベクトル、データカタログ、セッションジャーナル、信頼、許可、監査、A2L | `umrs/src/umrs/migrations/`（0001–0100） |
-| S3 | raw アップロード、試行ごとの出力、バンドル、RAG ペイロード | `S3_BACKEND` 抽象化（ADR-055）: umrs-front では 2026-09-14 から SeaweedFS、その他のプロファイルでは MinIO（D-17）。2026-10-01 から、プロジェクトはロケーターによって独自のオブジェクトストア / Postgres を結び付けられます（ADR-077。files API、ワークフロー実行、アーティファクトがこれに従う。rccs login1 のテストペア、`umrs/deploy/extdb/`）。事前署名済み URL は計算内部でのみ使用。ログイン時には引き続きユーザーごとの `s3cfg` が配布される（D-16） |
-| ユーザーレコード | 役割、Slurm アカウント、プロジェクト、クォータ | サーバーの `user_files/` 配下の JSON ファイル（D-06） |
+| Postgres（+ pgvector） | ジョブ、試行、エンドポイント、モデル、プロジェクト、ナレッジグラフ + ベクトル、データカタログ、セッションジャーナル、信頼、許可、監査、A2L | `umrs/src/umrs/migrations/`（0001–0154。最新は `0154_security_watch_enrichment.sql`） |
+| S3 | raw アップロード、試行ごとの出力、バンドル、RAG ペイロード | `S3_BACKEND` 抽象化（ADR-055）: 現在サポートされるプロファイルは SeaweedFS 4.47 をデプロイし、umrs-front では 2026-09-14 から使用しています。MinIO はサポートアダプター／レガシー互換パスであり、他のプロファイルのサーバーではありません（D-17）。2026-10-01 から、プロジェクトはロケーターによって独自のオブジェクトストア / Postgres を結び付けられます（ADR-077。files API、ワークフロー実行、アーティファクトがこれに従う。rccs login1 のテストペア、`umrs/deploy/extdb/`）。事前署名済み URL は計算内部でのみ使用。ユーザーごとの `s3cfg` の配布は縮小中です（D-16） |
+| ユーザーレコード | 役割、Slurm アカウント、プロジェクト、クォータ | ベニュースコープのレーンが配線されている場合は Postgres 優先で読み取り、オフラインのブートストラップ／リカバリー／フォールバック用に `user_files/` 配下の JSON を保持。書き込みは JSON と Postgres に二重書き込みします（D-06、migration 0110/0113） |
 
 ## 3. 構成要素 — 目的 · 仕組み · コード · 本番 · ギャップ
 
@@ -133,8 +133,10 @@ umrs-front は ZeroMQ 認証を `session` モードで実行します。ADR-001�
   ピン留めイメージ、`umrs-infer`）。
 - **本番**: ライブの各段階（タグ `frontend_venue` を指定した converge、最初のセッション開始レシート）は
   所有者側で行われます。nftables の下り通信ガードは特権操作かつオプトインです
-  （rootless にはホストフィルターがありません）。Venue は `frontend` と `cluster:<name>` です。
-  一時停止／再開はなく、CPU-only venue や trusted-host venue もありません（D-48、D-49）。
+  （rootless にはホストフィルターがありません）。ワーカーベニューは `POST /{sid}/venue/pause|resume` を
+  公開し、一時停止中もサンドボックスを稼働させたままにします。チャットセッションの一時停止は、
+  引き続き意図的にサポートされません（ADR-065）。Venue は `frontend` と `cluster:<name>` です。
+  CPU-only venue や trusted-host venue はありません（D-48、D-49）。
 
 リンク: [リモートセッション TUI wave](development/remote-session-tui-wave-2026-09-21.md) · [認証情報／下り通信計画](development/remote-session-credential-egress-plan-2026-09-09.md) · ADR-046 · ADR-051
 
@@ -148,13 +150,14 @@ umrs-front は ZeroMQ 認証を `session` モードで実行します。ADR-001�
   `/gw/loopjob/*` HMAC レーンで返送）は、2026-09-10 にライブ検証されました。クライアント側の
   トラッカーも残っています（`companion/science_loop.py`、`research_loop/orchestrator.py`、
   `agent/research_director.py`）。出力はループ状態から生成される Markdown レポートであり、
-  カタログを根拠とする論文ではありません（D-45）。Ask ポリシーとループ予算は存在しません
-  （D-33、D-36）。
-- **チーム（D-29）**: Team Engine SPI（`packages/r4-teamengine-spi/`、ADR-020 Proposed）と、
-  ネイティブエンジンおよび LangGraph アダプター（`engines/r4-engine-langgraph/`）があります。
-  古い `r4/src/r4/teamup/`（VibeCodeHPC の PM/SE/PG/CD）と `research_loop/team.py`
-  （RL/DA/ED/PR プロンプト、未起動）も引き続き同梱され、コンパニオンのサブエージェントが
-  4つ目の経路です。
+  カタログを根拠とする論文ではありません（D-45）。ADR-066 の ask ポリシーには、実動作する
+  トリガークラスと成熟度段階のプリセットがあります（D-33）。ADR-067 は、プロジェクトごとの
+  壁時計時間の上限と測定された GPU 時間の上限を反復の境界で適用し、管理者へ永続的に通知します（D-36）。
+- **チーム（D-29）**: Team Engine SPI（`packages/r4-teamengine-spi/`、ADR-072 を通じて
+  採用された ADR-020）が唯一の決定シームです。ネイティブエンジンは、設計の
+  planner/experimenter/analyst/reviewer ロールを既存の teamup ランタイムへ変換します。
+  LangGraph は外部アダプターであり、コンパニオンのサブエージェントはターン内の委任です。
+  したがって、これらは競合する4つのチーム機構ではなく、単一スタックの各層です。
 - **プロジェクト（D-31）**: `r4 project create / switch / import / init / verify / readiness / plan / status / loop / export`
   （`ingest` / `understand` は非推奨エイリアスとして残存）。所有者の帰属を持つ永続的な
   セルフサービスプロジェクトです（ADR-051、`umrs/src/umrs/api/projects.py`）。
@@ -172,8 +175,9 @@ umrs-front は ZeroMQ 認証を `session` モードで実行します。ADR-001�
   （D-12 プロセスモデル）。
 - **仕組み**: `server_umrs.py` は `site.yaml` + `.env` から起動し、ZeroMQ の
   `MessageQueue`（制御 + ユーザーごとのデータソケット。有効時は CURVE/ZAP）と、FastAPI HTTP sidecar を
-  起動します。sidecar の明示的なルーターレジストリーは、レーン分類された26の API ファミリーを
-  マウントします（`umrs/src/umrs/server/http_sidecar.py`。ADR-053。`/umrs/context` が
+  起動します。sidecar の明示的なルーターレジストリーは、レーン分類された45の API ファミリー
+  （現在の `FAMILY_LANES` レジストリーで stable 7、beta 32、internal 6）をマウントします
+  （`umrs/src/umrs/server/http_sidecar.py`。ADR-053。`/umrs/context` が
   唯一指名された休眠ファミリー、ADR-056）。ジョブは、コミットポインター、ジョブごとに1つの
   アクティブ試行、再起動時の LOST + 再キュー、試行ごとの実行マニフェスト、executor を基盤とする
   再現を備える Job/Attempt セマンティクスに従います（ADR-002 + amendment）。ジョブ種別:
@@ -192,11 +196,14 @@ umrs-front は ZeroMQ 認証を `session` モードで実行します。ADR-001�
   `orchestrator/site_profiles/` 配下のサイトプロファイルもあります（ADR-045 の venue 可搬性:
   ジョブ専用の podman 設定、プライベートネットワークプール、終了ジョブの GC、
   共有ファイルシステムへのイメージステージング）。
-- **アカウントとポリシー**: ユーザー JSON レコード + `umrs-server admin`（登録、トークン、
-  Slurm アカウントの結び付け）。ユーザーごとの Slurm アカウンティング（`--account=`）、
-  任意のユーザーごとの SSH 委任。ユーザーごとのエージェント CPU プロセス上限、ディスク上限
+- **アカウントとポリシー**: ユーザーレコードは、レーンが配線されている場合に Postgres
+  優先で読み取り、JSON をブートストラップ／リカバリー／フォールバックに使用して二重書き込みします。
+  `umrs-server admin` は、オフライン JSON ブートストラップ／リカバリー契約を保持します
+  （登録、トークン、Slurm アカウントの結び付け）。ADR-112 D-1/D-2 は ADR-069 の Slurm
+  部分を、宣言された personal/service アクセスモードと個人アロケーションの帰属で置き換えました。
+  S3/k8s のマッピングは変更ありません。ユーザーごとのエージェント CPU プロセス上限、ディスク上限
   （ADR-051）。アセットとソースの許可（ADR-041）、コンパニオンの信頼（ADR-035）。
-  プロジェクトごとの GPU 時間予算は存在しません（D-36）。
+  プロジェクトごとの壁時計時間と測定された GPU 時間の予算が存在します（ADR-067、D-36）。
 - **コード**: `umrs/src/server_umrs.py`、
   `umrs/src/umrs/{core,server,api,jobs,orchestrator,admin,shared,grants,companion_trust,scheduler,slurm}`。
 - **本番**: プロファイルごとに podman compose 経由のコンテナー。umrs-front では
@@ -265,7 +272,11 @@ umrs-front は ZeroMQ 認証を `session` モードで実行します。ADR-001�
 - **バンドル（D-40）**: `KNOWLEDGE_EXPORT` ジョブ → `r4-kb` v1.2（アーティファクト、IR 文書、
   ノード、エッジ、埋め込み、カタログ行、A2L リンク。SHA-256 マニフェストハッシュ + HMAC 署名）。
   整合性検証とプロジェクトの再ターゲット付きでインポートできます。受け入れバージョンは 1.0–1.2 です。
-  不足しているもの: 原材料、スキル、MCP 定義、コントリビューター、ライセンス。
+  生のソース資料は、owner/admin、licence、機密データの確認、秘匿化の各ゲートの下で、
+  エクスポートごとに明示的にオプトインすることでサポートされます（ADR-032 補遺）。
+  ナレッジのみのエクスポートがデフォルトのままです。カタログメンバー／バージョンの完全な往復と
+  スキル／MCP 定義の完全な往復は未解決です。contributors と licence は、ベストエフォートの
+  カタログメタデータとして扱われます（D-39、D-40）。
 - **コード**: `umrs/src/umrs/knowledge/`、`knowledge_graph/`、`knowledge_model/`、
   `scientific_memory/`、`embeddings_api/`、`search_api/`、`evidence/`、`experiment_registry/`、
   `data_catalog/`、`asset_index/`、`a2l/`、`api/knowledge*.py`、`api/catalog*.py`、`api/rag*.py`、
@@ -304,16 +315,19 @@ umrs-front は ZeroMQ 認証を `session` モードで実行します。ADR-001�
 
 - **現在の目的**: HTTP トラフィックの単一の外部入口。`auth_request` を使って JWT
   （管理者発行の HS256 または OIDC RS256）を検証し、ルートクラスごとにレート制限し、
-  `/gw/*` を UMRS のファミリーにプロキシーし、検証済みダウンロードを X-Accel で提供し、
+  `/gw/*` を UMRS のファミリーにプロキシーし、Range/HEAD による UMRS ダウンロードを
+  ストリーミングし（ADR-115 S1 によりサイドカーの事前署名／X-Accel チェーンは削除）、
   ログイン時に ZeroMQ セッション認証情報を発行し、Postgres に監査記録を書き込みます。
   規則上ステートレスです。
-- **設計上の位置付け**: 設計コンポーネントではありません。設計では、UMRS が ZeroMQ による
-  単一の信頼されたゲートウェイです。今後の扱いは決定 D-02 です（UMRS に統合するか、
-  UMRS のエッジプロセスと宣言するか）。それまでは存続し、バイパスされることは決してありません。
+- **設計上の位置付け（2026-09-22、ADR-059 で決定）**: NGINX + auth-sidecar プロセスは
+  **UMRS のエッジプロセスです**。UMRS の下で HTTPS コントロールプレーンと ZeroMQ
+  データプレーンのトランスポートが共存します。D-01、D-02、D-50 は、この設計修正により
+  **実装済み**であり、将来のエッジ決定ではありません。エッジは引き続き必須であり、
+  バイパスされることは決してありません。
 - **コード**: `gateway/nginx/`（ルートテーブル `conf.d/server.conf`）、`gateway/sidecar/main.py`。
   umrs-front のポート 443 では Apache HTTPS リバースプロキシー（特権運用周期）。
 
-リンク: ADR-003 · ADR-014 · [gateway README](../gateway/README.md) · [エッジ ↔ sidecar 境界](architecture/boundaries/GATEWAY_SIDECAR_BOUNDARY.md)
+リンク: ADR-003 · ADR-014 · ADR-059 · [gateway README](../gateway/README.md) · [エッジ ↔ sidecar 境界](architecture/boundaries/GATEWAY_SIDECAR_BOUNDARY.md)
 
 ## 4. デプロイ
 
@@ -328,7 +342,7 @@ Ansible プロファイルと converge ワークフローは開発リポジト�
 
 | プロファイル | 内容 | 注記 |
 |---|---|---|
-| `umrs-front`（data0） | マルチクラスターのフロントエンド: クラスターごとに独立した UMRS スタック（RCCS + AI4S が稼働中。bdrt + octopus は定義済み）。それぞれ独自のエッジポート、Postgres、オブジェクトストアを持つ | 2つの運用周期による converge — main（sudo なし、`rescued=0` で終了必須）が特権アーティファクトを検査し、別の特権実行が Apache TLS とデフォルト MCP ランタイムを所有。2026-09-14 から SeaweedFS。frontend venue タグ `frontend_venue`。ロールバック変数、日次の userland バックアップ、`.deployed.json` レコード。クライアントは直接 TCP の ZeroMQ 50110–50118 を使い、SSH トンネルは使わない |
+| `umrs-front`（data0） | マルチクラスターのフロントエンド: クラスターごとに独立した UMRS スタック（RCCS + AI4S が稼働中。bdrt + octopus は定義済み）。それぞれ独自のエッジポート、Postgres、オブジェクトストアを持つ | 2つの運用周期による converge — main（sudo なし、`rescued=0` で終了必須）が特権アーティファクトを検査し、別の特権実行が Apache TLS とデフォルト MCP ランタイムを所有。umrs-front のオブジェクトストアは SeaweedFS 4.47（2026-09-14 から使用）。frontend venue タグ `frontend_venue`。ロールバック変数、日次の userland バックアップ、`.deployed.json` レコード。クライアントは直接 TCP の ZeroMQ 50110–50118 を使い、SSH トンネルは使わない |
 | `rccs-cloud` | login-direct の単一クラスター: ログインノード上の UMRS、ローカルの Slurm | 復旧ランブックは `docs/admin/operations/` にある |
 | `bdrt` | ログインノードから data0 へのリバース SSH トンネルの背後にある dgx-spark クラスター（ADR-018） | netavark、ベンダー同梱の podman-compose、ノードごとに1つの mini-RiVault |
 | `octopus`、`hpbd-atom` | 衛星プロファイル | 同じコンポーネントセット |
@@ -347,7 +361,8 @@ Ansible プロファイルと converge ワークフローは開発リポジト�
 - **ローカルゲート**: `bash scripts/ci-lint-local.sh` — シークレットスキャン → ruff lint + format → 複雑度（最大9、xenon、lizard、shellcheck）→ 境界バリデーター → コンポーネントごとの pytest。`--umrs-changed` は、ポインター間のサブモジュール差分を実行します。`ALL CHECKS PASSED` と表示されなければなりません（[developer.md §3](onboarding/developer.md#3-first-green-gate)）。
 - **GitHub CI**: セルフホストランナー上の `ci.yaml`。夜間 E2E、compose E2E、デモ CI、
   コンテナービルド、TUI バイナリー。`converge-umrs-front.yaml`（`workflow_dispatch` の check/apply +
-  夜間 no-op check）。*（2026-11-07: これは開発リポジトリの CI を記述しています。
+  夜間 no-op check）。*（2026-12-05、ADR-107 O-3: converge、Ops Watch、Service Status、e2e-demo-ci、
+  ベンチのワークフローはプライベートな `mnagaso/r4-ops` へ移りました。このリポジトリにはコードの CI が残ります。）* *（2026-11-07: これは開発リポジトリの CI を記述しています。
   公開リポジトリでは `.github/workflows/ci.yaml` だけを GitHub ホストランナー上で実行します。）*
 - **スイートの規模（最後に記録された実行）**: r4 3,332（2026-09-21）、umrs 5,142 と既存の
   環境由来の赤1件（`test_connection_profiles`。ホストの `s3_url` が

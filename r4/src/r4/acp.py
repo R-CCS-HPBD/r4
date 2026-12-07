@@ -1986,11 +1986,18 @@ def _workflow_http_errors_curated(fn: Callable[[], Dict[str, Any]]) -> Dict[str,
 
 
 def _workflows_status(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
+    """The status, plus ``serving`` and ``serving_summary`` when the server
+    sends a serving block (slice 5c); one GET either way."""
     return _workflow_http_errors_curated(
-        lambda: _serialize_workflow_status(
-            runtime.client().workflows.status(_require_execution_id(params))
-        )
+        lambda: _status_with_serving(runtime.client(), _require_execution_id(params))
     )
+
+
+def _status_with_serving(client: Any, execution_id: str) -> Dict[str, Any]:
+    from .workflow_serving import serving_fields
+
+    status, detail = client.workflows.status_with_detail(execution_id)
+    return {**_serialize_workflow_status(status), **serving_fields(detail)}
 
 
 def _workflows_detail(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:

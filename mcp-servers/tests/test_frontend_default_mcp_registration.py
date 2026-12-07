@@ -73,6 +73,7 @@ def test_exit_codes(launcher):
 def test_register_token_is_preferred_and_never_reaches_runtimes(launcher, monkeypatch, tmp_path):
     monkeypatch.setenv("UMRS_MCP_REGISTER_TOKEN", "admin-tok")
     monkeypatch.setenv("R4_GATEWAY_TOKEN", "tool-tok")
+    monkeypatch.setenv("R4_GATEWAY_URL", "https://gateway.example.test/front")
     captured = {}
 
     class _Proc:
@@ -92,3 +93,16 @@ def test_register_token_is_preferred_and_never_reaches_runtimes(launcher, monkey
     launcher._launch_runtime(repo, "rag-search", 8172)
     assert "UMRS_MCP_REGISTER_TOKEN" not in captured["env"]
     assert captured["env"]["R4_GATEWAY_TOKEN"] == "tool-tok"
+    assert captured["env"]["R4_GATEWAY_URL"] == "https://gateway.example.test/front"
+    monkeypatch.delenv("R4_GATEWAY_URL")
+    with pytest.raises(RuntimeError, match="R4_GATEWAY_URL is required"):
+        launcher._launch_runtime(repo, "rag-search", 8172)
+
+
+def test_institutional_adapters_are_opt_in(launcher) -> None:
+    assert set(launcher.DEFAULT_PACKAGES) == {
+        "platform-tools",
+        "rag-search",
+        "knowledge-tools",
+    }
+    assert "50080,50082,50084,50086" not in SCRIPT.read_text()

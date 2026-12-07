@@ -10,6 +10,9 @@ import {
   NO_VERBS,
   OTHER_SESSION,
   askReply,
+  blurSide,
+  enterView,
+  focusSide,
   initialSide,
   leaveChild,
   menuTitle,
@@ -18,8 +21,9 @@ import {
   sideFrame,
   sideHasKeys,
   sideKey,
+  sideShown,
 } from "../../src/shell2/tasks/side";
-import { Log, MIN, NOW, TEAM, fold, scenario } from "./fixtures";
+import { Log, MIN, NOW, TEAM, fold, runsState, scenario } from "./fixtures";
 
 const STATE = scenario();
 
@@ -176,5 +180,103 @@ describe("Ctrl+G and answers", () => {
   test("menuTitle: the title, else kind and id", () => {
     expect(menuTitle({ kind: "job", id: "job:468124", title: "" })).toBe("job 468124");
     expect(menuTitle({ kind: "role", id: "role:x", title: "experiment" })).toBe("experiment");
+  });
+});
+
+// ── lane L4 2026-12-04: drawn is not "has the keys" (plan P2, P3, P7) ───────
+
+describe("focus: the list is drawn while open, has the keys while focused", () => {
+  test("Ctrl+T opens it focused; blur keeps the drawer drawn, the composer gets the keys", () => {
+    const open = openSide(initialSide());
+    expect(open).toMatchObject({ open: true, focused: true });
+    expect(sideHasKeys(open)).toBe(true);
+    const blurred = blurSide(open, 120);
+    expect(blurred).toMatchObject({ open: true, focused: false });
+    expect(sideHasKeys(blurred)).toBe(false);
+    // Still drawn: a drawer at 120, no focus bar (the composer has the keys).
+    const frame = frameOf(blurred, 120);
+    expect(frame.placement.mode).toBe("drawer");
+    expect(frame.panel.map((row) => rowText(row)).join("\n")).not.toContain("▌");
+    expect(sideShown(blurred, 120)).toBe(true);
+  });
+
+  test("focusSide gives the keys back; Ctrl+T on a drawn list takes them too", () => {
+    const blurred = blurSide(openSide(initialSide()), 130);
+    expect(sideHasKeys(focusSide(blurred))).toBe(true);
+    expect(openSide(blurred)).toMatchObject({ open: true, focused: true });
+    // A closed list is not focused by focusSide: the same object comes back.
+    const closed = initialSide();
+    expect(focusSide(closed)).toBe(closed);
+    expect(sideHasKeys(focusSide(closed))).toBe(false);
+  });
+
+  test("under 100 columns a page cannot sit under the composer: blur closes it", () => {
+    const blurred = blurSide(openSide(initialSide()), 80);
+    expect(blurred).toMatchObject({ open: false, focused: false });
+    expect(frameOf(blurred, 80).placement.mode).toBe("none");
+  });
+
+  test("a list that lost the keys is not a page after a resize below 100", () => {
+    const blurred = blurSide(openSide(initialSide()), 120);
+    expect(sideShown(blurred, 90)).toBe(false);
+    expect(frameOf(blurred, 90).placement.mode).toBe("none");
+    expect(frameOf(blurred, 110).placement.mode).toBe("drawer");
+  });
+
+  test("blur closes an open verb menu: the menu never waits without the keys", () => {
+    const menu = press(openSide(initialSide()), "down", ".").side;
+    expect(menu.menu).not.toBeNull();
+    const blurred = blurSide(menu, 140);
+    expect(blurred.menu).toBeNull();
+    expect(sideHasKeys(blurred)).toBe(false);
+  });
+
+  test("Esc and Ctrl+T close the list: closed is never focused", () => {
+    expect(press(openSide(initialSide()), "escape").side).toMatchObject({ open: false, focused: false });
+    expect(press(openSide(initialSide()), "ctrl+t").side).toMatchObject({ open: false, focused: false });
+  });
+});
+
+describe("Enter on a run, a step or a job opens its viewer (plan P7)", () => {
+  const RUNS = runsState();
+  const ctx = (side: SideState): SideContext => ({
+    state: RUNS,
+    sid: "s1",
+    rows: sideFrame(side, { state: RUNS, sid: "s1", width: 80, height: 40, now: NOW }).rows,
+    page: 5,
+  });
+  const enterOn = (taskId: string) => {
+    const side = openSide(initialSide());
+    const rows = ctx(side).rows;
+    const index = rows.findIndex((ref) => ref.section !== "needs" && ref.node.task.id === taskId);
+    expect(index).toBeGreaterThanOrEqual(0);
+    let result = { side } as ReturnType<typeof sideKey>;
+    for (let n = 0; n < index; n += 1) result = sideKey(result.side, "down", ctx(result.side));
+    return sideKey(result.side, "enter", ctx(result.side));
+  };
+
+  test("a workflow run: its DAG, not an empty child Thread", () => {
+    const result = enterOn("workflow:new");
+    expect(result.action).toEqual({ kind: "run", command: { kind: "view", view: "dag", taskId: "workflow:new" } });
+    expect(result.side.path.taskIds).toEqual([]);
+  });
+
+  test("a step of a run: the run's DAG", () => {
+    const result = enterOn("step:new:train");
+    expect(result.action).toEqual({ kind: "run", command: { kind: "view", view: "dag", taskId: "step:new:train" } });
+  });
+
+  test("enterView: workflow and step → dag, job → logs, anything else → its Thread", () => {
+    expect(enterView({ kind: "workflow" })).toBe("dag");
+    expect(enterView({ kind: "step", external: { runId: "r1" } })).toBe("dag");
+    expect(enterView({ kind: "step", parentId: "workflow:r1" })).toBe("dag");
+    expect(enterView({ kind: "step", parentId: "teamup:t" })).toBeUndefined();
+    expect(enterView({ kind: "job", external: { jobId: "77" } })).toBe("logs");
+    expect(enterView({ kind: "teamup" })).toBeUndefined();
+  });
+
+  test("a team-up still enters its child Thread", () => {
+    const entered = press(openSide(initialSide()), "down", "down", "enter").side;
+    expect(entered.path.taskIds.length).toBeGreaterThan(0);
   });
 });

@@ -33,14 +33,14 @@
 <td>Yes</td>
 <td><code>r4 auth login --oidc</code> (browser-based)</td>
 </tr>
-<tr>
-<td><strong>HPC Internal</strong></td>
-<td>Login nodes, compute jobs</td>
-<td>No</td>
-<td>mTLS / reverse proxy / SSH boundary provides identity</td>
-</tr>
 </tbody>
 </table>
+<p>User clients authenticate with an administrator-issued JWT or OIDC. For secure
+direct ZeroMQ, that same login registers a <strong>session-CURVE</strong> keypair with UMRS;
+there is no HPC-internal, no-login mTLS mode. Admin-managed long-lived account
+CURVE keys, opaque admin tokens and admin JWTs are alternatives for
+administered clients, not a user authentication bypass. SSH reachability only
+provides a network path to a host; it does not establish platform identity.</p>
 <h2 id="api-key-authentication">API-Key Authentication</h2>
 <p>The most common path for development and HPC deployments.</p>
 <h3 id="login">Login</h3>
@@ -57,7 +57,7 @@ r4 auth login \
 your username, project, gateway URL, and expiry. Explicit flags override JWT claims.</p>
 <p>Tokens minted by a server whose deployment sets <code>UMRS_PUBLIC_GATEWAY_URL</code>
 carry the site's public gateway URL (e.g.
-<code>https://data0.ai.r-ccs.riken.jp/rccs</code>): the minting commands embed
+<code>https://gateway.example.test/front</code>): the minting commands embed
 <code>UMRS_PUBLIC_GATEWAY_URL</code>, which your deployment sets in each site's server
 container, unless <code>--gateway-url URL</code> overrides it or <code>--no-gateway-url</code>
 leaves it out. Older tokens never carry it and need <code>--gateway-url</code>. The
@@ -74,21 +74,21 @@ minting command prints the matching login line — <code>r4 auth login --api-key
 </thead>
 <tbody>
 <tr>
-<td><strong>Admin token</strong></td>
+<td><strong>Opaque admin token</strong></td>
 <td><code>umrs-server admin token generate</code></td>
-<td>Configurable</td>
-<td>UMRS admin operations</td>
+<td>90 days in the current CLI</td>
+<td>Privileged direct-ZMQ admin operations; not r4/Gateway login</td>
 </tr>
 <tr>
 <td><strong>JWT</strong></td>
 <td><code>umrs-server admin token generate-jwt</code></td>
-<td>1–365 days</td>
+<td>Default 30 days, or <code>UMRS_JWT_DEFAULT_DAYS</code>; integer <code>--days</code> override</td>
 <td>User authentication via Gateway</td>
 </tr>
 <tr>
-<td><strong>API key</strong></td>
-<td>Environment variable</td>
-<td>Permanent</td>
+<td><strong>Environment-provided credential</strong></td>
+<td>Deployment secret manager / environment</td>
+<td>Inherits that credential's own issuer and expiry</td>
 <td>CI/CD automation</td>
 </tr>
 </tbody>
@@ -302,14 +302,14 @@ This means a single <code>r4 login</code> is sufficient for both tools.</p>
 <td>はい</td>
 <td><code>r4 auth login --oidc</code>（ブラウザーベース）</td>
 </tr>
-<tr>
-<td><strong>HPC 内部</strong></td>
-<td>ログインノード、計算ジョブ</td>
-<td>いいえ</td>
-<td>mTLS / リバースプロキシー / SSH 境界が ID を提供</td>
-</tr>
 </tbody>
 </table>
+<p>ユーザークライアントは、管理者が発行した JWT または OIDC で認証します。安全な直接 ZeroMQ
+では、同じログインによって <strong>session-CURVE</strong> 鍵ペアが UMRS に登録されます。HPC 内部で
+ログイン不要の mTLS モードはありません。管理者が管理する長期アカウント CURVE 鍵、不透明な
+管理者トークン、管理者 JWT は、管理対象クライアント向けの代替手段であり、ユーザー認証を
+回避するものではありません。SSH で到達できることはホストへのネットワーク経路を提供するだけで、
+プラットフォームの ID を確立するものではありません。</p>
 <h2 id="ja-api-key-authentication">API キー認証</h2>
 <p>開発環境と HPC デプロイメントで最も一般的な方法です。</p>
 <h3 id="ja-login">ログイン</h3>
@@ -326,7 +326,7 @@ r4 auth login \
 自動的に抽出して表示します。明示的に指定したフラグは JWT クレームよりも優先されます。</p>
 <p>デプロイメントで設定される <code>UMRS_PUBLIC_GATEWAY_URL</code>
 を持つサーバーが発行したトークンには、そのサイトの公開 Gateway URL が含まれます（例:
-<code>https://data0.ai.r-ccs.riken.jp/rccs</code>）。この URL が埋め込まれます。トークン発行コマンドは、
+<code>https://gateway.example.test/front</code>）。この外部設定された URL が埋め込まれます。トークン発行コマンドは、
 <code>UMRS_PUBLIC_GATEWAY_URL</code> を使用します。この値は、デプロイメントが各サイトのサーバー
 コンテナーに設定します。ただし、<code>--gateway-url URL</code> で上書きするか、<code>--no-gateway-url</code>
 を指定した場合は除きます。古いトークンには含まれないため、<code>--gateway-url</code> が必要です。
@@ -343,21 +343,21 @@ r4 auth login \
 </thead>
 <tbody>
 <tr>
-<td><strong>管理者トークン</strong></td>
+<td><strong>不透明な管理者トークン</strong></td>
 <td><code>umrs-server admin token generate</code></td>
-<td>設定可能</td>
-<td>UMRS の管理操作</td>
+<td>現在の CLI では 90 日</td>
+<td>特権を持つ直接 ZMQ の管理操作。r4/Gateway ログインには使用不可</td>
 </tr>
 <tr>
 <td><strong>JWT</strong></td>
 <td><code>umrs-server admin token generate-jwt</code></td>
-<td>1～365 日</td>
+<td>デフォルト 30 日、または <code>UMRS_JWT_DEFAULT_DAYS</code>。整数の <code>--days</code> で上書き</td>
 <td>Gateway 経由のユーザー認証</td>
 </tr>
 <tr>
-<td><strong>API キー</strong></td>
-<td>環境変数</td>
-<td>永続</td>
+<td><strong>環境から供給される資格情報</strong></td>
+<td>デプロイメントのシークレットマネージャー / 環境</td>
+<td>その資格情報自体の発行者と有効期限を継承</td>
 <td>CI/CD 自動化</td>
 </tr>
 </tbody>

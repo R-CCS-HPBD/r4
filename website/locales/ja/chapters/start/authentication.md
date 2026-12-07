@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: 0d01338cee5103d6325f0c1500c92982497728a04a1c9a4b49517477a22fd7bd -->
+<!-- r4-source-sha256: 27aa990d3d23ccfe9bd84710b87e08c96e9dfb201cdf605b58c7eaf011ad429a -->
 
 # 3. 認証
 
@@ -10,7 +10,13 @@ R4 は、デプロイメントに応じて複数の認証モードをサポー�
 |------|------|-----------------|-------------------|
 | **API キー / JWT** | 開発、HPC、自動化 | はい | `r4 auth login --api-key TOKEN` |
 | **OIDC** | 共有デプロイメント | はい | `r4 auth login --oidc`（ブラウザーベース） |
-| **HPC 内部** | ログインノード、計算ジョブ | いいえ | mTLS / リバースプロキシー / SSH 境界が ID を提供 |
+
+ユーザークライアントは、管理者が発行した JWT または OIDC で認証します。安全な直接 ZeroMQ
+では、同じログインによって **session-CURVE** 鍵ペアが UMRS に登録されます。HPC 内部で
+ログイン不要の mTLS モードはありません。管理者が管理する長期アカウント CURVE 鍵、不透明な
+管理者トークン、管理者 JWT は、管理対象クライアント向けの代替手段であり、ユーザー認証を
+回避するものではありません。SSH で到達できることはホストへのネットワーク経路を提供するだけで、
+プラットフォームの ID を確立するものではありません。
 
 ## API キー認証
 
@@ -35,7 +41,7 @@ r4 auth login \
 
 デプロイメントで設定される `UMRS_PUBLIC_GATEWAY_URL`
 を持つサーバーが発行したトークンには、そのサイトの公開 Gateway URL が含まれます（例:
-`https://data0.ai.r-ccs.riken.jp/rccs`）。この URL が埋め込まれます。トークン発行コマンドは、
+`https://gateway.example.test/front`）。この外部設定された URL が埋め込まれます。トークン発行コマンドは、
 `UMRS_PUBLIC_GATEWAY_URL` を使用します。この値は、デプロイメントが各サイトのサーバー
 コンテナーに設定します。ただし、`--gateway-url URL` で上書きするか、`--no-gateway-url`
 を指定した場合は除きます。古いトークンには含まれないため、`--gateway-url` が必要です。
@@ -46,9 +52,9 @@ TOKEN` と表示されます。
 
 | トークンの種類 | 作成方法 | 有効期間 | ユースケース |
 |------------|---------|----------|----------|
-| **管理者トークン** | `umrs-server admin token generate` | 設定可能 | UMRS の管理操作 |
-| **JWT** | `umrs-server admin token generate-jwt` | 1～365 日 | Gateway 経由のユーザー認証 |
-| **API キー** | 環境変数 | 永続 | CI/CD 自動化 |
+| **不透明な管理者トークン** | `umrs-server admin token generate` | 現在の CLI では 90 日 | 特権を持つ直接 ZMQ の管理操作。r4/Gateway ログインには使用不可 |
+| **JWT** | `umrs-server admin token generate-jwt` | デフォルト 30 日、または `UMRS_JWT_DEFAULT_DAYS`。整数の `--days` で上書き | Gateway 経由のユーザー認証 |
+| **環境から供給される資格情報** | デプロイメントのシークレットマネージャー / 環境 | その資格情報自体の発行者と有効期限を継承 | CI/CD 自動化 |
 
 ### トークンの取得
 

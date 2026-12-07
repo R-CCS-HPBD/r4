@@ -31,17 +31,9 @@ def test_ansible_renders_umrs_site_profile_env() -> None:
         REPO_ROOT / "deploy" / "ansible" / "roles" / "common" / "templates" / "rivault-env.sh.j2"
     ).read_text()
     generic_vars = (REPO_ROOT / "deploy" / "ansible" / "group_vars" / "all.yaml").read_text()
-    rccs_vars = (
-        REPO_ROOT
-        / "deploy"
-        / "ansible"
-        / "inventory"
-        / "rccs-cloud"
-        / "group_vars"
-        / "rccs_cloud.yaml"
-    ).read_text()
+    # 2026-12-05 (ADR-107 O-3): the rccs-cloud inventory moved to private r4-ops;
+    # its `umrs_site_profile: rccs-cloud` value is asserted there, not here.
 
     assert "UMRS_SITE_PROFILE={{ umrs_site_profile | default('') }}" in umrs_env
     assert "export UMRS_SITE_PROFILE=\"{{ umrs_site_profile | default('') }}\"" in shared_env
     assert 'umrs_site_profile: ""' in generic_vars
-    assert "umrs_site_profile: rccs-cloud" in rccs_vars

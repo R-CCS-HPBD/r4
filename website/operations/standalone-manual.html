@@ -48,15 +48,25 @@ already use.</p>
 cd r4
 ./r4-local up
 </code></pre>
-<p><code>./r4-local up</code> runs <code>deploy/standalone/standalone.sh quickstart</code>. In order:</p>
+<p><code>./r4-local up</code> runs <code>deploy/standalone/standalone.sh quickstart</code>. Before host
+checks, it offers one consent-based plan for whatever is actually missing:
+host tools, Docker/Podman + Compose v2, uv, and native Ollama on macOS. Saying
+yes—or passing <code>--yes</code>—permits supported apt/dnf/pacman/Homebrew package
+installs and selected-engine starts, including <code>sudo systemctl ...</code> on Linux
+where needed. It never adds a vendor repository or edits shell startup files;
+newly installed tools affect only that <code>up</code> process's PATH. Declining runs no
+installer. An explicit container-model choice never installs native Ollama.
+The existing installer/lifecycle behavior resumes only after these checks.</p>
+<p>In order:</p>
 <ol>
 <li>
 <p><strong>Preflight, with fixes.</strong> It checks:</p>
 <ul>
 <li>the host tools <code>python3</code>, <code>curl</code>, <code>nc</code> and <code>openssl</code>, and prints the
 exact install line for a missing one;</li>
-<li>memory (16 GB, compared in MiB with a 10 % tolerance; under Docker
-Desktop, the memory of its VM);</li>
+<li>memory (16 GB total on Linux/WSL2, compared in MiB with a 10 % tolerance;
+under Docker Desktop/Podman VMs: 8 GB only for minimal + native ollama,
+16 GB for full or model-in-container);</li>
 <li>disk;</li>
 <li>ports 8080 and 5555–5563;</li>
 <li>the per-OS items in the table below.</li>
@@ -171,7 +181,7 @@ It never deletes data.</p>
 <tr>
 <td><strong>macOS</strong></td>
 <td>podman ≥ 4.7 with a podman machine and Docker Compose v2 as its compose provider (<code>brew install podman docker-compose</code>), or Docker Desktop (Compose v2 included).</td>
-<td>16 GB RAM. The podman machine needs 8 GB with the model on your ollama, 16 GB with it inside; the Mac keeps at least 4 GiB. Quickstart creates, starts or resizes the machine with your yes, using <code>podman machine init/set --memory … --cpus … --disk-size …</code>; a first run with the machine stopped or missing gets that offer too. Docker Desktop: Settings &gt; Resources &gt; Memory; it must be running. With both installed (Docker Desktop means its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) and Desktop not running, a first run uses podman only if its machine already exists (and says so); with no machine it stops and asks you to start Docker Desktop or set <code>STANDALONE_ENGINE=podman</code>. 15 GB free disk to run, 30 GB to build the images (the machine's disk is a sparse file on the Mac's).</td>
+<td>16 GB RAM. The podman machine defaults to 8 GB only for <code>STANDALONE_MINIMAL=1</code> with the model on your native ollama, and needs 16 GB for the full image or with the model inside; native ollama still needs host memory, and the Mac keeps at least 4 GiB. Quickstart creates, starts or resizes the machine with your yes, using <code>podman machine init/set --memory … --cpus … --disk-size …</code>; a first run with the machine stopped or missing gets that offer too. Docker Desktop: Settings &gt; Resources &gt; Memory; it must be running. With both installed (Docker Desktop means its app bundle — a bare docker CLI such as brew's docker or colima is not Desktop) and Desktop not running, a first run uses podman only if its machine already exists (and says so); with no machine it stops and asks you to start Docker Desktop or set <code>STANDALONE_ENGINE=podman</code>. 15 GB free disk to run, 30 GB to build the images (the machine's disk is a sparse file on the Mac's).</td>
 <td>The Ollama app (<a href="https://ollama.com/download">https://ollama.com/download</a>), recommended for Metal. It must serve a 32768-token window: quickstart offers <code>launchctl setenv OLLAMA_CONTEXT_LENGTH 32768</code> and an Ollama restart.</td>
 <td><code>xcode-select --install</code> for the host tools; uv.</td>
 <td>the manual path, by hand (podman machine, native ollama); the one-command path: not yet run live</td>
@@ -427,10 +437,10 @@ settings in the operator README.</li>
 providers on the institutional provider list only;</li>
 <li><code>non_sensitive</code>: public and commercial providers too.</li>
 </ul>
-<p>On a stand-alone stack the compose file sets RIKEN's Rikyu; set the
-variable before <code>./r4-local up</code> to replace it. Set it to your institution's
-own hosts, or a provider your institution runs elsewhere counts as public
-here.</p>
+<p>On a stand-alone stack no external institutional provider is configured by
+default; set <code>UMRS_INSTITUTIONAL_PROVIDER_HOSTS</code> before <code>./r4-local up</code> to
+opt in. Set it to your institution's own hosts, or a provider your
+institution runs elsewhere counts as public here.</p>
 <p>On the stack, new projects start as <code>non_sensitive</code>: it runs on your
 machine, for you alone. A shared deployment starts them as <code>sensitive</code>.
 <code>register</code> creates the stack's project through the stack's gateway, as any
@@ -468,9 +478,9 @@ an unprivileged user, and its healthcheck only asks whether it serves, so
 image has no such service: <code>up</code> then starts the stack without it and says
 so (use a newer <code>UMRS_IMAGE</code>, or <code>STANDALONE_BUILD=1</code>).</p>
 <p>Memory: the container holds about 3.4 GB once both models are loaded (more
-while it parses a large PDF). On a podman machine of 8 GB with the chat
-model on your own ollama, that is tight next to the rest of the stack; this
-figure has not been measured on such a machine yet. On a small machine,
+while it parses a large PDF). The full image therefore keeps the 16 GB VM
+floor even with the chat model on native ollama. An older/custom 8 GB VM is
+tight next to the rest of the stack and is not the default. On a small machine,
 leave the service out with <code>STANDALONE_DOCMODELS=0</code> in <code>env/local.env</code>
 (<code>umrs</code> then runs the models itself, inside its own 6 GB), or switch the
 stages off as below.</p>
@@ -587,11 +597,18 @@ first time. Prebuilt images are not published yet.</li>
 </tr>
 </tbody>
 </table>
-<h2 id="stop-reset">Stop, reset</h2>
+<h2 id="stop-reset-uninstall">Stop, reset, uninstall</h2>
 <pre><code class="language-bash">./r4-local down                                  # stop; data kept
-deploy/standalone/standalone.sh reset --yes      # DESTROY all volumes (graphs, vectors, buckets, embedder choice)
+deploy/standalone/standalone.sh reset --yes      # DESTROY all volumes, keep service images
+./r4-local uninstall --yes                       # DESTROY all volumes and service images on the selected engine
 r4 source remove standalone                      # forget the source on the client
 </code></pre>
+<p><code>uninstall</code> uses the engine recorded in <code>env/.state</code>; <code>STANDALONE_ENGINE=docker</code>
+or <code>podman</code> overrides it. It removes containers, networks, volumes, and service
+images through Compose, including optional profiles not started by the last
+<code>up</code>. Images still used by another container are left to the engine's normal
+safety checks. The checkout, <code>env/.env.secrets</code>, <code>env/local.env</code>, and your r4
+client configuration are not removed.</p>
 </article><article class="manual-article" lang="ja" data-manual-lang="ja" hidden><h1>29. スタンドアロンデプロイ — プラットフォームを 1 台のホストで運用し、r4 ソースとして登録</h1><blockquote>
 <p><strong>更新:</strong> 2026-10-16。ワンコマンド経路（<code>./r4-local up</code>）、
 <code>register</code> サブコマンド、Docker オーバーレイは <strong>2026-10-16 に Linux で実機実行済み</strong>です
@@ -630,7 +647,8 @@ M3、podman machine、<code>llama3.2:3b</code> を使うネイティブ ollama�
 cd r4
 ./r4-local up
 </code></pre>
-<p><code>./r4-local up</code> は <code>deploy/standalone/standalone.sh quickstart</code> を実行します。順序は次のとおりです:</p>
+<p><code>./r4-local up</code> は <code>deploy/standalone/standalone.sh quickstart</code> を実行します。ホストを確認する前に、実際に不足しているもの — ホストツール、Docker/Podman + Compose v2、uv、macOS の native Ollama — を1つの同意ベースの計画として提示します。同意するか <code>--yes</code> を指定すると、サポート対象の apt/dnf/pacman/Homebrew パッケージのインストールと、選択したエンジンの開始（必要な場合は Linux で <code>sudo systemctl ...</code>）を許可します。ベンダーリポジトリの追加やシェル開始ファイル編集は行われず、新規インストールしたツールはその <code>up</code> プロセスの PATH にだけ影響します。拒否した場合はインストーラーを実行しません。コンテナーモデルを明示的に選択した場合、native Ollama は決してインストールしません。これらの確認の後に、既存のインストーラー／ライフサイクルの動作へ進みます。</p>
+<p>順序は次のとおりです:</p>
 <ol>
 <li>
 <p><strong>修正を伴うプリフライト。</strong> 次を確認します:</p>
@@ -752,7 +770,7 @@ Docker Desktop の VM、または macOS の podman machine。メモリーの各�
 <tr>
 <td><strong>macOS</strong></td>
 <td>podman machine と Docker Compose v2 を compose プロバイダーとする podman ≥ 4.7（<code>brew install podman docker-compose</code>）、または Docker Desktop（Compose v2 を同梱）。</td>
-<td>16 GB RAM。モデルを利用者の ollama で実行する場合、podman machine には 8 GB、内部で実行する場合は 16 GB が必要で、Mac には少なくとも 4 GiB を残します。quickstart は利用者の承認を得て、<code>podman machine init/set --memory … --cpus … --disk-size …</code> で machine を作成、起動、サイズ変更します。machine が停止または未作成の初回実行でも、この提案が行われます。Docker Desktop: Settings &gt; Resources &gt; Memory。実行中である必要があります。両方がインストールされているが（Docker Desktop はそのアプリバンドルを指します。brew の docker や colima など、docker CLI 単体は Desktop ではありません）、Desktop が実行されていない場合、初回実行で podman が使われるのは machine が既に存在するときだけで、その旨が表示されます。machine がなければ停止し、Docker Desktop を起動するか <code>STANDALONE_ENGINE=podman</code> を設定するよう求めます。実行には 15 GB、イメージのビルドには 30 GB の空きディスク（machine のディスクは Mac 上のスパースファイル）。</td>
+<td>16 GB RAM。<code>STANDALONE_MINIMAL=1</code> でモデルを利用者の native ollama で実行する場合だけ podman machine のデフォルトは 8 GB、フルイメージまたは内部モデルでは 16 GB が必要で、Mac には少なくとも 4 GiB を残します。quickstart は利用者の承認を得て、<code>podman machine init/set --memory … --cpus … --disk-size …</code> で machine を作成、起動、サイズ変更します。machine が停止または未作成の初回実行でも、この提案が行われます。Docker Desktop: Settings &gt; Resources &gt; Memory。実行中である必要があります。両方がインストールされているが（Docker Desktop はそのアプリバンドルを指します。brew の docker や colima など、docker CLI 単体は Desktop ではありません）、Desktop が実行されていない場合、初回実行で podman が使われるのは machine が既に存在するときだけで、その旨が表示されます。machine がなければ停止し、Docker Desktop を起動するか <code>STANDALONE_ENGINE=podman</code> を設定するよう求めます。実行には 15 GB、イメージのビルドには 30 GB の空きディスク（machine のディスクは Mac 上のスパースファイル）。</td>
 <td>Ollama アプリ（<a href="https://ollama.com/download">https://ollama.com/download</a>）。Metal 利用に推奨。32768 トークンのウィンドウを提供する必要があります。quickstart は <code>launchctl setenv OLLAMA_CONTEXT_LENGTH 32768</code> と Ollama の再起動を提案します。</td>
 <td>ホストツールには <code>xcode-select --install</code>、uv。</td>
 <td>手動経路を手で実行（podman machine、ネイティブ ollama）。ワンコマンド経路: まだ実機では実行していません</td>
@@ -1006,9 +1024,10 @@ umrs --profile standalone info                         # profile standalone, mod
 機関のプロバイダーリストにあるプロバイダーのみ;</li>
 <li><code>non_sensitive</code>: パブリックプロバイダーと商用プロバイダーも利用可能。</li>
 </ul>
-<p>スタンドアロンスタックでは、compose ファイルが理化学研究所の Rikyu を設定します。
-置き換えるには <code>./r4-local up</code> の前に変数を設定してください。利用者の機関自身のホストを
-設定してください。機関が別の場所で運用するプロバイダーでも、ここではパブリックとして扱われます。</p>
+<p>スタンドアロンスタックでは、外部の機関プロバイダーはデフォルトで設定されません。
+オプトインするには <code>UMRS_INSTITUTIONAL_PROVIDER_HOSTS</code> を <code>./r4-local up</code> の前に設定してください。
+利用者の機関自身のホストを設定してください。機関が別の場所で運用するプロバイダーでも、
+ここではパブリックとして扱われます。</p>
 <p>スタックでは、新規プロジェクトは <code>non_sensitive</code> で開始されます。利用者のマシン上で、
 利用者だけのために実行されるためです。共有デプロイでは <code>sensitive</code> で開始されます。
 <code>register</code> は、任意のクライアントと同様にスタックのゲートウェイを通じてスタックの
@@ -1044,9 +1063,10 @@ e5 埋め込みモデルと並べて収まらないためです）。ドキュ�
 このサービスがありません。その場合 <code>up</code> はサービスなしでスタックを起動し、その旨を表示します
 （より新しい <code>UMRS_IMAGE</code> または <code>STANDALONE_BUILD=1</code> を使用してください）。</p>
 <p>メモリー: 両方のモデルをロードした後、コンテナーは約 3.4 GB を保持します
-（大きな PDF の解析中はさらに増加）。チャットモデルを独自の ollama で実行する 8 GB の
-podman machine では、スタックの残りと併せて容量が厳しくなります。この数値は、そのような
-マシンではまだ測定されていません。小規模マシンでは、<code>STANDALONE_DOCMODELS=0</code> を
+（大きな PDF の解析中はさらに増加）。そのためフルイメージでは、チャットモデルを
+ネイティブ ollama で実行する場合も 16 GB の VM 下限を維持します。古い／カスタムの
+8 GB VM は、スタックの残りと併せて容量が厳しく、デフォルトではありません。
+小規模マシンでは、<code>STANDALONE_DOCMODELS=0</code> を
 <code>env/local.env</code> で設定してこのサービスを起動しないようにするか
 （この場合 <code>umrs</code> が自身の 6 GB 内でモデルを実行します）、後述の方法で各ステージを無効にします。</p>
 <p>確認方法:</p>
@@ -1160,16 +1180,23 @@ embed ステップで名前を明示されて失敗します。</li>
 </tr>
 </tbody>
 </table>
-<h2 id="ja-stop-reset">停止、リセット</h2>
+<h2 id="ja-stop-reset-uninstall">停止、リセット、アンインストール</h2>
 <pre><code class="language-bash">./r4-local down                                  # stop; data kept
-deploy/standalone/standalone.sh reset --yes      # DESTROY all volumes (graphs, vectors, buckets, embedder choice)
+deploy/standalone/standalone.sh reset --yes      # DESTROY all volumes, keep service images
+./r4-local uninstall --yes                       # DESTROY all volumes and service images on the selected engine
 r4 source remove standalone                      # forget the source on the client
 </code></pre>
+<p><code>uninstall</code> は <code>env/.state</code> に記録されたエンジンを使い、<code>STANDALONE_ENGINE=docker</code>
+または <code>podman</code> で上書きできます。Compose を通じて、コンテナー、ネットワーク、
+ボリューム、サービスイメージを削除します。最後の <code>up</code> で起動しなかったオプションの
+プロファイルも対象です。別のコンテナーが使用中のイメージは、エンジン通常の安全確認に
+従って残されます。チェックアウト、<code>env/.env.secrets</code>、<code>env/local.env</code>、r4 クライアント
+設定は削除されません。</p>
 </article><nav class="prev-next" lang="en" data-manual-lang="en" aria-label="Adjacent manual pages">
       <a href="../operations/standalone.html"><span>← Previous</span><strong>Stand-alone R4 + UMRS — the whole platform on one host</strong></a>
       <a class="next" href="../operations/deployment.html"><span>Next →</span><strong>16. Deployment Overview</strong></a>
     </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
       <a href="../operations/standalone.html"><span>← 前のページ</span><strong>スタンドアロン R4 + UMRS — プラットフォーム全体を 1 台のホストで運用</strong></a>
       <a class="next" href="../operations/deployment.html"><span>次のページ →</span><strong>16. デプロイ概要</strong></a>
-    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#one-command">One command</a><a class="toc-h3" href="#native-workspace-static-package-ra-1a-2026-11-29">Native Workspace static package (RA-1A, 2026-11-29)</a><a class="toc-h3" href="#prerequisites-per-os">Prerequisites per OS</a><a class="toc-h3" href="#use-it">Use it</a><a class="toc-h3" href="#your-choices">Your choices</a><a class="toc-h2" href="#the-manual-path">The manual path</a><a class="toc-h3" href="#required-conditions">Required conditions</a><a class="toc-h3" href="#ports-on-loopback">Ports (on loopback)</a><a class="toc-h3" href="#profiles">Profiles</a><a class="toc-h3" href="#bring-the-stack-up">Bring the stack up</a><a class="toc-h3" href="#register-the-stack-as-an-r4-source">Register the stack as an r4 source</a><a class="toc-h3" href="#verify">Verify</a><a class="toc-h2" href="#using-it">Using it</a><a class="toc-h3" href="#data-class-on-the-stack">Data class on the stack</a><a class="toc-h3" href="#document-models-docling-and-gliner">Document models (Docling and GLiNER)</a><a class="toc-h2" href="#limits-2026-10-15">Limits (2026-10-15)</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h2" href="#stop-reset">Stop, reset</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-one-command">ワンコマンド</a><a class="toc-h3" href="#ja-native-workspace-static-package-ra-1a-2026-11-29">ネイティブ Workspace の静的パッケージ（RA-1A、2026-11-29）</a><a class="toc-h3" href="#ja-prerequisites-per-os">OS ごとの前提条件</a><a class="toc-h3" href="#ja-use-it">使用方法</a><a class="toc-h3" href="#ja-your-choices">選択項目</a><a class="toc-h2" href="#ja-the-manual-path">手動経路</a><a class="toc-h3" href="#ja-required-conditions">必須条件</a><a class="toc-h3" href="#ja-ports-on-loopback">ポート（ループバック上）</a><a class="toc-h3" href="#ja-profiles">プロファイル</a><a class="toc-h3" href="#ja-bring-the-stack-up">スタックの起動</a><a class="toc-h3" href="#ja-register-the-stack-as-an-r4-source">スタックを r4 ソースとして登録</a><a class="toc-h3" href="#ja-verify">検証</a><a class="toc-h2" href="#ja-using-it">使用できる機能</a><a class="toc-h3" href="#ja-data-class-on-the-stack">スタック上のデータクラス</a><a class="toc-h3" href="#ja-document-models-docling-and-gliner">ドキュメントモデル（Docling と GLiNER）</a><a class="toc-h2" href="#ja-limits-2026-10-15">制限（2026-10-15）</a><a class="toc-h2" href="#ja-troubleshooting">トラブルシューティング</a><a class="toc-h2" href="#ja-stop-reset">停止、リセット</a></aside></div>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#one-command">One command</a><a class="toc-h3" href="#native-workspace-static-package-ra-1a-2026-11-29">Native Workspace static package (RA-1A, 2026-11-29)</a><a class="toc-h3" href="#prerequisites-per-os">Prerequisites per OS</a><a class="toc-h3" href="#use-it">Use it</a><a class="toc-h3" href="#your-choices">Your choices</a><a class="toc-h2" href="#the-manual-path">The manual path</a><a class="toc-h3" href="#required-conditions">Required conditions</a><a class="toc-h3" href="#ports-on-loopback">Ports (on loopback)</a><a class="toc-h3" href="#profiles">Profiles</a><a class="toc-h3" href="#bring-the-stack-up">Bring the stack up</a><a class="toc-h3" href="#register-the-stack-as-an-r4-source">Register the stack as an r4 source</a><a class="toc-h3" href="#verify">Verify</a><a class="toc-h2" href="#using-it">Using it</a><a class="toc-h3" href="#data-class-on-the-stack">Data class on the stack</a><a class="toc-h3" href="#document-models-docling-and-gliner">Document models (Docling and GLiNER)</a><a class="toc-h2" href="#limits-2026-10-15">Limits (2026-10-15)</a><a class="toc-h2" href="#troubleshooting">Troubleshooting</a><a class="toc-h2" href="#stop-reset-uninstall">Stop, reset, uninstall</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-one-command">ワンコマンド</a><a class="toc-h3" href="#ja-native-workspace-static-package-ra-1a-2026-11-29">ネイティブ Workspace の静的パッケージ（RA-1A、2026-11-29）</a><a class="toc-h3" href="#ja-prerequisites-per-os">OS ごとの前提条件</a><a class="toc-h3" href="#ja-use-it">使用方法</a><a class="toc-h3" href="#ja-your-choices">選択項目</a><a class="toc-h2" href="#ja-the-manual-path">手動経路</a><a class="toc-h3" href="#ja-required-conditions">必須条件</a><a class="toc-h3" href="#ja-ports-on-loopback">ポート（ループバック上）</a><a class="toc-h3" href="#ja-profiles">プロファイル</a><a class="toc-h3" href="#ja-bring-the-stack-up">スタックの起動</a><a class="toc-h3" href="#ja-register-the-stack-as-an-r4-source">スタックを r4 ソースとして登録</a><a class="toc-h3" href="#ja-verify">検証</a><a class="toc-h2" href="#ja-using-it">使用できる機能</a><a class="toc-h3" href="#ja-data-class-on-the-stack">スタック上のデータクラス</a><a class="toc-h3" href="#ja-document-models-docling-and-gliner">ドキュメントモデル（Docling と GLiNER）</a><a class="toc-h2" href="#ja-limits-2026-10-15">制限（2026-10-15）</a><a class="toc-h2" href="#ja-troubleshooting">トラブルシューティング</a><a class="toc-h2" href="#ja-stop-reset-uninstall">停止、リセット、アンインストール</a></aside></div>
 <footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="operations">Operations &amp; deployment</span></footer></body></html>

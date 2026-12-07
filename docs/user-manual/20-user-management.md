@@ -12,6 +12,9 @@ All administrative tasks use `umrs-server admin` on the UMRS host:
 umrs-server admin --help
 ```
 
+A full development checkout requires Python 3.11 or newer. The installable r4
+client supports Python 3.10 or newer.
+
 ## User Lifecycle
 
 ### Add a User
@@ -92,11 +95,15 @@ umrs-server admin user set-role alice user
 
 ### Generate Admin Token
 
-For UMRS direct access (umrs):
+For UMRS direct access (umrs), `generate` requires a token `NAME`:
 
 ```bash
-umrs-server admin token generate
+umrs-server admin token generate ops-token
 ```
+
+The token command supports `generate NAME`, `generate-jwt`, `list`, and
+`revoke NAME`. Opaque tokens created with `generate` are for the ZMQ control
+plane; use `generate-jwt` for Gateway/r4 HTTP authentication.
 
 ### Generate JWT
 
@@ -115,7 +122,7 @@ Output shows `sub`, `project_id`, `roles`, `gateway` and `expires` — verify be
 `user add --issue-token` embed the public gateway URL as the `gateway_url`
 claim: `--gateway-url URL` when given, else `UMRS_PUBLIC_GATEWAY_URL`, which
 your deployment sets in each site's server container (e.g.
-`https://data0.ai.r-ccs.riken.jp/rccs`). Mint inside the site's container —
+`https://gateway.example.test/front`). Mint inside the site's container —
 `podman exec <server-container> umrs-server admin token generate-jwt ...` — and
 the user needs only `r4 auth login --api-key TOKEN`; the printed login line
 says so. `--no-gateway-url` leaves the claim out; the login line then carries
@@ -151,8 +158,12 @@ single URL was always used.
 
 ```bash
 umrs-server admin token list
-umrs-server admin token revoke <token-id>
+umrs-server admin token revoke <token-name>
 ```
+
+`revoke` names an opaque token created with `generate NAME`; it does not revoke
+a stateless JWT by its contents. Keep distributing JWTs with deliberate expiry
+and use the account/session controls above when access must end immediately.
 
 ## Slurm Account Binding
 
@@ -186,10 +197,16 @@ umrs-server admin slurm accounts
 > created later; it is not general glob matching. Keep `default` explicit for
 > the default bucket. An empty list remains admins-only when consent is empty.
 > Admission does not activate a missing uploaded-code lane or change artifact
-> ACLs. Growth is bounded at registration by ADR-051 D-1a: **five active owned
-> projects per account** across the shared registry (see chapter 5).
+> ACLs. Growth is bounded at registration by ADR-051 D-1a: **30 active owned
+> projects per account** (five until 2026-12-04) across the shared registry (see chapter 5).
 >
-> Registering your own HPC account, and what UMRS can and cannot do with it: [chapter 31](31-own-hpc-accounts.md).
+> Registering your own HPC account, and what UMRS can and cannot do with it: [chapter 31](31-own-hpc-accounts.md). On a site that offers `user_account`, use the ADR-112 gate flow rather than the retired per-user SSH enrolment:
+>
+> ```bash
+> r4 hpc add <site>
+> r4 hpc verify <site> --login <login>
+> r4 hpc link --project <project> --site <site> --account <allocation>
+> ```
 
 ## Project Membership
 
@@ -291,12 +308,149 @@ Rules of the model (enforced by UMRS at `/umrs/circles`):
   decision (at worst a minute on the LLM routing cache); no converge.
 - Only an **admin** creates a circle for another user (`--for-user`).
 
+## The demo account (2026-12-04)
+
+Each front (rccs, ai4s, bdrt, octopus) keeps one shared account named
+`demo_user` for demonstrations and for checking the platform the way a normal
+user sees it. The converge creates it; nobody adds it by hand.
+
+**What it is.**
+
+- Role `user`, never `admin`. The converge sets any other stored role back to
+  `user`, and it never mints a token with a role override.
+- A member of one project of its own, `demo-commons`
+  (`umrs_front_demo_user_project`), and not of `default`. The converge
+  creates no row in the projects table: a project id listed on the user
+  record is a live membership without one. That leaves the id unowned until
+  someone registers it; see "Limits of the demo project" below.
+- One record per front. The four records are separate; disabling one does not
+  disable the others.
+
+**What it may do.** What any role-user account may do in its project:
+
+- list and run the system workflows;
+- upload its own workflows (user scope) and run them where the site's
+  uploaded-code lane is on (rccs, ai4s and bdrt today; not octopus);
+- create buckets named `demo_user.demo-commons.<alias>`;
+- start its own inference endpoints (system-tier endpoints need an admin).
+
+It cannot administer users or publish system-scope workflows, and the converge
+gives it no other membership. It can register new projects of its own (next
+paragraph).
+
+**Limits of the demo project.** `demo-commons` groups the account's work; it
+is not a security boundary.
+
+- The id is unowned until someone registers it. Any signed-in account can
+  register a free id (`r4 project register`, `POST /umrs/projects`) and
+  becomes its owner, and that includes whoever holds the demo token. The owner
+  of `demo-commons` can retire it, which ends `demo_user`'s membership on
+  every front (the four fronts share one projects table), and can change its
+  data class.
+- `demo_user` can register further projects, up to the per-account limit
+  (`umrs_front_active_projects_per_user_max`, 30 on umrs-front), own them and
+  act in them.
+- The converge reads the user record only. It does not see the projects
+  table, so it still passes when the row exists, whoever owns it, and when the
+  row is retired.
+
+To close the first point, the maintainer registers the id once from an admin
+account, before the first token is handed out. One registration covers the
+four fronts:
+
+```bash
+r4 project register demo-commons --name "Demo commons"
+```
+
+Run again from the same admin account, the command returns the existing
+project; an account that is neither its owner, a member nor an admin gets
+"already taken". The row counts toward the registering account's project limit
+and takes the deployment's default data class (`sensitive` unless
+`UMRS_PROJECT_DEFAULT_DATA_CLASS` says otherwise). The converge does not do
+this step: it would need an admin credential for the API, and a converge mints
+none.
+
+**Risk — read before handing out a token.** The token is shared, so it
+identifies nobody. Anyone who holds it can:
+
+- upload code that then runs on the cluster under the site's service account
+  (on rccs that is the operator's own login), because the service account
+  admits every project. On ai4s (RIKYU), where everyone else must use their
+  own account, `demo-commons` is the one listed project: its work runs under
+  the site's platform login and is charged to the site's Slurm account
+  (since 2026-12-04);
+- start GPU endpoints. There is no per-user cap on endpoints or GPUs.
+
+So keep tokens short (the default is 7 days, the converge refuses more than
+30), hand them to named people only, and disable the account when no
+demonstration is running. A governance quota on `demo-commons` limits its
+workflows and endpoints; none is set by default.
+
+**How the converge keeps it** (`deploy/ansible/roles/front_end/tasks/demo-user.yaml`).
+On every converge, for each front in `umrs_front_clusters`: read the account
+(`user show`), create it only when it is missing, put its role back to `user`,
+and add `demo-commons` when it is not listed. Check mode only reads and reports.
+A converge never mints a token and never re-enables a disabled account.
+
+| Variable | umrs-front value | Meaning |
+|---|---|---|
+| `umrs_front_demo_user_enabled` | `true` (role default `false`) | `false` stops the converge from touching the account. It does not remove or disable it. |
+| `umrs_front_demo_user_project` | `demo-commons` | The account's project. `default` is refused. |
+| `umrs_front_demo_user_token_days` | `7` | Lifetime of a minted token, 1 to 30 days. |
+| `umrs_front_demo_user_fronts` | unset (= `umrs_front_clusters`) | The fronts that get the account. |
+
+**Mint a short token (operator, explicit).** Both the tag and the variable are
+needed; a normal converge skips these tasks.
+
+```bash
+cd deploy/ansible
+./bootstrap.sh --profile umrs-front --tags demo_user_token \
+  -e umrs_front_demo_user_mint_token=true
+# a shorter one:
+./bootstrap.sh --profile umrs-front --tags demo_user_token \
+  -e umrs_front_demo_user_mint_token=true -e umrs_front_demo_user_token_days=1
+```
+
+This writes one token per front to
+`~/.config/umrs/gateway/demo-user/<front>.token` on the front-end host (mode
+0600, directory 0700). Nothing prints the token. Read the file on the host and
+pass the token on over a private channel. A token is refused when the account
+is missing, disabled, not role `user`, or not in `demo-commons`. Minting again
+replaces the file; the earlier token stays valid until it expires.
+
+The same by hand, inside one front's container:
+
+```bash
+podman exec umrs-server-rccs umrs-server admin token generate-jwt \
+  --user demo_user --project demo-commons --days 7
+```
+
+Never add `--roles`: the token would carry that role instead of the stored one.
+
+The receiver logs in with `r4 auth login --api-key <token>`; the token carries
+its front's gateway URL.
+
+**Switch it off.** Per front, on the front-end host:
+
+```bash
+podman exec umrs-server-rccs umrs-server admin user disable demo_user
+```
+
+This ends the account's leases, sessions and jobs on that front (see
+[Disable / Enable / Delete](#disable--enable--delete)) and its tokens stop
+working at the gateway within 30 s under the deploy default
+`GATEWAY_PROJECT_MEMBERSHIP=live`; under `token` they work until they expire,
+which is the second reason to keep them short. The next converge leaves the
+account disabled. `user enable demo_user` switches it back on. To stop the
+converge from managing the account at all, set
+`umrs_front_demo_user_enabled: false` in the inventory.
+
 ## User Configuration Template
 
 Generate a config template for new users:
 
 ```bash
-umrs-server admin user config-template alice
+umrs-server admin user generate-template alice
 ```
 
 This outputs the configuration the user needs to save.
@@ -325,8 +479,8 @@ umrs-server admin token generate-jwt \
 ### User Side
 
 ```bash
-# 1. Install client
-pip install r4
+# 1. Install client (Python 3.10+; from the repository checkout)
+./scripts/setup_r4_client.sh
 
 # 2. Authenticate (the token carries the gateway URL and project)
 r4 auth login --api-key TOKEN

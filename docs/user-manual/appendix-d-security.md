@@ -177,6 +177,20 @@ acceptance is still open. Wave E's verification and double build are repo-side
 only: the real maintainer FIDO-signed release, public pin and first-user
 receipts remain pending. Chapter 31 §31.7 and §31.8 give the details.
 
+## Workflow run serving view (ADR-123)
+
+*Added 2026-12-05.* The status of a workflow run (`r4 workflow status`, the consoles' run overlay and Graph viewer) shows the model endpoints its steps use ([chapter 15](15-tui-reference.md#serving-status-of-a-workflow-run)). UMRS builds that view, and these rules bound what it shows:
+
+| Rule | What it means |
+|------|---------------|
+| An allowlist, field by field | Every endpoint row is built from named fields, never by copying the registry row. No host, port, URL, backend job id, API base or access list ever appears. An error message has every endpoint location replaced by `<redacted>`, loses its control characters and is cut to 160 characters |
+| Seen as the run sees it | What a row shows depends on what the **run** may see: its own user in its own project, never an admin's view, whoever reads the status. Reading the status itself still needs access to the run |
+| `full` rows | The endpoint is in the run's project and the run's user may manage it: job id, window end, idle time, error, keep and release are shown |
+| `shared` rows | The run may use the endpoint, but it is not its project's to manage (another project's, a person's own, or a service replica): only the model, variant, state and time left (a shared service replica also shows `keep:service`). No job id, window end, idle time, owner or error |
+| `hidden` rows | The run may not use the endpoint: only the model and `NOT VISIBLE` |
+| Clients print, never trust | `r4` and both consoles drop control characters (C0, C1, ESC, DEL) from every string of the view before printing it |
+| Private run keys stay private | The ZMQ run results reply drops the runner's own `_`-prefixed keys (routing log, endpoint ensure rows); before 2026-12-05 they could carry an endpoint's API base |
+
 ## Custom MCP Server Security
 
 Custom MCP servers must declare a `config.json` manifest. Hard-fail validations:

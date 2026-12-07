@@ -96,7 +96,7 @@ services:
     # podman VM never returns; repo-rename plan P4). standalone.sh pulls it
     # before compose runs. STANDALONE_BUILD=1 builds it from this checkout
     # instead (compose.build.yaml); UMRS_IMAGE overrides both.
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:e8f2fb3825828c2fbeb14a2b35a386148f2309954a20c02f450a30f6c2eecc70}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:343c7e185f1da4bf5787a8d09cd60f48fc58292ee89c084030976adf7eff7c80}
     networks: [standalone-net, standalone-models, standalone-docmodels]
     depends_on:
       postgres: {condition: service_healthy}
@@ -118,10 +118,9 @@ services:
       # in-process; UMRS also skips caches in the version digest now).
       PYTHONDONTWRITEBYTECODE: "1"
       UMRS_SITE_CONFIG: /etc/umrs/site.yaml
-      # U3 S6e: UMRS packages no institutional provider host; this stack
-      # declares RIKEN's Rikyu as before. Set the variable to replace it ("" =
-      # none) before ./r4-local up.
-      UMRS_INSTITUTIONAL_PROVIDER_HOSTS: ${UMRS_INSTITUTIONAL_PROVIDER_HOSTS-api.rikyu.r-ccs.riken.jp}
+      # Self-hosted stacks trust no external institutional provider by default.
+      # Set a comma/space-separated host list to opt in; an empty value means none.
+      UMRS_INSTITUTIONAL_PROVIDER_HOSTS: ${UMRS_INSTITUTIONAL_PROVIDER_HOSTS-}
       DB_HOST: postgres
       DB_USER: ${POSTGRES_USER:?}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -188,7 +187,7 @@ services:
       UMRS_PROJECT_DEFAULT_DATA_CLASS: ${UMRS_PROJECT_DEFAULT_DATA_CLASS:-non_sensitive}
       # Active owned projects per account across the shared registry; retired
       # projects and memberships do not count. 0 = uncapped (2026-12-02).
-      UMRS_ACTIVE_PROJECTS_PER_USER_MAX: ${UMRS_ACTIVE_PROJECTS_PER_USER_MAX:-5}
+      UMRS_ACTIVE_PROJECTS_PER_USER_MAX: ${UMRS_ACTIVE_PROJECTS_PER_USER_MAX:-30}
       # No MCP_URL_ALLOWLIST: Hatch runtimes register as
       # http://host.containers.internal:<port> (R4_HATCH_ADVERTISE_HOST), a
       # hostname, so the SSRF guard (api/mcp.py) stays at full strength. An
@@ -335,7 +334,7 @@ services:
       # (judge finding, standalone-model-spec §2).
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
-      # Keeps diskcache's CWD-relative tmp/ stores (500 MB each) on a volume.
+      # Durable workflow state stays on the volume; status stores are memory-only.
       UMRS_WORKFLOW_STATE_DIR: /var/lib/umrs/workflow
       # BLAS/OpenMP threads = this container's CPU quota (cpus: 4). torch sees
       # every host core, and a cgroup quota throttles the extra threads: the
@@ -387,7 +386,7 @@ services:
     # healthcheck is liveness (/livez): a service whose models do not load
     # answers 503 at /readyz and umrs falls back, but `up --wait` does not
     # fail on it. Profile docmodels (see the header).
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:e8f2fb3825828c2fbeb14a2b35a386148f2309954a20c02f450a30f6c2eecc70}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:343c7e185f1da4bf5787a8d09cd60f48fc58292ee89c084030976adf7eff7c80}
     command: ["python", "-m", "umrs.knowledge.docmodels_server"]
     profiles: [docmodels]
     user: "65534:65534"
@@ -434,7 +433,7 @@ services:
     # image, config and stores as umrs; reads the endpoint registry, never
     # writes it (rag_service.main sets UMRS_REGISTRY_READ_ONLY).
     <<: *restart
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:e8f2fb3825828c2fbeb14a2b35a386148f2309954a20c02f450a30f6c2eecc70}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:343c7e185f1da4bf5787a8d09cd60f48fc58292ee89c084030976adf7eff7c80}
     pull_policy: missing
     command: ["python", "-m", "umrs.api.rag_service"]
     networks: [standalone-net]

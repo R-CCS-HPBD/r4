@@ -6,7 +6,7 @@ client-side contract for things UMRS owns the durable implementation of.
 
 from __future__ import annotations
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 # A2L conservation contracts (ADR-034)
 from .a2l import (

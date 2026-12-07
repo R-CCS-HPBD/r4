@@ -14,6 +14,7 @@ import pytest
 
 from r4.client import Client
 from r4.companion.agent import (
+    _OUTPUT_BUDGET_NUDGE,
     _THINK_CLOSE_LINE,
     ResearchCompanion,
     _think_budget_chars,
@@ -192,6 +193,39 @@ def test_refused_close_turns_the_budget_off(monkeypatch: pytest.MonkeyPatch, for
     assert response["choices"][0]["message"] == cut
     assert agent._round_limits().think_chars == 0
     assert len(calls) == 2
+
+
+def test_refused_close_continues_without_output_escalation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("R4_COMPANION_THINK_BUDGET", "100")
+    monkeypatch.delenv("R4_MAX_OUTPUT_TOKENS", raising=False)
+    monkeypatch.delenv("R4_COMPANION_OUTPUT_ESCALATION", raising=False)
+    agent, calls = _agent(
+        [
+            _response(
+                {"content": None, "reasoning_content": "design " * 80},
+                THINK_BUDGET_FINISH,
+            ),
+            APIError("Unknown parameter: continue_final_message", status_code=400),
+            _response({"content": "done"}, "stop"),
+        ]
+    )
+    agent.model_output_limit = 4_096
+
+    result = agent._run_agentic_turn(
+        messages=list(_MESSAGES),
+        tool_schemas=_TOOLS,
+        user_message=_MESSAGES[0]["content"],
+        tools=_TOOLS,
+    )
+
+    assert result == "done"
+    assert len(calls) == 3
+    assert calls[2][0]["messages"][-1]["content"].startswith(_OUTPUT_BUDGET_NUDGE)
+    assert agent._length_budget_nudges == 1
+    assert agent._output_token_override is None
+    assert agent._output_escalated is False
 
 
 def test_unbounded_round_sends_no_budget_kwarg(monkeypatch: pytest.MonkeyPatch) -> None:

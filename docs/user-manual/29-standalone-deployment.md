@@ -312,10 +312,10 @@ A project's data class decides which model providers may receive its data
   providers on the institutional provider list only;
 - `non_sensitive`: public and commercial providers too.
 
-On a stand-alone stack the compose file sets RIKEN's Rikyu; set the
-variable before `./r4-local up` to replace it. Set it to your institution's
-own hosts, or a provider your institution runs elsewhere counts as public
-here.
+On a stand-alone stack no external institutional provider is configured by
+default; set `UMRS_INSTITUTIONAL_PROVIDER_HOSTS` before `./r4-local up` to
+opt in. Set it to your institution's own hosts, or a provider your
+institution runs elsewhere counts as public here.
 
 On the stack, new projects start as `non_sensitive`: it runs on your
 machine, for you alone. A shared deployment starts them as `sensitive`.

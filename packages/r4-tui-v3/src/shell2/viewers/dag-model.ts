@@ -12,6 +12,17 @@
  */
 
 import type { StateKey } from "../../../../r4-console-core/src/render/index";
+import { costLine, costSummary, mapExecutionSteps, stepDetailText } from "../../lib/workflow-exec-detail";
+import { runLabelWithDigest, type VersionedRun } from "../../lib/workflow-versions";
+import { summary, type ServingView } from "../../lib/workflow-serving";
+import {
+  asOfRunEnd,
+  endpointParts,
+  servingLive,
+  servingNotice,
+  shownServing,
+  stepServeParts,
+} from "../../lib/workflow-serving-tui";
 import type { DagModel, DagStepView } from "./types";
 
 /** The status words of the runner, by the state key they map to. */
@@ -256,6 +267,16 @@ function buildSteps(rows: readonly RecordRow[], definition: readonly DefinitionS
  *   `dependsOn: []`. `topology: "definition"`.
  * - Without one: one step per record row (first place of each name, state
  *   of the last row of that name), `topology: "record"`.
+ * - **Detail (2026-12-04, D7).** A step whose name has a row in
+ *   `mapExecutionSteps(execution)` (`../../lib/workflow-exec-detail.ts`)
+ *   with a non-empty `stepDetailText` carries it as `detail`. The model
+ *   carries `label` (`runLabelWithDigest`) when the record names a
+ *   `workflow_version` or a `source_sha256`, and `cost` (`costLine`) when
+ *   that line is not "".
+ * - **Serving (2026-12-05, ADR-123 slice 5e).** When `execution.serving`
+ *   is a block with something in it (`shownServing`), each step it names
+ *   carries `serve` and the model carries `serving`; with no key, or an
+ *   empty block, neither key is added.
  * - `linear` is true when no step got a dependency above. Then every step
  *   but the first depends on the step before it (`dependsOn: [previous.name]`)
  *   and the first has `dependsOn: []`. With no step at all: `steps: []`,
@@ -266,11 +287,65 @@ export function dagModel(detail: unknown, pkg?: unknown): DagModel | { error: st
   const runId = execution === null ? null : named(execution, "execution_id");
   if (execution === null || runId === null) return { error: "the run record is not readable" };
   const definition = definitionSteps(pkg);
+  const built = buildSteps(recordRows(execution), definition);
+  const serving = shownServing(execution);
   return {
     runId,
     workflow: workflowName(execution, pkg),
     status: text(execution, "status"),
-    ...buildSteps(recordRows(execution), definition),
+    ...built,
+    steps: withServe(withDetail(built.steps, execution), serving),
     topology: definition.length > 0 ? "definition" : "record",
+    ...runExtras(execution),
+    ...servingExtras(serving),
+  };
+}
+
+/** Each step the run's serving block names, with its serve badge (ADR-123
+ * slice 5e). */
+function withServe(steps: readonly DagStepView[], view: ServingView | null): DagStepView[] {
+  if (view === null) return [...steps];
+  return steps.map((step) => {
+    const serve = stepServeParts(view, step.name);
+    return serve === null ? step : { ...step, serve };
+  });
+}
+
+/** The run's serving section; nothing when the record has no block (an
+ * older server) or an empty one. */
+function servingExtras(view: ServingView | null): Pick<DagModel, "serving"> {
+  if (view === null) return {};
+  const live = servingLive(view);
+  return {
+    serving: {
+      summary: summary(view),
+      rows: view.endpoints.map(endpointParts),
+      note: servingNotice(view),
+      // The viewer reads an ended run again while a row is live, so the
+      // section is current then: the mark only once the reads stop.
+      asOfRunEnd: asOfRunEnd(view) && !live,
+      live,
+    },
+  };
+}
+
+/** Each step with its run detail (elapsed, GPU, Slurm job, error; D7),
+ * when the record has any for a step of that name. */
+function withDetail(steps: readonly DagStepView[], execution: Row): DagStepView[] {
+  const details = new Map(mapExecutionSteps(execution).map((row) => [row.name, stepDetailText(row)]));
+  return steps.map((step) => {
+    const detail = details.get(step.name) ?? "";
+    return detail === "" ? step : { ...step, detail };
+  });
+}
+
+/** The run's pinned version and digest, and its measured cost, when the
+ * record says them (ADR-113 D-4; ADR-067). */
+function runExtras(execution: Row): Pick<DagModel, "label" | "cost"> {
+  const pinned = named(execution, "workflow_version") !== null || named(execution, "source_sha256") !== null;
+  const cost = costLine(costSummary(mapExecutionSteps(execution)));
+  return {
+    ...(pinned ? { label: runLabelWithDigest(execution as VersionedRun) } : {}),
+    ...(cost === "" ? {} : { cost }),
   };
 }

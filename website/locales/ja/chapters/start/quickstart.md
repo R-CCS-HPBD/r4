@@ -1,12 +1,43 @@
-<!-- r4-source-sha256: 6b11ca77324c3c41f811f7eee242f42c31c3b6c83b21f29ff0f319c2ed599b34 -->
+<!-- r4-source-sha256: 0bac8b44d83316e105f7c77c10379f697180ed84d99da76147a0cf34bfd3bfc1 -->
 
 # 2. クイックスタート
 
-このガイドでは、5 分以内にモデルとチャットできる状態になるまでの手順を説明します。管理者が Gateway、UMRS、およびその基盤となるインフラストラクチャーをすでにデプロイしていることを前提とします。
+**目標:** 約 5 分で利用可能なモデルとチャットできる状態にします。管理者が発行したトークンを用意してください。サイトとモデルのインフラはすでにデプロイされている必要があります。
 
-> **新規ユーザーで、まずアカウントが必要ですか？** 管理者とユーザーの両方向けの完全な手順については、[第 0 章 — アカウント作成とオンボーディング](00-onboarding.md)を参照してください。
+<ol class="doc-step-flow" aria-label="Quickstart at a glance">
+  <li data-owner="R4">
+    <a href="#step-1-install-the-client">
+      <span class="doc-step-flow__owner">Install</span>
+      <strong>Get the R4 client</strong>
+      <span>One installer for CLI, SDK and console</span>
+    </a>
+  </li>
+  <li data-owner="R4">
+    <a href="#step-2-authenticate">
+      <span class="doc-step-flow__owner">Authenticate</span>
+      <strong>Connect with your token</strong>
+      <span>Usually <code>r4 login --api-key TOKEN</code></span>
+    </a>
+  </li>
+  <li data-owner="R4">
+    <a href="#step-3-verify">
+      <span class="doc-step-flow__owner">Verify</span>
+      <strong>Check the connection</strong>
+      <span>Run health and model checks before continuing</span>
+    </a>
+  </li>
+  <li data-owner="UMRS">
+    <a href="#step-4-use-the-platform">
+      <span class="doc-step-flow__owner">Use</span>
+      <strong>Chat or build knowledge</strong>
+      <span>Start with one question; add a project when ready</span>
+    </a>
+  </li>
+</ol>
 
-> **先にインフラストラクチャーをデプロイする必要がありますか？** [第 16 章 — デプロイメント概要](16-deployment.md)を参照してください。
+> **新規ユーザーで、まずアカウントが必要ですか？** [第 0 章 — アカウント作成とオンボーディング](00-onboarding.md)を参照してください。
+>
+> **サーバーがまだありませんか？** 1 台のマシンで[スタンドアロンスタック](../../deploy/standalone/README.md)を試すか、運用担当者に[第 16 章 — デプロイメント概要](16-deployment.md)の手順を依頼してください。
 
 ## ステップ 1: クライアントをインストールする
 
@@ -20,7 +51,7 @@ R4 クライアントは、次の 3 つの軽量パッケージで構成され�
 
 ### 推奨: ワンコマンドインストーラー
 
-macOS と Linux で利用できます。Windows では、
+macOS と Linux で利用できます。Windows では
 [WSL2](https://learn.microsoft.com/windows/wsl/install) 内で実行してください。
 
 ```bash
@@ -28,13 +59,12 @@ curl -fsSL https://raw.githubusercontent.com/R-CCS-HPBD/r4/main/scripts/install-
 export PATH="$HOME/.local/bin:$PATH"   # only if the installer says so
 ```
 
-2026-11-07 以降、インストーラーは最新リリース（リリース
-候補を含む）を [uv](https://docs.astral.sh/uv/) ツールとしてインストールします。既存の
-`uv` を使用するか、公式インストーラーで導入し、リリースの
-クライアントバンドル `r4-client-<tag>.tar.gz` をダウンロードし、各パッケージを
-バンドルの `SHA256SUMS` と照合します（不一致の場合は中断）。その後、`r4` と `umrs` をそれらの
-ローカルファイルのみからインストールし（Python 3.12）、`r4 tui install` を実行して同じリリースのコンソール用
-バイナリーをインストールします。
+2026-11-07 以降、インストーラーは最新リリース（リリース候補を含む）を
+[uv](https://docs.astral.sh/uv/) ツールとしてインストールします。既存の `uv` を使用するか
+公式インストーラーで導入し、リリースのクライアントバンドル `r4-client-<tag>.tar.gz` を
+ダウンロードして、各パッケージをバンドルの `SHA256SUMS` と照合します（不一致の場合は中断）。
+その後、それらのローカルファイルのみから `r4` と `umrs` をインストールし（Python 3.12）、
+`r4 tui install` を実行して同じリリースのコンソールバイナリーをインストールします。
 
 | タスク | コマンド |
 |------|---------|
@@ -46,12 +76,12 @@ export PATH="$HOME/.local/bin:$PATH"   # only if the installer says so
 
 クライアントバンドルを公開しているリリースがまだない場合、または `R4_FROM_SOURCE=1` を指定した場合、
 インストーラーはソースインストールにフォールバックします。クローンは `~/.r4/src` に、
-仮想環境は `~/.r4/venv` に作成されます（`git` と Python 3.10 以降が必要）。すべての
-設定は `scripts/install-r4.sh` の先頭に記載されています。
+仮想環境は `~/.r4/venv` に作成されます（`git` と Python 3.10 以降が必要）。すべての設定は
+`scripts/install-r4.sh` の先頭に記載されています。
 
-これらのパッケージは PyPI 上にありません（`r4` はこのリポジトリーの
-ワークスペースパッケージに依存するため）。したがって、`pip install r4` ではインストールできません。
-インストーラーまたはローカルクローンを使用してください。
+これらのパッケージは PyPI 上にありません（`r4` はこのリポジトリーのワークスペースパッケージに
+依存するため）。したがって、`pip install r4` ではインストールできません。インストーラーまたは
+ローカルクローンを使用してください。
 
 ### ローカルクローンからインストールする
 
@@ -70,25 +100,27 @@ make install                     # full monorepo install (developers)
 ```bash
 pip install -e "./r4[chat]"              # Chat command extras
 pip install -e "./r4[jupyter]"           # Jupyter notebook integration
-pip install -e "./r4[umrs]"              # ZeroMQ transport for efficient file transfers
+pip install -e "./r4[umrs]"              # Optional direct ZMQ; gateway HTTP file/data works too
 pip install -e "./r4[mcp-use]"           # MCP protocol support (Python 3.11+)
 pip install -e "./umrs/src[client-full]" # ZMQ/CURVE + S3 transport for umrs
 ```
 
 ### サーバーがまだない場合は、スタンドアロンスタックを実行する
 
-デプロイ済みサイトなしで 1 台のマシン上の R4 を試すには、スタンドアロンスタックを実行します。
-このスタックは、UMRS サーバーとその Gateway をコンテナーで動かし、事前ビルド済みイメージ
-`ghcr.io/r-ccs-hpbd/r4-standalone-umrs` とローカルモデルサーバーを使用します。クローンから `./r4-local up` を実行してください。
-詳しくは[スタンドアロンスタック](../../deploy/standalone/README.md)を参照してください。
+リポジトリーのクローンから `./r4-local up` を実行すると、事前ビルド済みイメージ
+`ghcr.io/r-ccs-hpbd/r4-standalone-umrs` を使い、UMRS のコアサービスをコンテナーで起動します。
+モデルバックエンドは Ollama です。Linux ではデフォルトでコンテナーの Ollama を使用し、
+Ollama がインストールされたサポート対象の macOS ホストでは、ホスト上のネイティブ Ollama を使用します。
+したがって、モデルが常にもう 1 つのコンテナーで実行されるわけではありません。
+`STANDALONE_MODEL_HOST` は、この選択を記録または上書きします。詳しくは
+[スタンドアロンスタック](../../deploy/standalone/README.md)を参照してください。
 
 ## ステップ 2: 認証を行う
 
 ### 統合ログイン（推奨）
 
 管理者から送られたトークンで `TOKEN` を置き換えてください。フロントエンドで発行されたトークンには、
-そのサイトの Gateway URL とプロジェクトが含まれているため（2026-10-03）、
-トークンだけで認証できます。
+そのサイトの Gateway URL とプロジェクトが含まれているため（2026-10-03）、トークンだけで認証できます。
 
 ```bash
 r4 login --api-key TOKEN
@@ -97,8 +129,8 @@ r4 login --api-key TOKEN
 r4 login --api-key TOKEN --full
 ```
 
-トークンに Gateway URL が含まれていない場合（古いトークン、または
-`--no-gateway-url` で発行されたトークン）は、サイトの公開 URL `https://HOST/SITE` を明示的に指定してください。
+トークンに Gateway URL が含まれていない場合（古いトークン、または `--no-gateway-url` で発行された
+トークン）は、サイトの公開 URL `https://HOST/SITE` を明示的に指定してください。
 
 ```bash
 r4 login --gateway-url "https://HOST/SITE" --project PROJECT_ID --api-key TOKEN
@@ -126,9 +158,9 @@ r4 auth login \
 
 ### トークンを取得する
 
-管理者にアカウントの作成とトークンの発行を依頼してください。サイトの UMRS サーバーコンテナー内で実行すると、
-そのサイトの公開 Gateway URL が `UMRS_PUBLIC_GATEWAY_URL` からトークンに埋め込まれます。
-それ以外の場所では `--gateway-url "https://HOST/SITE"` を指定します。
+管理者にアカウントの作成とトークンの発行を依頼してください。サイトの UMRS サーバーコンテナー内で
+実行すると、そのサイトの公開 Gateway URL が `UMRS_PUBLIC_GATEWAY_URL` からトークンに埋め込まれます。
+それ以外の場所では `--gateway-url "https://HOST/SITE"` を指定してください。
 
 ```bash
 # Admin runs on the UMRS server (USERNAME, PROJECT_ID: your values):
@@ -150,7 +182,8 @@ r4 health             # Platform health check
 r4 model list         # First authenticated call
 ```
 
-もし `r4 model list` が `Authentication failed` を返す場合、トークンが無効です。トークンを再生成し、`r4 auth login` を再実行してください。
+`r4 model list` が `Authentication failed` を返す場合、トークンが無効です。トークンを再生成し、
+`r4 auth login` を再実行してください。
 
 ## ステップ 4: プラットフォームを使用する
 
@@ -187,7 +220,9 @@ r4 tui install   # once per machine or client update
 r4 console
 ```
 
-インストールされた Console v3 バイナリーには Node.js は不要です。コンソール内では、`/models` でモデルを選択し、`/mode` で対話モードを変更し、`/trust` でツールの承認を調整し、`/quit`（または Ctrl+Q を 2 回）で終了します。
+インストールされた Console v3 バイナリーには Node.js は不要です。コンソール内では、`/models` で
+モデルを選択し、`/mode` で対話モードを変更し、`/trust` でツールの承認を調整し、
+`/quit`（または Ctrl+Q を 2 回）で終了します。
 
 ### プロジェクトを作成し、出典付きの質問をする
 
@@ -201,7 +236,8 @@ r4 rag docs list --project mylab
 r4 rag query "What are the key findings?" --project mylab
 ```
 
-`r4 project import` は永続的な取り込みチェーンをすでに実行するため、その後に非推奨のローカルマニフェスト `r4 project init` を実行しないでください。
+`r4 project import` は永続的な取り込みチェーンをすでに実行するため、その後に非推奨の
+ローカルマニフェスト `r4 project init` を実行しないでください。
 
 ### Python SDK
 
@@ -215,7 +251,8 @@ print(response.content)
 
 ## ステップ 5: デモスイートを実行する（リポジトリーをチェックアウトした場合のみ）
 
-R4 リポジトリーをクローンした場合は、そのルートから実行します。このステップは、リリースインストーラーを使用した後には不要です。
+R4 リポジトリーをクローンした場合は、そのルートから実行します。このステップは、
+リリースインストーラーを使用した後には不要です。
 
 ```bash
 bash demos/run_all.sh --auto
@@ -233,6 +270,6 @@ bash demos/run_all.sh --auto
 
 ## 次のステップ
 
-- [第 3 章 — 認証](03-authentication.md)で詳細な認証オプションを確認する
-- [第 4 章 — チャットと Companion](04-chat.md)で対話機能を確認する
-- [第 6 章 — エンドポイント](06-endpoints.md)でエンドポイント管理を確認する
+- 詳細な認証オプションは[第 3 章 — 認証](03-authentication.md)を参照
+- 対話機能は[第 4 章 — チャットと Companion](04-chat.md)を参照
+- エンドポイント管理は[第 6 章 — エンドポイント](06-endpoints.md)を参照

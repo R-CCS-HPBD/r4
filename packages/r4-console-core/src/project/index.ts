@@ -18,14 +18,27 @@ import { type Rec } from "../view/fields";
 import type { ViewOp } from "../view/types";
 import { approvalEnvelope, approvalRequest, approvalResponse, askUserRequest, askUserResponse } from "./asks";
 import { EVENT_HANDLERS } from "./events";
-import { type LineKind, dispositionOf, lineKind } from "./lines";
-import { confirmPlanRequest, costEnvelope, patchFromReply, sessionReply, turnDone, turnFailed, turnRequest } from "./session";
-import { type Projection, type WireEntry, own, patchSession, rec, text, wireId } from "./state";
+import { type LineKind, TURN_METHODS, dispositionOf, lineKind } from "./lines";
+import { sessionInbox } from "./notes";
+import { remoteLeft, venueAnswer, venueApprovals, venueDecide, venueQuestions, venueSync } from "./remote";
+import {
+  confirmPlanRequest,
+  costEnvelope,
+  patchFromReply,
+  sessionReply,
+  slashStatePatch,
+  turnDone,
+  turnFailed,
+  turnRequest,
+} from "./session";
+import { type PendingRequest, type Projection, type WireEntry, own, patchSession, rec, text, wireId } from "./state";
 import { subagentLog } from "./subagent";
 import { toolStart } from "./tools";
 import { appendThinking, bridgeExit, closeTurn, endThinking } from "./turn";
 
 export { classifyError, retryAfterOf } from "./errors";
+export { inboxNoteText } from "./notes";
+export { REMOTE_APPROVAL, REMOTE_QUESTION, remoteTurnOpen } from "./remote";
 export { type Disposition, BRIDGE_LINES, TURN_METHODS, dispositionOf, lineKind } from "./lines";
 export { type Projection, type WireEntry, createProjection } from "./state";
 export { primaryArgOf, resultSizeOf } from "./tools";
@@ -66,8 +79,22 @@ const turnReply: Handler = (p, at, line) => {
 const slashReply: Handler = (p, at, line) => {
   turnReply(p, at, line);
   const result = rec(line.result);
-  if (line.ok === true && result.cleared === true) sessionReply(p, at, rec(result.state));
+  if (line.ok !== true) return;
+  if (result.cleared === true) sessionReply(p, at, rec(result.state));
+  else slashStatePatch(p, at, result);
 };
+
+/** The reply of a slash command sent while a turn was in flight (review
+ * F3/F4, 2026-12-04): it never closes that turn nor drops its user line. */
+const slashAsideReply: Handler = (p, at, line) => {
+  if (line.ok !== true) return;
+  const result = rec(line.result);
+  if (result.cleared === true) sessionReply(p, at, rec(result.state));
+  else slashStatePatch(p, at, result);
+};
+
+/** `session.truncate` (a rewind) answers the cut session's state: a snapshot. */
+const truncateReply: Handler = (p, at, result) => sessionReply(p, at, rec(result.state));
 
 /** A reply that failed outside a turn is the caller's to show. */
 function okOnly(run: Handler): Handler {
@@ -76,7 +103,18 @@ function okOnly(run: Handler): Handler {
   };
 }
 
+/** A remote turn's sync also keeps the session's title, model and mode current. */
+const venueSyncReply: Handler = (p, at, result) => {
+  venueSync(p, at, result);
+  patchFromReply(p, at, result);
+};
+
 const turnRequested: Handler = (p, _at, line) => turnRequest(p, rec(line.params));
+/** A slash command's command is the user line of a turn it runs, unless it
+ * went out while a turn was in flight (an aside). */
+const slashRequested: Handler = (p, _at, line) => {
+  if (own(p.pending, wireId(line.id))?.aside !== true) turnRequest(p, rec(line.params));
+};
 const planRequested: Handler = (p, at, line) => confirmPlanRequest(p, at, rec(line.params));
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
@@ -96,11 +134,19 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   "reply:send_message": turnReply,
   "reply:confirm_plan": turnReply,
   "reply:dispatch_slash_command": slashReply,
+  "reply:slash_aside": slashAsideReply,
   "reply:inspect_subagent": okOnly(subagentLog),
+  "reply:session.truncate": okOnly(truncateReply),
+  "reply:session.venue_sync": okOnly(venueSyncReply),
+  "reply:session.venue_questions": okOnly(venueQuestions),
+  "reply:session.venue_approvals": okOnly(venueApprovals),
   "reply:*": okOnly(patchFromReply),
   "request:send_message": turnRequested,
   "request:confirm_plan": planRequested,
-  "request:dispatch_slash_command": turnRequested,
+  "request:dispatch_slash_command": slashRequested,
+  "request:session.venue_answer": venueAnswer,
+  "request:session.venue_decide": venueDecide,
+  "channel:session_inbox": sessionInbox,
 };
 
 /** The handler of a line kind, or undefined when the table drops it. */
@@ -112,10 +158,36 @@ function handlerOf(kind: LineKind): Handler | undefined {
   return own(HANDLERS, `${kind.family}:${kind.type}`) ?? own(HANDLERS, `${kind.family}:*`);
 }
 
-/** Every request is remembered by id, so its reply can be named. */
+const SLASH_METHOD = "dispatch_slash_command";
+/** The reply type of a slash command that went out mid-turn. */
+const SLASH_ASIDE = "slash_aside";
+
+/** A turn is open, or a turn request has no turn yet. */
+function turnInFlight(p: Projection): boolean {
+  return p.main.turnId !== null || p.pendingUser !== null;
+}
+
+/** A message or a plan answer goes out: a slash command still waiting for
+ * its reply is an aside now, so its reply cannot end the new turn. */
+function demoteSlashes(p: Projection): void {
+  for (const pending of Object.values(p.pending)) if (pending.method === SLASH_METHOD) pending.aside = true;
+}
+
+/** Every request is remembered by id, so its reply can be named. A slash
+ * command sent while a turn is in flight is an aside (review F3/F4). */
 function remember(p: Projection, kind: LineKind): void {
   const id = wireId(kind.body.id);
-  if (kind.family === "request" && id) p.pending[id] = { method: kind.type, params: rec(kind.body.params) };
+  if (kind.family !== "request" || !id) return;
+  const slash = kind.type === SLASH_METHOD;
+  if (!slash && TURN_METHODS.includes(kind.type)) demoteSlashes(p);
+  const request: PendingRequest = { method: kind.type, params: rec(kind.body.params) };
+  if (slash && turnInFlight(p)) request.aside = true;
+  p.pending[id] = request;
+}
+
+function replyType(pending: PendingRequest | undefined): string {
+  if (!pending) return "?";
+  return pending.aside === true ? SLASH_ASIDE : pending.method;
 }
 
 /** A reply is named by the request it answers; the request is then done. */
@@ -125,7 +197,7 @@ function named(p: Projection, kind: LineKind): LineKind {
   const id = wireId(kind.body.id);
   const pending = own(p.pending, id);
   delete p.pending[id];
-  return { ...kind, type: pending ? pending.method : "?" };
+  return { ...kind, type: replyType(pending) };
 }
 
 /**
@@ -151,6 +223,14 @@ export function project(projection: Projection, entry: WireEntry): ViewOp[] {
 export function projectBridgeExit(projection: Projection, at: number, code: number | null = null): ViewOp[] {
   projection.out = [];
   bridgeExit(projection, at, code);
+  return projection.out;
+}
+
+/** The user stopped watching a remote turn (Esc Esc): it goes on on the
+ * server, this console closes its view of it. No ops when none is watched. */
+export function projectRemoteLeft(projection: Projection, at: number): ViewOp[] {
+  projection.out = [];
+  remoteLeft(projection, at);
   return projection.out;
 }
 

@@ -7,6 +7,8 @@
  */
 
 import type { SlashCommandEntry } from "../commands/slash";
+import { tourShell } from "./tour-shell";
+import { tourChapterLines } from "./tour-steps";
 
 interface SubEntry {
   name: string;
@@ -30,55 +32,91 @@ const GROUP_TITLES: Array<{ category: string; title: string }> = [
   { category: "ui", title: "console · views · settings" },
 ];
 
-/** Build the full tour. Every catalog command appears exactly once. */
-export function buildTourLines(opts: {
+interface TourMapOptions {
   entries: SlashCommandEntry[];
   projectSubs: SubEntry[];
   endpointSubs: SubEntry[];
-}): string[] {
-  const lines: string[] = [...CORE_FLOWS];
-  const seen = new Set<string>();
+}
+
+const byName = (a: SlashCommandEntry, b: SlashCommandEntry) => a.name.localeCompare(b.name);
+
+function groupByCategory(entries: SlashCommandEntry[]): Map<string, SlashCommandEntry[]> {
   const byCat = new Map<string, SlashCommandEntry[]>();
-  for (const entry of opts.entries) {
+  for (const entry of entries) {
     const bucket = byCat.get(entry.category) ?? [];
     bucket.push(entry);
     byCat.set(entry.category, bucket);
   }
+  return byCat;
+}
 
-  for (const { category, title } of GROUP_TITLES) {
-    const entries = (byCat.get(category) ?? []).sort((a, b) => a.name.localeCompare(b.name));
-    byCat.delete(category);
-    if (entries.length === 0) continue;
-    lines.push(`— ${title} —`);
-    for (const entry of entries) {
-      if (seen.has(entry.name)) continue;
-      seen.add(entry.name);
-      lines.push(`  /${entry.name} — ${entry.help}`);
-      if (entry.name === "project") {
-        for (const sub of opts.projectSubs) lines.push(`    · ${sub.name} — ${sub.help}`);
-      }
-      if (entry.name === "endpoint") {
-        for (const sub of opts.endpointSubs) lines.push(`    · ${sub.name} — ${sub.help}`);
-      }
-      if (entry.subs && entry.subs.length > 0 && entry.name !== "project" && entry.name !== "endpoint") {
-        lines.push(`    · ${entry.subs.map((s) => s.name).join(" · ")}`);
-      }
-    }
+/** The sub rows under one command: the project / endpoint families in
+ * full, any other family as one line of names. */
+function subLines(entry: SlashCommandEntry, opts: TourMapOptions): string[] {
+  const family = entry.name === "project" ? opts.projectSubs : entry.name === "endpoint" ? opts.endpointSubs : null;
+  if (family) return family.map((sub) => `    · ${sub.name} — ${sub.help}`);
+  if (!entry.subs || entry.subs.length === 0) return [];
+  return [`    · ${entry.subs.map((s) => s.name).join(" · ")}`];
+}
+
+/** One titled group; names already listed (`seen`) are not repeated. */
+function groupLines(title: string, entries: SlashCommandEntry[], seen: Set<string>, opts: TourMapOptions): string[] {
+  if (entries.length === 0) return [];
+  const lines = [`— ${title} —`];
+  for (const entry of entries.sort(byName)) {
+    if (seen.has(entry.name)) continue;
+    seen.add(entry.name);
+    lines.push(`  /${entry.name} — ${entry.help}`, ...subLines(entry, opts));
   }
-
-  const rest = [...byCat.values()].flat().filter((e) => !seen.has(e.name));
-  if (rest.length > 0) {
-    lines.push("— more —");
-    for (const entry of rest.sort((a, b) => a.name.localeCompare(b.name))) {
-      lines.push(`  /${entry.name} — ${entry.help}`);
-    }
-  }
-
-  lines.push("");
-  lines.push("— everywhere —");
-  lines.push("  Esc back/stop · Tab pane focus · ctrl+g transcript → c copy, s save, k knowledge · ! shell · @ file");
-  lines.push("  approvals: y allow (remembers for session) · p always (project) · n reject (+feedback)");
-  lines.push("  /theme <name> recolors (13 palettes, live preview) · /work opens the Work view");
-  lines.push("  quit: /quit or Ctrl+Q");
   return lines;
+}
+
+/** Commands of a category without a titled group. */
+function restLines(rest: SlashCommandEntry[]): string[] {
+  if (rest.length === 0) return [];
+  return ["— more —", ...rest.sort(byName).map((entry) => `  /${entry.name} — ${entry.help}`)];
+}
+
+/** The guided tour's chapters (2026-12-04): number, title, key, first step. */
+function chapterLines(): string[] {
+  return [
+    "— guided tour: chapters (/tour opens it · /tour <chapter> or /tour <step number> jumps) —",
+    ...tourChapterLines(),
+    "",
+  ];
+}
+
+const EVERYWHERE: string[] = [
+  "",
+  "— everywhere —",
+  "  Esc back/stop · Tab pane focus · ctrl+g transcript → c copy, s save, k knowledge · ! shell · @ file",
+  "  approvals: y allow (remembers for session) · p always (project) · n reject (+feedback)",
+  "  /theme <name> recolors (13 palettes, live preview) · /work opens the Work view",
+  "  quit: /quit or Ctrl+Q",
+];
+
+/** The same block in shell2 (`R4_TUI_SHELL=next`, 2026-12-04): it has no
+ * panes to Tab through, no Ctrl+Q and no Work view. */
+const EVERYWHERE_NEXT: string[] = [
+  "",
+  "— everywhere —",
+  "  Esc Esc stop · ^T tasks · ^K sessions · ^G next Ask · quit: /quit or Ctrl+C twice",
+  "  ? keys · /help commands · ^P palette",
+];
+
+function everywhereLines(): string[] {
+  return tourShell() === "next" ? EVERYWHERE_NEXT : EVERYWHERE;
+}
+
+/** Build the full tour. Every catalog command appears exactly once. */
+export function buildTourLines(opts: TourMapOptions): string[] {
+  const lines: string[] = [...chapterLines(), ...CORE_FLOWS];
+  const seen = new Set<string>();
+  const byCat = groupByCategory(opts.entries);
+  for (const { category, title } of GROUP_TITLES) {
+    lines.push(...groupLines(title, byCat.get(category) ?? [], seen, opts));
+    byCat.delete(category);
+  }
+  const rest = [...byCat.values()].flat().filter((e) => !seen.has(e.name));
+  return [...lines, ...restLines(rest), ...everywhereLines()];
 }

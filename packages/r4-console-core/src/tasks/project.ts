@@ -26,6 +26,7 @@ import type {
   LoopSource,
   TaskSources,
   TeamRoleSource,
+  TeamRunSource,
   TeamSource,
   WorkflowSource,
   WorkflowStepSource,
@@ -48,6 +49,8 @@ export type TaskUpsert = Omit<Payload, Owned> & { [K in Owned]?: Payload[K] | nu
 export const taskIds = {
   agent: (id: string) => `agent:${id}`,
   teamup: (sessionId: string) => `teamup:${sessionId}`,
+  /** A TeamService plan run (`team.runs`); its Task kind is `teamup`. */
+  teamRun: (runId: string) => `teamrun:${runId}`,
   role: (sessionId: string, role: string) => `role:${sessionId}:${role}`,
   loop: (loopId: string) => `loop:${loopId}`,
   iteration: (loopId: string, n: number) => `iteration:${loopId}:${n}`,
@@ -261,6 +264,24 @@ export function projectTeam(team: TeamSource): TaskUpsert[] {
   return [head, ...roles.map((role) => projectRole(team, role, state))];
 }
 
+/** A TeamService plan run (`team.runs`, ADR-092): a `teamup` Task that
+ * carries its run id, so its verbs reach `team.plan_cancel` and
+ * `team.plan_result`. The rows carry no start time; `updated_at` ends one. */
+export function projectTeamRun(run: TeamRunSource): TaskUpsert {
+  const state = stateOf(run.status, "running");
+  const error = state === "failed" ? line(run.error) : undefined;
+  return clean({
+    id: taskIds.teamRun(run.run_id),
+    kind: "teamup",
+    title: line(run.name) ?? run.run_id,
+    activity: error ?? line(run.phase),
+    state,
+    steerable: false,
+    endedAt: endTime(state, ms(run.updated_at)),
+    external: { runId: run.run_id },
+  });
+}
+
 // ── Loops ───────────────────────────────────────────────────────────────────
 
 function iterationActivity(row: LoopIterationSource): string | undefined {
@@ -407,6 +428,7 @@ export function projectTasks(sources: TaskSources): TaskUpsert[] {
     ...rows(sources.loops).flatMap(projectLoop),
     ...rows(sources.agents).map(projectAgent),
     ...rows(sources.jobs).map((job) => projectJob(job)),
+    ...rows(sources.plans).map(projectTeamRun),
   ];
 }
 

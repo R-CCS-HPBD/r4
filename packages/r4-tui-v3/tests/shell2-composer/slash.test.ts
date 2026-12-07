@@ -88,6 +88,14 @@ describe("exactly typed wins", () => {
     h.press("escape", "enter");
     expect(dispatched(h)).toEqual(["/sta"]);
   });
+
+  test("R10: Esc on a lone `/` closes the menu and takes the `/`, so no `//word` follows", () => {
+    const h = harness();
+    h.type("/");
+    h.press("escape");
+    expect(h.text()).toBe("");
+    expect(h.model.view().popup).toBeNull();
+  });
 });
 
 describe("completion", () => {
@@ -97,7 +105,8 @@ describe("completion", () => {
     const popup = h.model.view().popup;
     expect(popup?.kind).toBe("slash");
     expect(popup?.rows.map((row) => row.label)).toEqual(COMMANDS.map((c) => `/${c.name}`));
-    expect(h.lines(80)[0]).toBe("   ▸ /login  sign in <token>");
+    // `…`: the command takes arguments (shell2 parity S8).
+    expect(h.lines(80)[0]).toBe("   ▸ /login …  sign in <token>");
     expect(h.lines(80)[1]).toBe("     /mode  show or set the mode");
   });
 
@@ -131,7 +140,8 @@ describe("completion", () => {
     h.type("/team");
     h.press("tab");
     expect(h.text()).toBe("/teamup ");
-    expect(h.model.view().popup?.rows.map((row) => row.label)).toEqual(["/teamup", "/teamup list", "/teamup run"]);
+    // After an exact command and a space only its sub-commands stay (S9).
+    expect(h.model.view().popup?.rows.map((row) => row.label)).toEqual(["/teamup list", "/teamup run"]);
   });
 
   test("a partial sub-command + Enter runs the row that continues it", () => {
@@ -146,9 +156,11 @@ describe("completion", () => {
     h.type("/");
     for (let i = 0; i < 6; i += 1) h.press("down");
     const rows = h.lines(80).slice(0, -1);
-    expect(rows).toHaveLength(6);
-    expect(rows[5]).toBe("   ▸ /teamup run  run <name> <goal>");
+    // Six rows, then the counter: seven commands do not fit the window.
+    expect(rows).toHaveLength(7);
+    expect(rows[5]).toBe("   ▸ /teamup run …  run <name> <goal>");
     expect(rows[0]).toContain("/mode");
+    expect(rows[6]).toBe("     7 of 7 · ↑↓ PgUp/PgDn · Tab complete · Enter run");
   });
 
   test("a second line ends slash completion: it is a message", () => {
@@ -214,5 +226,112 @@ describe("what the dispatcher answers", () => {
     h.press("enter");
     expect(h.toasts).toEqual(["boom"]);
     expect(h.sent).toEqual(["hello"]);
+  });
+});
+
+/** A port whose rows are fuzzy, as the real catalog's are: `/hlep` lists
+ * `/sweep` first (measured 2026-12-04). */
+function fuzzyPort(rows: SlashSuggestion[], exact: readonly string[] = []) {
+  const base = listSlashPort(rows);
+  return { ...base, suggest: () => rows, isExact: (name: string) => exact.includes(name.toLowerCase()) };
+}
+
+describe("shell2 parity (lane L2, 2026-12-04)", () => {
+  test("S3: a typo runs as typed, never the unrelated highlighted fuzzy row", () => {
+    const slash = fuzzyPort([{ name: "sweep", help: "parameter sweeps", needsArgs: false }]);
+    const h = harness(slash);
+    h.type("/hlep");
+    expect(h.model.view().popup?.rows[0]?.label).toBe("/sweep");
+    h.press("enter");
+    expect(slash.dispatched).toEqual(["/hlep"]);
+  });
+
+  test("S3: a row whose alias continues the typed text still runs", () => {
+    const slash = fuzzyPort([{ name: "knowledge", help: "kg", needsArgs: false, aliases: ["kb"] }]);
+    const h = harness(slash);
+    h.type("/k");
+    h.press("enter");
+    expect(slash.dispatched).toEqual(["/knowledge"]);
+  });
+
+  test("S3: a fuzzy row the user moved to runs (they chose it)", () => {
+    const slash = fuzzyPort([
+      { name: "sweep", help: "", needsArgs: false },
+      { name: "status", help: "", needsArgs: false },
+    ]);
+    const h = harness(slash);
+    h.type("/hlep");
+    h.press("down", "enter");
+    expect(slash.dispatched).toEqual(["/status"]);
+  });
+
+  test("S9: Enter on an exact command that needs arguments puts `/name ` in the draft, runs nothing", () => {
+    const h = harness();
+    h.type("/login");
+    h.press("enter");
+    expect(h.text()).toBe("/login ");
+    expect(dispatched(h)).toEqual([]);
+  });
+
+  test("S9: an exact command that needs none runs as typed", () => {
+    const h = harness();
+    h.type("/status");
+    h.press("enter");
+    expect(dispatched(h)).toEqual(["/status"]);
+  });
+
+  test("S9: after an exact command and a space the popup hides; the argument hint row shows", () => {
+    const base = listSlashPort(COMMANDS);
+    const slash: SlashPort = { ...base, hint: (line) => (line.startsWith("/login ") ? "/login <token> — sign in" : null) };
+    const h = harness(slash);
+    h.type("/login ");
+    expect(h.model.view().popup).toBeNull();
+    expect(h.model.view().hint).toBe("/login <token> — sign in");
+    expect(h.lines(80)[0]).toBe("     /login <token> — sign in");
+    h.type("abc");
+    expect(h.model.view().hint).toBe("/login <token> — sign in");
+    h.press("ctrl+c");
+    expect(h.model.view().hint).toBeNull();
+  });
+
+  const MANY: SlashSuggestion[] = Array.from({ length: 92 }, (_, at) => ({
+    name: `cmd${String(at).padStart(2, "0")}`,
+    help: "",
+    needsArgs: at % 2 === 0,
+  }));
+
+  test("S8: the popup keeps every slash row (more than 24) and counts them", () => {
+    const h = harness(listSlashPort(MANY));
+    h.type("/");
+    const popup = h.model.view().popup;
+    expect(popup?.rows).toHaveLength(92);
+    expect(popup?.total).toBe(92);
+    expect(h.lines(80)[6]).toBe("     1 of 92 · ↑↓ PgUp/PgDn · Tab complete · Enter run");
+  });
+
+  test("S8: End, Home, PgDn, PgUp move the highlight; End reaches the last row", () => {
+    const h = harness(listSlashPort(MANY));
+    h.type("/");
+    h.press("end");
+    expect(h.model.view().popup?.index).toBe(91);
+    expect(h.lines(80)[5]).toContain("/cmd91");
+    expect(h.lines(80)[6]).toContain("92 of 92");
+    h.press("pageup");
+    expect(h.model.view().popup?.index).toBe(85);
+    h.press("home");
+    expect(h.model.view().popup?.index).toBe(0);
+    h.press("pagedown");
+    expect(h.model.view().popup?.index).toBe(6);
+    h.press("enter");
+    // The user moved to it: that row runs (completed here: it needs arguments).
+    expect(h.text()).toBe("/cmd06 ");
+  });
+
+  test("S8: `@file` rows keep their cap; no counter for them", () => {
+    const files = Array.from({ length: 40 }, (_, at) => `src/f${at}.ts`);
+    const h = createComposerHarness({ files });
+    h.type("see @src");
+    expect(h.model.view().popup?.rows).toHaveLength(24);
+    expect(h.lines(80).some((line) => line.includes(" of "))).toBe(false);
   });
 });

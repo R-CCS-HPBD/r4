@@ -19,9 +19,17 @@ async function emptyInventory(bridge: FakeBridge, first: number): Promise<void> 
   await answer(bridge.requests[first + 1]!, { jobs: [], total: 0, next_cursor: null });
 }
 
+/** The poll reads TeamService plan runs last (G8, 2026-12-04): answered at
+ * once and not counted, so the request indices below stay the list order. */
+class PollBridge extends FakeBridge {
+  override request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    return method === "team.runs" ? Promise.resolve({ runs: [], count: 0 }) : super.request(method, params);
+  }
+}
+
 describe("shell2 Task polling across sessions", () => {
   it("does not inherit the previous session's Tasks after a fresh session has none", async () => {
-    const bridge = new FakeBridge();
+    const bridge = new PollBridge();
     bridge.initResult = initResult({ id: "session-a" });
     const runtime = new SessionRuntime({ bridge, now: () => 1_700_000_000_000 });
     await runtime.start();
@@ -48,7 +56,7 @@ describe("shell2 Task polling across sessions", () => {
   });
 
   it("drops a team that disappears from a later list without replacing the others", async () => {
-    const bridge = new FakeBridge();
+    const bridge = new PollBridge();
     bridge.initResult = initResult({ id: "session-a" });
     const runtime = new SessionRuntime({ bridge, now: () => 1_700_000_000_000 });
     await runtime.start();
@@ -76,7 +84,7 @@ describe("shell2 Task polling across sessions", () => {
   });
 
   it("a refused read neither creates work nor erases the last good Tasks", async () => {
-    const bridge = new FakeBridge();
+    const bridge = new PollBridge();
     bridge.initResult = initResult({ id: "session-a" });
     const runtime = new SessionRuntime({ bridge, now: () => 1_700_000_000_000 });
     await runtime.start();
@@ -100,7 +108,7 @@ describe("shell2 Task polling across sessions", () => {
   });
 
   it("a late A poll cannot populate B, and B's empty poll keeps retained A separate", async () => {
-    const bridge = new FakeBridge();
+    const bridge = new PollBridge();
     bridge.initResult = initResult({ id: "session-a" });
     const runtime = new SessionRuntime({ bridge, now: () => 1_700_000_000_000 });
     await runtime.start();

@@ -95,7 +95,9 @@ describe("journey: the DAG of a workflow run", () => {
     app.viewers.openRun("nope-42");
     let screen = (await app.frame()).join("\n");
     expect(screen).toContain("▤ run nope-42");
-    expect(screen).toContain("✗ workflow.not_found: execution nope-42");
+    // The one state row; in the 43-column dock it gives its room to the reason.
+    // 2026-12-04 (P16): the reason wraps under the mark, it is not cut.
+    expect(screen).toMatch(/│✗ failed: workflow\.not_found: execution nop\n.*│  e-42 not found/u);
 
     app.viewers.openRun(RUN);
     const rows = await app.frame();
@@ -105,7 +107,7 @@ describe("journey: the DAG of a workflow run", () => {
     const viewerRow = rows.findIndex((row) => row.slice(136).includes("▤ run fxwf-run-0001"));
     expect(tasksRow).toBe(1);
     expect(viewerRow).toBeGreaterThan(tasksRow);
-    expect(screen).toContain("fx-pipeline · running · 5 steps");
+    expect(screen).toContain("fx-pipeline · running · graph (5 steps");
     // One glyph table: the drawing's boxes and the list's rows carry the same glyphs.
     expect(screen).toContain("[ ✓ fetch ]");
     expect(screen).toContain("[ ⠋ train ]");
@@ -144,7 +146,10 @@ describe("journey: the DAG of a workflow run", () => {
     app.viewers.openRun(RUN);
     let rows = await app.frame();
     expect(rows[1]).toMatch(/^ ▤ run fxwf-run-0001 +dag · /u);
-    expect(rows[22]).toBe(" › viewer · esc back");
+    // Lane ux (2026-12-04): a viewer page is a pane, as every page.
+    expect(rows[0]).toMatch(/^ example › Graph/u);
+    expect(rows[22]).toBe("   read-only");
+    expect(rows[23]).toMatch(/pgup pgdn scroll · f5 reload · esc close · f1 help$/u);
     expect(rows.join("\n")).toContain("fx-pipeline");
     app.setup.mockInput.pressKey("end");
     rows = await app.frame();

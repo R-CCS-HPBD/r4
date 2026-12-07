@@ -1,4 +1,4 @@
-<!-- r4-source-sha256: e17db4778281303ce6f4910ebf11e346f260d5805242d9f60f9f55f5f019389b -->
+<!-- r4-source-sha256: b5c63a51d56b1b8164ff8e256cd2571664b0353a0b8ad7df39fc26bb5e0043a3 -->
 
 # 11. マルチソースルーティング
 
@@ -430,18 +430,30 @@ r4 chat "Hello" --model gpt-4o          # Routes to openai-prod
 r4 chat "Hello" --model qwen3:8b        # Routes to my-hpc
 ```
 
-### エンドポイントごとのソース認証
+### 名前付きソースへのルーティング
 
-各エンドポイントは、独自の認証を持つ特定のソースをスコープにできます。
+各プロバイダーを個別の名前付きソースとして登録し、明示的にルーティングします。
 
 ```bash
-r4 up --public openai --api-key sk-xxxx --model gpt-4o
-r4 up --public gemini --api-key AIza-xxxx --model gemini-2.0-flash
+r4 source add openai \
+  --url https://api.openai.com --kind public --api-key sk-xxxx
+r4 source add gemini \
+  --url https://generativelanguage.googleapis.com/v1beta/openai \
+  --kind public --api-key AIza-xxxx
 
-# Both endpoints are usable simultaneously
-r4 chat "Hello" --model gpt-4o
-r4 chat "Hello" --model gemini-2.0-flash
+r4 chat "Hello" --model gpt-4o --source openai
+r4 chat "Hello" --model gemini-2.0-flash --source gemini
+
+# Inline model@source references work too
+r4 chat "Hello" --model gpt-4o@openai
+r4 chat "Hello" --model gemini-2.0-flash@gemini
 ```
+
+一方、`r4 up --public` を簡易実行するたびに、アクティブプロファイルの単一の
+パブリックエンドポイント設定が上書きされ、そのモデルが共有の `public` ルートへ
+ルーティングされます。OpenAI に対して 1 回、Gemini に対してもう 1 回実行しても、
+両方が独立して利用できる状態にはなりません。そのような構成には、上記のように
+個別の名前付きソースを使用してください。
 
 ## ロール固有のサービスモデル（2026-11-03、境界を 2026-11-20 に明確化）
 

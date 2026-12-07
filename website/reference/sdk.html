@@ -29,11 +29,10 @@ client = Client(
     api_key=&quot;sk-xxxx&quot;,                           # Or R4_API_KEY env
     project_id=&quot;mylab&quot;,                          # Or R4_PROJECT_ID env
 )
-
-Defaults (model via R4_MODEL, timeout via R4_TIMEOUT) come from the active
-profile / environment; tune per-call params (model, temperature, max_tokens,
-retries) on the individual methods.
 </code></pre>
+<p>Defaults (model via <code>R4_MODEL</code>, timeout via <code>R4_TIMEOUT</code>) come from the active
+profile/environment; tune per-call parameters (<code>model</code>, <code>temperature</code>,
+<code>max_tokens</code>, retries) on the individual methods.</p>
 <h3 id="sub-clients">Sub-Clients</h3>
 <table>
 <thead>
@@ -62,7 +61,7 @@ retries) on the individual methods.
 <tr>
 <td><code>client.data</code></td>
 <td><code>DataClient</code></td>
-<td>File upload/download</td>
+<td>Raw ZeroMQ file upload/download (not RAG ingestion)</td>
 </tr>
 <tr>
 <td><code>client.workflows</code></td>
@@ -101,18 +100,28 @@ retries) on the individual methods.
 </blockquote>
 <h2 id="chat">Chat</h2>
 <h3 id="client-chat"><code>client.chat()</code></h3>
-<p>Simple chat interface.</p>
-<pre><code class="language-python">def chat(
-    message: str,
+<p>Simple chat interface. Pass either <code>message</code> or keyword-only <code>messages</code> (a
+pre-built message history); if both are supplied, <code>messages</code> takes precedence.
+<code>response_format</code> is forwarded only on the OpenAI-compatible HTTP path as an
+optimisation, so callers must still validate the response.</p>
+<pre><code class="language-python">from typing import Any, Iterator, List, Optional, Union
+
+from r4.chat_types import ChatResponse
+
+def chat(
+    message: Optional[str] = None,
     *,
-    model: str = None,
-    system: str = None,
+    messages: Optional[List[Any]] = None,
+    model: Optional[str] = None,
     stream: bool = False,
     temperature: float = 0.7,
-    max_tokens: int = None,
-    task: str = None,        # X-R4-Task header for routing
-    agent: str = None,       # X-R4-Agent header for routing
-) -&gt; Union[ChatResponse, Iterator[str]]
+    max_tokens: Optional[int] = None,
+    system: Optional[str] = None,
+    task: Optional[str] = None,       # X-R4-Task header for routing
+    agent: Optional[str] = None,      # X-R4-Agent header for routing
+    response_format: Optional[dict[str, Any]] = None,
+) -&gt; Union[ChatResponse, Iterator[str]]:
+    ...
 </code></pre>
 <p><strong>Examples:</strong></p>
 <pre><code class="language-python"># Simple chat
@@ -127,43 +136,60 @@ response = client.chat(
     max_tokens=100,
 )
 
+# Pre-built message history; message is optional
+response = client.chat(
+    messages=[{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;Summarize the results.&quot;}],
+)
+print(response.content)
+
 # Streaming
 for chunk in client.chat(&quot;Tell a story&quot;, stream=True):
     print(chunk, end=&quot;&quot;, flush=True)
 </code></pre>
 <h3 id="client-chat-completion"><code>client.chat_completion()</code></h3>
-<p>Full OpenAI-compatible chat completion with message history.</p>
+<p>Full OpenAI-compatible chat completion with message history. It returns a
+<code>ChatResponse</code>, or an iterator of text chunks when <code>stream=True</code>.</p>
 <pre><code class="language-python">def chat_completion(
-    messages: List[dict],
+    messages: List[ChatMessage],
     *,
     model: str = None,
     stream: bool = False,
     temperature: float = 0.7,
     max_tokens: int = None,
     tools: List[dict] = None,
-    tool_choice: Union[str, dict] = None,
+    tool_choice: str = None,
     task: str = None,          # X-R4-Task routing header
     agent: str = None,         # X-R4-Agent routing header
-) -&gt; ChatCompletionResponse
+    response_format: dict = None,
+) -&gt; Union[ChatResponse, Iterator[str]]:
+    ...
 </code></pre>
 <p><strong>Example:</strong></p>
-<pre><code class="language-python">response = client.chat_completion([
-    {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;You are a helpful assistant.&quot;},
-    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;What is quantum computing?&quot;},
-    {&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: &quot;Quantum computing uses qubits...&quot;},
-    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;How does it differ from classical?&quot;},
+<pre><code class="language-python">from r4.chat_types import ChatMessage
+
+response = client.chat_completion([
+    ChatMessage.system(&quot;You are a helpful assistant.&quot;),
+    ChatMessage.user(&quot;What is quantum computing?&quot;),
+    ChatMessage.assistant(&quot;Quantum computing uses qubits...&quot;),
+    ChatMessage.user(&quot;How does it differ from classical?&quot;),
 ])
-print(response.choices[0].message.content)
+print(response.content)
 </code></pre>
+<p>Use <code>response.raw_response[&quot;choices&quot;]</code> only when you specifically need the
+original OpenAI-shaped response payload; <code>ChatResponse</code> itself has no
+<code>choices</code> attribute.</p>
 <h2 id="rag">RAG</h2>
 <p><em>Updated 2026-10-10:</em> <code>client.rag.chat_with_context()</code> and
 <code>client.rag.inject_context()</code> were removed. <code>retrieve()</code> and <code>fetch_passage()</code>
 are new. <code>query()</code> no longer sends a similarity threshold unless you pass one.</p>
 <h3 id="client-rag-upload"><code>client.rag.upload()</code></h3>
 <pre><code class="language-python">client.rag.upload(&quot;paper.pdf&quot;, project_id=&quot;mylab&quot;)
-# Directory upload lives on the data client (also usable for RAG corpora):
-client.data.upload_directory(&quot;./papers/&quot;, project_id=&quot;mylab&quot;)
+# Ingest each corpus document through the RAG route, not DataClient:
+client.rag.upload(&quot;papers/related-work.pdf&quot;, project_id=&quot;mylab&quot;)
 </code></pre>
+<p><code>DataClient.upload()</code> and <code>upload_directory()</code> are raw ZeroMQ storage
+transfers. They do not perform RAG corpus ingestion; use
+<code>client.rag.upload()</code> for that purpose.</p>
 <h3 id="client-rag-retrieve"><code>client.rag.retrieve()</code></h3>
 <p>Ranked passages and UMRS's verdict on them, over <code>GET /gw/rag/retrieve</code>. The
 call makes no chat-model call.</p>
@@ -309,9 +335,9 @@ failed; the rows stay deleted). 404 for an unknown, foreign or already-deleted
 id. A user verb: a client in an agent context is refused.</p>
 <h2 id="models">Models</h2>
 <h3 id="client-list-models"><code>client.list_models()</code></h3>
-<pre><code class="language-python">models = client.list_models()
-for model in models:
-    print(f&quot;{model.name} ({model.scope}, {model.status})&quot;)
+<pre><code class="language-python">models = client.list_models()  # List[str]
+for model_name in models:
+    print(model_name)
 </code></pre>
 <h3 id="model-scale">Model scale</h3>
 <p><em>Added 2026-10-10.</em> R4 sizes retrieval for the model that
@@ -344,29 +370,32 @@ mixture-of-experts models use sqrt(total × active). A probe is bounded at
 <pre><code class="language-python">tools = client.mcp.list_tools()
 </code></pre>
 <h3 id="client-mcp-invoke"><code>client.mcp.invoke()</code></h3>
-<pre><code class="language-python">result = client.mcp.invoke(
-    &quot;filesystem&quot;,
-    &quot;read_file&quot;,
-    {&quot;path&quot;: &quot;/data/results.json&quot;},
-)
+<p>Pass the unqualified tool name and its arguments as keyword arguments:</p>
+<pre><code class="language-python">result = client.mcp.invoke(&quot;read_file&quot;, path=&quot;/data/results.json&quot;)
 </code></pre>
-<h3 id="client-mcp-chat-with-tools"><code>client.mcp.chat_with_tools()</code></h3>
-<pre><code class="language-python">response = client.mcp.chat_with_tools(
-    &quot;Search the database for protein structures&quot;,
-    tools=[&quot;database.query&quot;],
-)
-</code></pre>
+<h3 id="client-mcp-chat-with-tools-stale-unavailable"><code>client.mcp.chat_with_tools()</code> — stale / unavailable</h3>
+<p>Do not use this helper on the documented current SDK path. Its implementation
+passes <code>tools=</code> to <code>Client.chat()</code>, which does not accept that keyword, and
+then reads the resulting <code>ChatResponse</code> as a dictionary with <code>choices</code>. It is
+not a working tool-calling interface. Use <code>client.mcp.invoke()</code> directly for a
+known tool; no workaround is implied here.</p>
 <h2 id="jobs">Jobs</h2>
 <h3 id="client-jobs-list"><code>client.jobs.list()</code></h3>
-<pre><code class="language-python">jobs = client.jobs.list(status=&quot;running&quot;, project=&quot;mylab&quot;)
+<pre><code class="language-python">jobs = client.jobs.list(project_id=&quot;mylab&quot;, status=&quot;running&quot;)
 </code></pre>
 <h3 id="client-jobs-get"><code>client.jobs.get()</code></h3>
-<pre><code class="language-python">job = client.jobs.get(job_id)
-print(f&quot;Status: {job.status}, Type: {job.type}&quot;)
+<pre><code class="language-python">if jobs:
+    job_id = jobs[0].job_id
+    job = client.jobs.get(job_id)
+    print(f&quot;Status: {job.status}, Type: {job.job_type}&quot;)
 </code></pre>
 <h3 id="client-jobs-cancel-client-jobs-retry"><code>client.jobs.cancel()</code> / <code>client.jobs.retry()</code></h3>
-<pre><code class="language-python">client.jobs.cancel(job_id)
-client.jobs.retry(job_id)
+<pre><code class="language-python">if jobs:
+    client.jobs.cancel(jobs[0].job_id)
+
+failed_jobs = client.jobs.list(project_id=&quot;mylab&quot;, status=&quot;failed&quot;)
+if failed_jobs:
+    client.jobs.retry(failed_jobs[0].job_id)
 </code></pre>
 <h2 id="workflows">Workflows</h2>
 <h3 id="client-workflows-list-workflows"><code>client.workflows.list_workflows()</code></h3>
@@ -406,19 +435,31 @@ execution = client.workflows.trigger(
 </code></pre>
 <h2 id="data">Data</h2>
 <h3 id="client-data-upload-client-data-download"><code>client.data.upload()</code> / <code>client.data.download()</code></h3>
-<pre><code class="language-python">client.data.upload(&quot;data.csv&quot;, project=&quot;mylab&quot;)
+<pre><code class="language-python">client.data.upload(&quot;data.csv&quot;, project_id=&quot;mylab&quot;)
 client.data.download(&quot;results/output.csv&quot;, local_path=&quot;./output.csv&quot;)
-client.data.list_files(project=&quot;mylab&quot;)
+
+# Catalog metadata (not a raw bucket listing):
+catalog_rows = client.data_catalog.list(&quot;mylab&quot;)
+
+# Objects in a bucket you own:
+from r4.files import FilesClient
+
+objects = FilesClient(client.config).list_objects(&quot;my-bucket&quot;, prefix=&quot;&quot;)
 </code></pre>
+<p><code>DataClient.list_files()</code> is retired and raises a route error. Use
+<code>client.data_catalog.list()</code> for catalog metadata or
+<code>r4.files.FilesClient.list_objects()</code> for owned-bucket objects. The raw
+ZeroMQ <code>client.data.upload()</code> shown above is not RAG ingestion.</p>
 <h2 id="vision">Vision</h2>
 <h3 id="client-vision-submit-async-task-flow"><code>client.vision.submit()</code> (async task flow)</h3>
-<pre><code class="language-python">task = client.vision.submit(
+<pre><code class="language-python">submitted = client.vision.submit(
     &quot;cell.png&quot;,
     model=&quot;sam3&quot;,
     adapter=&quot;sam3&quot;,
 )
-status = client.vision.status(task.task_id, model=&quot;sam3&quot;)
-result = client.vision.get(task.task_id, model=&quot;sam3&quot;)
+task_id = submitted[&quot;task&quot;][&quot;task_id&quot;]
+status = client.vision.status(task_id, model=&quot;sam3&quot;)
+result = client.vision.get(task_id, model=&quot;sam3&quot;)
 
 # Low-level helper: upload a file for vision input
 file_ref = client.vision.upload_file(&quot;cell.png&quot;)
@@ -508,11 +549,10 @@ client = Client(
     api_key=&quot;sk-xxxx&quot;,                           # Or R4_API_KEY env
     project_id=&quot;mylab&quot;,                          # Or R4_PROJECT_ID env
 )
-
-Defaults (model via R4_MODEL, timeout via R4_TIMEOUT) come from the active
-profile / environment; tune per-call params (model, temperature, max_tokens,
-retries) on the individual methods.
 </code></pre>
+<p>デフォルト値（<code>R4_MODEL</code> によるモデル、<code>R4_TIMEOUT</code> によるタイムアウト）は
+アクティブなプロファイル／環境から取得されます。呼び出しごとのパラメーター
+（<code>model</code>、<code>temperature</code>、<code>max_tokens</code>、再試行）は個々のメソッドで調整します。</p>
 <h3 id="ja-sub-clients">サブクライアント</h3>
 <table>
 <thead>
@@ -541,7 +581,7 @@ retries) on the individual methods.
 <tr>
 <td><code>client.data</code></td>
 <td><code>DataClient</code></td>
-<td>ファイルのアップロード／ダウンロード</td>
+<td>ZeroMQ による生のファイルアップロード／ダウンロード（RAG 取り込みではない）</td>
 </tr>
 <tr>
 <td><code>client.workflows</code></td>
@@ -580,18 +620,28 @@ retries) on the individual methods.
 </blockquote>
 <h2 id="ja-chat">チャット</h2>
 <h3 id="ja-client-chat"><code>client.chat()</code></h3>
-<p>シンプルなチャットインターフェイス。</p>
-<pre><code class="language-python">def chat(
-    message: str,
+<p>シンプルなチャットインターフェイス。<code>message</code> またはキーワード専用の <code>messages</code>
+（構築済みのメッセージ履歴）のいずれかを渡します。両方を指定した場合は <code>messages</code> が優先されます。
+<code>response_format</code> は、最適化として OpenAI 互換 HTTP パスでのみ転送されるため、
+呼び出し側では引き続き応答を検証する必要があります。</p>
+<pre><code class="language-python">from typing import Any, Iterator, List, Optional, Union
+
+from r4.chat_types import ChatResponse
+
+def chat(
+    message: Optional[str] = None,
     *,
-    model: str = None,
-    system: str = None,
+    messages: Optional[List[Any]] = None,
+    model: Optional[str] = None,
     stream: bool = False,
     temperature: float = 0.7,
-    max_tokens: int = None,
-    task: str = None,        # X-R4-Task header for routing
-    agent: str = None,       # X-R4-Agent header for routing
-) -&gt; Union[ChatResponse, Iterator[str]]
+    max_tokens: Optional[int] = None,
+    system: Optional[str] = None,
+    task: Optional[str] = None,       # X-R4-Task header for routing
+    agent: Optional[str] = None,      # X-R4-Agent header for routing
+    response_format: Optional[dict[str, Any]] = None,
+) -&gt; Union[ChatResponse, Iterator[str]]:
+    ...
 </code></pre>
 <p><strong>例：</strong></p>
 <pre><code class="language-python"># Simple chat
@@ -606,43 +656,59 @@ response = client.chat(
     max_tokens=100,
 )
 
+# Pre-built message history; message is optional
+response = client.chat(
+    messages=[{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;Summarize the results.&quot;}],
+)
+print(response.content)
+
 # Streaming
 for chunk in client.chat(&quot;Tell a story&quot;, stream=True):
     print(chunk, end=&quot;&quot;, flush=True)
 </code></pre>
 <h3 id="ja-client-chat-completion"><code>client.chat_completion()</code></h3>
-<p>メッセージ履歴を使用する、OpenAI 互換の完全なチャット補完。</p>
+<p>メッセージ履歴を使用する、OpenAI 互換の完全なチャット補完です。
+<code>ChatResponse</code> を返します。<code>stream=True</code> の場合はテキストチャンクのイテレーターを返します。</p>
 <pre><code class="language-python">def chat_completion(
-    messages: List[dict],
+    messages: List[ChatMessage],
     *,
     model: str = None,
     stream: bool = False,
     temperature: float = 0.7,
     max_tokens: int = None,
     tools: List[dict] = None,
-    tool_choice: Union[str, dict] = None,
+    tool_choice: str = None,
     task: str = None,          # X-R4-Task routing header
     agent: str = None,         # X-R4-Agent routing header
-) -&gt; ChatCompletionResponse
+    response_format: dict = None,
+) -&gt; Union[ChatResponse, Iterator[str]]:
+    ...
 </code></pre>
 <p><strong>例：</strong></p>
-<pre><code class="language-python">response = client.chat_completion([
-    {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;You are a helpful assistant.&quot;},
-    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;What is quantum computing?&quot;},
-    {&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: &quot;Quantum computing uses qubits...&quot;},
-    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;How does it differ from classical?&quot;},
+<pre><code class="language-python">from r4.chat_types import ChatMessage
+
+response = client.chat_completion([
+    ChatMessage.system(&quot;You are a helpful assistant.&quot;),
+    ChatMessage.user(&quot;What is quantum computing?&quot;),
+    ChatMessage.assistant(&quot;Quantum computing uses qubits...&quot;),
+    ChatMessage.user(&quot;How does it differ from classical?&quot;),
 ])
-print(response.choices[0].message.content)
+print(response.content)
 </code></pre>
+<p>元の OpenAI 形式の応答ペイロードが特に必要な場合にだけ
+<code>response.raw_response[&quot;choices&quot;]</code> を使用してください。<code>ChatResponse</code> 自体には
+<code>choices</code> 属性はありません。</p>
 <h2 id="ja-rag">RAG</h2>
 <p><em>2026-10-10 更新：</em> <code>client.rag.chat_with_context()</code> と
 <code>client.rag.inject_context()</code> は削除された。<code>retrieve()</code> と <code>fetch_passage()</code>
 が新たに追加された。<code>query()</code> は、類似度しきい値を渡さない限り送信しなくなった。</p>
 <h3 id="ja-client-rag-upload"><code>client.rag.upload()</code></h3>
 <pre><code class="language-python">client.rag.upload(&quot;paper.pdf&quot;, project_id=&quot;mylab&quot;)
-# Directory upload lives on the data client (also usable for RAG corpora):
-client.data.upload_directory(&quot;./papers/&quot;, project_id=&quot;mylab&quot;)
+# Ingest each corpus document through the RAG route, not DataClient:
+client.rag.upload(&quot;papers/related-work.pdf&quot;, project_id=&quot;mylab&quot;)
 </code></pre>
+<p><code>DataClient.upload()</code> と <code>upload_directory()</code> は、ZeroMQ による生のストレージ転送です。
+RAG コーパスの取り込みは行いません。その目的には <code>client.rag.upload()</code> を使用してください。</p>
 <h3 id="ja-client-rag-retrieve"><code>client.rag.retrieve()</code></h3>
 <p>ランク付けされたパッセージと UMRS の判定を <code>GET /gw/rag/retrieve</code> を通じて取得する。
 この呼び出しではチャットモデルを呼び出さない。</p>
@@ -788,9 +854,9 @@ for obj in result.objects:    # stored bytes: deleted | kept_shared | kept | fai
 これはユーザー用の動詞であり、エージェントコンテキストのクライアントは拒否される。</p>
 <h2 id="ja-models">モデル</h2>
 <h3 id="ja-client-list-models"><code>client.list_models()</code></h3>
-<pre><code class="language-python">models = client.list_models()
-for model in models:
-    print(f&quot;{model.name} ({model.scope}, {model.status})&quot;)
+<pre><code class="language-python">models = client.list_models()  # List[str]
+for model_name in models:
+    print(model_name)
 </code></pre>
 <h3 id="ja-model-scale">モデルスケール</h3>
 <p><em>2026-10-10 追加。</em> R4 は、パッセージを読むモデルに合わせて検索のサイズを決定する。
@@ -823,29 +889,31 @@ Mixture-of-Experts モデルでは sqrt(total × active) を使用する。プ�
 <pre><code class="language-python">tools = client.mcp.list_tools()
 </code></pre>
 <h3 id="ja-client-mcp-invoke"><code>client.mcp.invoke()</code></h3>
-<pre><code class="language-python">result = client.mcp.invoke(
-    &quot;filesystem&quot;,
-    &quot;read_file&quot;,
-    {&quot;path&quot;: &quot;/data/results.json&quot;},
-)
+<p>修飾されていないツール名と、その引数をキーワード引数として渡します。</p>
+<pre><code class="language-python">result = client.mcp.invoke(&quot;read_file&quot;, path=&quot;/data/results.json&quot;)
 </code></pre>
-<h3 id="ja-client-mcp-chat-with-tools"><code>client.mcp.chat_with_tools()</code></h3>
-<pre><code class="language-python">response = client.mcp.chat_with_tools(
-    &quot;Search the database for protein structures&quot;,
-    tools=[&quot;database.query&quot;],
-)
-</code></pre>
+<h3 id="ja-client-mcp-chat-with-tools-stale-unavailable"><code>client.mcp.chat_with_tools()</code> — 古い／利用不可</h3>
+<p>現在のドキュメント対象の SDK パスでは、このヘルパーを使用しないでください。
+その実装は <code>tools=</code> を <code>Client.chat()</code> に渡しますが、同メソッドはこのキーワードを受け付けません。
+その後、返された <code>ChatResponse</code> を <code>choices</code> を持つ辞書として読みます。動作するツール呼び出しインターフェイスではありません。
+既知のツールには <code>client.mcp.invoke()</code> を直接使用してください。ここでは回避策を提示しません。</p>
 <h2 id="ja-jobs">ジョブ</h2>
 <h3 id="ja-client-jobs-list"><code>client.jobs.list()</code></h3>
-<pre><code class="language-python">jobs = client.jobs.list(status=&quot;running&quot;, project=&quot;mylab&quot;)
+<pre><code class="language-python">jobs = client.jobs.list(project_id=&quot;mylab&quot;, status=&quot;running&quot;)
 </code></pre>
 <h3 id="ja-client-jobs-get"><code>client.jobs.get()</code></h3>
-<pre><code class="language-python">job = client.jobs.get(job_id)
-print(f&quot;Status: {job.status}, Type: {job.type}&quot;)
+<pre><code class="language-python">if jobs:
+    job_id = jobs[0].job_id
+    job = client.jobs.get(job_id)
+    print(f&quot;Status: {job.status}, Type: {job.job_type}&quot;)
 </code></pre>
 <h3 id="ja-client-jobs-cancel-client-jobs-retry"><code>client.jobs.cancel()</code> / <code>client.jobs.retry()</code></h3>
-<pre><code class="language-python">client.jobs.cancel(job_id)
-client.jobs.retry(job_id)
+<pre><code class="language-python">if jobs:
+    client.jobs.cancel(jobs[0].job_id)
+
+failed_jobs = client.jobs.list(project_id=&quot;mylab&quot;, status=&quot;failed&quot;)
+if failed_jobs:
+    client.jobs.retry(failed_jobs[0].job_id)
 </code></pre>
 <h2 id="ja-workflows">ワークフロー</h2>
 <h3 id="ja-client-workflows-list-workflows"><code>client.workflows.list_workflows()</code></h3>
@@ -885,19 +953,30 @@ execution = client.workflows.trigger(
 </code></pre>
 <h2 id="ja-data">データ</h2>
 <h3 id="ja-client-data-upload-client-data-download"><code>client.data.upload()</code> / <code>client.data.download()</code></h3>
-<pre><code class="language-python">client.data.upload(&quot;data.csv&quot;, project=&quot;mylab&quot;)
+<pre><code class="language-python">client.data.upload(&quot;data.csv&quot;, project_id=&quot;mylab&quot;)
 client.data.download(&quot;results/output.csv&quot;, local_path=&quot;./output.csv&quot;)
-client.data.list_files(project=&quot;mylab&quot;)
+
+# Catalog metadata (not a raw bucket listing):
+catalog_rows = client.data_catalog.list(&quot;mylab&quot;)
+
+# Objects in a bucket you own:
+from r4.files import FilesClient
+
+objects = FilesClient(client.config).list_objects(&quot;my-bucket&quot;, prefix=&quot;&quot;)
 </code></pre>
+<p><code>DataClient.list_files()</code> は廃止され、ルートエラーを発生させます。カタログメタデータには
+<code>client.data_catalog.list()</code>、所有バケット内のオブジェクトには <code>r4.files.FilesClient.list_objects()</code> を
+使用してください。上記の ZeroMQ による生の <code>client.data.upload()</code> は RAG 取り込みではありません。</p>
 <h2 id="ja-vision">ビジョン</h2>
 <h3 id="ja-client-vision-submit-async-task-flow"><code>client.vision.submit()</code>（非同期タスクフロー）</h3>
-<pre><code class="language-python">task = client.vision.submit(
+<pre><code class="language-python">submitted = client.vision.submit(
     &quot;cell.png&quot;,
     model=&quot;sam3&quot;,
     adapter=&quot;sam3&quot;,
 )
-status = client.vision.status(task.task_id, model=&quot;sam3&quot;)
-result = client.vision.get(task.task_id, model=&quot;sam3&quot;)
+task_id = submitted[&quot;task&quot;][&quot;task_id&quot;]
+status = client.vision.status(task_id, model=&quot;sam3&quot;)
+result = client.vision.get(task_id, model=&quot;sam3&quot;)
 
 # Low-level helper: upload a file for vision input
 file_ref = client.vision.upload_file(&quot;cell.png&quot;)
@@ -973,5 +1052,5 @@ readiness = client.readiness()
     </nav><nav class="prev-next" lang="ja" data-manual-lang="ja" hidden aria-label="前後のマニュアルページ">
       <a href="../reference/cli.html"><span>← 前のページ</span><strong>13. CLI リファレンス</strong></a>
       <a class="next" href="../reference/api.html"><span>次のページ →</span><strong>設計：API</strong></a>
-    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#installation">Installation</a><a class="toc-h2" href="#quick-start">Quick Start</a><a class="toc-h2" href="#client">Client</a><a class="toc-h3" href="#constructor">Constructor</a><a class="toc-h3" href="#sub-clients">Sub-Clients</a><a class="toc-h2" href="#chat">Chat</a><a class="toc-h3" href="#client-chat">client.chat()</a><a class="toc-h3" href="#client-chat-completion">client.chat_completion()</a><a class="toc-h2" href="#rag">RAG</a><a class="toc-h3" href="#client-rag-upload">client.rag.upload()</a><a class="toc-h3" href="#client-rag-retrieve">client.rag.retrieve()</a><a class="toc-h3" href="#client-rag-fetch-passage">client.rag.fetch_passage()</a><a class="toc-h3" href="#answering-with-retrieved-context-replaces-chat-with-context">Answering with retrieved context (replaces chat_with_context() )</a><a class="toc-h3" href="#client-rag-query">client.rag.query()</a><a class="toc-h3" href="#client-rag-list-documents">client.rag.list_documents()</a><a class="toc-h3" href="#client-rag-delete-document">client.rag.delete_document()</a><a class="toc-h3" href="#client-knowledge-delete-artifact">client.knowledge.delete_artifact()</a><a class="toc-h2" href="#models">Models</a><a class="toc-h3" href="#client-list-models">client.list_models()</a><a class="toc-h3" href="#model-scale">Model scale</a><a class="toc-h2" href="#mcp">MCP</a><a class="toc-h3" href="#client-mcp-list-servers">client.mcp.list_servers()</a><a class="toc-h3" href="#client-mcp-list-tools">client.mcp.list_tools()</a><a class="toc-h3" href="#client-mcp-invoke">client.mcp.invoke()</a><a class="toc-h3" href="#client-mcp-chat-with-tools">client.mcp.chat_with_tools()</a><a class="toc-h2" href="#jobs">Jobs</a><a class="toc-h3" href="#client-jobs-list">client.jobs.list()</a><a class="toc-h3" href="#client-jobs-get">client.jobs.get()</a><a class="toc-h3" href="#client-jobs-cancel-client-jobs-retry">client.jobs.cancel() / client.jobs.retry()</a><a class="toc-h2" href="#workflows">Workflows</a><a class="toc-h3" href="#client-workflows-list-workflows">client.workflows.list_workflows()</a><a class="toc-h3" href="#client-workflows-export">client.workflows.export()</a><a class="toc-h3" href="#client-workflows-trigger">client.workflows.trigger()</a><a class="toc-h3" href="#client-workflows-status">client.workflows.status()</a><a class="toc-h2" href="#data">Data</a><a class="toc-h3" href="#client-data-upload-client-data-download">client.data.upload() / client.data.download()</a><a class="toc-h2" href="#vision">Vision</a><a class="toc-h3" href="#client-vision-submit-async-task-flow">client.vision.submit() (async task flow)</a><a class="toc-h2" href="#health">Health</a><a class="toc-h2" href="#environment-variables">Environment Variables</a><a class="toc-h2" href="#code-examples">Code Examples</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-installation">インストール</a><a class="toc-h2" href="#ja-quick-start">クイックスタート</a><a class="toc-h2" href="#ja-client">クライアント</a><a class="toc-h3" href="#ja-constructor">コンストラクター</a><a class="toc-h3" href="#ja-sub-clients">サブクライアント</a><a class="toc-h2" href="#ja-chat">チャット</a><a class="toc-h3" href="#ja-client-chat">client.chat()</a><a class="toc-h3" href="#ja-client-chat-completion">client.chat_completion()</a><a class="toc-h2" href="#ja-rag">RAG</a><a class="toc-h3" href="#ja-client-rag-upload">client.rag.upload()</a><a class="toc-h3" href="#ja-client-rag-retrieve">client.rag.retrieve()</a><a class="toc-h3" href="#ja-client-rag-fetch-passage">client.rag.fetch_passage()</a><a class="toc-h3" href="#ja-answering-with-retrieved-context-replaces-chat-with-context">取得したコンテキストを使った回答（ chat_with_context() の代替）</a><a class="toc-h3" href="#ja-client-rag-query">client.rag.query()</a><a class="toc-h3" href="#ja-client-rag-list-documents">client.rag.list_documents()</a><a class="toc-h3" href="#ja-client-rag-delete-document">client.rag.delete_document()</a><a class="toc-h3" href="#ja-client-knowledge-delete-artifact">client.knowledge.delete_artifact()</a><a class="toc-h2" href="#ja-models">モデル</a><a class="toc-h3" href="#ja-client-list-models">client.list_models()</a><a class="toc-h3" href="#ja-model-scale">モデルスケール</a><a class="toc-h2" href="#ja-mcp">MCP</a><a class="toc-h3" href="#ja-client-mcp-list-servers">client.mcp.list_servers()</a><a class="toc-h3" href="#ja-client-mcp-list-tools">client.mcp.list_tools()</a><a class="toc-h3" href="#ja-client-mcp-invoke">client.mcp.invoke()</a><a class="toc-h3" href="#ja-client-mcp-chat-with-tools">client.mcp.chat_with_tools()</a><a class="toc-h2" href="#ja-jobs">ジョブ</a><a class="toc-h3" href="#ja-client-jobs-list">client.jobs.list()</a><a class="toc-h3" href="#ja-client-jobs-get">client.jobs.get()</a><a class="toc-h3" href="#ja-client-jobs-cancel-client-jobs-retry">client.jobs.cancel() / client.jobs.retry()</a><a class="toc-h2" href="#ja-workflows">ワークフロー</a><a class="toc-h3" href="#ja-client-workflows-list-workflows">client.workflows.list_workflows()</a><a class="toc-h3" href="#ja-client-workflows-export">client.workflows.export()</a><a class="toc-h3" href="#ja-client-workflows-trigger">client.workflows.trigger()</a><a class="toc-h3" href="#ja-client-workflows-status">client.workflows.status()</a><a class="toc-h2" href="#ja-data">データ</a><a class="toc-h3" href="#ja-client-data-upload-client-data-download">client.data.upload() / client.data.download()</a><a class="toc-h2" href="#ja-vision">ビジョン</a><a class="toc-h3" href="#ja-client-vision-submit-async-task-flow">client.vision.submit() （非同期タスクフロー）</a><a class="toc-h2" href="#ja-health">ヘルス</a><a class="toc-h2" href="#ja-environment-variables">環境変数</a><a class="toc-h2" href="#ja-code-examples">コード例</a></aside></div>
+    </nav></main><aside class="page-toc" lang="en" data-manual-lang="en"><strong>On this page</strong><a class="toc-h2" href="#installation">Installation</a><a class="toc-h2" href="#quick-start">Quick Start</a><a class="toc-h2" href="#client">Client</a><a class="toc-h3" href="#constructor">Constructor</a><a class="toc-h3" href="#sub-clients">Sub-Clients</a><a class="toc-h2" href="#chat">Chat</a><a class="toc-h3" href="#client-chat">client.chat()</a><a class="toc-h3" href="#client-chat-completion">client.chat_completion()</a><a class="toc-h2" href="#rag">RAG</a><a class="toc-h3" href="#client-rag-upload">client.rag.upload()</a><a class="toc-h3" href="#client-rag-retrieve">client.rag.retrieve()</a><a class="toc-h3" href="#client-rag-fetch-passage">client.rag.fetch_passage()</a><a class="toc-h3" href="#answering-with-retrieved-context-replaces-chat-with-context">Answering with retrieved context (replaces chat_with_context() )</a><a class="toc-h3" href="#client-rag-query">client.rag.query()</a><a class="toc-h3" href="#client-rag-list-documents">client.rag.list_documents()</a><a class="toc-h3" href="#client-rag-delete-document">client.rag.delete_document()</a><a class="toc-h3" href="#client-knowledge-delete-artifact">client.knowledge.delete_artifact()</a><a class="toc-h2" href="#models">Models</a><a class="toc-h3" href="#client-list-models">client.list_models()</a><a class="toc-h3" href="#model-scale">Model scale</a><a class="toc-h2" href="#mcp">MCP</a><a class="toc-h3" href="#client-mcp-list-servers">client.mcp.list_servers()</a><a class="toc-h3" href="#client-mcp-list-tools">client.mcp.list_tools()</a><a class="toc-h3" href="#client-mcp-invoke">client.mcp.invoke()</a><a class="toc-h3" href="#client-mcp-chat-with-tools-stale-unavailable">client.mcp.chat_with_tools() — stale / unavailable</a><a class="toc-h2" href="#jobs">Jobs</a><a class="toc-h3" href="#client-jobs-list">client.jobs.list()</a><a class="toc-h3" href="#client-jobs-get">client.jobs.get()</a><a class="toc-h3" href="#client-jobs-cancel-client-jobs-retry">client.jobs.cancel() / client.jobs.retry()</a><a class="toc-h2" href="#workflows">Workflows</a><a class="toc-h3" href="#client-workflows-list-workflows">client.workflows.list_workflows()</a><a class="toc-h3" href="#client-workflows-export">client.workflows.export()</a><a class="toc-h3" href="#client-workflows-trigger">client.workflows.trigger()</a><a class="toc-h3" href="#client-workflows-status">client.workflows.status()</a><a class="toc-h2" href="#data">Data</a><a class="toc-h3" href="#client-data-upload-client-data-download">client.data.upload() / client.data.download()</a><a class="toc-h2" href="#vision">Vision</a><a class="toc-h3" href="#client-vision-submit-async-task-flow">client.vision.submit() (async task flow)</a><a class="toc-h2" href="#health">Health</a><a class="toc-h2" href="#environment-variables">Environment Variables</a><a class="toc-h2" href="#code-examples">Code Examples</a></aside><aside class="page-toc" lang="ja" data-manual-lang="ja" hidden><strong>このページの内容</strong><a class="toc-h2" href="#ja-installation">インストール</a><a class="toc-h2" href="#ja-quick-start">クイックスタート</a><a class="toc-h2" href="#ja-client">クライアント</a><a class="toc-h3" href="#ja-constructor">コンストラクター</a><a class="toc-h3" href="#ja-sub-clients">サブクライアント</a><a class="toc-h2" href="#ja-chat">チャット</a><a class="toc-h3" href="#ja-client-chat">client.chat()</a><a class="toc-h3" href="#ja-client-chat-completion">client.chat_completion()</a><a class="toc-h2" href="#ja-rag">RAG</a><a class="toc-h3" href="#ja-client-rag-upload">client.rag.upload()</a><a class="toc-h3" href="#ja-client-rag-retrieve">client.rag.retrieve()</a><a class="toc-h3" href="#ja-client-rag-fetch-passage">client.rag.fetch_passage()</a><a class="toc-h3" href="#ja-answering-with-retrieved-context-replaces-chat-with-context">取得したコンテキストを使った回答（ chat_with_context() の代替）</a><a class="toc-h3" href="#ja-client-rag-query">client.rag.query()</a><a class="toc-h3" href="#ja-client-rag-list-documents">client.rag.list_documents()</a><a class="toc-h3" href="#ja-client-rag-delete-document">client.rag.delete_document()</a><a class="toc-h3" href="#ja-client-knowledge-delete-artifact">client.knowledge.delete_artifact()</a><a class="toc-h2" href="#ja-models">モデル</a><a class="toc-h3" href="#ja-client-list-models">client.list_models()</a><a class="toc-h3" href="#ja-model-scale">モデルスケール</a><a class="toc-h2" href="#ja-mcp">MCP</a><a class="toc-h3" href="#ja-client-mcp-list-servers">client.mcp.list_servers()</a><a class="toc-h3" href="#ja-client-mcp-list-tools">client.mcp.list_tools()</a><a class="toc-h3" href="#ja-client-mcp-invoke">client.mcp.invoke()</a><a class="toc-h3" href="#ja-client-mcp-chat-with-tools-stale-unavailable">client.mcp.chat_with_tools() — 古い／利用不可</a><a class="toc-h2" href="#ja-jobs">ジョブ</a><a class="toc-h3" href="#ja-client-jobs-list">client.jobs.list()</a><a class="toc-h3" href="#ja-client-jobs-get">client.jobs.get()</a><a class="toc-h3" href="#ja-client-jobs-cancel-client-jobs-retry">client.jobs.cancel() / client.jobs.retry()</a><a class="toc-h2" href="#ja-workflows">ワークフロー</a><a class="toc-h3" href="#ja-client-workflows-list-workflows">client.workflows.list_workflows()</a><a class="toc-h3" href="#ja-client-workflows-export">client.workflows.export()</a><a class="toc-h3" href="#ja-client-workflows-trigger">client.workflows.trigger()</a><a class="toc-h3" href="#ja-client-workflows-status">client.workflows.status()</a><a class="toc-h2" href="#ja-data">データ</a><a class="toc-h3" href="#ja-client-data-upload-client-data-download">client.data.upload() / client.data.download()</a><a class="toc-h2" href="#ja-vision">ビジョン</a><a class="toc-h3" href="#ja-client-vision-submit-async-task-flow">client.vision.submit() （非同期タスクフロー）</a><a class="toc-h2" href="#ja-health">ヘルス</a><a class="toc-h2" href="#ja-environment-variables">環境変数</a><a class="toc-h2" href="#ja-code-examples">コード例</a></aside></div>
 <footer class="manual-footer">R4 · UMRS · <span data-i18n="nav.manual">Documentation manual</span> · <span data-i18n-section="reference">CLI, SDK &amp; API reference</span></footer></body></html>
