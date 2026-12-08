@@ -27,6 +27,8 @@ class TestToolDiscovery:
     """Verify all expected tools are registered."""
 
     EXPECTED_TOOLS = [
+        "agent_brief",
+        "model_details",
         "endpoint_list",
         "endpoint_status",
         "endpoint_provision",

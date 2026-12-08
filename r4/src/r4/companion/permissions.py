@@ -182,6 +182,12 @@ SAFE_TOOLS: frozenset[str] = frozenset(
         "workflow_plan",
         # ADR-105 S7 (D-10): a job's receipt is references read from UMRS.
         "job_receipt",
+        # ADR-124 A3: read-only brief, model-registry and endpoint discovery.
+        "agent_brief",
+        "model_list_registry",
+        "model_details",
+        "endpoint_list",
+        "endpoint_status",
     }
 )
 

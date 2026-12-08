@@ -38,7 +38,7 @@ The SDK provides:
 # All public symbols are resolved on first access via __getattr__.
 from __future__ import annotations
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 # Map every public symbol to its origin module (relative to this package).
 _LAZY_IMPORTS: dict[str, str] = {

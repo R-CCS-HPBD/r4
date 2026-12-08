@@ -69,11 +69,16 @@ or baseline to make it pass (CONSTITUTION §7).
    `doc_sanity_gate.py` over `docs/adr/**` (strict) and
    `docs/development/**` (baselined).
 4. **Tests** — component-scoped pytest: `r4/tests/` when `r4/` changed,
-   `gateway/tests/`, `mcp-servers/tests/`, and `umrs/tests/` (run with
+   `gateway/tests/`, `mcp-servers/tests/`, `umrs/tests/` (run with
    `cwd=umrs` to mirror CI `test-umrs`; ignores
    `tests/test_rag_pipeline.py`, plus the `datetime.UTC` tests on
    Python < 3.11) when `umrs/` changed — including when only the submodule
-   pointer moved or the submodule worktree is dirty. `--full` runs all four.
+   pointer moved or the submodule worktree is dirty. UMRS's own `agent-mcp`
+   hosted job proves the native stdio adapter, human workflow CLI, all four
+   curated `platform`/`workflows`/`knowledge`/`compute` skills with
+   `agentskills validate`, and the isolated protocol/UMRS wheels without R4.
+   No second agent distribution or MCP runtime is installed (ADR-124).
+   `--full` runs the same component families.
 
 Stages 0–4 print informational elapsed seconds, followed by one total on
 success, failure, or early exit (added 2026-11-29). These measurements have no

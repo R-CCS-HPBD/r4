@@ -5,7 +5,7 @@
    ██╔══██╗╚════██║                                                             │     ⤷ pm ◦ plan the residual study
    ██║  ██║     ██║                                                             │     ⤷ se ◦ watch the fit job
    ╚═╝  ╚═╝     ╚═╝                                                             │     ⤷ pg ◦ write the per-station fit
-   Research Companion Console · v0.3.1                                          │     ⤷ cd ◦ lint the fit module
+   Research Companion Console · v0.3.2                                          │     ⤷ cd ◦ lint the fit module
                                                                                 │
    R4 · fixture-model via local                                                 │
    Type to chat · / commands · ^K sessions · ^T tasks · ? keys                  │

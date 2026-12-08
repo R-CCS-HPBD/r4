@@ -134,7 +134,7 @@ surprise a new contributor or that an AI assistant might accidentally reverse.
 | [121](121-native-web-workspace-component-composition.md) | Accepted (2026-11-28, maintainer selected "Accept and start RW-1"; whole-Open-WebUI wrapping rejected) | Native R4 Workspace in `packages/r4-app` with assistant-ui only behind `useExternalStoreRuntime`: R4 keeps the reducer, journal, venue, auth and commands. Dynamic capability-correct Model Services plus full immutable-version workflow plan/launch/monitor/intervene/artifacts are first-class; cookie-only static P1/P2/P3, ARIA/Playwright evidence, `/app/next/` staged cut-over; no Open WebUI, assistant-cloud or second store/scheduler. Amends ADR-119 UI-D3 on acceptance; plan r4-web-workspace-replan-2026-11-28. |
 | [122](122-own-model-serving-and-owner-access.md) | Accepted (2026-12-04; amendment 1 same day: own-login serving is the end state, S6; amendment 2 same day: bounded serving windows on capped sites, RIKYU 1 h default / 4 h ceiling; S1 landed) | A user serves their own model on an HPC site: per-owner model root, staging on the cluster, endpoint on the platform lane; endpoint access base `owner` or `project`; on a capped site a non-admin endpoint has a hard serving window counted from READY, extendable to a ceiling; a window named with `--for` is honoured on every site (D-13) (amends ADR-078 D-1, ADR-109 D-4, ADR-110) |
 | [123](123-workflow-step-endpoint-policy.md) | Accepted (2026-12-05; S1–S3 and the S5 server merged in UMRS, clients in the parent; pin at the r4-ops #5 cutover) | A workflow step says how its model endpoint starts (`at_trigger`/`after_gate`/`before_step`), how long it serves (finite window) and when it stops (`keep: run` default); one endpoint per (model, variant) per run; serving status per step in CLI and TUIs (amends ADR-109 D-4, qualifies ADR-122 amendment 2) |
-
+| [124](124-umrs-external-agent-client.md) | Accepted 2026-12-06; **consolidated 2026-12-08** after the maintainer selected Consolidate upstream | One existing native `umrs.agent_mcp`, four standard Agent Skills and one ADR-105/124 manifest for other agents: per-user/per-site synchronous stdio, 32 safe / 43 elevated tools, explicit elevation, D-66 split generic-agent/trusted-client schema, no R4/second MCP runtime or shared credential daemon. Canonical generation lives in UMRS and reconciles request signing inputs with read-only response provenance. |
 
 
 ### Numbers not allocated
@@ -160,7 +160,8 @@ with the plan that names it.)
 ## Process
 
 1. Copy [`_template.md`](_template.md) to `NNN-short-title.md`. The next free
-   number is 124; 038 is not free (see *Numbers not allocated*).
+   number is 125; 038 is not free (see *Numbers not allocated*).
+   (2026-12-06: was 124, held by ADR-124 on the UMRS external-agent client.)
    (2026-12-05: was 123, held by ADR-123 on the workflow step endpoint policy.)
    (2026-12-04: was 122, held by ADR-122 on own-model serving and owner access.)
    (2026-11-28: was 120, held by ADR-120. ADR-121 now holds the proposed native web workspace component-composition record.)

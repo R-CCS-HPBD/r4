@@ -5,7 +5,7 @@
    ██╔══██╗╚════██║
    ██║  ██║     ██║
    ╚═╝  ╚═╝     ╚═╝
-   Research Companion Console · v0.3.1
+   Research Companion Console · v0.3.2
 
    R4 · fixture-model via local
    Type to chat · / commands · ^K sessions · ^T tasks · ? keys

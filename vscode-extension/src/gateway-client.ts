@@ -596,7 +596,7 @@ export class GatewayClient {
 
   // ── Endpoints ──────────────────────────────────────────────
 
-  async listEndpoints(): Promise<Endpoint[]> {
+  async listEndpoints(includeStopped = false): Promise<Endpoint[]> {
     // A public endpoint is always "up": there is no provisioning lifecycle to
     // report, so every advertised model is surfaced as a ready endpoint.
     if (this.kind === "public") {
@@ -610,9 +610,12 @@ export class GatewayClient {
         max_model_len: m.max_model_len,
       }));
     }
+    const path = includeStopped
+      ? "/gw/endpoints?include_stopped=true"
+      : "/gw/endpoints";
     const data = await this.request<{ endpoints?: Endpoint[]; data?: Endpoint[] }>(
       "GET",
-      "/gw/endpoints",
+      path,
     );
     return data.endpoints ?? data.data ?? [];
   }
@@ -699,8 +702,10 @@ export class GatewayClient {
    * Poll for endpoint readiness after provision submission.
    *
    * After a successful provision (202 Accepted), this method polls
-   * GET /gw/endpoints until the endpoint transitions to "ready" or
-   * a terminal state (failed/terminated/expired), or the timeout expires.
+   * GET /gw/endpoints?include_stopped=true until the endpoint transitions to
+   * "ready" or a terminal state (failed/terminated/expired), or the timeout
+   * expires. The full lifecycle view keeps PENDING rows visible and makes a
+   * FAILED provision fail promptly instead of looking like a missing row.
    *
    * Polling uses progressive backoff: 3s → 5s → 10s → 15s → 20s…
    * capped at maxIntervalMs. This gives the user real-time feedback
@@ -730,7 +735,7 @@ export class GatewayClient {
     while (Date.now() < deadline) {
       let endpoints: Endpoint[];
       try {
-        endpoints = await this.listEndpoints();
+        endpoints = await this.listEndpoints(true);
         consecutiveErrors = 0; // reset on success
       } catch (err: unknown) {
         consecutiveErrors++;

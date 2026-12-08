@@ -12,15 +12,15 @@ Two families of tools:
   ``job_cancel``, ``job_retry``, ``job_events``, ``workflow_list``,
   ``workflow_describe``, ``workflow_plan``, ``workflow_run``,
   ``workflow_status``, ``workflow_results``, ``workflow_cancel``,
-  ``rag_query``, ``rag_list_documents``. Their names, parameters and
-  descriptions follow the UMRS API; nothing here is hand-written.
-- **Hand-written residual: no manifest row yet.** ``endpoint_*``,
-  ``model_*``, ``platform_health`` (untyped or outside S1's allowlist),
-  ``platform_guide`` (a local playbook, no HTTP), ``workflow_upload``
-  (multipart archive from a local path), ``workflow_wait`` (client-side
-  polling over ``workflow_status``) and ``workflow_trigger`` (alias that
-  delegates to the generated ``workflow_run``). A residual tool moves to
-  the generated family when its operation joins the allowlist.
+  ``rag_query``, ``rag_list_documents``, ``agent_brief``, ``model_list``,
+  ``model_details``, ``endpoint_list`` and ``endpoint_status``. Their names,
+  parameters and descriptions follow the UMRS API; nothing here is hand-written.
+- **Hand-written residuals.** ``endpoint_provision``/``endpoint_stop`` and
+  ``platform_health`` (outside the allowlist), ``model_get`` (R4-only
+  compatibility delegation to generated ``model_details``), ``platform_guide``
+  (a local playbook, no HTTP), ``workflow_upload`` (multipart archive from a
+  local path), ``workflow_wait`` (client-side polling over ``workflow_status``)
+  and ``workflow_trigger`` (alias that delegates to generated ``workflow_run``).
 """
 
 from __future__ import annotations
@@ -152,50 +152,7 @@ class PlatformServer(MCPServer):
             )
         )
 
-    # ── Endpoints (no manifest row yet) ──────────────────────────────
-
-    @Tool(
-        name="endpoint_list",
-        description="List active inference endpoints.",
-        parameters={
-            "model": {
-                "type": "string",
-                "description": "Filter by model name",
-                "required": False,
-            },
-            "include_stopped": {
-                "type": "boolean",
-                "description": "Include non-ready endpoints",
-                "required": False,
-                "default": False,
-            },
-        },
-    )
-    async def endpoint_list(
-        self,
-        model: Optional[str] = None,
-        include_stopped: bool = False,
-    ) -> ToolResult:
-        result = await self._request(
-            "GET",
-            "/gw/endpoints",
-            params={"model": model, "include_stopped": include_stopped},
-        )
-        return self._format(result)
-
-    @Tool(
-        name="endpoint_status",
-        description="Get status of a specific endpoint by job ID.",
-        parameters={
-            "job_id": {
-                "type": "string",
-                "description": "Job ID of the endpoint",
-            },
-        },
-    )
-    async def endpoint_status(self, job_id: str) -> ToolResult:
-        result = await self._request("GET", f"/gw/endpoints/{job_id}")
-        return self._format(result)
+    # ── Endpoint lifecycle residuals ──────────────────────────────────
 
     @Tool(
         name="endpoint_provision",
@@ -381,27 +338,7 @@ class PlatformServer(MCPServer):
         except ValueError as exc:
             return ToolResult.error(str(exc))
 
-    # ── Models (no manifest row yet) ─────────────────────────────────
-
-    @Tool(
-        name="model_list",
-        description="List models visible to the current user.",
-        parameters={
-            "scope": {
-                "type": "string",
-                "description": "Filter by scope (system, project, user)",
-                "required": False,
-                "enum": ["system", "project", "user"],
-            },
-        },
-    )
-    async def model_list(self, scope: Optional[str] = None) -> ToolResult:
-        result = await self._request(
-            "GET",
-            "/gw/models",
-            params={"scope": scope},
-        )
-        return self._format(result)
+    # ── R4 MCP model compatibility (manifest names model_details) ────
 
     @Tool(
         name="model_get",
@@ -414,8 +351,8 @@ class PlatformServer(MCPServer):
         },
     )
     async def model_get(self, model_name: str) -> ToolResult:
-        result = await self._request("GET", f"/gw/models/{model_name}")
-        return self._format(result)
+        """Compatibility alias; the generated operation owns the HTTP call."""
+        return await self._tools["model_details"].handler(model_id=model_name)
 
     # ── Health (no manifest row yet) ─────────────────────────────────
 

@@ -307,8 +307,7 @@
       "ai4s": 1
     },
     "umrs/src/umrs/api/models.py": {
-      "rccs": 2,
-      "ai4s": 1
+      "rccs": 2
     },
     "umrs/src/umrs/api/rag_spine.py": {
       "rikyu": 1

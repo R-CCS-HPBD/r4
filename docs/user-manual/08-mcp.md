@@ -34,6 +34,113 @@ remote-registered servers and frontend Hatch packages do not all run in one
 Mini-RiVault container or share one blanket EgressGuard rule. The mounted
 custom-manifest requirements below are specific to that path.
 
+## UMRS MCP for Other AI Agents
+
+`umrs-mcp` is the native, per-user adapter in the `umrs` distribution; it has
+no R4 packages or separate MCP SDK runtime. Configure any external host
+according to its own current instructions for a local stdio MCP server. Supported MCP features and setup remain host- and
+version-specific; this is not a promise of compatibility with every MCP host.
+
+### Connect from a source checkout
+
+From the platform source checkout (the directory containing `umrs/`), configure
+the host to launch:
+
+```bash
+cd umrs
+uv pip install -e protocol/ -e "src[client]"
+umrs login <per-user-JWT>
+umrs-mcp
+```
+
+The selected UMRS profile stores the individual user's URL and token. Explicit
+configuration can instead use `UMRS_GATEWAY_URL` with `UMRS_API_KEY` or
+`UMRS_JWT`. Never put the token in command arguments or checked-in host
+configuration. Each stdio-only process
+serves exactly one user and one gateway/site; use separate processes for other
+sites. There is no cross-site failover. The gateway URL must use HTTPS except
+for loopback development.
+
+### Safe defaults and explicit elevation
+
+The default safe profile exposes these discovery and read operations:
+
+| Area | Operations |
+|------|------------|
+| Project brief | `agent_brief` |
+| Models and endpoints | `model_list`, `model_get`, `endpoint_list`, `endpoint_status` |
+| Workflows | `workflow_list`, `workflow_describe`, `workflow_status`, `workflow_executions`, `workflow_results` |
+| Durable jobs | `job_list`, `job_status`, `job_receipt`, `job_events` |
+| Retrieval | `rag_list_documents`, `rag_query` |
+| Planning | `workflow_plan` — non-mutating; a readable plan neither starts work nor proves that execution is allowed |
+
+Elevated operations require explicit operator opt-in. Launching with
+`--allow-elevated` (or setting `UMRS_MCP_MAX_RISK=elevated`) exposes
+the existing mutations, including workflow run/cancel/upload, job cancel/retry,
+endpoint provision/stop, governed knowledge mutation and registered MCP
+invocation. The user must separately request the specific mutation. Elevation
+is local tool exposure, not authorization; gateway and UMRS policy remain
+authoritative. The native full set is 32 safe tools by default and 43 with
+elevation. Multipart `rag_upload` is not exposed even with elevation;
+`workflow_upload` remains a separate ZIP-only adapter confined by
+`UMRS_MCP_UPLOAD_ROOTS`.
+
+### Human-only CLI for a generic saved plan
+
+Neither `workflow_commit` nor `job_commit` is an MCP tool. For an ordinary plan
+that can use generic plan/commit, save the exact MCP `structuredContent`
+object returned by `workflow_plan` as `PLAN_FILE`: the complete
+`ok`/`http_status`/`platform_error_code`/`request_id`/`result` envelope, not the
+MCP `CallToolResult` wrapper and not only `result`. A human operator then runs
+`umrs-mcp workflow commit PLAN_FILE` from the same source checkout:
+
+```bash
+umrs-mcp workflow commit PLAN_FILE
+```
+
+Both stdin and stderr must be interactive TTYs. The operator reviews the full
+signed object, digest, plan id, expiry, envelope request id, unverified
+intent/grant metadata, and every quoted step, then enters
+`COMMIT <full-digest>` exactly; there is no `--yes` bypass. An agent must not
+run this command, answer its prompt, or turn a `require_plan` plan into
+execution without this human interaction.
+
+TTY confirmation is only a local process boundary, **not human authentication
+or server-recorded approval**; `require_plan` and `auto: false` do not establish
+independent human proof. The generic command refuses a plan without explicit
+`requires_intent: false` or with any non-null `grant_id`. Own-account intent
+execution and every grant-based delegation remain separate, exclusively trusted
+[ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md) flows. UMRS's
+server-side verification and admission checks remain authoritative.
+
+### Skills, limits, and R4 differences
+
+List and export the curated text-only Agent Skills from the same checkout:
+
+```bash
+umrs-mcp skills list
+umrs-mcp skills export /explicit/destination/skills
+```
+
+The package provides `platform`, `workflows`, `knowledge`, and `compute`.
+Export refuses to overwrite existing skill directories and does not edit agent
+configuration automatically. Apart from the constrained `workflow_upload`
+adapter, this surface has no generic file/knowledge/RAG upload, model or image
+staging, raw job submission,
+hosted MCP listener, agent-resume/completion service, or hosted third-party
+skill publication.
+
+R4's own `r4-mcp platform` is a different adapter. It retains R4-specific
+residual tools (including endpoint lifecycle, `workflow_upload`,
+`workflow_wait`, `workflow_trigger`, `model_get`, `platform_guide`, and
+`platform_health`) and its existing workflow policy, configuration, transport,
+and result behavior. Sharing the `umrs_protocol` manifest/schema/path builder
+does not make the two adapters' personalities or safety behavior identical.
+
+See the [native client guide](../../umrs/doc/agent_mcp.md) for the
+exact plan-envelope and failure semantics and
+[ADR-124](../adr/124-umrs-external-agent-client.md) for the design boundaries.
+
 ## MCP Commands
 
 ```bash

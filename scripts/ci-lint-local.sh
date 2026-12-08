@@ -7,7 +7,7 @@
 #   2. Complexity gate (complexity_audit.py + ruff C901 + xenon; lizard for
 #      polyglot files; shellcheck for shell files)
 #   3. Boundary check (all mutation-safety validators)
-#   4. Tests (r4, gateway, mcp, umrs — scoped to changed components)
+#   4. Tests (r4, gateway, mcp and native umrs — scoped to changed components)
 #
 # Usage:
 #   ./scripts/ci-lint-local.sh                  # changed vs origin/main
@@ -142,7 +142,8 @@ CHANGED_ALL=()
 
 categorize_file() {
     local f="$1"
-    [ -f "$f" ] || return 0
+    # An explicitly named submodule is a directory, not a regular file.
+    [ -e "$f" ] || return 0
     CHANGED_ALL+=("$f")
     case "$f" in
         *.py) CHANGED_PY+=("$f"); CHANGED_POLY+=("$f") ;;
@@ -170,6 +171,14 @@ else
         git diff --name-only --diff-filter=ACMR HEAD 2>/dev/null
         # untracked files
         git ls-files --others --exclude-standard 2>/dev/null
+        # submodule committed and working-tree edits, including untracked skills
+        if [ -e umrs/.git ]; then
+            {
+                git -C umrs diff --name-only --diff-filter=ACMR "$BASE:umrs" HEAD 2>/dev/null || true
+                git -C umrs diff --name-only --diff-filter=ACMR HEAD 2>/dev/null || true
+                git -C umrs ls-files --others --exclude-standard 2>/dev/null || true
+            } | sed 's|^|umrs/|'
+        fi
     } | sort -u || true)
 fi
 
@@ -479,6 +488,12 @@ if [ ${#CHANGED_PY[@]} -gt 0 ]; then
         [[ "$f" =~ ^umrs/ ]] && HAS_UMRS=1
     done
 fi
+# The language-specific scan above may set HAS_UMRS for internal Python edits,
+# but an explicitly named submodule pointer has no suffix. Include every UMRS
+# path here so `--files umrs` cannot silently skip the full submodule suite.
+for f in ${CHANGED_ALL[@]+"${CHANGED_ALL[@]}"}; do
+    [[ "$f" =~ ^umrs(/|$) ]] && HAS_UMRS=1
+done
 # umrs is a submodule: parent diffs show only the pointer, so also check the
 # pointer range and the submodule's own dirty/untracked state (diff mode only).
 if [ $HAS_UMRS -eq 0 ] && [ ${#SPECIFIC_FILES[@]} -eq 0 ] && [ -d "umrs/tests" ]; then
@@ -487,6 +502,9 @@ if [ $HAS_UMRS -eq 0 ] && [ ${#SPECIFIC_FILES[@]} -eq 0 ] && [ -d "umrs/tests" ]
         HAS_UMRS=1
     fi
 fi
+
+# Native agent MCP tests and skill validation run in UMRS's own test-core and
+# agent-mcp CI jobs (ADR-124), not through a second distribution or MCP runtime.
 
 # r4-contracts and umrs-protocol suites (U2.0, ADR-117 D-2): any r4-contracts/
 # or umrs/protocol/ change, or a umrs pointer move (committed or checked out)
@@ -543,6 +561,17 @@ if [ $HAS_CONTRACTS -eq 1 ] || [ $FULL -eq 1 ]; then
     # Two runs, as in CI test-root: both directories are named `tests`.
     run_tests "r4-contracts"      "r4-contracts/tests/"         -p no:cacheprovider
     run_tests "umrs-protocol"     "umrs/protocol/tests/"        -p no:cacheprovider
+fi
+
+if [ "${UMRS_AGENT_NATIVE_SKILLS:-0}" = 1 ]; then
+    # Opt-in local reference-validator check; hosted UMRS CI always runs it.
+    for skill in platform workflows knowledge compute; do
+        if agentskills validate "umrs/src/umrs/agent_mcp/skills/$skill"; then
+            pass "UMRS Agent Skills: $skill"
+        else
+            fail "UMRS Agent Skills: $skill"
+        fi
+    done
 fi
 
 if { [ $HAS_UMRS -eq 1 ] || [ $FULL -eq 1 ]; } && [ -d "umrs/tests" ]; then

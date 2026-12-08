@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "r4-mcp"
-version = "0.3.1"
+version = "0.3.2"
 description = "MCP servers for R4 Platform"
 readme = "README.md"
 license = "Apache-2.0"
@@ -27,6 +27,7 @@ dependencies = [
     "anyio>=4.0.0",
     "structlog>=23.1.0",
     "r4-contracts>=0.1.0",
+    "umrs-protocol>=0.3.2",
 ]
 
 [project.optional-dependencies]

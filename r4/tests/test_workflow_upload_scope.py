@@ -167,16 +167,18 @@ def test_the_cli_prints_no_scope_line_for_a_user_upload(
     assert "scope" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("folder", ["hello", "workflow_staged", "workflow_vision"])
 def test_the_cli_upload_of_a_folder_registers_the_manifest_name(
-    tmp_path: Path, http: type[_FakeHttp], capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, http: type[_FakeHttp], capsys: pytest.CaptureFixture[str], folder: str
 ) -> None:
-    """A bundle in ``hello/`` declaring ``userpath-hello`` is registered as
-    ``userpath-hello``: the form field, the file name and the printed id.
-    (The client has done so since the 2026-11-23 dry-run fix; this pins it
-    at the CLI handler, with no ``--name``.)"""
+    """A bundle declaring ``userpath-hello`` is registered under that manifest
+    name even when its directory is ``workflow_staged`` or ``workflow_vision``.
+    The form field, archive filename and printed id must never inherit the
+    directory name (the client has done so since the 2026-11-23 dry-run fix;
+    this pins it at the CLI handler, with no ``--name``.)"""
     wf = _client()
     wf.upload = partial(wf.upload, force_http=True)  # type: ignore[method-assign]
-    args = Namespace(path=str(_bundle(tmp_path, folder="hello")), name=None, as_json=False)
+    args = Namespace(path=str(_bundle(tmp_path, folder=folder)), name=None, as_json=False)
     assert cli._cmd_upload(wf, args) == 0
     sent = http.posts[-1]
     assert sent["data"]["workflow_name"] == "userpath-hello"

@@ -1,7 +1,7 @@
 ---
 name: umrs
 description: "UMRS platform baseline: endpoints, models, durable jobs, research loops, quotas/circles/grants/gauge/usage, traces/provenance, RAG semantic query, sessions, teamup agents, plus slash-suggestion grammar (when to offer which slash by context)"
-allowed-tools: "platform_guide platform_health endpoint_list endpoint_status job_list job_status list_models source_list source_add source_use source_remove pool_up pool_down endpoint_upgrade"
+allowed-tools: "platform_guide platform_health agent_brief endpoint_list endpoint_status job_list job_status list_models source_list source_add source_use source_remove pool_up pool_down endpoint_upgrade"
 ---
 
 You operate the R4 Platform through UMRS (always-on baseline).

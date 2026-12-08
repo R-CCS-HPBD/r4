@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
 
+from r4.config import Config, DeployMode, TransportMode
 from r4.models import MODEL_TYPE_CHOICES, ModelClient, ModelType
 
 
@@ -22,19 +25,35 @@ def test_register_accepts_the_new_types(model_type):
     assert args.model_type == model_type
 
 
-class _Named:
-    def __init__(self, name: str) -> None:
-        self.name = name
-
-
 def _client_with(names: list[str], calls: list[tuple[int, int]]) -> ModelClient:
-    client = object.__new__(ModelClient)
+    client = ModelClient(
+        config=Config(
+            deploy_mode=DeployMode.HPC_LOCAL,
+            transport_mode=TransportMode.DIRECT,
+            umrs_username="alice",
+        )
+    )
+    transport = MagicMock(is_connected=True)
 
-    def list_models(scope=None, project_id=None, limit=50, offset=0, **_kw):
+    def request_model_list(username: str, filters: dict[str, int]):
+        assert username == "alice"
+        limit, offset = filters["limit"], filters["offset"]
         calls.append((limit, offset))
-        return [_Named(n) for n in names[offset : offset + limit]]
+        models = [
+            {
+                "model_id": name,
+                "name": name,
+                "scope": "user",
+                "model_type": "llm",
+                "storage_path": f"/models/{name}",
+                "owner_id": username,
+            }
+            for name in names[offset : offset + limit]
+        ]
+        return {"status": "ok", "models": models}
 
-    client.list_models = list_models  # type: ignore[method-assign]
+    transport.request_model_list.side_effect = request_model_list
+    client._umrs_transport = transport
     return client
 
 

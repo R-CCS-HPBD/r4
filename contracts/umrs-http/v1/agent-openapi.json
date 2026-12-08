@@ -1,6 +1,60 @@
 {
   "components": {
     "schemas": {
+      "AgentBriefResponse": {
+        "properties": {
+          "degraded": {
+            "description": "Sections left out this time: they failed or missed the deadline",
+            "items": {
+              "type": "string"
+            },
+            "title": "Degraded",
+            "type": "array"
+          },
+          "generated_at": {
+            "description": "ISO 8601 UTC, Z suffix",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "omitted": {
+            "description": "Project-scoped sections not built: the project is not the caller's verified (active) project",
+            "items": {
+              "type": "string"
+            },
+            "title": "Omitted",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/BriefSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "text": {
+            "description": "The rendered block (data, not instructions); '' when no section was built",
+            "title": "Text",
+            "type": "string"
+          },
+          "ttl_s": {
+            "description": "Seconds this brief is reused (server cache)",
+            "title": "Ttl S",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "generated_at",
+          "ttl_s",
+          "text"
+        ],
+        "title": "AgentBriefResponse",
+        "type": "object"
+      },
       "AttemptResponse": {
         "description": "Attempt data for API responses.",
         "properties": {
@@ -132,6 +186,37 @@
         "title": "Body_rag_upload",
         "type": "object"
       },
+      "BriefSection": {
+        "description": "One section: at most ``ROW_LIMIT`` rows of ``total``.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "BriefSection",
+        "type": "object"
+      },
       "DocumentInfo": {
         "description": "Document information.",
         "properties": {
@@ -164,6 +249,446 @@
           "project_id"
         ],
         "title": "DocumentInfo",
+        "type": "object"
+      },
+      "EndpointResponse": {
+        "description": "Endpoint data for API responses.",
+        "example": {
+          "backend": "slurm",
+          "created_at": "2024-01-15T10:30:00Z",
+          "detail": "starting container / loading model",
+          "expires_at": "2024-01-15T11:30:00Z",
+          "host": "compute-node-01",
+          "job_id": "slurm-456",
+          "job_status": "starting",
+          "last_used_at": "2024-01-15T10:35:00Z",
+          "litellm_url": "http://compute-node-01:11434/v1",
+          "model": "rivault-gpt-oss-static",
+          "owner_type": "user",
+          "port": 11434,
+          "project_id": "proj-123",
+          "ready_at": "2024-01-15T10:31:00Z",
+          "status": "ready",
+          "tier": "user"
+        },
+        "properties": {
+          "access": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access"
+          },
+          "access_base": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Base"
+          },
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "container_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container Image"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "hard_deadline": {
+            "default": false,
+            "title": "Hard Deadline",
+            "type": "boolean"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "invoke_base_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoke Base Path"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "job_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Status"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "launch_profiles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launch Profiles"
+          },
+          "litellm_url": {
+            "title": "Litellm Url",
+            "type": "string"
+          },
+          "max_model_len": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Len"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "model_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Type"
+          },
+          "output_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Format"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "owner_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Type"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "readiness_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Path"
+          },
+          "readiness_probe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Probe"
+          },
+          "ready_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready At"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
+          "run_leases": {
+            "default": 0,
+            "title": "Run Leases",
+            "type": "integer"
+          },
+          "serve_ceiling_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serve Ceiling At"
+          },
+          "serve_remaining_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serve Remaining Sec"
+          },
+          "served_model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Served Model Name"
+          },
+          "service_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Kind"
+          },
+          "service_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Url"
+          },
+          "serving_backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serving Backend"
+          },
+          "started_by_run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started By Run"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
+          },
+          "vision_adapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vision Adapter"
+          },
+          "vision_task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vision Task"
+          }
+        },
+        "required": [
+          "project_id",
+          "model",
+          "job_id",
+          "host",
+          "port",
+          "status",
+          "created_at",
+          "backend",
+          "litellm_url"
+        ],
+        "title": "EndpointResponse",
+        "type": "object"
+      },
+      "EndpointsListResponse": {
+        "description": "Response for endpoint listing.",
+        "properties": {
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/EndpointResponse"
+            },
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "endpoints",
+          "total"
+        ],
+        "title": "EndpointsListResponse",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -643,6 +1168,222 @@
         ],
         "title": "JobResponse",
         "type": "object"
+      },
+      "ModelListResponse": {
+        "description": "Response for model list endpoint.",
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelResponse"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "models",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ModelListResponse",
+        "type": "object"
+      },
+      "ModelResponse": {
+        "description": "Model data for API responses.",
+        "properties": {
+          "capabilities": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Capabilities",
+            "type": "object"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "execution_authority_default": {
+            "default": "compose",
+            "title": "Execution Authority Default",
+            "type": "string"
+          },
+          "huggingface_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Huggingface Id"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "model_type": {
+            "title": "Model Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "serving_profile": {
+            "additionalProperties": true,
+            "title": "Serving Profile",
+            "type": "object"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "storage_ref": {
+            "title": "Storage Ref",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "visibility_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility Source"
+          }
+        },
+        "required": [
+          "model_id",
+          "name",
+          "scope",
+          "owner_id",
+          "project_id",
+          "storage_ref",
+          "model_type",
+          "huggingface_id",
+          "description",
+          "serving_profile",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ModelResponse",
+        "type": "object"
+      },
+      "ModelScope": {
+        "description": "Scope of model visibility and ownership.\n\n- SYSTEM: Admin-managed, visible to all users\n- PROJECT: Project-owned, visible to project members\n- USER: User-owned, visible only to owner",
+        "enum": [
+          "system",
+          "project",
+          "user"
+        ],
+        "title": "ModelScope",
+        "type": "string"
+      },
+      "ModelStatus": {
+        "description": "Model availability status.\n\n- STAGING: Being downloaded/prepared, not yet available\n- AVAILABLE: Ready for use\n- DEPRECATED: Marked for removal, still usable",
+        "enum": [
+          "staging",
+          "available",
+          "deprecated"
+        ],
+        "title": "ModelStatus",
+        "type": "string"
+      },
+      "ModelType": {
+        "description": "Type of model for inference.\n\n- LLM: Large language model for text generation (vLLM)\n- EMBEDDING: Embedding model for vector representations\n- VISION: Vision model for image analysis (SAM3, HMAE, etc.; BentoML)\n- RERANKER: Cross-encoder reranker / scorer (vLLM pooling runner)\n- OCR: Document OCR model (e.g. PaddleOCR-VL; vLLM, page -> text)\n- VLM: Vision-language model (vLLM; chat with image inputs)\n\nAdded 2026-11-02 (ADR-106 service tier): ``reranker``, ``ocr`` and\n``vlm``. Their behaviour comes from the sets below, not from scattered\nstring checks.",
+        "enum": [
+          "llm",
+          "embedding",
+          "vision",
+          "reranker",
+          "ocr",
+          "vlm"
+        ],
+        "title": "ModelType",
+        "type": "string"
       },
       "RAGQueryRequest": {
         "description": "RAG query request.",
@@ -2923,6 +3664,143 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/umrs/endpoints": {
+      "get": {
+        "description": "Discover endpoints visible to the caller. The default view contains ready and degraded rows; include_stopped=true includes lifecycle states such as pending, failed and terminated. model and status_filter narrow the result.",
+        "operationId": "endpoint_list",
+        "parameters": [
+          {
+            "description": "Filter by catalog model name or served model name",
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by catalog model name or served model name",
+              "title": "Model"
+            }
+          },
+          {
+            "description": "Include non-ready lifecycle states instead of only ready/degraded rows",
+            "in": "query",
+            "name": "include_stopped",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include non-ready lifecycle states instead of only ready/degraded rows",
+              "title": "Include Stopped",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Comma-separated statuses",
+            "in": "query",
+            "name": "status_filter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated statuses",
+              "title": "Status Filter"
+            }
+          },
+          {
+            "description": "Admin only: every project, not the caller's own",
+            "in": "query",
+            "name": "all_projects",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Admin only: every project, not the caller's own",
+              "title": "All Projects",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndpointsListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List inference endpoints",
+        "tags": [
+          "endpoints"
+        ]
+      }
+    },
+    "/umrs/endpoints/{job_id}": {
+      "get": {
+        "description": "Get endpoint details by job_id (an admin: any project's).",
+        "operationId": "endpoint_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndpointResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get endpoint by job_id",
+        "tags": [
+          "endpoints"
+        ]
+      }
+    },
     "/umrs/jobs": {
       "get": {
         "description": "List jobs with optional filters by project, status, and type, newest first. Read shaping (ADR-105 D-6): `fields=` returns only those columns in `items`; `next_cursor` is passed back as `cursor=` for the next page; `summary=true` returns counts by status and type instead of rows.",
@@ -3384,6 +4262,244 @@
         "summary": "Retry a job",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/umrs/models": {
+      "get": {
+        "description": "List models visible to the current user (U-811).\n\nReturns system models, user's project models, and user's own models.\n``total`` counts the complete filtered, deployment-visible collection.",
+        "operationId": "model_list",
+        "parameters": [
+          {
+            "description": "Filter by scope",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ModelScope"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by scope",
+              "title": "Scope"
+            }
+          },
+          {
+            "description": "Filter by type",
+            "in": "query",
+            "name": "model_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ModelType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by type",
+              "title": "Model Type"
+            }
+          },
+          {
+            "description": "Filter by status",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ModelStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by status",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Filter by project",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by project",
+              "title": "Project Id"
+            }
+          },
+          {
+            "description": "Max results",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "description": "Max results",
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pagination offset",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Pagination offset",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Models",
+        "tags": [
+          "models"
+        ]
+      }
+    },
+    "/umrs/models/{model_id}": {
+      "get": {
+        "description": "Get model details by ID (U-812).\n\nRequires read access to the model.",
+        "operationId": "model_details",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model",
+        "tags": [
+          "models"
+        ]
+      }
+    },
+    "/umrs/projects/{project_id}/agent-brief": {
+      "get": {
+        "description": "Live platform facts for one project, rendered as data (ADR-105 D-8).\n\nOwner, member or admin of the project (another or unknown project reads\nas not found, like every project read: 404 with the typed code\n``projects.not_found`` in ``x-platform-error-code``). Project-scoped\nsections are built only for the caller's verified project. Sections are\nbest effort under one deadline; the result is cached ``ttl_s`` seconds\nper caller.\n# auth: verified",
+        "operationId": "agent_brief",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The calling R4 session; its jobs are marked [this session]",
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The calling R4 session; its jobs are marked [this session]",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentBriefResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Situational brief for an agent turn (ADR-105 D-8)",
+        "tags": [
+          "projects"
         ]
       }
     },

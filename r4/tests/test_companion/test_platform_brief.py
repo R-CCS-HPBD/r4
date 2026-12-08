@@ -42,6 +42,24 @@ def test_one_read_with_the_session(monkeypatch):
     )
 
 
+def test_native_agent_brief_reuses_the_client_path_and_cache():
+    from r4.companion.tools import get_builtin_tools
+
+    client = _client(BRIEF)
+    tool = next(tool for tool in get_builtin_tools(client) if tool["name"] == "agent_brief")
+    assert tool["execute"]() == BRIEF["text"]
+    assert tool["execute"]() == BRIEF["text"]
+    client.get.assert_called_once_with(
+        "/gw/projects/proj-a/agent-brief",
+        params={"session_id": "sess-1"},
+        timeout=pb._TIMEOUT_SEC,
+    )
+    assert "site" not in tool["parameters"]["properties"]
+    from r4.companion.tool_availability import is_platform_tool
+
+    assert is_platform_tool(tool)
+
+
 def test_cached_for_the_ttl_umrs_gives():
     client, clock = _client({**BRIEF, "ttl_s": 10}), Clock()
     pb.load_brief(client, clock=clock)

@@ -117,6 +117,18 @@ jobs:
           docker system prune -af >/dev/null 2>&1 || true
           df -h / | tail -1
 
+      # Ubuntu 26.04's pasta profile otherwise denies podman's SIGTERM during
+      # teardown. Scoped upstream workaround; a fixed runner already has the
+      # rule, and Ubuntu 24.04 has no profile file (runner-images#15182).
+      - name: Allow podman to stop pasta (actions/runner-images#15182)
+        if: matrix.engine == 'podman'
+        run: |
+          p=/etc/apparmor.d/usr.bin.pasta
+          if [ -f "$p" ] && ! sudo grep -q 'peer=podman' "$p"; then
+            sudo sed -i '$ i\  signal (receive) set=(term) peer=podman,' "$p"
+            sudo apparmor_parser -r "$p"
+          fi
+
       # `podman compose` delegates to Docker Compose v2 (standalone.sh refuses
       # the Python podman-compose) and talks to the rootless podman socket.
       - name: Rootless podman with its socket and compose provider

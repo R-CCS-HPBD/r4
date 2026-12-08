@@ -3421,10 +3421,9 @@ class Client:
         base = f"{self._config.gateway_url}{self._api_prefix}/endpoints"
         if include_stopped:
             url = base
-            params: dict[str, Any] = {}
+            params: dict[str, Any] = {"include_stopped": "true"}
         else:
-            # NGINX rewrites GET /gw/endpoints -> /umrs/endpoints and ignores
-            # include_stopped.  /gw/endpoints/active -> /umrs/endpoints/active.
+            # /gw/endpoints/active maps to UMRS's ready/degraded discovery view.
             url = f"{base}/active"
             params = {}
 

@@ -1,7 +1,7 @@
 """Historical acceptance pins for the published v0.3.0 release train.
 
 Current package, floor, documentation and default-image contracts live in
-``test_release_v031.py``. This file deliberately retains only the v0.3.0
+``test_release_v032.py``. This file deliberately retains only the v0.3.0
 runbook and inspected-artifact receipts; it must not force current sources back
 to 0.3.0 or prevent a later reviewed default-digest update.
 """

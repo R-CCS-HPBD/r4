@@ -954,7 +954,7 @@ class TestListEndpoints:
 
         mock_get.assert_called_once_with(
             "http://custom:8080/gw/endpoints",
-            params={},
+            params={"include_stopped": "true"},
             timeout=None,
         )
 

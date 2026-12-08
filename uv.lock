@@ -66,7 +66,7 @@ wheels = [
 
 [[package]]
 name = "ai-platform"
-version = "0.3.1"
+version = "0.3.2"
 source = { virtual = "." }
 
 [package.optional-dependencies]
@@ -5199,7 +5199,7 @@ wheels = [
 
 [[package]]
 name = "r4"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "r4" }
 dependencies = [
     { name = "httpx", marker = "python_full_version >= '3.11.5'" },
@@ -5311,7 +5311,7 @@ provides-extras = ["companion-lite", "companion", "chat", "dev", "test", "mcp-us
 
 [[package]]
 name = "r4-contracts"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "r4-contracts" }
 dependencies = [
     { name = "umrs-protocol", marker = "python_full_version >= '3.11.5'" },
@@ -5363,7 +5363,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "r4-mcp"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "mcp-servers" }
 dependencies = [
     { name = "anyio", marker = "python_full_version >= '3.11.5'" },
@@ -5371,6 +5371,7 @@ dependencies = [
     { name = "pydantic", marker = "python_full_version >= '3.11.5'" },
     { name = "r4-contracts", marker = "python_full_version >= '3.11.5'" },
     { name = "structlog", marker = "python_full_version >= '3.11.5'" },
+    { name = "umrs-protocol", marker = "python_full_version >= '3.11.5'" },
 ]
 
 [package.optional-dependencies]
@@ -5418,6 +5419,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1.0" },
     { name = "sqlparse", marker = "extra == 'database'", specifier = ">=0.5.0" },
     { name = "structlog", specifier = ">=23.1.0" },
+    { name = "umrs-protocol", editable = "umrs/protocol" },
 ]
 provides-extras = ["dev", "test", "database", "sse", "all"]
 
@@ -5449,7 +5451,7 @@ provides-extras = ["dev", "test"]
 
 [[package]]
 name = "r4-teamengine-spi"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "packages/r4-teamengine-spi" }
 dependencies = [
     { name = "r4-contracts", marker = "python_full_version >= '3.11.5'" },
@@ -7200,7 +7202,7 @@ wheels = [
 
 [[package]]
 name = "umrs"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "umrs/src" }
 dependencies = [
     { name = "jsonschema", marker = "python_full_version >= '3.11.5'" },
@@ -7448,7 +7450,7 @@ provides-extras = ["client", "otel", "client-full", "server-core", "server", "se
 
 [[package]]
 name = "umrs-protocol"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "umrs/protocol" }
 
 [package.optional-dependencies]
@@ -7462,7 +7464,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "umrs-r4"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "umrs/packages/umrs-r4" }
 dependencies = [
     { name = "r4-contracts", marker = "python_full_version >= '3.11.5'" },

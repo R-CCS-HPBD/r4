@@ -119,6 +119,20 @@ def test_both_engines_run(wf):
     assert wf["jobs"]["e2e"]["env"]["STANDALONE_ENGINE"] == "${{ matrix.engine }}"
 
 
+def test_podman_can_stop_pasta_on_ubuntu_2604(steps):
+    """Prioritize the one scoped signal permission before rootless networking."""
+    allow = _index(steps, "apparmor_parser -r")
+    rootless = _index(steps, "systemctl --user start podman.socket")
+    assert allow < rootless
+    step = steps[allow]
+    assert step["if"] == "matrix.engine == 'podman'"
+    run = step["run"]
+    assert "p=/etc/apparmor.d/usr.bin.pasta" in run
+    assert 'if [ -f "$p" ] && ! sudo grep -q \'peer=podman\' "$p"; then' in run
+    assert "signal (receive) set=(term) peer=podman," in run
+    assert 'sudo apparmor_parser -r "$p"' in run
+
+
 def test_a_manual_lane_can_select_docker_and_the_minimal_image(wf):
     inputs = wf[True]["workflow_dispatch"]["inputs"]
     assert inputs["engine"]["default"] == "both"

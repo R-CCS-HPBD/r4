@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -22,6 +23,8 @@ from r4_mcp.servers.platform import PlatformServer
 
 GATEWAY = "http://gateway-test:8000"
 OLD_TOOL_NAMES = {
+    "agent_brief",
+    "model_details",
     "endpoint_list",
     "endpoint_status",
     "endpoint_provision",
@@ -43,21 +46,27 @@ OLD_TOOL_NAMES = {
     "platform_health",
     "platform_guide",
 }
-# Hand-written residual (no manifest row yet): parameter names and required set.
+# Hand-written residuals: other behavior stays out of the generated family.
 RESIDUAL = {
-    "endpoint_list": ({"model", "include_stopped"}, []),
-    "endpoint_status": ({"job_id"}, ["job_id"]),
     "endpoint_provision": ({"model", "gpu_count", "ttl_sec"}, ["model"]),
     "endpoint_stop": ({"job_id", "force"}, ["job_id"]),
     "workflow_trigger": ({"workflow_name", "parameters", "input_files"}, ["workflow_name"]),
     "workflow_wait": ({"execution_id", "timeout_sec"}, ["execution_id"]),
     "workflow_upload": ({"workflow_name", "archive_path"}, ["workflow_name", "archive_path"]),
-    "model_list": ({"scope"}, []),
     "model_get": ({"model_name"}, ["model_name"]),
     "platform_health": (set(), []),
     "platform_guide": ({"topic"}, []),
 }
-IDENTITY_NAMES = {"caller_user_id", "caller_project_id", "is_admin", "user_id"}
+IDENTITY_NAMES = {
+    "caller_user_id",
+    "caller_project_id",
+    "is_admin",
+    "user_id",
+    "project_memberships",
+    "authorization",
+    "x-project-id",
+}
+RESERVED_SIGNING_NAMES = {"grant_id", "intent", "signature"}
 
 
 class _Recorder:
@@ -152,6 +161,31 @@ def test_mvp_only_body_identity_and_legacy_alias_are_hidden():
     }
     # A real corpus selector stays (checked against the ADR-080 access list).
     assert "project_id" in by_name["rag_query"].input_schema["required"]
+
+
+def test_reserved_body_fields_are_filtered_even_if_a_future_contract_contains_them():
+    manifest, openapi = _contract()
+    request = openapi["components"]["schemas"]["WorkflowTriggerRequest"]
+    request["required"] = sorted(RESERVED_SIGNING_NAMES)
+    for name in RESERVED_SIGNING_NAMES:
+        request["properties"][name] = {"type": "string"}
+    row = next(row for row in manifest["operations"] if row["operation_id"] == "workflow_run")
+    op = openapi["paths"][row["path"]][row["method"].lower()]
+    operation = gen.build_operation(row, op, openapi["components"]["schemas"])
+    assert not RESERVED_SIGNING_NAMES & set(operation.input_schema["properties"])
+    assert not RESERVED_SIGNING_NAMES & set(operation.required)
+
+
+@pytest.mark.parametrize("name", sorted(RESERVED_SIGNING_NAMES))
+def test_reserved_query_input_excludes_the_operation(name):
+    manifest, openapi = _contract()
+    row = next(row for row in manifest["operations"] if row["operation_id"] == "workflow_plan")
+    op = openapi["paths"][row["path"]][row["method"].lower()]
+    op.setdefault("parameters", []).append(
+        {"in": "query", "name": name, "schema": {"type": "string"}}
+    )
+    _, skipped = gen.build_operations(manifest, openapi)
+    assert "not agent-settable" in skipped["workflow_plan"]
 
 
 def test_refs_are_inlined_and_cycles_stay_valid():
@@ -272,6 +306,24 @@ async def test_workflow_trigger_alias_delegates_to_generated_run():
     assert json.loads(rec.only.content) == {"parameters": {}}
 
 
+async def test_model_get_only_delegates_to_generated_model_details():
+    server = PlatformServer()
+    calls = []
+
+    async def details(**arguments):
+        calls.append(arguments)
+        return ToolResult.success('{"model_id": "m-1"}')
+
+    async def no_direct_http(*_args, **_kwargs):
+        raise AssertionError("model_get must not issue its own HTTP request")
+
+    server._tools["model_details"] = SimpleNamespace(handler=details)
+    server._request = no_direct_http
+    result = await server._tools["model_get"].handler(model_name="m-1")
+    assert not result.is_error
+    assert calls == [{"model_id": "m-1"}]
+
+
 # ── workflow policy guard ────────────────────────────────────────────────
 
 
@@ -322,6 +374,14 @@ async def test_unmapped_workflow_tool_fails_closed():
 
 
 # ── base + residual ─────────────────────────────────────────────────────
+
+
+def test_r4_keeps_its_legacy_privileged_surface():
+    manifest, openapi = _contract()
+    manifest["operations"][0]["risk"] = "privileged"
+    operation_id = manifest["operations"][0]["operation_id"]
+    operations, _ = gen.build_operations(manifest, openapi)
+    assert operation_id in {operation.name for operation in operations}
 
 
 def test_raw_input_schema_is_returned_verbatim():

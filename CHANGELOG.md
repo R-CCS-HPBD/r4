@@ -7,6 +7,18 @@ the TUI binaries. Gap rows `D-nn` refer to
 [docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md](docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md);
 the per-wave detail is kept in the maintainers' development records.
 
+## [Unreleased]
+
+## [v0.3.2] — 2026-12-08
+
+- **Standalone login and native MCP registration (UMRS #209, parent #1102):** `umrs login <JWT>` uses the token's gateway, profile and subject before prompting, writes the selected profile/token setup without unnecessary ZeroMQ initialization on lightweight HTTP paths, and preserves readiness checks with quiet login output. The `umrs-mcp` entry point and its packaged contracts/skills are included in source and wheel installations; the R4 integration advances the canonical UMRS pointer without requiring `r4` or `r4-mcp`.
+- **CI runtime coherence:** UI jobs now run on Node 22, matching every package's declared engine and Vitest 5, with a workflow contract preventing another Node-version downgrade.
+- **UMRS for other AI agents (ADR-124):** the native `umrs.agent_mcp` implementation provides per-user/per-site stdio MCP with no R4 installation or second MCP runtime, curated `platform`, `workflows`, `knowledge`, and `compute` Agent Skills, 32 safe tools by default and 43 after explicit elevation. The generated 23-operation surface covers project briefs, models/endpoints, workflows, durable jobs and RAG; it does not add hosted MCP, a second job store, or direct scheduler/storage access.
+- **Canonical agent capability contract:** UMRS now owns manifest generation and byte-exact artifacts/mirrors. Cross-version checks preserve every semantic schema/description change except renderer metadata; generic agents cannot set grant/intent/signature inputs, while response provenance remains available. R4 and UMRS-native adapters share the stdlib-only `umrs_protocol.agent_tools` projection without changing R4's policy, residual tools, CLI or result contracts.
+- **Interactive human plan commit:** `umrs-mcp workflow commit PLAN_FILE` lets a human review and commit an ordinary server-signed workflow plan exactly once. MCP exposes no commit tool or signing/delegation input, and there is no approval database, automatic retry or claim that TTY input is independent human authentication. Grant-backed and own-account work stays in the trusted ADR-112 flow; 5xx/interruption outcomes require safe reconciliation.
+- **Discovery correctness:** model grants preserve authorization while filtering and de-duplicating before merged pagination; endpoint `model=`/`include_stopped=` discovery is honored consistently, model query values are schema-constrained, and R4's legacy full-endpoint call sends its flag explicitly.
+- **Gate coverage:** `scripts/ci-lint-local.sh` discovers UMRS-internal agent changes without a second package/runtime lane. UMRS's required native `agent-mcp` CI job runs the stdio/PTY tests, all four reference-skill validators, protocol/UMRS wheel builds and an isolated no-R4 installation.
+
 ## [v0.3.1] — 2026-12-07
 
 - **R4-free UMRS core; optional R4 extension.** The core server and client install

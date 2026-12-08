@@ -509,7 +509,7 @@ def test_an_uploaded_two_step_workflow_runs_in_the_staged_lane(r4, tmp_path):
     assert status == "succeeded", json.dumps(record)[-3000:]
     extras = _step_extras(record)
     # The second step read the first one's output (the artifact, not a status).
-    assert extras["consume"]["chained"] == f"LANE-{NONCE}"
+    assert extras["consume"]["chained"] == f"LANE-{NONCE.upper()}"
     # Both ran in the staged lane: files only, no network, no credential.
     assert extras["produce"]["staged"] == extras["consume"]["staged"] == "1"
     assert extras["produce"]["network"] == "blocked"

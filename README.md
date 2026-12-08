@@ -69,7 +69,7 @@ UMRS is its own open-source project,
 [UMRS-org/umrs](https://github.com/UMRS-org/umrs), included here as the git
 submodule `umrs/`.
 
-> **Status.** R4 is under active development (0.3.1 release line).
+> **Status.** R4 is under active development (0.3.2 release line).
 > Interfaces still change between releases; see [CHANGELOG.md](CHANGELOG.md).
 
 ## What you can do with it
@@ -149,7 +149,7 @@ If `~/.local/bin` is not on your `PATH`, it prints the line to add.
 
 | To | Do |
 |---|---|
-| Pin a release | `curl -fsSL ... \| R4_VERSION=v0.3.1 bash` |
+| Pin a release | `curl -fsSL ... \| R4_VERSION=v0.3.2 bash` |
 | Upgrade | run the same command again |
 | Uninstall | `uv tool uninstall r4`, then `rm -f ~/.local/share/r4/bin/r4-tui` |
 
