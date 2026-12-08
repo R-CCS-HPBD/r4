@@ -141,7 +141,7 @@ jobs:
           sha256sum -- *.whl > SHA256SUMS
           tar -czf "$RUNNER_TEMP/client/r4-client-${tag}.tar.gz" -- SHA256SUMS *.whl
           tar -tzf "$RUNNER_TEMP/client/r4-client-${tag}.tar.gz"
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: r4-client
           path: ${{ runner.temp }}/client/
@@ -171,7 +171,7 @@ jobs:
         run: |
           cd /tmp
           "$OLDPWD/dist-bin/r4-tui-linux-x64" --smoke
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: r4-tui-linux
           path: packages/r4-tui-v3/dist-bin/
@@ -201,7 +201,7 @@ jobs:
         run: |
           cd /tmp
           "$OLDPWD/dist-bin/r4-tui-darwin-arm64" --smoke
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: r4-tui-darwin-arm64
           path: packages/r4-tui-v3/dist-bin/
@@ -229,7 +229,7 @@ jobs:
         run: |
           cd /tmp
           "$OLDPWD/dist-bin/r4-tui-darwin-x64" --smoke
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: r4-tui-darwin-x64
           path: packages/r4-tui-v3/dist-bin/
