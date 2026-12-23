@@ -35,6 +35,62 @@ from .base import CommandHandler
 from .registry import command
 
 
+def _template_dir(args: Namespace) -> Path | None:
+    """Validate and return an explicitly supplied template directory."""
+    raw_dir = getattr(args, "template_dir", None)
+    if raw_dir is None:
+        return None
+    template_dir = Path(raw_dir)
+    if not template_dir.is_dir():
+        from ._helpers import _die
+
+        _die(
+            f"--template-dir is not a directory: {template_dir}",
+            error_id="sweep.template_dir_invalid",
+        )
+    return template_dir
+
+
+def _load_template(args: Namespace) -> SweepTemplate:
+    template_dir = _template_dir(args)
+    if template_dir is None:
+        return load_template(args.template)
+    try:
+        return load_template(args.template, template_dir=template_dir)
+    except FileNotFoundError:
+        yml_candidate = template_dir / f"{args.template}.yml"
+        if yml_candidate.is_file():
+            return _read_template_file(yml_candidate)
+    return load_template(args.template)
+
+
+def _read_template_file(path: Path) -> SweepTemplate:
+    """Read a template suffix not handled by the pack loader."""
+    import yaml
+
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return SweepTemplate.from_dict(raw, source=str(path))
+
+
+def _available_templates(template_dir: Path | None) -> list[SweepTemplate]:
+    """Return built-ins plus templates from an optional project directory."""
+    if template_dir is None:
+        return list_templates()
+    templates = {template.name: template for template in list_templates()}
+    project_templates = list_templates(template_dir=template_dir)
+    project_names = {template.name for template in project_templates}
+    for template in project_templates:
+        templates[template.name] = template
+    for path in sorted(template_dir.glob("*.yml")):
+        try:
+            template = _read_template_file(path)
+        except ValueError:
+            continue
+        if template.name not in project_names:
+            templates[template.name] = template
+    return list(templates.values())
+
+
 def _parse_combo_arg(raw: str | None) -> list[dict] | None:
     if raw is None:
         return None
@@ -107,7 +163,7 @@ def _render_plan_or_die(
     from ._helpers import _die
 
     try:
-        template = load_template(args.template)
+        template = _load_template(args)
     except FileNotFoundError as exc:
         _die(str(exc), action=action, error_id="sweep.template_not_found")
 
@@ -194,7 +250,8 @@ def _preview(args: Namespace) -> int:
 
 
 def _templates(args: Namespace) -> int:
-    templates = list_templates()
+    template_dir = _template_dir(args)
+    templates = _available_templates(template_dir)
     # Bare `r4 sweep` lands here without the templates parser's --json.
     if getattr(args, "json", False) or getattr(args, "as_json", False):
         print(
@@ -225,7 +282,7 @@ def _templates(args: Namespace) -> int:
 def _show(args: Namespace) -> int:
     """Print one installed template without expanding or writing a bundle."""
     try:
-        template = load_template(args.template)
+        template = _load_template(args)
     except (ValueError, FileNotFoundError) as exc:
         from ._helpers import _die
 
@@ -260,6 +317,7 @@ def _show(args: Namespace) -> int:
 def _add_plan_options(parser: ArgumentParser) -> None:
     """Register the expansion and rendering options shared by render and preview."""
     parser.add_argument("template", help="Template name (see `r4 sweep templates`)")
+    _add_template_dir_option(parser)
     parser.add_argument(
         "--param",
         "-p",
@@ -295,6 +353,14 @@ def _add_plan_options(parser: ArgumentParser) -> None:
     )
 
 
+def _add_template_dir_option(parser: ArgumentParser) -> None:
+    parser.add_argument(
+        "--template-dir",
+        metavar="DIR",
+        help="Read sweep templates from this project directory",
+    )
+
+
 @command
 class SweepCommand(CommandHandler):
     """``r4 sweep`` — parameterized sbatch bundles from templates."""
@@ -308,10 +374,12 @@ class SweepCommand(CommandHandler):
         sub.required = False
 
         tpl = sub.add_parser("templates", help="List installed sweep templates")
+        _add_template_dir_option(tpl)
         tpl.add_argument("--json", "-j", action="store_true")
 
         show = sub.add_parser("show", help="Show an installed template without rendering")
         show.add_argument("template", help="Template name (see `r4 sweep templates`)")
+        _add_template_dir_option(show)
         show.add_argument("--json", "-j", action="store_true")
 
         rnd = sub.add_parser("render", help="Render per-job .sbatch scripts")

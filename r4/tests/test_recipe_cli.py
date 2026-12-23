@@ -799,6 +799,38 @@ def test_local_runner_uses_recipe_max_iterations_as_tool_round_limit(monkeypatch
     companion_class.assert_called_once_with(client, max_tool_rounds=7)
 
 
+def test_local_recipe_run_uses_the_recipe_model(monkeypatch):
+    import r4.companion as companion_pkg
+    import r4.companion.tools as tools_module
+    import r4.config as config_module
+    from r4._cli import sandbox_prompt
+    from r4.client import Client
+
+    client = Mock(spec=Client)
+    companion = Mock()
+    companion.send.return_value = "done"
+    companion_class = Mock(return_value=companion)
+    monkeypatch.setattr("r4.client.Client", Mock(return_value=client))
+    monkeypatch.setattr(companion_pkg, "ResearchCompanion", companion_class)
+    monkeypatch.setattr(
+        config_module, "get_config", lambda: SimpleNamespace(model="client-default")
+    )
+    monkeypatch.setattr(sandbox_prompt, "cli_agent_sandbox_and_web", lambda *_args: None)
+    monkeypatch.setattr(tools_module, "get_builtin_tools", lambda **_kwargs: [])
+    recipe = RecipeDefinition(
+        version="1.0.0",
+        title="Modelled",
+        model="recipe-model",
+        prompt="Say hello",
+        max_iterations=7,
+    )
+
+    result = recipe_cli._run_local_recipe(recipe, "Say hello", Namespace())
+
+    assert result == 0
+    companion_class.assert_called_once_with(client, max_tool_rounds=7, model="recipe-model")
+
+
 def test_run_coerces_typed_params_before_validation_and_prompt_resolution(tmp_path, monkeypatch):
     path = tmp_path / "typed.recipe.yaml"
     path.write_text(

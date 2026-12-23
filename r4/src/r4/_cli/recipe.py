@@ -689,7 +689,12 @@ def _run_local_recipe(recipe, resolved_prompt: str, args: Namespace | None = Non
         if active_tools is None:
             return 1
 
-        companion = ResearchCompanion(client, max_tool_rounds=getattr(recipe, "max_iterations", 20))
+        companion_kwargs: dict[str, Any] = {
+            "max_tool_rounds": getattr(recipe, "max_iterations", 20),
+        }
+        if recipe.model:
+            companion_kwargs["model"] = recipe.model
+        companion = ResearchCompanion(client, **companion_kwargs)
         _print_local_recipe_start(args)
         send_kwargs: dict[str, Any] = {"tools": active_tools}
         if recipe.instructions:

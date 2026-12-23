@@ -164,13 +164,14 @@ class ExperimentBridge:
         outputs = manifest.get("outputs", [])
         if not isinstance(outputs, list):
             raise R4Error("Malformed workflow result manifest: outputs must be a list")
+        outputs_total = manifest.get("outputs_total", len(outputs))
         return {
             "raw_output": output,
             "parsed": True,
             "result_manifest": manifest,
             "outputs": outputs,
             "metrics": output.get("metrics", {}),
-            "summary": f"Native result manifest with {len(outputs)} output(s)",
+            "summary": f"Native result manifest with {outputs_total} output(s)",
         }
 
 

@@ -11,6 +11,7 @@ environment (a pre-commit hook's GIT_INDEX_FILE must not leak in).
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import shutil
@@ -1099,3 +1100,37 @@ def test_no_workflow_uses_a_retired_macos_runner() -> None:
         if f"runs-on: {label}" in path.read_text()
     ]
     assert hits == []
+
+
+_DOC_PATH = re.compile(r"docs/[\w./-]+\.\w+")
+
+
+def _path_text(node: ast.AST) -> str:
+    """The text of a string constant, or of the strings joined by `/`."""
+    parts: list[str] = []
+    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        parts.insert(0, _path_text(node.right))
+        node = node.left
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        parts.insert(0, node.value)
+    return "/".join(parts)
+
+
+def _doc_paths(source: str) -> set[str]:
+    """Paths under docs/ that the source writes out, whole or joined by `/`."""
+    texts = {_path_text(node) for node in ast.walk(ast.parse(source))}
+    return {text for text in texts if _DOC_PATH.fullmatch(text)}
+
+
+def _reads_unpublished_doc(path: Path, rules: list[str]) -> bool:
+    paths = _doc_paths(path.read_text(encoding="utf-8"))
+    return any(export.is_excluded(p, rules) and (ROOT / p).is_file() for p in paths)
+
+
+def test_exported_client_tests_read_no_unpublished_document() -> None:
+    """The public CI runs these suites; v0.3.3 found 15 that could only fail."""
+    rules = export.load_list(CONFIG / "exclude.txt")
+    suites = [*ROOT.glob("r4/tests/**/*.py"), *ROOT.glob("r4-contracts/tests/**/*.py")]
+    exported = [p for p in suites if not export.is_excluded(str(p.relative_to(ROOT)), rules)]
+    found = [str(p.relative_to(ROOT)) for p in exported if _reads_unpublished_doc(p, rules)]
+    assert found == [], "add these to scripts/public_export/exclude.txt"

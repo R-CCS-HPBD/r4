@@ -273,9 +273,13 @@ describe("T5 topic-15: queued user messages behind a live turn", () => {
     actions.sendChatMessage("queued behind first");
     expect(workspace.pendingChatQueue.length).toBe(1);
     expect(workspace.chatMessages.at(-1)!.queued).toBe(true);
-    await new Promise((r) => setTimeout(r, 400));
-    // after the first turn closes, queue pops into a fresh turn
-    expect(workspace.chatMessages.at(-1)!.role).toBe("assistant");
+    // after the first turn closes, queue pops into a fresh turn (a fixed wait
+    // was too short on a loaded machine)
+    const popped = () => workspace.chatMessages.at(-1)!.role === "assistant";
+    for (let waited = 0; !popped() && waited < 4000; waited += 20) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(popped()).toBe(true);
     expect(workspace.pendingChatQueue.length).toBe(0);
     setWorkspace("chatBackend", null);
   });

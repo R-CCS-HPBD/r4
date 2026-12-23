@@ -52,6 +52,26 @@ def test_results_from_pipeline_output_reads_native_manifest() -> None:
     assert result["metrics"] is metrics
 
 
+def test_results_from_pipeline_output_counts_all_manifest_pages() -> None:
+    native_outputs = [
+        {"bucket": "research-results", "key": f"executions/exec-123/output-{index}.json"}
+        for index in range(10)
+    ]
+    manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-123",
+        "outputs": native_outputs,
+        "outputs_total": 250,
+    }
+    output = {"execution_id": "exec-123", "result_manifest": manifest}
+
+    result = ExperimentBridge.results_from_pipeline_output(output)
+
+    assert result["summary"] == "Native result manifest with 250 output(s)"
+    assert result["outputs"] is native_outputs
+    assert result["raw_output"] is output
+
+
 def test_results_from_pipeline_output_without_manifest_keeps_legacy_shape() -> None:
     output = {
         "execution_id": "legacy-123",

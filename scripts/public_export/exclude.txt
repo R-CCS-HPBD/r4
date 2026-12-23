@@ -159,3 +159,21 @@ deploy/ansible/.vscode/
 docs/adr/125-host-security-dual-homed-servers.md
 # Describes how today's logins work while the replacement is not built; publish it once it is.
 docs/adr/137-login-issuer-and-site-tokens.md
+
+# Wording tests of documents this list excludes (docs/admin, docs/slides, ...): they can
+# only fail in the public checkout. tests/test_public_export.py finds new ones.
+r4/tests/test_a1_admin_platform_identity.py
+r4/tests/test_a1_audit_platform_identity.py
+r4/tests/test_a1_deployment_model_sandbox.py
+r4/tests/test_a1_deployment_operations_model_sandbox.py
+r4/tests/test_a1_egress_infrastructure_sandbox_language.py
+r4/tests/test_a1_hpc_identity_sandbox_language.py
+r4/tests/test_a1_main_deck_platform_identity.py
+r4/tests/test_a1_remaining_platform_identity.py
+r4/tests/test_a1_slide_generators_model_sandbox.py
+r4/tests/test_a1_slides_model_sandbox_language.py
+r4/tests/test_a1_technical_deck_platform_identity.py
+r4/tests/test_a1_trust_model_knowledge_service.py
+r4/tests/test_a1_trust_model_sandbox_language.py
+r4/tests/test_a1_trust_model_sandbox.py
+r4/tests/test_d53_egress_doc_canonical_spelling.py

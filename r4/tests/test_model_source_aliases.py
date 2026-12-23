@@ -89,3 +89,41 @@ def test_model_source_help_names_model_sources_and_compatibility(capsys) -> None
     for command in ("add", "list", "use", "remove"):
         assert f"r4 model source {command}" in help_text
     assert "r4 source add|list|use|remove" in help_text
+
+
+def test_model_source_add_refuses_platform_and_names_source_command(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    monkeypatch.setenv("R4_CONFIG_HOME", str(tmp_path))
+    store = get_source_store()
+    store.add(Source(name="existing", kind="public", url="https://existing.example.test"))
+    before = store._path.read_bytes()
+    key_reads = []
+
+    def read_key(args):
+        key_reads.append(args)
+        return None, None
+
+    monkeypatch.setattr("r4._cli.source._add_key_material", read_key)
+    result = _invoke(
+        _build_parser(),
+        [
+            "model",
+            "source",
+            "add",
+            "platform",
+            "--url",
+            "https://platform.example.test",
+            "--kind",
+            "platform",
+            "--api-key-env",
+            "R4_TEST_SOURCE_KEY",
+            "--api-key-stdin",
+        ],
+    )
+
+    assert result != 0
+    assert "r4 source add" in capsys.readouterr().err
+    assert key_reads == []
+    assert store._path.read_bytes() == before
+    assert store.get("platform") is None

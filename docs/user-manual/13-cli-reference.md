@@ -1302,10 +1302,29 @@ artifacts, durations. Distinct from `r4 admin trace` (request audit trail).
 ### Sweep (`r4 sweep`)
 
 ```
-r4 sweep templates        # List installed sweep templates
-r4 sweep render ...       # Render parameterized sbatch bundles from a template
-r4 sweep preview ...      # Print the rendered plan locally; never writes a bundle
+r4 sweep templates [--template-dir DIR]       # List installed sweep templates
+r4 sweep show TEMPLATE [--template-dir DIR]   # Inspect one template
+r4 sweep render ... [--template-dir DIR]      # Render parameterized sbatch bundles
+r4 sweep preview ... [--template-dir DIR]     # Print the plan; never writes a bundle
 ```
+
+All four actions accept `--template-dir DIR` to read project-local YAML sweep
+templates (`.yaml` or `.yml`) from an existing directory. The built-in pack is
+retained alongside the project templates, with a same-named project template
+taking precedence. The option is explicit: omitting it uses the installed
+built-in template pack, and no user-level template directory is searched
+implicitly. For example, a project can keep `project-only.yaml` in
+`./sweep-templates` and render it without changing the R4 installation:
+
+```
+r4 sweep render project-only \
+  --template-dir ./sweep-templates \
+  --param model=m1,m2 \
+  --out ./sweep-bundle
+```
+
+An explicit directory must already exist and be a directory; invalid paths are
+reported as CLI errors before template loading or bundle writing.
 
 `preview` accepts the same template, `--param` grid, `--combos`, `--max-jobs`,
 `--sample`, `--seed`, and `--job-name-prefix` options as `render`, but does not

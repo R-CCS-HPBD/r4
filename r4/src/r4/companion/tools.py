@@ -1377,6 +1377,28 @@ _HPC_NOTHING_SUBMITTED = (
 
 _HPC_ACCESS_CODE = re.compile(r"hpcaccess\.[a-z_]+")
 
+# What the person does next. ``r4 hpc`` account commands refuse in the
+# assistant's shell, so the text sends the person to their own terminal.
+_HPC_ACCESS_NEXT_STEP = {
+    "hpcaccess.not_enrolled": (
+        "Ask the person to register their own account at this site: they run "
+        "`r4 hpc add <site>` in their own terminal (you cannot run it for them)."
+    ),
+    "hpcaccess.allocation_not_linked": (
+        "Ask the person to link the project to their allocation: they run "
+        "`r4 hpc link --project <project> --account <allocation> --site <site>` "
+        "in their own terminal (you cannot run it for them)."
+    ),
+    "hpcaccess.lane_not_gated": (
+        "Run this work as a workflow instead: this site cannot run a job script "
+        "under the person's own account. The person signs the run in their own "
+        "terminal with `r4 workflow trigger <name> --site <site>`."
+    ),
+}
+_HPC_ACCESS_ASK_OPERATOR = (
+    "Ask the site operator or an administrator about the project's access to this site."
+)
+
 
 def _hpc_access_refusal(error: Exception) -> str | None:
     """The tool result for a site-policy refusal (ADR-112 ``hpcaccess.*``),
@@ -1392,10 +1414,10 @@ def _hpc_access_refusal(error: Exception) -> str | None:
     match = _HPC_ACCESS_CODE.search(f"{code} {text}")
     if match is None:
         return None
+    next_step = _HPC_ACCESS_NEXT_STEP.get(match.group(0), _HPC_ACCESS_ASK_OPERATOR)
     return (
         f"Error: the site refused this job ({match.group(0)}): {text}. Nothing was "
-        "submitted; retrying will not help. Ask the site operator or an "
-        "administrator about the project's access to this site."
+        f"submitted; retrying will not help. {next_step}"
     )
 
 

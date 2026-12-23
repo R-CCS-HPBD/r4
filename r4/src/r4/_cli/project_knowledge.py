@@ -1628,7 +1628,16 @@ def _print_loop_status(payload: dict[str, Any]) -> None:
     )
 
 
-_LOOP_TARGETED_ACTIONS = {"status", "iterations", "watch", "stop", "pause", "resume", "replay"}
+_LOOP_TARGETED_ACTIONS = {
+    "status",
+    "iterations",
+    "publication",
+    "watch",
+    "stop",
+    "pause",
+    "resume",
+    "replay",
+}
 
 
 def project_loop(
@@ -1778,6 +1787,9 @@ def _loop_targeted(action, args, runtime, target, as_json) -> None:
     if action == "iterations":
         _loop_iterations(runtime, target, as_json)
         return
+    if action == "publication":
+        _loop_publication(args, runtime, target, as_json)
+        return
     if action == "watch":
         _loop_watch(args, runtime, target, as_json)
         return
@@ -1800,6 +1812,73 @@ def _loop_iterations(runtime, target, as_json) -> None:
                 f"  #{it.get('iteration_number', '?')} {it.get('status', '?')} "
                 f"hypothesis: {str(it.get('hypothesis', ''))[:80]}"
             )
+
+
+def _loop_publication(args: Namespace, runtime: Any, target: str, as_json: bool) -> None:
+    """Print the Publication already stored on one iteration (D-45)."""
+    from ._helpers import _die
+
+    iteration = getattr(args, "iteration", None)
+    if iteration is None:
+        _die(
+            "Iteration number required for loop publication.",
+            hint="Use: r4 project loop publication LOOP_ID --iteration N",
+            error_id="project.loop_iteration_required",
+        )
+        return
+
+    state = _loop_iteration(runtime, target, iteration)
+    if state is None:
+        _die(
+            f"Iteration {iteration} not found for loop {target}.",
+            hint=f"List available rounds with: r4 project loop iterations {target}",
+            error_id="project.loop_iteration_not_found",
+        )
+
+    summary = getattr(state, "summary", None)
+    publication = summary.get("publication") if isinstance(summary, dict) else None
+    if not isinstance(publication, dict):
+        _die(
+            f"Iteration {iteration} of loop {target} has no stored publication.",
+            hint=f"Choose a published round from: r4 project loop iterations {target}",
+            error_id="project.loop_publication_missing",
+        )
+        return
+
+    if as_json:
+        print(json.dumps(publication, indent=2, default=str))
+        return
+
+    print(f"Publication {publication.get('id', '?')}")
+    print(f"  Title: {publication.get('title', '')}")
+    print(f"  Status: {publication.get('status', '?')}")
+    print(f"  Content URI: {publication.get('content_uri', '')}")
+    print()
+    body = _loop_publication_body(publication)
+    print(body, end="" if body.endswith("\n") else "\n")
+
+
+def _loop_iteration(runtime: Any, target: str, iteration: int) -> Any:
+    """Find any stored round, not just the runtime's default 50-round page."""
+    # Both runtime implementations apply this limit locally; sys.maxsize
+    # therefore requests their complete iteration list without a new API.
+    for item in runtime.list_iterations(target, limit=sys.maxsize):
+        if int(getattr(item, "iteration_number", 0) or 0) == iteration:
+            return item
+    return None
+
+
+def _loop_publication_body(publication: dict[str, Any]) -> str:
+    """Use a stored body, or render the stored record for older records."""
+    body = publication.get("body_md")
+    if isinstance(body, str):
+        return body
+    # Plan-run stores the rendered body as an artifact and keeps the
+    # Publication record in the summary; render that same record for display
+    # without fetching or changing the artifact.
+    from ..research_loop.round_publication import render_round_publication_markdown
+
+    return render_round_publication_markdown(publication)
 
 
 def _loop_replay(runtime, target, as_json) -> None:

@@ -170,9 +170,10 @@
       "id": "slash:/bucket",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
+      "status": "done",
       "wave": "VP-6",
-      "note": "console bucket verbs (tutorial W2 F7, ledger 363); VS Code follows /files (VP-6)"
+      "evidence": "r4/src/r4/companion/ui/bridge_server.py",
+      "note": "list and create PROJECT ALIAS ride dispatch_slash_command through FilesClient with the active session config; output lines carry the gateway data and failures, with no agent turn; access, status, ready and delete remain outside this slice"
     },
     {
       "id": "slash:/catalog",

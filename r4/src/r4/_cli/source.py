@@ -784,7 +784,7 @@ class SourceCommand(CommandHandler):
             ),
             formatter_class=RawDescriptionHelpFormatter,
         )
-        model_source.set_defaults(command="source")
+        model_source.set_defaults(command="source", model_source_alias=True)
         aliases = model_source.add_subparsers(dest="source_command", metavar="<source-command>")
         aliases.required = True
         labels = {"add": "Add", "list": "List", "use": "Select", "remove": "Remove"}
@@ -843,6 +843,13 @@ class SourceCommand(CommandHandler):
         return 0
 
     def _handle_add(self, args: Namespace) -> int:
+        if getattr(args, "model_source_alias", False) and args.kind == "platform":
+            print(
+                "Error: platform sources cannot be added with `r4 model source add`; "
+                "use `r4 source add` instead.",
+                file=sys.stderr,
+            )
+            return 1
         # The name is checked before any key is read (stdin stays unread).
         error = _reserved_name_error(args.name) or _url_error(
             args.url, getattr(args, "provider", None)

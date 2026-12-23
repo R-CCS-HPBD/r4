@@ -39,6 +39,54 @@ describe("workflow selection parameters", () => {
     expect(selectedRefs).toEqual(originalRefs);
   });
 
+  test("maps an explicit frozen selection digest beside selected refs", () => {
+    const digest = `sha256:${"0123456789abcdef".repeat(4)}`;
+    const parameters = { project: "seismic-review" };
+    const selection: WorkflowSelectionDeclaration = { param: "videos", form: "refs" };
+    const refs = ["s3://project-media/camera-one/intro.mp4"];
+
+    const result = applyWorkflowSelection(parameters, selection, refs, undefined, digest);
+
+    expect(result).toEqual({
+      project: "seismic-review",
+      videos: { refs, selection_digest: digest },
+    });
+    expect(parameters).toEqual({ project: "seismic-review" });
+    expect(applyWorkflowSelection(
+      parameters,
+      { param: "clips", form: "stems" },
+      refs,
+      undefined,
+      digest,
+    )).toEqual({
+      project: "seismic-review",
+      clips: { stems: ["intro"], selection_digest: digest },
+    });
+  });
+
+  test("rejects invalid explicit selection digests before mapping", () => {
+    const digest = `sha256:${"0123456789abcdef".repeat(4)}`;
+    const otherDigest = `sha256:${"fedcba9876543210".repeat(4)}`;
+    const parameters = { project: "seismic-review" };
+    const refs = ["s3://project-media/camera-one/intro.mp4"];
+    const selection: WorkflowSelectionDeclaration = { param: "videos" };
+
+    expect(() => applyWorkflowSelection(parameters, selection, refs, undefined, "sha256:bad"))
+      .toThrow("selection.selection_digest must be sha256");
+    expect(() => applyWorkflowSelection(parameters, selection, [], undefined, digest))
+      .toThrow("requires selected refs");
+    expect(() => applyWorkflowSelection(parameters, selection, [], "batch-123", digest))
+      .toThrow("cannot be combined with an input batch");
+    expect(() => applyWorkflowSelection(
+      parameters,
+      { ...selection, selection_digest: otherDigest },
+      refs,
+      undefined,
+      digest,
+    )).toThrow("does not match the registered selection.selection_digest");
+    expect(parameters).toEqual({ project: "seismic-review" });
+  });
+
   test("maps a durable input batch into the declared workflow parameter", () => {
     const parameters = { project: "seismic-review" };
     const selection: WorkflowSelectionDeclaration = {

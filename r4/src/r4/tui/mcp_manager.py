@@ -61,7 +61,7 @@ class MCPConnectionManager:
 
         mgr = MCPConnectionManager()
         mgr.load_configs()           # discover from mcp.json files
-        mgr.discover_gateway(client) # discover from r4 gateway
+        mgr.discover_gateway(client) # discover from UMRS gateway
         tools = mgr.all_tools()      # aggregated tool list
     """
 
@@ -96,7 +96,7 @@ class MCPConnectionManager:
     # ------------------------------------------------------------------
 
     def discover_gateway(self, r4_client: Any) -> int:
-        """Auto-discover servers from the R4 Gateway.
+        """Auto-discover servers from the UMRS gateway.
 
         Args:
             r4_client: An ``r4.Client`` instance

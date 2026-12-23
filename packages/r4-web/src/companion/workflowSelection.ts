@@ -14,9 +14,11 @@ export interface WorkflowSelectionDeclaration {
   form?: "refs" | "stems";
   accept?: readonly string[];
   max_items?: number | null;
+  selection_digest?: unknown;
 }
 
 const ACCEPT_TOKEN = /^\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/;
+const SELECTION_DIGEST = /^sha256:[0-9a-f]{64}$/;
 
 /** Apply selected refs or a durable input batch without mutating any input. */
 export function applyWorkflowSelection(
@@ -24,6 +26,7 @@ export function applyWorkflowSelection(
   selection: WorkflowSelectionDeclaration,
   selectedRefs: readonly string[],
   inputBatch?: string,
+  explicitSelectionDigest?: string,
 ): WorkflowInput {
   const accept = validatedAccept(selection);
   validateParam(selection.param);
@@ -32,6 +35,12 @@ export function applyWorkflowSelection(
   if (selectedRefs.length > 0 && batch) {
     throw new Error("Use only one of selected refs and input batch.");
   }
+  const explicitDigest = validatedExplicitDigest(
+    selection,
+    selectedRefs,
+    batch,
+    explicitSelectionDigest,
+  );
   if (batch) return { ...parameters, [selection.param]: { input_batch: batch } };
   validateRefs(selectedRefs, accept);
 
@@ -40,7 +49,55 @@ export function applyWorkflowSelection(
   }
 
   const values = selection.form === "stems" ? selectedStems(selectedRefs) : [...selectedRefs];
-  return { ...parameters, [selection.param]: values };
+  return withSelectionDigest(parameters, selection, values, explicitDigest);
+}
+
+function validatedExplicitDigest(
+  selection: WorkflowSelectionDeclaration,
+  selectedRefs: readonly string[],
+  inputBatch: string | undefined,
+  explicitDigest: string | undefined,
+): string | undefined {
+  if (!explicitDigest) return undefined;
+  if (inputBatch) {
+    throw new Error("An explicit selection digest cannot be combined with an input batch.");
+  }
+  if (selectedRefs.length === 0) {
+    throw new Error("An explicit selection digest requires selected refs.");
+  }
+  if (!SELECTION_DIGEST.test(explicitDigest)) {
+    throw new Error("selection.selection_digest must be sha256:<64 lowercase hex>");
+  }
+  const registered = selection.selection_digest;
+  if (registered !== undefined && registered !== null && registered !== explicitDigest) {
+    throw new Error(
+      "--selection-digest does not match the registered selection.selection_digest: "
+      + `expected ${String(registered)}, got ${explicitDigest}`,
+    );
+  }
+  return explicitDigest;
+}
+
+function withSelectionDigest(
+  parameters: WorkflowInput,
+  selection: WorkflowSelectionDeclaration,
+  values: readonly string[],
+  explicitDigest: string | undefined,
+): WorkflowInput {
+  const form = selection.form ?? "refs";
+  if (explicitDigest) {
+    return {
+      ...parameters,
+      [selection.param]: { [form]: values, selection_digest: explicitDigest },
+    };
+  }
+  if (!("selection_digest" in selection)) {
+    return { ...parameters, [selection.param]: values };
+  }
+  return {
+    ...parameters,
+    [selection.param]: { [form]: values, selection_digest: selection.selection_digest },
+  };
 }
 
 function selectedStems(refs: readonly string[]): string[] {

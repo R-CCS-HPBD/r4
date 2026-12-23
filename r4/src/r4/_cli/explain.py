@@ -49,7 +49,7 @@ _EXPLANATIONS: dict[str, tuple[str, str]] = {
     ),
     # Connectivity (13)
     "gateway.unreachable": (
-        "The R4 Gateway is not responding.",
+        "The UMRS gateway is not responding.",
         "Verify GATEWAY_URL in your config. Run `r4 doctor` for diagnostics.",
     ),
     "service.unavailable": (

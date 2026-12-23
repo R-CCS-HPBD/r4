@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class LiteLLMProvider(Provider):
-    """Provider that routes through the R4 gateway → LiteLLM → vLLM stack.
+    """Provider that routes through the UMRS gateway → LiteLLM → vLLM stack.
 
     This is the default provider for all gateway-mediated deployments.
     """

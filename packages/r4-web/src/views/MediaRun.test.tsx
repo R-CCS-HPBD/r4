@@ -383,6 +383,106 @@ describe("media Run pane", () => {
     });
   });
 
+  test("accepts an explicit frozen selection digest", async () => {
+    const digest = `sha256:${"0123456789abcdef".repeat(4)}`;
+    fetchWorkflowSelectionMock.mockImplementation(async () => ({
+      param: "selected_media",
+      form: "refs",
+    }));
+    let tree = renderRunElement();
+    changeField(tree, "workflow-name", "media-review");
+    changeField(tree, "workflow-selected-refs", "s3://media/one.mp4\ns3://media/two.mp4");
+    tree = renderRunElement();
+    await findButton(tree, "Load declaration").props.onClick();
+    tree = renderRunElement();
+    changeField(tree, "workflow-selection-digest", digest);
+    tree = renderRunElement();
+
+    await submitPlan(tree);
+
+    expect(planWorkflowMock).toHaveBeenCalledWith("media-review", {
+      parameters: {
+        selected_media: {
+          refs: ["s3://media/one.mp4", "s3://media/two.mp4"],
+          selection_digest: digest,
+        },
+      },
+    });
+
+    resetHooks();
+    planWorkflowMock.mockClear();
+    tree = renderRunElement();
+    changeField(tree, "workflow-name", "media-review");
+    changeField(tree, "workflow-selected-refs", "s3://media/one.mp4");
+    tree = renderRunElement();
+    await findButton(tree, "Load declaration").props.onClick();
+    tree = renderRunElement();
+    changeField(tree, "workflow-selection-digest", "sha256:not-a-digest");
+    tree = renderRunElement();
+    await submitPlan(tree);
+
+    expect(renderRunMarkup()).toContain("selection.selection_digest must be sha256");
+    expect(planWorkflowMock).not.toHaveBeenCalled();
+    expect(commitWorkflowMock).not.toHaveBeenCalled();
+  });
+
+  test("rejects an explicit selection digest without selected refs", async () => {
+    const digest = `sha256:${"0123456789abcdef".repeat(4)}`;
+    fetchWorkflowSelectionMock.mockImplementation(async () => ({ param: "selected_media" }));
+    let tree = renderRunElement();
+    changeField(tree, "workflow-name", "media-review");
+    tree = renderRunElement();
+    await findButton(tree, "Load declaration").props.onClick();
+    tree = renderRunElement();
+    changeField(tree, "workflow-selection-digest", digest);
+    tree = renderRunElement();
+
+    await submitPlan(tree);
+
+    expect(renderRunMarkup()).toContain("requires selected refs");
+    expect(planWorkflowMock).not.toHaveBeenCalled();
+  });
+
+  test("rejects an explicit selection digest with an input batch", async () => {
+    const digest = `sha256:${"0123456789abcdef".repeat(4)}`;
+    fetchWorkflowSelectionMock.mockImplementation(async () => ({ param: "selected_media" }));
+    let tree = renderRunElement();
+    changeField(tree, "workflow-name", "media-review");
+    changeField(tree, "workflow-input-batch", "batch-123");
+    tree = renderRunElement();
+    await findButton(tree, "Load declaration").props.onClick();
+    tree = renderRunElement();
+    changeField(tree, "workflow-selection-digest", digest);
+    tree = renderRunElement();
+
+    await submitPlan(tree);
+
+    expect(renderRunMarkup()).toContain("cannot be combined with an input batch");
+    expect(planWorkflowMock).not.toHaveBeenCalled();
+  });
+
+  test("rejects an explicit selection digest conflicting with the declaration", async () => {
+    const digest = `sha256:${"0123456789abcdef".repeat(4)}`;
+    const registeredDigest = `sha256:${"fedcba9876543210".repeat(4)}`;
+    fetchWorkflowSelectionMock.mockImplementation(async () => ({
+      param: "selected_media",
+      selection_digest: registeredDigest,
+    }));
+    let tree = renderRunElement();
+    changeField(tree, "workflow-name", "media-review");
+    changeField(tree, "workflow-selected-refs", "s3://media/one.mp4");
+    tree = renderRunElement();
+    await findButton(tree, "Load declaration").props.onClick();
+    tree = renderRunElement();
+    changeField(tree, "workflow-selection-digest", digest);
+    tree = renderRunElement();
+
+    await submitPlan(tree);
+
+    expect(renderRunMarkup()).toContain("does not match the registered selection.selection_digest");
+    expect(planWorkflowMock).not.toHaveBeenCalled();
+  });
+
   test("blocks planning while a declaration loads and invalidates an earlier plan", async () => {
     let resolveDeclaration!: (declaration: { param: string }) => void;
     fetchWorkflowSelectionMock.mockImplementation(() => new Promise<{ param: string }>((resolve) => {

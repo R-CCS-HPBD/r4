@@ -2012,6 +2012,8 @@ class CompanionBridgeServer(
             dashboard = self.backend_dashboard({})["dashboard"]
             renderer.system("Backend dashboard refreshed")
             handled = True
+        elif root_command == "/bucket":
+            handled = self._dispatch_bucket(command, renderer)
         elif root_command in {"/sessions", "/resume"}:
             handled = self._dispatch_sessions(command, renderer)
         else:
@@ -2060,6 +2062,30 @@ class CompanionBridgeServer(
             renderer.system(f"{command.split(maxsplit=1)[0]} stopped")
             return True, True
         return outcome.get("handled", False), False
+
+    def _dispatch_bucket(self, command: str, renderer: CollectingRenderer) -> bool:
+        """Answer list/create through the active session's gateway config."""
+        from ...files import FilesClient
+
+        parts = command.split()[1:]
+        action = parts[0] if parts else ""
+        valid_list = action == "list" and len(parts) == 1
+        valid_create = action == "create" and len(parts) == 3
+        if not valid_list and not valid_create:
+            renderer.error("Usage: /bucket list | /bucket create PROJECT ALIAS")
+            return True
+        payload: list[dict[str, Any]] | dict[str, Any]
+        try:
+            files = FilesClient(config=self.session.client.config)
+            if valid_list:
+                payload = files.list_buckets()
+            else:
+                payload = files.create_bucket(parts[1], parts[2])
+        except Exception as exc:  # noqa: BLE001 — surface the gateway message
+            renderer.error(f"✗ {action.capitalize()} failed: {exc}")
+        else:
+            renderer.info(json.dumps(payload, indent=2))
+        return True
 
     def _dispatch_sessions(self, command: str, renderer: "CollectingRenderer") -> bool:
         """Handle ``/sessions [session_id]`` (``/resume`` is an alias)."""

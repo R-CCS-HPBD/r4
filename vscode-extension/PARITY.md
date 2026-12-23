@@ -9,9 +9,9 @@ Missing ceiling: **30** (only goes down).
 | Kind | done | partial | native | n/a | missing | total |
 |---|---:|---:|---:|---:|---:|---:|
 | pane | 1 | 4 | 2 | 1 | 5 | 13 |
-| slash | 69 | 21 | 1 | 3 | 12 | 106 |
+| slash | 70 | 21 | 1 | 3 | 11 | 106 |
 | interaction | 33 | 7 | 5 | 4 | 9 | 58 |
-| **all** | 103 | 32 | 8 | 8 | 26 | 177 |
+| **all** | 104 | 32 | 8 | 8 | 25 | 177 |
 
 ## pane
 
@@ -43,7 +43,7 @@ Missing ceiling: **30** (only goes down).
 | `slash:/audit` | bridge | done |  | `vscode-extension/src/bridge/bridge-agent-host.ts` — rides dispatch_slash_command like the console's generic path: output card, dropped turns, follow-up turns, 'not handled'; with r4.agent.backend=bridge |
 | `slash:/bg` | console | done |  | `vscode-extension/src/bridge/chat-verbs.ts` — the background `!` commands with status, time and exit (the console's lines); turns in other chat tabs run side by side instead of Ctrl+B; with r4.agent.backend=bridge |
 | `slash:/btw` | console | done |  | `vscode-extension/src/bridge/chat-verbs.ts` — session.side_question as an output card: no tools, not in the history, answered while a turn runs; with r4.agent.backend=bridge |
-| `slash:/bucket` | console | missing | VP-6 | console bucket verbs (tutorial W2 F7, ledger 363); VS Code follows /files (VP-6) |
+| `slash:/bucket` | console | done | VP-6 | `r4/src/r4/companion/ui/bridge_server.py` — list and create PROJECT ALIAS ride dispatch_slash_command through FilesClient with the active session config; output lines carry the gateway data and failures, with no agent turn; access, status, ready and delete remain outside this slice |
 | `slash:/catalog` | console | done |  | `vscode-extension/src/bridge/chat-verbs.ts` — read-only /catalog <query> card through the catalog_search bridge method; honest empty results |
 | `slash:/changes` | console | done |  | `vscode-extension/src/bridge/bridge-agent-host.ts` — opens the dock's files panel (diff editor, revert); with r4.agent.backend=bridge |
 | `slash:/checkpoint` | both | partial | VP-4 | `vscode-extension/src/bridge/bridge-agent-host.ts` — rides dispatch_slash_command with r4.agent.backend=bridge (VP-2; default flips in VP-3); output lines as plain text, follow-up turns run; console cards not yet |

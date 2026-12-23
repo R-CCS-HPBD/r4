@@ -12,7 +12,7 @@
 The Python `tui` package provides **backend support utilities** shared by the JS companion bridge:
 
 - `commands.py` — slash command registry (`SlashCommand` dataclass, `SUBCOMMANDS` dict)
-- `dashboard.py` — `collect_backend_snapshot()`, best-effort JSON-safe snapshot of R4 backend surfaces (endpoints, jobs, workflows, rag_documents, mcp_tools, skills)
+- `dashboard.py` — `collect_backend_snapshot()`, best-effort JSON-safe snapshot of UMRS backend surfaces (endpoints, jobs, workflows, rag_documents, mcp_tools, skills)
 - `companion_bridge.py` — skill/context wiring for the companion
 - `mcp_config.py` — MCP server configuration loading (`MCPServerConfig`, `load_mcp_configs`)
 - `mcp_manager.py` — MCP connection management (`MCPConnectionManager`)

@@ -494,6 +494,7 @@ class ProjectCommand(CommandHandler):
                 "status",
                 "list",
                 "iterations",
+                "publication",
                 "watch",
                 "stop",
                 "pause",
@@ -509,6 +510,13 @@ class ProjectCommand(CommandHandler):
             nargs="?",
             default=None,
             help="Project ID for start; approval id for decide; loop_id otherwise",
+        )
+        loop_parser.add_argument(
+            "--iteration",
+            type=int,
+            default=None,
+            metavar="N",
+            help="Iteration number to inspect (for publication)",
         )
         loop_parser.add_argument(
             "--decision",

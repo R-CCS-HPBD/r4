@@ -97,32 +97,27 @@ function parametersWithSelection(
   selectionLoaded: boolean,
   selectedRefs: string,
   inputBatch: string,
+  explicitSelectionDigest: string,
 ): WorkflowInput {
   const input = workflowInput(parameters, version);
   const refs = parseSelectedRefs(selectedRefs);
   if (refs.length > 0 && inputBatch.trim()) {
     throw new Error("Use only one of selected refs and input batch.");
   }
+  if (explicitSelectionDigest && (!selectionLoaded || !selection)) {
+    throw new Error("Load the workflow selection declaration before using an explicit selection digest.");
+  }
   if (!selectionLoaded || !selection) return input;
   const declaration = selection as unknown as WorkflowSelectionDeclaration;
-  const selectedParameters = applyWorkflowSelection(
-    parameters,
-    declaration,
-    refs,
-    inputBatch,
-  );
-  if (inputBatch.trim() || !("selection_digest" in selection)) {
-    return { ...input, parameters: selectedParameters };
-  }
   return {
     ...input,
-    parameters: {
-      ...selectedParameters,
-      [declaration.param]: {
-        [declaration.form ?? "refs"]: selectedParameters[declaration.param],
-        selection_digest: selection.selection_digest,
-      },
-    },
+    parameters: applyWorkflowSelection(
+      parameters,
+      declaration,
+      refs,
+      inputBatch,
+      explicitSelectionDigest,
+    ),
   };
 }
 
@@ -618,6 +613,7 @@ export function RunPane() {
   const [parameters, setParameters] = useState("{}");
   const [selectedRefs, setSelectedRefs] = useState("");
   const [inputBatch, setInputBatch] = useState("");
+  const [selectionDigest, setSelectionDigest] = useState("");
   const [selection, setSelection] = useState<WorkflowSelection | null>(null);
   const [selectionLoaded, setSelectionLoaded] = useState(false);
   const [selectionLoading, setSelectionLoading] = useState(false);
@@ -671,6 +667,11 @@ export function RunPane() {
     invalidatePlan();
   }
 
+  function changeSelectionDigest(value: string) {
+    setSelectionDigest(value);
+    invalidatePlan();
+  }
+
   async function handleLoadSelection() {
     const workflowName = name.trim();
     if (!workflowName) {
@@ -719,7 +720,15 @@ export function RunPane() {
     try {
       const nextPlan = await planWorkflow(
         name.trim(),
-        parametersWithSelection(input, version, selection, selectionLoaded, selectedRefs, inputBatch),
+        parametersWithSelection(
+          input,
+          version,
+          selection,
+          selectionLoaded,
+          selectedRefs,
+          inputBatch,
+          selectionDigest,
+        ),
       );
       if (requestId.current === currentRequest) setPlan(nextPlan);
     } catch (cause) {
@@ -803,6 +812,16 @@ export function RunPane() {
           value={inputBatch}
           onChange={(event) => changeInputBatch(event.target.value)}
           placeholder="Existing batch id; cannot be combined with selected refs"
+          style={styles.input}
+        />
+        <label htmlFor="workflow-selection-digest">Frozen selection digest (optional)</label>
+        <input
+          id="workflow-selection-digest"
+          name="selectionDigest"
+          aria-label="Frozen selection digest (optional)"
+          value={selectionDigest}
+          onChange={(event) => changeSelectionDigest(event.target.value)}
+          placeholder="sha256:<64 lowercase hex>; requires selected refs"
           style={styles.input}
         />
         <div style={styles.form}>

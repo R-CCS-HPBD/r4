@@ -34,7 +34,7 @@ from r4.errors import R4Error
 # suite cannot authenticate anyway.
 if not (os.environ.get("R4_E2E_RCCS_API_KEY") or os.environ.get("R4_E2E_AI4S_API_KEY")):
     pytest.skip(
-        "requires a reachable R4 Gateway plus credentials — set "
+        "requires a reachable UMRS gateway plus credentials — set "
         "R4_E2E_RCCS_API_KEY (and/or R4_E2E_AI4S_API_KEY), with "
         "R4_E2E_<PROFILE>_GATEWAY_URL if not on the localhost defaults",
         allow_module_level=True,
