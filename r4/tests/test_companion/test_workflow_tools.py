@@ -114,7 +114,7 @@ def test_workflow_status_wait_results_and_cancel(mock_client):
     tools = _executors(mock_client)
     status = json.loads(tools["workflow_status"](execution_id="exec-42"))
     wait = json.loads(tools["workflow_wait"](execution_id="exec-42"))
-    results = json.loads(tools["workflow_results"](execution_id="exec-42"))
+    results = json.loads(tools["workflow_results"](execution_id="exec-42", native=False))
     cancel = json.loads(tools["workflow_cancel"](execution_id="exec-42"))
 
     assert status["status"] == "running"
@@ -122,6 +122,104 @@ def test_workflow_status_wait_results_and_cancel(mock_client):
     assert wait["artifacts"] == ["report:alpha.md"]
     assert results["artifacts"] == ["report:alpha.md"]
     assert cancel["status"] == "cancelled"
+
+
+def test_workflow_wait_returns_native_result_manifest(mock_client):
+    manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [{"bucket": "project-output", "key": "runs/exec-42/report.md"}],
+    }
+    mock_client.workflows.get_result_manifest.return_value = manifest
+    wait = _executors(mock_client)["workflow_wait"]
+
+    payload = json.loads(wait(execution_id="exec-42"))
+
+    assert payload["execution_id"] == "exec-42"
+    assert payload["site"] == "home"
+    assert payload["result_manifest"] == manifest
+    mock_client.workflows.get_result_manifest.assert_called_once_with("exec-42")
+
+    mock_client.workflows.wait_for_completion.return_value = WorkflowResult(
+        execution_id="exec-42",
+        workflow_name="alpha",
+        status="failed",
+        artifacts=[],
+        outputs={},
+        error="workflow failed",
+    )
+    mock_client.workflows.get_result_manifest.reset_mock()
+
+    failed = json.loads(wait(execution_id="exec-42"))
+
+    assert "result_manifest" not in failed
+    mock_client.workflows.get_result_manifest.assert_not_called()
+
+
+def test_workflow_results_defaults_to_native_manifest(mock_client):
+    manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "files": [{"path": "out/result.json"}],
+    }
+    mock_client.workflows.get_result_manifest.return_value = manifest
+
+    payload = json.loads(_executors(mock_client)["workflow_results"](execution_id="exec-42"))
+
+    assert payload == manifest
+    mock_client.workflows.get_result_manifest.assert_called_once_with("exec-42")
+    mock_client.workflows.get_results.assert_not_called()
+
+
+def test_workflow_results_returns_native_manifest(mock_client):
+    manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [
+            {
+                "bucket": "project-output",
+                "key": "runs/exec-42/result.csv",
+                "media_type": "text/csv",
+            }
+        ],
+        "checksums": {"runs/exec-42/result.csv": "sha256:abc123"},
+        "verification": {"status": "verified", "checked": True},
+    }
+    mock_client.workflows.get_result_manifest.return_value = manifest
+    tools = build_workflow_tools(mock_client)
+    results_tool = next(tool for tool in tools if tool["name"] == "workflow_results")
+    native_parameter = results_tool["parameters"]["properties"]["native"]
+
+    assert native_parameter["type"] == "boolean"
+    assert native_parameter["default"] is True
+    assert "native" not in results_tool["parameters"]["required"]
+
+    payload = json.loads(results_tool["execute"](execution_id="exec-42", native=True))
+
+    assert payload == manifest
+    mock_client.workflows.get_result_manifest.assert_called_once_with("exec-42")
+    mock_client.workflows.get_results.assert_not_called()
+
+
+def test_workflow_native_reads_preserve_results_when_manifest_endpoint_is_absent(mock_client):
+    from r4.errors import APIError
+
+    mock_client.workflows.get_result_manifest.side_effect = APIError(
+        "manifest route not found", status_code=404
+    )
+    tools = _executors(mock_client)
+
+    wait = json.loads(tools["workflow_wait"](execution_id="exec-42"))
+    results = json.loads(tools["workflow_results"](execution_id="exec-42", native=True))
+
+    for payload in (wait, results):
+        assert payload["execution_id"] == "exec-42"
+        assert payload["status"] == "succeeded"
+        assert payload["artifacts"] == ["report:alpha.md"]
+        assert payload["outputs"] == {"score": 1.0}
+        assert payload["error"] is None
+        assert "result_manifest" not in payload
+        assert "code" not in payload
 
 
 def test_status_extras_carry_serving(mock_client):

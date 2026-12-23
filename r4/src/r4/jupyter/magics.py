@@ -69,7 +69,7 @@ class R4Magics(Magics):
             "stream": True,
             "collection": os.getenv("R4_COLLECTION", "default"),
             "top_k": int(os.getenv("R4_TOP_K", "5")),
-            "gateway_url": os.getenv("R4_GATEWAY_URL", "http://localhost:8000"),
+            "gateway_url": os.getenv("R4_GATEWAY_URL"),
         }
 
         # Client (lazy loaded)
@@ -324,7 +324,7 @@ class R4Magics(Magics):
                 "stream": True,
                 "collection": "default",
                 "top_k": 5,
-                "gateway_url": "http://localhost:8000",
+                "gateway_url": os.getenv("R4_GATEWAY_URL"),
             }
             print("Configuration reset to defaults.")
             self._client = None  # Reset client
@@ -371,7 +371,7 @@ def load_ipython_extension(ipython):
     ipython.register_magics(R4Magics)
     print("R4 Platform magics loaded.")
     print("  %%r4 / %r4 - LLM chat")
-    print("  %rag - RAG search")
+    print("  %rag - Search the UMRS knowledge service")
     print("  %r4_config - Configure settings")
 
 

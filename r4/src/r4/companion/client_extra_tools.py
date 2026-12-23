@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import json
 import os
+from argparse import Namespace
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
@@ -98,6 +99,14 @@ def _source_use(name: Optional[str] = None) -> str:
     return f"Active source stored: {name}. {_NEXT_SESSION}"
 
 
+def _hpc_use(site: str) -> str:
+    """Select only the next session's HPC default through the CLI semantics."""
+    from .._cli.hpc import _use_site
+
+    _rc, out = _capture(_use_site, Namespace(site=site))
+    return f"{out.strip()}\n{_NEXT_SESSION}"
+
+
 def _source_remove(name: str) -> str:
     if _store().remove(name):
         return f"Source '{name}' removed."
@@ -141,6 +150,18 @@ def build_source_tools() -> list[dict[str, Any]]:
                 "properties": {"name": _str_param("Source name to activate")},
             },
             _source_use,
+        ),
+        _tool(
+            "hpc_use",
+            "Select the default HPC site for the NEXT session without changing the"
+            " model source; the running session keeps its client — use site= on tools"
+            " for per-call routing",
+            {
+                "type": "object",
+                "properties": {"site": _str_param("Registered selectable HPC site name")},
+                "required": ["site"],
+            },
+            _hpc_use,
         ),
         _tool(
             "source_remove",

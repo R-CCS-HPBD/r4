@@ -4,11 +4,20 @@ from __future__ import annotations
 
 from typing import Any
 
+from r4.errors import APIError, R4Error
+
+
+def _is_absent_result_manifest_error(exc: R4Error) -> bool:
+    if isinstance(exc, APIError):
+        return exc.status_code == 404
+    return str(exc).startswith("Unknown gateway route:")
+
 
 class R4ClientWorkflowExecutor:
     """Injected composition-layer adapter for real research mode.
 
-    Wraps ``client.workflows.trigger/status/wait_for_completion/get_results/cancel``.
+    Wraps ``client.workflows.trigger/status/wait_for_completion/get_results``
+    and ``get_result_manifest/cancel``.
     When ``require_durable=True`` (default), fails fast if the backend does not
     return a ``durable_job_id``.
     """
@@ -44,11 +53,11 @@ class R4ClientWorkflowExecutor:
             execution_id,
             timeout=wait_timeout,
         )
-        return self._result_to_dict(result, execution_id)
+        return self._result_with_manifest(result, execution_id)
 
     def results(self, execution_id: str) -> dict[str, Any]:
         result = self._client.workflows.get_results(execution_id)
-        return self._result_to_dict(result, execution_id)
+        return self._result_with_manifest(result, execution_id)
 
     def cancel(self, execution_id: str) -> dict[str, Any]:
         current = self._client.workflows.cancel(execution_id)
@@ -85,3 +94,14 @@ class R4ClientWorkflowExecutor:
             "error": getattr(result, "error", None),
             "durable_job_id": durable,
         }
+
+    def _result_with_manifest(self, result: Any, execution_id: str) -> dict[str, Any]:
+        result_dict = self._result_to_dict(result, execution_id)
+        try:
+            result_dict["result_manifest"] = self._client.workflows.get_result_manifest(
+                execution_id
+            )
+        except R4Error as exc:
+            if not _is_absent_result_manifest_error(exc):
+                raise
+        return result_dict

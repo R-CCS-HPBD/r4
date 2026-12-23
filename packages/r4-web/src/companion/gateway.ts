@@ -7,6 +7,8 @@
  * signed X-User-ID / X-Verified-* identity tuple upstream (ADR-027).
  */
 
+import { getSelectedProject } from "./project";
+
 const JWT_COOKIE = "r4_jwt";
 const JWT_STORAGE_KEY = "r4_jwt_token";
 
@@ -18,12 +20,15 @@ export function resolveGatewayToken(): string | null {
   return localStorage.getItem(JWT_STORAGE_KEY);
 }
 
-/** fetch() with the resolved Bearer token attached (never overrides an explicit header). */
+/** fetch() with the resolved Bearer token and selected project attached (never overrides explicit headers). */
 export async function gatewayFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = resolveGatewayToken();
   const headers = new Headers(init.headers);
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (!headers.has("X-Project-ID")) {
+    headers.set("X-Project-ID", getSelectedProject());
   }
   return fetch(path, { ...init, headers });
 }

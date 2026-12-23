@@ -270,7 +270,20 @@ Type: {source.type.value}"""
         if not meta:
             return ""
 
-        lines: list[str] = []
+        lines = ResultSynthesizer._format_scalar_metadata_lines(meta)
+        for key in ("tags", "filename_signals"):
+            list_line = ResultSynthesizer._format_list_metadata_line(key, meta)
+            if list_line:
+                lines.append(list_line)
+
+        if source.relevance_score > 0:
+            lines.append(f"relevance_score: {source.relevance_score:.2f}")
+
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_scalar_metadata_lines(meta: dict[str, Any]) -> list[str]:
+        """Render the scalar catalog fields in prompt order, truthy values only."""
         field_labels = (
             ("s3_key", "s3_key"),
             ("state", "state"),
@@ -279,24 +292,20 @@ Type: {source.type.value}"""
             ("perception_summary", "perception_summary"),
             ("perception_model", "perception_model"),
         )
+        lines: list[str] = []
         for key, label in field_labels:
             value = meta.get(key)
             if value:
                 lines.append(f"{label}: {value}")
+        return lines
 
-        tags = meta.get("tags")
-        if tags:
-            tag_text = ", ".join(str(t) for t in tags)
-            lines.append(f"tags: {tag_text}")
-
-        filename_signals = meta.get("filename_signals")
-        if filename_signals:
-            lines.append(f"filename_signals: {', '.join(str(s) for s in filename_signals)}")
-
-        if source.relevance_score > 0:
-            lines.append(f"relevance_score: {source.relevance_score:.2f}")
-
-        return "\n".join(lines)
+    @staticmethod
+    def _format_list_metadata_line(key: str, meta: dict[str, Any]) -> str:
+        """Render one comma-joined list field; empty string when absent or empty."""
+        values = meta.get(key)
+        if not values:
+            return ""
+        return f"{key}: {', '.join(str(value) for value in values)}"
 
     def _extract_citations(
         self,

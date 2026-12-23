@@ -95,9 +95,32 @@ def test_a_published_round_only_proposes_and_never_writes():
         "research_loop:L/iteration:2/plan:r",
     )
     candidate = lp.catalog_candidate(
-        loop_id="L", iteration=2, goal="g", run_id="r", winner={}, finding={"proposal_id": "p"}
+        loop_id="L",
+        iteration=2,
+        goal="g",
+        run_id="r",
+        winner={},
+        finding={"graph_id": "g-1", "proposal_id": "p"},
     )
-    assert (candidate["written"], candidate["evidence_refs"]) == (
+    assert (
+        candidate["run_id"],
+        candidate["proposal_id"],
+        candidate["graph_id"],
+        candidate["written"],
+        candidate["evidence_refs"],
+    ) == (
+        "r",
+        "p",
+        "g-1",
         False,
         ["team_run:r", "knowledge_proposal:p"],
     )
+    without_proposal = lp.catalog_candidate(
+        loop_id="L",
+        iteration=2,
+        goal="g",
+        run_id="r",
+        winner={},
+        finding={"graph_id": "g-1"},
+    )
+    assert without_proposal["proposal_id"] == ""

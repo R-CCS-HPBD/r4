@@ -1,6 +1,6 @@
 # R4 Library Group Structure
 
-R4 is a platform made from a small group of libraries, services, and runtime assets. The goal is to keep user experience simple while avoiding a monolith behind the scenes.
+R4 is the optional client in a platform made from a small group of libraries, services, and runtime assets. The goal is to keep user experience simple while avoiding a monolith behind the scenes.
 
 Use this document when deciding where a new model, command, DTO, validator, service, or deployment script should live.
 
@@ -10,11 +10,11 @@ Use this document when deciding where a new model, command, DTO, validator, serv
 |---|---|---|---|
 | User experience | `r4/` | CLI, SDK, notebook helpers, companion/chat UX | Durable state, workflow execution, endpoint lifecycle |
 | Shared contracts | `r4-contracts/` | DTOs, public schemas, enum-like values, local validation helpers | Persistence, orchestration, heavy dependencies |
-| API edge | `gateway/` | Auth, routing, rate limits, audit, policy edge | UMRS state machines or RiVault lifecycle |
+| API edge | `gateway/` | Auth, routing, rate limits, audit, policy edge | UMRS state machines or mini-RiVault model sandbox lifecycle |
 | Durable platform | `umrs/` | Jobs, attempts, files, endpoints, models, workflows, RAG, context | R4 client UX or Gateway edge concerns |
 | Tool surface | `mcp-servers/` | Platform-managed MCP tools | Endpoint or job orchestration |
 | Interactive app surface | `mcp-apps/` | Optional UI components for MCP-capable hosts | Core control-plane state |
-| Runtime infrastructure | Mini-RiVault assets under `umrs/` and deployment dirs | vLLM/LiteLLM launch templates, runtime env, site profiles | User CLI behavior |
+| Runtime infrastructure | mini-RiVault assets under `umrs/` and deployment dirs | vLLM/LiteLLM launch templates, runtime env, site profiles | User CLI behavior |
 
 The two most important rules are:
 
@@ -41,13 +41,13 @@ UMRS
   - durable jobs and attempts
   - model registry
   - endpoint registry and orchestration
-  - workflow and RAG services
+  - workflow and knowledge services
         |
         v
-Mini-RiVault runtime
+mini-RiVault runtime
   - LiteLLM API facade
   - vLLM model server
-  - optional RAG and MCP tools inside the runtime boundary
+  - model-serving runtime and optional MCP tools inside the runtime boundary (ADR-128 D-1)
 ```
 
 ## Why `r4-contracts` Is Separate
@@ -97,7 +97,7 @@ UMRS should keep ownership of the durable platform, but it can still become more
 | `umrs-orchestrators` | Slurm, Kubernetes, Compose targets and wrappers | Backends can be optional extras by site |
 | `umrs-connectors` | GitHub, Slack, Google Drive, Notion, S3, custom source connectors | Natural plugin boundary; keep emitted document contracts stable |
 | `umrs-inference-adapters` | HMAE, SAM3, sentence-transformers, OpenAI-compatible adapters | Heavy ML dependencies stay optional |
-| `rivault-runtime` | Mini-RiVault image/build assets and launch templates | UMRS still provisions it; runtime packaging can be separate |
+| `rivault-runtime` | mini-RiVault image/build assets and launch templates | UMRS still provisions it; runtime packaging can be separate |
 
 Avoid extracting a package if doing so would hide an important invariant. Durable job attempts, endpoint registry state, workflow execution, model registry policy, and RAG indexing semantics should remain UMRS-owned even if their implementation is split into smaller UMRS packages.
 
@@ -148,7 +148,7 @@ Build or mirror wheels for matching versions of:
 - MCP server artifacts
 - any selected UMRS optional extras, such as orchestrator or inference adapter dependencies
 
-Do not rely on runtime downloads inside Mini-RiVault inference containers. Models must be pre-staged or downloaded through controlled UMRS jobs.
+Do not rely on runtime downloads inside mini-RiVault inference containers. Models must be pre-staged or downloaded through controlled UMRS jobs.
 
 ## Design Checklist
 

@@ -57,6 +57,7 @@ _TOOL_ALLOWLIST = frozenset(
         # plumbing, same lane).
         "async_agent_spawn",
         "async_agent_status",
+        "async_agent_cancel",
         "async_agent_message",
     }
 )

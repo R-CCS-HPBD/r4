@@ -1,13 +1,15 @@
 ---
 name: umrs
 description: "UMRS platform baseline: endpoints, models, durable jobs, research loops, quotas/circles/grants/gauge/usage, traces/provenance, RAG semantic query, sessions, teamup agents, plus slash-suggestion grammar (when to offer which slash by context)"
-allowed-tools: "platform_guide platform_health agent_brief endpoint_list endpoint_status job_list job_status list_models source_list source_add source_use source_remove pool_up pool_down endpoint_upgrade"
+allowed-tools: "platform_guide platform_health agent_brief endpoint_list endpoint_status job_list job_status list_models source_list source_add source_use source_remove hpc_use pool_up pool_down endpoint_upgrade"
 ---
 
-You operate the R4 Platform through UMRS (always-on baseline).
+UMRS is the platform and R4 is its client; you operate UMRS (always-on baseline).
 {{contract:r4_contracts.agent_tool_playbook:UMRS_OPS_AGENT_GUIDANCE}}
 Multi-source management: source_list / source_add / source_use / source_remove
-manage registered UMRS sources (gateways). pool_up / pool_down provision or
+manage registered UMRS sources (gateways). hpc_use(site) selects the default
+HPC site for the next session without changing the model source; the running
+session keeps its client, and per-call site= routing is unchanged. pool_up / pool_down provision or
 stop the endpoints listed in a YAML roster file (file=...; pool_up takes
 dry_run=true to preview, pool_down takes force=true to skip graceful
 shutdown). endpoint_upgrade(endpoint_id, model_path[, wait]) rolls a running

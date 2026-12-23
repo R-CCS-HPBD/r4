@@ -58,6 +58,24 @@ Audience: small coding agents. Everything below was verified against source on
   rising `missing` count.
 - `R4: Open Console in Editor` (`r4.openConsole`, `src/console-launch.ts`)
   runs `r4 console` in an editor-area terminal.
+
+### Rules the bridge host keeps (2026-12-16)
+
+- **The bridge parks every changing verb while a turn runs** (`MUTATE` in
+  `r4/src/r4/companion/ui/rpc_concurrency.py`) and answers it after the turn.
+  Never await one on the way to something that must work mid-turn: `setModel`
+  during a turn only remembers the choice, and a queued message's row shows
+  before its append is answered.
+- **A restart resumes the session on screen.** The host keeps
+  `CompanionBridge.resumeSession` at it and clears it only for New chat;
+  `exit` and `init_state` tell the host that the process changed.
+- **Approval and question cards end with a Stop or with the process**, not with
+  the turn: background work (a team's plan) asks through the same lines.
+- The management cards have one map with a method per backend
+  (`mgmt-card-map.ts`); `test/mgmt-card.test.mjs` checks the ACP names against
+  `acp.py`.
+- `refresh`, `restart` and `switchProject` act on the bridge first; the
+  sidebar's Studio and Knowledge (still ACP) follow through `RouterHooks`.
 - §4 is stale on numbers: the version is 0.2.x and `npm run test:unit` runs
   29 files (250+ tests on 2026-11-01, after VP-2b part 2).
 
@@ -90,8 +108,14 @@ separate "original R4 chat window implementation" is wrong.
 - **Loop owner**: **client-side, TypeScript** — [src/agent-engine.ts](src/agent-engine.ts) `AgentEngine.runTurn()`
 - **Transport**: `GatewayClient` → HTTP `POST /gw/llm/v1/chat/completions` (SSE)
 - **History**: ephemeral, owned by VS Code (`ChatContext.history`)
-- **Slash commands**: `/models /endpoints /jobs /tools /workflows /companion /stats`
-  plus two undeclared-but-handled ones: `/model` (QuickPick) and `/history` (search)
+- **Slash commands**: `/models /endpoints /jobs /tools /workflows /companion /stats
+  /model /history`
+- **Where it runs** (2026-12-16): only in VS Code's Local chat. The Copilot
+  agent host, the default since 1.143, runs no chat participants, and VS Code
+  plans to remove the Local harness in February 2027. New work belongs in
+  Surfaces C and D; VP-8 retires this loop.
+- **Tools**: reads run; any other platform tool asks in a modal first
+  (`approveTool`), and is refused when nobody can be asked
 - **Session state**: in-memory field `sessionState` on the participant instance
   (plan mode, auto-approve, selected model). **Not persisted.**
 
@@ -115,7 +139,10 @@ separate "original R4 chat window implementation" is wrong.
 - **Entry**: [src/lm-provider.ts](src/lm-provider.ts) → `R4LanguageModelProvider`
 - **Loop owner**: **GitHub Copilot** — R4 supplies only the model
 - **Transport**: `GatewayClient` → `/gw/llm/v1/*`; aggregates models from *all*
-  platform sources in `sources.json`
+  platform sources in `sources.json`; a model that two sources serve goes to the
+  active one
+- **Traits** (native vision, thinking, effort levels) are kept per picker entry
+  (`ModelTraits`); the request path reads them from there
 - Handles: message/tool conversion ([src/lm-convert.ts](src/lm-convert.ts)),
   token estimation ([src/lm-tokens.ts](src/lm-tokens.ts)),
   reasoning cache/replay, thinking UI, and vision fallback
@@ -184,7 +211,7 @@ Surfaces A and B are **independent agent stacks**. They share only
 cd vscode-extension
 npm run check-types      # tsc --noEmit
 npm run package          # check-types + esbuild --production
-npm run test:unit        # node --test, 10 suites (currently 77 tests)
+npm run test:unit        # node --test; the count is in its output
 npm run lint
 
 # From repo root — build, package, install locally:
@@ -193,7 +220,7 @@ npm run lint
 ```
 
 Extension code changes **do not take effect** until repackage + reinstall +
-window reload. Current version `0.1.28`, extension id `mnagaso.r4-platform`.
+window reload. The version is in `package.json`; extension id `mnagaso.r4-platform`.
 
 Unit tests import esbuild-produced `test/*.bundle.cjs` fixtures and a
 `vscode-stub` — there is no real VS Code API at unit-test time.
@@ -327,6 +354,7 @@ Upgrade plan: see Part II (C1–C12) in
   server-side loop is reached via the `r4 acp` **subprocess**, not HTTP.
 - The sidebar webview does **not** use `AgentEngine`.
 - The `Research Companion` tree view does **not** open its own chat.
-- `packages/r4-tui-v3/` is a **separate product** (Bun + OpenTUI terminal UI)
-  that shells out to Python `r4.client.Client.chat_stream()`. It shares no code
-  with this extension and has no agent loop.
+- `packages/r4-tui-v3/` is the console, a separate product (Bun + OpenTUI).
+  *(Corrected 2026-12-16:)* this extension imports its pure modules under
+  `src/lib` and `src/bridge` (see the 2026-10-31 block above), so a change there
+  can break this build; `test/shared-modules.test.mjs` guards it.

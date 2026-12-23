@@ -10,7 +10,7 @@
     "ctxPct": 7,
     "detail": "full"
   },
-  "lastSeq": 12,
+  "lastSeq": 13,
   "stale": false,
   "dropped": 0,
   "turns": {
@@ -50,6 +50,7 @@
             "tool": {
               "name": "file_read",
               "primaryArg": "data/picks.csv",
+              "args": "data/picks.csv",
               "resultSize": "40 lines"
             },
             "body": "station,phase,residual_s\nST01,P,-0.3\nST02,P,-0.2\nST03,P,-0.1\nST04,P,0\nST05,P,0.1\nST06,P,0.2\nST07,P,0.3\nST08,P,-0.3\nST09,P,-0.2\nST10,P,-0.1\nST11,P,0\nST12,P,0.1\nST13,P,0.2\nST14,P,0.3\nST15,P,-0.3\nST16,P,-0.2\nST17,P,-0.1\nST18,P,0\nST19,P,0.1\nST20,P,0.2\nST21,P,0.3\nST22,P,-0.3\nST23,P,-0.2\nST24,P,-0.1\nST25,P,0\nST26,P,0.1\nST27,P,0.2\nST28,P,0.3\nST29,P,-0.3\nST30,P,-0.2\nST31,P,-0.1\nST32,P,0\nST33,P,0.1\nST34,P,0.2\nST35,P,0.3\nST36,P,-0.3\nST37,P,-0.2\nST38,P,-0.1\nST39,P,0",

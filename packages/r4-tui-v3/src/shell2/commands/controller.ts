@@ -28,7 +28,7 @@ import {
   pageKey,
   pageRoom,
   pageScreen,
-  textLines,
+  outputLines,
   topicLine,
   typesText,
 } from "../help";
@@ -153,7 +153,7 @@ export function createCommandLayer(host: CommandHost): CommandLayer {
 
   const show = (shown: Shown): void => {
     if (shown.kind === "toast") host.toast(shown.text);
-    if (shown.kind === "page") setPage(openPage("output", shown.title, textLines(shown.lines, width)));
+    if (shown.kind === "page") setPage(openPage("output", shown.title, outputLines(shown.lines, width)));
     host.onChange();
   };
   const output = new OutputCollector(show);

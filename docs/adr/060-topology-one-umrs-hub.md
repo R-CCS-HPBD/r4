@@ -17,8 +17,12 @@ its own gateway ports, Postgres and object store
 (`deploy/ansible/inventory/umrs-front/`, `umrs/deploy/umrs-front/`). A shared
 jobs table already needed claim-side cluster scoping (migration 0088) after
 cross-cluster job theft. The venue grammar (`frontend`, `cluster:<name>`)
-already names execution targets across stacks. CPU-only and trusted-host
-venue classes do not exist anywhere (D-48, D-49 Absent).
+already names execution targets across stacks. At the 2026-09-22 decision,
+CPU-only and trusted-host venue classes did not exist anywhere (D-48, D-49
+Absent). **2026-12-20 (H-0): both rows are now Partial** — D-48 has the
+grammar, declaration gate and placement/enrollment pieces, and D-49 has the
+grammar/registry/gate; their execution rails remain open. See the gap rows
+for the current evidence.
 
 The alternative on the table was amending the design instead: declare
 per-cluster stacks the permanent model.
@@ -50,8 +54,9 @@ the *transitional* topology, not the model.
 ## Consequences
 
 - Gap row D-47 stays **Contradicts** (tree ≠ design) but now has a decided
-  direction and this ADR as its closing instrument; D-48/D-49 stay Absent
-  with the venue classes named here. ROADMAP phase 0 topology row closes.
+  direction and this ADR as its closing instrument; D-48/D-49 were Absent
+  when this ADR was accepted and are **Partial as of 2026-12-20**, with the
+  venue classes named here. ROADMAP phase 0 topology row closes.
 - What already exists is the seed, not the obstacle: migration 0088 claim
   scoping, the `venue` column, `cluster:<name>` grammar, ADR-018 tunnels and
   the ADR-046 lease rail are exactly the pieces the hub model needs.
@@ -71,8 +76,9 @@ the *transitional* topology, not the model.
   context same day: durable jobs, knowledge, projects, groups, quota,
   models, catalogs, grants, buckets, access lists (ADR-080), workflow
   catalog state and the object store were already shared; what remains
-  per-site is U-2 accounts PG-first, U-3 one server process, U-4 one
-  gateway pair (named legs in the plan).
+  per-site is U-2 PostgreSQL account authority, U-3 one control plane with
+  one lane per venue (A2, 2026-12-20), U-4 one gateway pair (named legs in
+  the plan).
 - **2026-10-03, U-1 follow-ups** (code review; repo-side, needs converge):
   the copy now runs once per venue (migration 0118 markers; the four fronts
   are sealed; an error fails the converge), and umrs-rag reads the hub table
@@ -86,13 +92,36 @@ the *transitional* topology, not the model.
   Open item: the hub table's primary key is `job_id` alone, while Slurm
   numbers jobs per cluster.
   *2026-11-24 (S-D47a, committed, not deployed):* closed in code. Migration
-  `0141_s_d47a_endpoint_registry_venue_key.sql` re-keys the table
+  `0141_endpoint_registry_venue_key.sql` re-keys the table
   `PRIMARY KEY (venue, job_id)` after a duplicate precheck; `save()` names
   `endpoint_registry_pkey` as its arbiter and updates only a row of its own
   venue, refusing a cross-venue collision by name while the old key is
   still in place; the one-shot copy uses an arbiter-free
   `ON CONFLICT DO NOTHING`.
 
+  *2026-12-20 (H-0): the filename above is the file present under
+  `umrs/src/umrs/migrations/`; the earlier `0141_s_d47a_…` spelling was a
+  documentation error.*
+
 ## Note (2026-11-24)
 
 *2026-11-24 (decisions-2026-11-24.md §2.5 DEC-D47):* Hub convergence proceeds in this order: (1) the `endpoint_registry` key becomes (venue, job_id) with a venue-guarded upsert, because migration `0117` keys it on `job_id` alone and one venue's janitor can take over or reap another's row (the open item above; slice S-D47a); (2) U-2 accounts PG-first behind a default-off `UMRS_USER_STORE_AUTHORITY` flag (S-D47b), and per-venue `UMRS_<VENUE>_PUBLIC_GATEWAY_URL` when minting tokens (S-D47c); (3) U-3 one hub process driven by a versioned `venues:` map, venue → site file, no venue names in code, a one-venue map equal to stand-alone (S-D47d); (4) U-4 one nginx + sidecar pair (S-D47e). Rollback is a flag, never a reverse migration. Every step's converge is owner-dispatched. Status unchanged.
+
+## Note (2026-12-20 — H-0 reconciliation)
+
+- U-2 is not a read-order flip: `UserStore.get()` already reads PostgreSQL
+  first when configured (`umrs/src/umrs/admin/user_store.py:304-316`). The
+  missing authority is in `exists()`/`list()` (`:301-359`) and the ZMQ user
+  map loaded from JSON (`umrs/src/server_umrs.py:250-267`). Alpha H-2 makes
+  those reads PostgreSQL-authoritative behind `UMRS_USER_STORE_AUTHORITY=json|pg`,
+  with loud drift failures and a PostgreSQL → JSON rollback export.
+- A2 (accepted 2026-12-20 in the alpha plan) defines U-3 as one control-plane
+  process launching one lane per venue from the same image, not an in-process
+  monolith. D-47 remains **Contradicts** until the convergence evidence lands;
+  the A1 alpha subset is recorded in the gap row and does not close it.
+
+## Note (2026-12-22 — the user's view comes first)
+
+[ADR-135](135-one-login-sites-and-model-sources.md) gives the user one login and a site list from UMRS on top of today's
+per-cluster servers. The decision here is unchanged: H-2 to H-6 still merge the servers, and the user's commands stay
+the same when they do. The `venues:` map of H-3b is also the source of the site list; there is one such file, not two.

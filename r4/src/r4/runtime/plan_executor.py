@@ -69,7 +69,9 @@ from r4.research_loop.publish import (
     NO_EVIDENCE_REASON,
     build_round_publication,
     publishable_claims,
+    store_publication_body,
 )
+from r4.research_loop.round_publication import render_round_publication_markdown
 
 from .api import (
     DECISION_PUBLISH,
@@ -251,15 +253,33 @@ class PlanIterationExecutor:
         finding = propose_finding(self._client, ctx, doc, winner)
         summary["finding"] = finding
         summary["catalog_candidate"] = catalog_candidate(ctx, doc, winner, finding)
-        summary["publication"] = build_round_publication(
+        run_id = str(doc.get("run_id") or "").strip()
+        catalog_ids = []
+        pins_by_ref = getattr(self._client, "catalog_pins_by_ref", None)
+        if callable(pins_by_ref):
+            response = pins_by_ref(f"team_run:{run_id}", project_id=ctx.project_id)
+            catalog_ids = [
+                str(pin["catalog_id"])
+                for pin in response.get("pins", [])
+                if isinstance(pin, Mapping) and pin.get("catalog_id")
+            ]
+        publication = build_round_publication(
             loop_id=ctx.loop_id,
             project_id=ctx.project_id,
             iteration=ctx.iteration_number,
             goal=ctx.research_goal,
             # The run its claims' evidence names (round_evidence strips it).
-            run_id=str(doc.get("run_id") or "").strip(),
+            run_id=run_id,
             claims=claims,
             finding=finding,
+            catalog_ids=catalog_ids,
+        )
+        body = render_round_publication_markdown(publication)
+        summary["publication"] = store_publication_body(
+            self._client,
+            publication,
+            body,
+            owner_id=self._client._get_username(),
         )
         return dict(summary[LOOP_DECISION_KEY])
 

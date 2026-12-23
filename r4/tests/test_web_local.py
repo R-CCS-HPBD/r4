@@ -240,6 +240,15 @@ def _is(name: str, **fields: Any) -> Callable[[dict[str, Any]], bool]:
     return match
 
 
+def _assert_media_csp(headers: dict[str, str]) -> None:
+    csp = headers["content-security-policy"]
+    directives = dict(directive.strip().split(" ", 1) for directive in csp.split(";"))
+    assert directives["media-src"] == "'self' blob:"
+    assert directives["script-src"] == "'self'"
+    # object-src is intentionally inherited from the restrictive default.
+    assert directives.get("object-src", directives["default-src"]) == "'self'"
+
+
 # -- the journey -------------------------------------------------------------------------
 
 
@@ -255,7 +264,7 @@ def test_guard_refuses_foreign_host_origin_and_missing_token(
     status, headers, body = client.request("GET", "/auth/session")
     assert status == 200 and json.loads(body)["local"] is True
     assert "access-control-allow-origin" not in headers
-    assert "script-src 'self'" in headers["content-security-policy"]
+    _assert_media_csp(headers)
 
 
 def test_placeholder_page_after_login(served: tuple[Client, list[ScriptedBridge]]) -> None:

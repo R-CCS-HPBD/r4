@@ -249,5 +249,3 @@ export const VIEWER_MIN_ROWS = 6;
 
 /** The soft-wrap mark of a continued row (plan section 2.2, "Text width"). */
 export const WRAP_MARK = "↪";
-/** Prose (a citation) is capped at this many columns. */
-export const PROSE_MAX = 100;

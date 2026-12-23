@@ -66,7 +66,7 @@ wheels = [
 
 [[package]]
 name = "ai-platform"
-version = "0.3.2"
+version = "0.3.3"
 source = { virtual = "." }
 
 [package.optional-dependencies]
@@ -4889,11 +4889,11 @@ wheels = [
 
 [[package]]
 name = "pypdf"
-version = "6.21.4"
+version = "7.4.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/1e/e1/ec8f4d155c997c45917153a5521e60d6ee6389d68abdcbc8e44e564caffc/pypdf-6.21.4.tar.gz", hash = "sha256:c8817e3f888d47a087872ded69812c1ef30cacb871d6e053e0c00bbaf0bc2163", size = 7109255, upload-time = "2026-10-28T17:00:54.81Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/eb/29d0fc2724ebf0d78be78e6d3f48b2eb3bb44440136b666a0becc2ce99b9/pypdf-7.4.2.tar.gz", hash = "sha256:f1051628b0743fbbb547b7d2a2cfac8a66dafd038605502b8a0f5fd815ce9f59", size = 7301874, upload-time = "2026-12-19T09:25:11.256Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3f/4b/77e8ad4ac42c9d93600f40541a50e9feb3a61d2bbee2d76f659346072051/pypdf-6.21.4-py3-none-any.whl", hash = "sha256:33e4fb41ca352810eb4e9838aa0d82d6888a5f8bf682f43e99cce5faa666255c", size = 410430, upload-time = "2026-10-28T17:00:53.146Z" },
+    { url = "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl", hash = "sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7", size = 441183, upload-time = "2026-12-19T09:25:08.781Z" },
 ]
 
 [[package]]
@@ -5199,11 +5199,13 @@ wheels = [
 
 [[package]]
 name = "r4"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "r4" }
 dependencies = [
     { name = "httpx", marker = "python_full_version >= '3.11.5'" },
+    { name = "packaging", marker = "python_full_version >= '3.11.5'" },
     { name = "pyyaml", marker = "python_full_version >= '3.11.5'" },
+    { name = "pyzmq", marker = "python_full_version >= '3.11.5'" },
     { name = "r4-contracts", marker = "python_full_version >= '3.11.5'" },
     { name = "r4-science", marker = "python_full_version >= '3.11.5'" },
     { name = "r4-teamengine-spi", marker = "python_full_version >= '3.11.5'" },
@@ -5280,6 +5282,7 @@ requires-dist = [
     { name = "llama-index", marker = "extra == 'llamaindex'", specifier = ">=0.10.0" },
     { name = "mcp-use", marker = "python_full_version >= '3.11' and extra == 'mcp-use'", specifier = ">=1.0.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.0" },
+    { name = "packaging", specifier = ">=23.0" },
     { name = "prompt-toolkit", marker = "extra == 'companion'", specifier = ">=3.0" },
     { name = "prompt-toolkit", marker = "extra == 'test'", specifier = ">=3.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0" },
@@ -5290,6 +5293,7 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=4.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "pyyaml", marker = "extra == 'test'", specifier = ">=6.0" },
+    { name = "pyzmq", specifier = ">=25.0" },
     { name = "pyzmq", marker = "extra == 'umrs'", specifier = ">=25.0" },
     { name = "r4", extras = ["companion-lite"], marker = "extra == 'chat'", editable = "r4" },
     { name = "r4", extras = ["companion-lite"], marker = "extra == 'companion'", editable = "r4" },
@@ -5311,7 +5315,7 @@ provides-extras = ["companion-lite", "companion", "chat", "dev", "test", "mcp-us
 
 [[package]]
 name = "r4-contracts"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "r4-contracts" }
 dependencies = [
     { name = "umrs-protocol", marker = "python_full_version >= '3.11.5'" },
@@ -5363,7 +5367,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "r4-mcp"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "mcp-servers" }
 dependencies = [
     { name = "anyio", marker = "python_full_version >= '3.11.5'" },
@@ -5451,7 +5455,7 @@ provides-extras = ["dev", "test"]
 
 [[package]]
 name = "r4-teamengine-spi"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "packages/r4-teamengine-spi" }
 dependencies = [
     { name = "r4-contracts", marker = "python_full_version >= '3.11.5'" },
@@ -7202,10 +7206,12 @@ wheels = [
 
 [[package]]
 name = "umrs"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "umrs/src" }
 dependencies = [
+    { name = "defusedxml", marker = "python_full_version >= '3.11.5'" },
     { name = "jsonschema", marker = "python_full_version >= '3.11.5'" },
+    { name = "pyyaml", marker = "python_full_version >= '3.11.5'" },
     { name = "umrs-protocol", marker = "python_full_version >= '3.11.5'" },
 ]
 
@@ -7232,7 +7238,6 @@ all = [
     { name = "pypdf", marker = "python_full_version >= '3.11.5'" },
     { name = "python-multipart", marker = "python_full_version >= '3.11.5'" },
     { name = "python-pptx", marker = "python_full_version >= '3.11.5'" },
-    { name = "pyyaml", marker = "python_full_version >= '3.11.5'" },
     { name = "pyzmq", marker = "python_full_version >= '3.11.5'" },
     { name = "requests", marker = "python_full_version >= '3.11.5'" },
     { name = "rich", marker = "python_full_version >= '3.11.5'" },
@@ -7258,7 +7263,8 @@ client = [
     { name = "boto3", marker = "python_full_version >= '3.11.5'" },
     { name = "httpx", marker = "python_full_version >= '3.11.5'" },
     { name = "psycopg2-binary", marker = "python_full_version >= '3.11.5'" },
-    { name = "pyyaml", marker = "python_full_version >= '3.11.5'" },
+    { name = "pyzmq", marker = "python_full_version >= '3.11.5'" },
+    { name = "requests", marker = "python_full_version >= '3.11.5'" },
     { name = "rich", marker = "python_full_version >= '3.11.5'" },
     { name = "textual", marker = "python_full_version >= '3.11.5'" },
 ]
@@ -7268,7 +7274,6 @@ client-full = [
     { name = "httpx", marker = "python_full_version >= '3.11.5'" },
     { name = "pillow", marker = "python_full_version >= '3.11.5'" },
     { name = "psycopg2-binary", marker = "python_full_version >= '3.11.5'" },
-    { name = "pyyaml", marker = "python_full_version >= '3.11.5'" },
     { name = "pyzmq", marker = "python_full_version >= '3.11.5'" },
     { name = "requests", marker = "python_full_version >= '3.11.5'" },
     { name = "rich", marker = "python_full_version >= '3.11.5'" },
@@ -7306,7 +7311,6 @@ server = [
     { name = "pypdf", marker = "python_full_version >= '3.11.5'" },
     { name = "python-multipart", marker = "python_full_version >= '3.11.5'" },
     { name = "python-pptx", marker = "python_full_version >= '3.11.5'" },
-    { name = "pyyaml", marker = "python_full_version >= '3.11.5'" },
     { name = "pyzmq", marker = "python_full_version >= '3.11.5'" },
     { name = "requests", marker = "python_full_version >= '3.11.5'" },
     { name = "rich", marker = "python_full_version >= '3.11.5'" },
@@ -7340,7 +7344,6 @@ server-core = [
     { name = "pypdf", marker = "python_full_version >= '3.11.5'" },
     { name = "python-multipart", marker = "python_full_version >= '3.11.5'" },
     { name = "python-pptx", marker = "python_full_version >= '3.11.5'" },
-    { name = "pyyaml", marker = "python_full_version >= '3.11.5'" },
     { name = "pyzmq", marker = "python_full_version >= '3.11.5'" },
     { name = "requests", marker = "python_full_version >= '3.11.5'" },
     { name = "rich", marker = "python_full_version >= '3.11.5'" },
@@ -7374,7 +7377,6 @@ server-lean = [
     { name = "pypdf", marker = "python_full_version >= '3.11.5'" },
     { name = "python-multipart", marker = "python_full_version >= '3.11.5'" },
     { name = "python-pptx", marker = "python_full_version >= '3.11.5'" },
-    { name = "pyyaml", marker = "python_full_version >= '3.11.5'" },
     { name = "pyzmq", marker = "python_full_version >= '3.11.5'" },
     { name = "requests", marker = "python_full_version >= '3.11.5'" },
     { name = "rich", marker = "python_full_version >= '3.11.5'" },
@@ -7398,6 +7400,7 @@ requires-dist = [
     { name = "boto3", marker = "extra == 'client'" },
     { name = "boto3", marker = "extra == 'client-full'" },
     { name = "charset-normalizer", marker = "extra == 'client-full'" },
+    { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "docling", marker = "extra == 'kg-ingest'", specifier = ">=2.150" },
     { name = "fastapi", marker = "extra == 'api-test'" },
     { name = "fastapi", marker = "extra == 'server-core'" },
@@ -7419,13 +7422,15 @@ requires-dist = [
     { name = "psycopg2-binary", marker = "extra == 'client'" },
     { name = "psycopg2-binary", marker = "extra == 'server-core'" },
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'server-core'", specifier = ">=2.15.0" },
-    { name = "pypdf", marker = "extra == 'server-core'", specifier = ">=4.0" },
+    { name = "pypdf", marker = "extra == 'server-core'", specifier = ">=7.2.0" },
     { name = "pytest", marker = "extra == 'api-test'", specifier = ">=7.0" },
     { name = "python-multipart", marker = "extra == 'api-test'" },
     { name = "python-multipart", marker = "extra == 'server-core'" },
     { name = "python-pptx", marker = "extra == 'server-core'", specifier = ">=1.0" },
-    { name = "pyyaml", marker = "extra == 'client'" },
+    { name = "pyyaml" },
+    { name = "pyzmq", marker = "extra == 'client'" },
     { name = "pyzmq", marker = "extra == 'client-full'" },
+    { name = "requests", marker = "extra == 'client'" },
     { name = "requests", marker = "extra == 'client-full'" },
     { name = "rich", marker = "extra == 'client'", specifier = ">=13.0" },
     { name = "scikit-learn", marker = "extra == 'server-core'" },
@@ -7450,7 +7455,7 @@ provides-extras = ["client", "otel", "client-full", "server-core", "server", "se
 
 [[package]]
 name = "umrs-protocol"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "umrs/protocol" }
 
 [package.optional-dependencies]
@@ -7464,7 +7469,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "umrs-r4"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "umrs/packages/umrs-r4" }
 dependencies = [
     { name = "r4-contracts", marker = "python_full_version >= '3.11.5'" },

@@ -33,7 +33,7 @@ execFileSync(
   ],
   { stdio: "inherit", cwd: rootDir },
 );
-const { GatewayClient } = require(bundlePath);
+const { GatewayClient, describeErrorBody, extractStreamDelta, fallbackContextWindow, sseLines } = require(bundlePath);
 
 const ACTIVE_PATH = "/gw/endpoints";
 const FULL_LIFECYCLE_PATH = "/gw/endpoints?include_stopped=true";
@@ -129,4 +129,65 @@ test("readiness rejects FAILED immediately instead of polling until timeout", as
   }
 
   assert.deepEqual(calls, [{ method: "GET", path: FULL_LIFECYCLE_PATH }]);
+});
+
+function replyingClient(reply) {
+  const client = new GatewayClient({ baseUrl: "https://gw.example", token: "t", kind: "platform" });
+  client.request = async () => reply;
+  return client;
+}
+
+test("MCP lists are read from UMRS's bare arrays and from keyed replies", async () => {
+  const row = { name: "platform", description: "d" };
+  assert.deepEqual(await replyingClient([row]).listMCPTools(), [row]);
+  assert.deepEqual(await replyingClient([row]).listMCPServers(), [row]);
+  assert.deepEqual(await replyingClient({ tools: [row] }).listMCPTools(), [row]);
+});
+
+test("jobs map UMRS's job_id and job_type", async () => {
+  const jobs = [{ job_id: "j1", job_type: "endpoint_provision", status: "queued", attempts: null }];
+  const [job] = await replyingClient({ jobs }).listJobs();
+  assert.equal(job.id, "j1");
+  assert.equal(job.type, "endpoint_provision");
+});
+
+test("the job report names each attempt, its reason and its log", async () => {
+  const attempts = [{ attempt_no: 1, status: "failed", exit_reason: "OOM", log_uri: "s3://b/log" }];
+  const report = await replyingClient({ job_id: "j1", job_type: "t", status: "failed", attempts }).getJobReport("j1");
+  assert.match(report, /Attempt 1: failed/);
+  assert.match(report, /exit reason: OOM/);
+  assert.match(report, /log: s3:\/\/b\/log/);
+});
+
+test("a character split across two network chunks stays whole", async () => {
+  const bytes = Buffer.from('data: {"t":"日本語"}\n');
+  async function* chunks() {
+    for (const byte of bytes) yield Buffer.from([byte]);
+  }
+  const lines = [];
+  for await (const line of sseLines(chunks())) lines.push(line);
+  assert.deepEqual(lines, ['data: {"t":"日本語"}']);
+});
+
+test("a stream chunk keeps its text beside usage; an error event throws", () => {
+  const usage = { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 };
+  const line = "data: " + JSON.stringify({ usage, choices: [{ delta: { content: "hi" } }] });
+  assert.deepEqual(extractStreamDelta(line), { content: "hi", usage });
+  assert.throws(() => extractStreamDelta('data: {"error":{"message":"engine died","code":500}}'), /engine died/);
+  assert.equal(extractStreamDelta("data: [DONE]"), null);
+  assert.equal(extractStreamDelta("data: {broken"), undefined);
+});
+
+test("error bodies give their reason", () => {
+  assert.equal(describeErrorBody('{"detail":"no account"}'), "no account");
+  assert.equal(describeErrorBody('{"detail":{"code":"x","message":"link it"}}'), "link it");
+  assert.equal(describeErrorBody('{"detail":[{"msg":"field required"}]}'), "field required");
+  assert.equal(describeErrorBody("<html>"), "");
+});
+
+test("context windows of models whose gateway reports none", () => {
+  assert.equal(fallbackContextWindow("glm-5.3"), 1_048_576);
+  assert.equal(fallbackContextWindow("kimi-k3.1-pro"), 1_048_576);
+  assert.equal(fallbackContextWindow("DeepSeek-V4.1"), 1_048_576);
+  assert.equal(fallbackContextWindow("unknown"), undefined);
 });

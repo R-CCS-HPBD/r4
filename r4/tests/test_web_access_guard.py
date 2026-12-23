@@ -27,6 +27,7 @@ from r4.companion.web_access import (
     check_url,
     host_allowed,
     make_web_access,
+    parse_domains,
     parse_web_access_spec,
     parse_web_flag,
 )
@@ -175,6 +176,22 @@ def test_the_companion_session_wires_its_metadata(
 )
 def test_host_allowed_follows_squid_dstdomain(host: str, domains: list[str], allowed: bool) -> None:
     assert host_allowed(host, domains) is allowed
+
+
+def test_allowlist_domains_match_with_a_trailing_dns_dot() -> None:
+    assert parse_domains("example.com.") == ("example.com",)
+    assert host_allowed("example.com.", ["example.com"])
+    assert host_allowed("example.com", ["example.com."])
+    assert host_allowed("www.example.com.", [".example.com"])
+    assert host_allowed("www.example.com", [".example.com."])
+    assert not host_allowed("example.com..", ["example.com"])
+
+
+def test_allowlist_rejects_malformed_trailing_dots_and_whitespace() -> None:
+    with pytest.raises(WebAccessError):
+        parse_domains("example.com..")
+    assert not host_allowed("example.com..", ["example.com.."])
+    assert not host_allowed("exa mple.com", ["exa mple.com"])
 
 
 def test_check_url_and_search() -> None:

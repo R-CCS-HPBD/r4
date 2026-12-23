@@ -25,7 +25,9 @@ for one scientist:
 - Postgres + pgvector;
 - SeaweedFS;
 - the NGINX + auth-sidecar edge;
-- the RAG service;
+- the UMRS knowledge service (the RAG service is its indexing/retrieval
+  implementation, exposed to operators as the `rag` Compose service running
+  `umrs.api.rag_service`);
 - the model, on ollama.
 
 It is the same UMRS with one configuration line changed (`scheduler.kind:

@@ -1,5 +1,6 @@
 """Contracts for an isolated, concurrent self-hosted CI runner pool."""
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -161,7 +162,10 @@ def test_docs_checkout_uses_current_action_and_inherited_git_scope():
     workflow = _load(path)
     checkout = workflow["jobs"]["build"]["steps"][0]
     assert checkout["uses"].startswith("actions/checkout@")
-    assert f"uses: {checkout['uses']}  # v6" in path.read_text(encoding="utf-8")
+    pinned = re.search(
+        rf"uses: {re.escape(checkout['uses'])}  # v(\d+)", path.read_text(encoding="utf-8")
+    )
+    assert pinned and int(pinned.group(1)) >= 6
     assert "env" not in checkout or "GIT_CONFIG_GLOBAL" not in checkout["env"]
     deploy = next(
         step

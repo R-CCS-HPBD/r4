@@ -9,7 +9,7 @@ import { agentResult, agentSpawn } from "./agents";
 import { classifyError } from "./errors";
 import { turnOpened } from "./session";
 import { type Projection, type Thread, count, firstLine, text } from "./state";
-import { isExecutorEcho, primaryArgOf, toolBlocked, toolResult, toolStart } from "./tools";
+import { argsTextOf, isExecutorEcho, primaryArgOf, toolBlocked, toolResult, toolStart } from "./tools";
 import { addError, addNotice, appendText, appendThinking, endText, endThinking, setContext } from "./turn";
 
 export type EventHandler = (p: Projection, thread: Thread, at: number, data: Rec, message: string) => void;
@@ -33,8 +33,8 @@ function skillsPart(data: Rec): string {
 /** One record per model call; the context line changes only when the
  * numbers do. `callable_tools`/`wire_tools` are what the request carried. */
 const toolSelection: EventHandler = (p, thread, at, data, message) => {
-  const callable = count(data.callable_tools) || count(data.candidate_tools);
-  const wire = count(data.wire_tools) || count(data.available_tools);
+  const callable = count(data.callable_tools ?? data.candidate_tools);
+  const wire = count(data.wire_tools ?? data.available_tools);
   setContext(p, thread, at, { skills: skillsPart(data), tools: `${callable}/${wire} tools` }, message);
 };
 
@@ -52,7 +52,7 @@ const responseDone: EventHandler = (p, thread, at, _data, message) => {
 };
 
 const toolCall: EventHandler = (p, thread, at, data) => {
-  toolStart(p, thread, at, text(data.tool_call_id), text(data.name), primaryArgOf(data.arguments));
+  toolStart(p, thread, at, text(data.tool_call_id), text(data.name), primaryArgOf(data.arguments), argsTextOf(data.arguments));
 };
 
 /** The executor's error line repeats in the `tool_result` that follows; any

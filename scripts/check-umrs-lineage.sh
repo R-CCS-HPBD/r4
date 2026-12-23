@@ -3,8 +3,13 @@
 # the CANONICAL remote (UMRS-org/umrs@main, ADR-117 U6) — CI fetches it
 # from there. A fork-only push turned every CI run red on 2026-09-24.
 #
+# 2026-12-18 (maintainer, ADR-128 D-7): the parent links to UMRS `devel`; a
+# pin on `devel` or on `main` is accepted. UMRS CI runs on pushes to both, so
+# either carries the ci-success that CI's lineage job asks for.
+#
 # Usage: scripts/check-umrs-lineage.sh [<parent-rev>]   (default: HEAD)
-# Exit 0 when the pin is on upstream/main; 1 with the fix otherwise.
+# Exit 0 when the pin is on upstream/devel or upstream/main; 1 with the fix
+# otherwise.
 set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
 rev="${1:-HEAD}"
@@ -17,13 +22,15 @@ if ! umrs_git remote get-url upstream >/dev/null 2>&1; then
   echo "lineage: umrs has no 'upstream' remote; add it with: git -C umrs remote add upstream https://github.com/UMRS-org/umrs.git" >&2
   exit 1
 fi
-umrs_git fetch -q upstream main
-if umrs_git merge-base --is-ancestor "$pin" upstream/main 2>/dev/null; then
-  echo "lineage: umrs pin ${pin:0:8} is on UMRS-org main"
-  exit 0
-fi
+for branch in devel main; do
+  umrs_git fetch -q upstream "+refs/heads/${branch}:refs/remotes/upstream/${branch}" 2>/dev/null || continue
+  if umrs_git merge-base --is-ancestor "$pin" "upstream/${branch}" 2>/dev/null; then
+    echo "lineage: umrs pin ${pin:0:8} is on UMRS-org ${branch}"
+    exit 0
+  fi
+done
 cat >&2 <<MSG
-lineage: umrs pin ${pin:0:8} is NOT on UMRS-org/umrs@main — CI cannot fetch it.
-  fix: land ${pin} on UMRS-org/umrs main through its PR, then repin the parent
+lineage: umrs pin ${pin:0:8} is on neither UMRS-org/umrs devel nor main — CI cannot use it.
+  fix: land ${pin} on UMRS-org/umrs devel through its PR, then repin the parent
 MSG
 exit 1

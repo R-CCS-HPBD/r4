@@ -261,6 +261,13 @@ The loop is **human-gated**: it will not run until readiness is approved. On the
 first run, approve with `--approve`. The loop is a durable job on UMRS, so the
 command returns as soon as the loop exists; watch it afterwards:
 
+> **Optional engine host (ADR-128 D-5):** the optional **R4 session add-on**
+> (package **`umrs-r4`**) is the approved destination for the existing loop
+> engine. **The engine has not yet migrated:** until that move lands, the
+> existing UMRS loop engine remains the only engine. The command below still
+> starts a durable UMRS job; the add-on does not provide a second engine. See
+> [ADR-128 D-5](../adr/128-umrs-client-and-r4-separation.md#d-5-one-optional-loop-engine-c7).
+
 ```bash
 r4 project loop start demo --approve --max-iterations 10   # add --workflow NAME when several are registered
 r4 project loop watch <loop-id>

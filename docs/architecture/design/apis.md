@@ -29,7 +29,8 @@
 | ACP | JSON-RPC (custom vocabulary) | `r4 acp` for editors | local (ADR-042) |
 | Worker rail | HTTP, lease token | `/umrs/companion/sessions/{sid}/rail/*` | `_rail_identity.py` |
 | Inference proxy | HTTP(S), session token | frontend venue → provider | lease + sealed source (ADR-046) |
-| Inside a mini-RiVault | HTTP | LiteLLM `/v1/*`, vLLM, BentoML vision, RAG service | LiteLLM service key |
+| Inside a mini-RiVault | HTTP | LiteLLM `/v1/*`, vLLM, BentoML vision | LiteLLM service key |
+| RAG | HTTPS | UMRS knowledge service: `/gw/rag/retrieve`, `/gw/rag/query`, `/gw/rag/upload`, `/gw/rag/upload-url` | JWT |
 
 ---
 

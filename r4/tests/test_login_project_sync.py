@@ -171,3 +171,32 @@ class TestLiveMemberships:
             owned_exc=OSError("gateway down"), circles=["example-circle"], memberships=["x"]
         )
         assert _sync(client, pm)["adopted"] == ["example-circle"]
+
+
+def test_login_adopts_the_server_data_class(tmp_path):
+    pm = ProjectManager(config_dir=tmp_path)
+    client = _Client(
+        owned=[
+            {
+                "project_id": "sensitive-project",
+                "name": "Sensitive project",
+                "data_class": "sensitive",
+            },
+            {"project_id": "legacy-project", "name": "Legacy project"},
+            {"project_id": "null-project", "name": "Null project", "data_class": None},
+        ],
+        circles=[],
+    )
+
+    assert _sync(client, pm)["adopted"] == [
+        "sensitive-project",
+        "legacy-project",
+        "null-project",
+    ]
+
+    sensitive = pm.get("sensitive-project")
+    assert sensitive.metadata["data_class"] == "sensitive"
+    assert sensitive.name == "Sensitive project"
+    assert sensitive.gateway_url == "https://gw.example/rccs"
+    assert pm.get("legacy-project").metadata.get("data_class", "non_sensitive") == "non_sensitive"
+    assert pm.get("null-project").metadata.get("data_class", "non_sensitive") == "non_sensitive"

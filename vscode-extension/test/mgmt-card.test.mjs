@@ -4,8 +4,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
-const { MGMT_CARD_QUERY_MAP, MGMT_KINDS, buildMgmtCardParams } =
+const { MGMT_CARD_QUERY_MAP, MGMT_KINDS, buildMgmtCardParams, acpCardMethod, acpCardPayload } =
   await import('./mgmt-card.bundle.cjs').then((m) => m.default ?? m);
 
 test('every documented card kind has a bridge method', () => {
@@ -70,4 +71,22 @@ test('missing required arg rejects', () => {
 test('unknown kind rejects', () => {
   assert.throws(() => buildMgmtCardParams('request-op'), /unknown management kind/);
   assert.throws(() => buildMgmtCardParams('bogus'), /unknown management kind/);
+});
+
+test('on r4 acp every card asks a method acp.py registers', () => {
+  const acp = readFileSync(new URL('../../r4/src/r4/acp.py', import.meta.url), 'utf8');
+  for (const kind of MGMT_KINDS) {
+    if (kind === 'knowledge-detail') continue; // the bridge only
+    assert.ok(acp.includes(`"${acpCardMethod(kind)}": _`), `${kind} → ${acpCardMethod(kind)}`);
+  }
+  assert.throws(() => acpCardMethod('knowledge-detail'), /r4\.agent\.backend/);
+});
+
+test('ACP replies become what the cards draw', () => {
+  const loops = [{ loop_id: 'a', status: 'running' }, { loop_id: 'b', status: 'done' }];
+  assert.equal(acpCardPayload('loop-list', { loops }).active_count, 1);
+  assert.equal(acpCardPayload('loop-status', { project_id: 'p', detail: loops[0] }).loop_id, 'a');
+  assert.throws(() => acpCardPayload('loop-status', { detail: null, detail_error: 'gone' }), /gone/);
+  assert.deepEqual(acpCardPayload('knowledge-status', { knowledge: { edges: 3 } }), { edges: 3 });
+  assert.equal(acpCardPayload('wf-show', { steps: [] }, 'kb').workflow_name, 'kb');
 });

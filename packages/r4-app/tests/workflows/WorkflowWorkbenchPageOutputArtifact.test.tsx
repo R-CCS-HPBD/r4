@@ -114,6 +114,22 @@ async function digest(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(hashed), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function trackDigests(delayMs: number) {
+  let completed = 0;
+  const original = webcrypto.subtle.digest.bind(webcrypto.subtle);
+  vi.spyOn(crypto.subtle, "digest").mockImplementation(async (algorithm, data) => {
+    const hashed = await original(algorithm, data);
+    await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+    completed += 1;
+    return hashed;
+  });
+  return {
+    waitForCompleted(expected: number): Promise<void> {
+      return vi.waitFor(() => expect(completed).toBe(expected));
+    },
+  };
+}
+
 async function declaredWithArtifacts(fixtures: Readonly<Record<string, ArtifactFixture>>): Promise<JsonRecord> {
   const body = declaredOutputsBody();
   const outputs = body.outputs as JsonRecord[];
@@ -321,6 +337,7 @@ describe("WorkflowWorkbenchPage verified output artifacts", () => {
   it("aborts the prior selection and ignores its out-of-order verified fulfillment", async () => {
     const { calls, fetcher } = deferredFetch();
     const { container } = await launchOutputs(await validOutputs(), fetcher);
+    const digests = trackDigests(0);
     outputButton(container, "produce").focus();
     click(outputButton(container, "produce"));
     click(outputButton(container, "consume"));
@@ -329,10 +346,33 @@ describe("WorkflowWorkbenchPage verified output artifacts", () => {
     expect(calls[1]?.init?.signal?.aborted).toBe(false);
 
     act(() => calls[1]?.resolve(byteResponse(JSON_FIXTURE)));
-    await settle();
-    expect(one(container, ".r4-workflow-output-artifact pre").textContent).toBe(JSON_TEXT);
+    await vi.waitFor(() => {
+      expect(one(container, ".r4-workflow-output-artifact pre").textContent).toBe(JSON_TEXT);
+    });
     act(() => calls[0]?.resolve(byteResponse(TEXT_FIXTURE)));
-    await settle();
+    await digests.waitForCompleted(2);
+    expect(one(container, ".r4-workflow-output-artifact pre").textContent).toBe(JSON_TEXT);
+    expect(container.textContent).not.toContain(TEXT);
+    expect(directLinks(container).map((link) => link.getAttribute("href"))).toEqual([
+      referenceUrl("consume", "consumed.json"),
+    ]);
+  });
+
+  it("with a slow digest ignores the out-of-order verified fulfillment", async () => {
+    const { calls, fetcher } = deferredFetch();
+    const { container } = await launchOutputs(await validOutputs(), fetcher);
+    const digests = trackDigests(30);
+    click(outputButton(container, "produce"));
+    click(outputButton(container, "consume"));
+    expect(calls[0]?.init?.signal?.aborted).toBe(true);
+    expect(calls[1]?.init?.signal?.aborted).toBe(false);
+
+    act(() => calls[1]?.resolve(byteResponse(JSON_FIXTURE)));
+    await vi.waitFor(() => {
+      expect(one(container, ".r4-workflow-output-artifact pre").textContent).toBe(JSON_TEXT);
+    });
+    act(() => calls[0]?.resolve(byteResponse(TEXT_FIXTURE)));
+    await digests.waitForCompleted(2);
     expect(one(container, ".r4-workflow-output-artifact pre").textContent).toBe(JSON_TEXT);
     expect(container.textContent).not.toContain(TEXT);
     expect(directLinks(container).map((link) => link.getAttribute("href"))).toEqual([
@@ -344,6 +384,7 @@ describe("WorkflowWorkbenchPage verified output artifacts", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { calls, fetcher } = deferredFetch();
     const mounted = await launchOutputs(await validOutputs(), fetcher);
+    const digests = trackDigests(0);
     click(outputButton(mounted.container, "produce"));
     const signal = calls[0]?.init?.signal;
     mounted.unmount();
@@ -351,7 +392,7 @@ describe("WorkflowWorkbenchPage verified output artifacts", () => {
     const errorsBefore = consoleError.mock.calls.length;
 
     act(() => calls[0]?.resolve(byteResponse(TEXT_FIXTURE)));
-    await settle();
+    await digests.waitForCompleted(1);
     expect(consoleError.mock.calls).toHaveLength(errorsBefore);
     expect(mounted.container.textContent).toBe("");
     expect(directLinks(mounted.container)).toHaveLength(0);
@@ -360,6 +401,7 @@ describe("WorkflowWorkbenchPage verified output artifacts", () => {
   it("aborts on a user/project change and never applies the old artifact", async () => {
     const { calls, fetcher } = deferredFetch();
     const mounted = await launchOutputs(await validOutputs(), fetcher);
+    const digests = trackDigests(0);
     click(outputButton(mounted.container, "produce"));
     const signal = calls[0]?.init?.signal;
     mounted.rerender(
@@ -368,7 +410,7 @@ describe("WorkflowWorkbenchPage verified output artifacts", () => {
     expect(signal?.aborted).toBe(true);
 
     act(() => calls[0]?.resolve(byteResponse(TEXT_FIXTURE)));
-    await settle();
+    await digests.waitForCompleted(1);
     expect(mounted.container.textContent).not.toContain(TEXT);
     expect(mounted.container.textContent).not.toContain(EXECUTION_ID);
     expect(directLinks(mounted.container)).toHaveLength(0);
@@ -384,6 +426,7 @@ describe("WorkflowWorkbenchPage verified output artifacts", () => {
     };
     const { calls, fetcher } = deferredFetch();
     const mounted = await launchOutputs(await validOutputs(), fetcher, [status]);
+    const digests = trackDigests(0);
     click(outputButton(mounted.container, "produce"));
     const signal = calls[0]?.init?.signal;
     mounted.rerender(
@@ -399,7 +442,7 @@ describe("WorkflowWorkbenchPage verified output artifacts", () => {
     expect(mounted.container.textContent).toContain(OTHER_EXECUTION_ID);
 
     act(() => calls[0]?.resolve(byteResponse(TEXT_FIXTURE)));
-    await settle();
+    await digests.waitForCompleted(1);
     expect(mounted.container.textContent).not.toContain(TEXT);
     expect(all(mounted.container, ".r4-workflow-verified-output")).toHaveLength(0);
     expect(directLinks(mounted.container)).toHaveLength(0);

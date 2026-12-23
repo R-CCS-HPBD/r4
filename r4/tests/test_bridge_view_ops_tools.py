@@ -86,6 +86,51 @@ def test_primary_arg_of_an_object() -> None:
     assert tools.primary_arg_of({}) == ""
 
 
+# -- args_text_of (QA 2026-12-14: an expanded tool block shows the call) -----
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ('{"code":"import fit\\nfit.run()"}', "import fit\nfit.run()"),
+        (
+            '{"path":"src","pattern":"residual","limit":3,"deep":{"a":[1,true]},'
+            '"skip":null,"empty":""}',
+            'path: src\npattern: residual\nlimit: 3\ndeep: {"a":[1,true]}',
+        ),
+        ('{"limit":3}', "limit: 3"),
+        ('{"2":"b","1":"a"}', "1: a\n2: b"),
+        ("not json", ""),
+        (None, ""),
+    ],
+)
+def test_args_text_of(raw: object, want: str) -> None:
+    assert tools.args_text_of(raw) == want
+
+
+def test_args_text_is_cut_at_args_max_utf16_units() -> None:
+    """The same cut as ``argsTextOf`` in project/tools.ts: an emoji is two
+    units, and half of one is never kept."""
+    code = "x" * (tools.ARGS_MAX - 1) + "😀tail"
+    want = "x" * (tools.ARGS_MAX - 1) + "\n… 6 more chars"
+    assert tools.args_text_of({"code": code}) == want
+
+
+def test_the_arguments_reach_the_block_and_stay_when_it_closes() -> None:
+    p = _p()
+    tools.tool_start(p, p.main, T, "c1", "shell_exec", "")
+    _ops(p)
+    tools.tool_start(p, p.main, T + 1, "c1", "shell_exec", "make fit", "make fit\nmake report")
+    tool = {"name": "shell_exec", "primaryArg": "make fit", "args": "make fit\nmake report"}
+    assert _ops(p) == [{"op": "block.patch", "blockId": "t1:tool:c1", "patch": {"tool": tool}}]
+    tools.tool_start(p, p.main, T + 2, "c1", "shell_exec", "make fit", "make fit\nmake report")
+    assert _ops(p) == []
+    data = {"name": "shell_exec", "tool_call_id": "c1", "result": "ok"}
+    tools.tool_result(p, p.main, T + 3, data, "")
+    closed = _ops(p)[0]
+    assert closed["patch"]["tool"] == {**tool, "resultSize": "2 chars"}
+
+
 # -- result_size_of ----------------------------------------------------------
 
 

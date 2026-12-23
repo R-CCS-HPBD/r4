@@ -11,6 +11,7 @@ import fuzzysort from "fuzzysort";
 import { actions, setWorkspace, workspace, activeTab } from "../stores";
 import { readStatuslineCommand, statuslinePath, writeStatuslineCommand } from "../lib/statusline";
 import { keymapConfigPath } from "../lib/keymap-config";
+import { tourShell } from "../lib/tour-shell";
 import { getCommands } from "./index";
 import {
   applyBridgeStatePatch,
@@ -334,11 +335,7 @@ export function localSlashCommands(): SlashCommandEntry[] {
       category: "ui",
       takesArgs: false,
       localRun: () => {
-        actions.sendSystemNotice(
-          `key overrides: ${keymapConfigPath()}\n` +
-            'format: { "<command.id>": "<key>" } — adds a key, never removes defaults ' +
-            '(e.g. { "turn.background": "ctrl+shift+b" }); F12 lists every live binding',
-        );
+        actions.sendSystemNotice(keybindingsNotice());
       },
     },
     {
@@ -1063,10 +1060,41 @@ function fuzzyFilterCatalog(
   const keepEntry = (entry: SlashCommandEntry): boolean =>
     parts.length <= 1 || entry.name.includes(" ") || first === entry.name;
 
-  return fuzzysort
+  const matched = fuzzysort
     .go(q, catalog, { keys: ["name", "help", "category", (c) => (c.aliases ?? []).join(" ")] })
     .map((r) => r.obj)
     .filter(keepEntry);
+  return namedFirst(matched, first);
+}
+
+/** `/keybindings`: where the overrides live, and the key that lists the
+ * live bindings in this shell (QA 2026-12-14: shell2 said F12, a key it
+ * answers with "F12 is removed"). */
+export function keybindingsNotice(): string {
+  const helpKey = tourShell() === "next" ? "? or F1" : "F12";
+  return (
+    `key overrides: ${keymapConfigPath()}\n` +
+    'format: { "<command.id>": "<key>" } — adds a key, never removes defaults ' +
+    `(e.g. { "turn.background": "ctrl+shift+b" }); ${helpKey} lists every live binding`
+  );
+}
+
+/** How well a command's own name (or an alias) answers the typed word:
+ * 0 the name itself, 1 the name starts with it, 2 an alias does, 3 neither. */
+function nameRank(entry: SlashCommandEntry, typed: string): number {
+  const name = entry.name.toLowerCase();
+  if (name === typed) return 0;
+  if (name.startsWith(typed)) return 1;
+  return (entry.aliases ?? []).some((alias) => alias.toLowerCase().startsWith(typed)) ? 2 : 3;
+}
+
+/** Commands named by what was typed come first, the fuzzy order kept within
+ * each rank. QA 2026-12-14: `/contex` and `/context` listed `/compact`
+ * first, because its category is `context` and a category match scored as
+ * high as the name. */
+function namedFirst(entries: SlashCommandEntry[], typed: string): SlashCommandEntry[] {
+  const ranked = entries.map((entry, index) => ({ entry, index, rank: nameRank(entry, typed) }));
+  return ranked.sort((a, b) => a.rank - b.rank || a.index - b.index).map((one) => one.entry);
 }
 
 /** Exact first-token match against names/aliases (sub-row hint lookup). */
@@ -1714,7 +1742,11 @@ async function wfStatusCard(bridge: ProjectBridge, tokens: string[]): Promise<Sl
 async function wfResultsCard(bridge: ProjectBridge, tokens: string[]): Promise<SlashDispatchResult> {
   const executionId = tokens[1];
   if (!executionId) return { kind: "insert", text: "/workflow results " };
-  const payload = await bridge.request("workflow.results", { execution_id: executionId }, 30_000);
+  const legacy = tokens.slice(2).some((token) => token.toLowerCase() === "--legacy");
+  const params = legacy
+    ? { execution_id: executionId }
+    : { execution_id: executionId, native: true };
+  const payload = await bridge.request("workflow.results", params, 30_000);
   actions.sendMgmtCard("wf-results", payload);
   return { kind: "handled" };
 }
@@ -2447,15 +2479,15 @@ function grantPinnedCell(g: Record<string, unknown>): string {
 function grantRowLine(g: Record<string, unknown>): string {
   const kind = strProp(g, "asset_kind", "?");
   const asset = strProp(g, "asset_id", "?");
-  const grantor = strProp(g, "grantor_user_id");
+  const grantor = strProp(g, "created_by");
   const expires = strProp(g, "expires_at");
   return `  ${tupleJoin([`${kind}:${asset}`, grantor, grantPinnedCell(g), expires])}`;
 }
 
 function usageRowLine(r: Record<string, unknown>): string {
   const model = String(r.model ?? r.group_by ?? "?");
-  const prompt = typeof r.prompt_tokens === "number" ? `p=${r.prompt_tokens}` : "";
-  const completion = typeof r.completion_tokens === "number" ? `c=${r.completion_tokens}` : "";
+  const prompt = typeof r.total_prompt_tokens === "number" ? `p=${r.total_prompt_tokens}` : "";
+  const completion = typeof r.total_completion_tokens === "number" ? `c=${r.total_completion_tokens}` : "";
   const total = typeof r.total_tokens === "number" ? `Σ=${r.total_tokens}` : "";
   return `  ${tupleJoin([model, prompt, completion, total])}`;
 }

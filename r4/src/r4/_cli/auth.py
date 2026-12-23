@@ -51,7 +51,7 @@ class AuthCommand(CommandHandler):
         login_p.add_argument("--oidc-issuer", help="OIDC issuer URL (saves to profile)")
         login_p.add_argument("--oidc-client-id", help="OIDC client ID (saves to profile)")
         login_p.add_argument("--timeout", type=int, default=300, help="OIDC auth timeout (seconds)")
-        login_p.add_argument("--profile", default="default", help="Profile name")
+        login_p.add_argument("--profile", default=None, help="Profile name")
         login_p.add_argument(
             "--gateway-url",
             type=gateway_url_arg,

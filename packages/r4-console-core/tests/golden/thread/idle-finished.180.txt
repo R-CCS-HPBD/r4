@@ -24,4 +24,4 @@
    ▤ fit_out/residuals.png · figure
    └ ✓ 6.7s · 6 tools, 1 failed · 23.0k tok · $0.012 · cited 1
  › Message R4…
- glm-5.3 · chat · ctx 18%                                                                                                                                          ^T tasks · ? help
+ glm-5.3 · chat · ctx 18%                                                                                                                              ^O detail · ^T tasks · ? help

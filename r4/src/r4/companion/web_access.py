@@ -129,7 +129,14 @@ class WebAccess:
 
 def normalize_domain(value: str) -> str:
     """Squid ``dstdomain`` entry: lower-case, trimmed, one trailing dot stripped."""
-    return str(value).strip().lower().rstrip(".")
+    normalized = str(value).strip().lower()
+    return normalized[:-1] if normalized.endswith(".") else normalized
+
+
+def _canonical_host(value: str) -> str:
+    """A normalized host, empty when it has embedded whitespace or extra root dots."""
+    name = normalize_domain(value)
+    return "" if name.endswith(".") or any(char.isspace() for char in name) else name
 
 
 def _valid_domain(domain: str) -> bool:
@@ -279,11 +286,13 @@ def ambient_web_access() -> WebAccess:
 
 def host_allowed(host: str, domains: Sequence[str]) -> bool:
     """Squid ``dstdomain``: ``a.org`` matches that host, ``.a.org`` it and subdomains."""
-    name = normalize_domain(host)
+    name = _canonical_host(host)
     if not name:
         return False
     for raw in domains:
-        entry = normalize_domain(raw)
+        entry = _canonical_host(raw)
+        if not entry:
+            continue
         if entry.startswith("."):
             if name == entry[1:] or name.endswith(entry):
                 return True

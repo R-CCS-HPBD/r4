@@ -306,6 +306,14 @@ class TestReleaseInstall:
         assert "--with-executables-from" not in installs[0]
         assert "uv tool uninstall r4 && uv tool uninstall umrs" in proc.stdout
 
+    def test_old_uv_gives_the_umrs_tool_env_its_own_pyzmq(self, sandbox):
+        """That environment does not share r4's pyzmq (2026-12-14)."""
+        make_bundle(sandbox.release, TAG)
+        proc = sandbox.run(R4_VERSION=TAG, STUB_UV_OLD="1")
+        assert proc.returncode == 0, proc.stderr
+        umrs_install = [c for c in sandbox.calls("uv") if c[:2] == ["tool", "install"]][1]
+        assert "pyzmq>=25.0" in _value_after(umrs_install, "--with")
+
     def test_new_uv_needs_no_umrs_uninstall(self, sandbox):
         make_bundle(sandbox.release, TAG)
         proc = sandbox.run(R4_VERSION=TAG)

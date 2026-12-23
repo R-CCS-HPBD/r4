@@ -1,12 +1,12 @@
 """
 R4 Workflow Client.
 
-N8n pipeline triggers and management for the R4 SDK.
+UMRS workflow management and triggering for the R4 SDK.
 
 Separation of concerns:
 - DataClient: File upload/download (UMRS ZeroMQ)
 - RAGClient: Embedding and semantic search (HTTP)
-- WorkflowClient: n8n pipeline triggers (HTTP)
+- WorkflowClient: UMRS workflow triggers and management (HTTP)
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ from r4_contracts.workflows import (
 )
 
 from .errors import R4ConnectionError, R4Error
+from .workflow_selection import validate_selection
 
 if TYPE_CHECKING:
     from .client import Client
@@ -214,11 +215,27 @@ def _check_upload_contract(raw: bytes, origin: str) -> None:
     problem = version_problem(manifest.get("version") if isinstance(manifest, dict) else None)
     if problem:
         listed.append(problem)
+    selection_problem = _selection_problem(manifest)
+    if selection_problem:
+        listed.append(selection_problem)
     if listed:
         raise R4Error(
             f"{origin}: workflow.json does not meet the upload contract — "
             f"{'; '.join(listed)}. `r4 workflow lint {origin}` lists them with line numbers."
         )
+
+
+def _selection_problem(manifest: Any) -> str:
+    """Translate the shared optional-selection validator into a diagnostic."""
+    if not isinstance(manifest, dict) or "selection" not in manifest:
+        return ""
+    if not isinstance(manifest["selection"], dict):
+        return "selection: must be an object"
+    try:
+        validate_selection(manifest["selection"])
+    except ValueError as exc:
+        return str(exc)
+    return ""
 
 
 #: Never packed: interpreter caches and Finder litter would change the
@@ -400,9 +417,135 @@ def extract_export(path: str | Path, dest_dir: str | Path, *, overwrite: bool = 
     return root
 
 
+def _file_digest(path: Path, algorithm: str = "sha256") -> tuple[str, int]:
+    """Return the requested algorithm's hex digest and byte size of a downloaded file."""
+    digest = hashlib.new(algorithm)
+    size = 0
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+def _verify_result_output(path: Path, output: Dict[str, Any]) -> None:
+    """Verify the downloaded bytes against any integrity metadata in *output*."""
+    expected_size = output.get("size", output.get("size_bytes"))
+    expected_digest = output.get("sha256")
+    algorithm = "sha256"
+    checksum = output.get("checksum")
+    if expected_digest is None and isinstance(checksum, dict):
+        algorithm = checksum.get("algorithm", "sha256")
+        expected_digest = checksum.get("value")
+    if expected_size is None and expected_digest is None:
+        return
+
+    actual_digest, actual_size = _file_digest(path, algorithm)
+    if expected_size is not None and actual_size != expected_size:
+        raise R4Error(
+            f"Workflow output size mismatch for {output['key']}: "
+            f"expected {expected_size} bytes, got {actual_size}"
+        )
+    if expected_digest is not None and actual_digest != expected_digest:
+        raise R4Error(
+            f"Workflow output {algorithm} mismatch for {output['key']}: "
+            f"expected {expected_digest}, got {actual_digest}"
+        )
+
+
+def _existing_result_output_is_verified(path: Path, output: Dict[str, Any]) -> bool:
+    """Return whether an existing file matches declared integrity metadata."""
+    if not path.is_file():
+        return False
+    try:
+        _verify_result_output(path, output)
+    except (R4Error, OSError):
+        return False
+    checksum = output.get("checksum")
+    return output.get("sha256") is not None or (
+        isinstance(checksum, dict) and checksum.get("value") is not None
+    )
+
+
+def _download_result_output(files: Any, output: Dict[str, Any], target: Path) -> None:
+    """Reuse a verified local output or stage, verify, and install a download."""
+    if _existing_result_output_is_verified(target, output):
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(
+        dir=target.parent, prefix=f".{target.name}.", suffix=".part"
+    )
+    os.close(fd)
+    temporary = Path(temporary_name)
+    download_options: Dict[str, Any] = {"dest": temporary, "bucket": output["bucket"]}
+    expected_sha256 = output.get("sha256")
+    checksum = output.get("checksum")
+    if expected_sha256 is None and isinstance(checksum, dict):
+        if checksum.get("algorithm", "sha256") == "sha256":
+            expected_sha256 = checksum.get("value")
+    if expected_sha256 is not None:
+        download_options["expected_sha256"] = expected_sha256
+    try:
+        files.download_file(output["key"], **download_options)
+        _verify_result_output(temporary, output)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+        temporary.with_name(f"{temporary.name}.part").unlink(missing_ok=True)
+
+
+def _validate_result_output_targets(targets: List[tuple[Dict[str, Any], Path]]) -> None:
+    """Reject duplicate and file/directory collisions before writing any output."""
+    for index, (output, target) in enumerate(targets):
+        for other_output, other_target in targets[index + 1 :]:
+            if (
+                target == other_target
+                or target in other_target.parents
+                or other_target in target.parents
+            ):
+                raise R4Error(
+                    "Workflow output destination paths collide: "
+                    f"{output['key']} and {other_output['key']}"
+                )
+
+
+def _validate_result_manifest_version(manifest: Any) -> None:
+    """Accept only the result-manifest schema understood by this client."""
+    version = manifest.get("schema_version") if isinstance(manifest, dict) else None
+    if version != "1.0" and (type(version) is not int or version != 1):
+        raise R4Error(
+            f"Unsupported workflow result manifest version "
+            f"(schema_version={version!r}); expected '1.0'"
+        )
+
+
+def _validate_result_manifest_execution_id(manifest: Dict[str, Any], execution_id: str) -> None:
+    """Bind a result manifest to the execution whose outputs are requested."""
+    if manifest.get("execution_id") != execution_id:
+        raise R4Error(
+            "Workflow result manifest execution_id mismatch: "
+            f"requested {execution_id!r}, got {manifest.get('execution_id')!r}"
+        )
+
+
+def _validate_result_output_location(output: Dict[str, Any]) -> str:
+    """Validate a native output location and return its object key."""
+    bucket = output.get("bucket")
+    if not isinstance(bucket, str) or not bucket:
+        raise R4Error(
+            "Malformed workflow result manifest: output location bucket must be a non-empty string"
+        )
+    key = output.get("key")
+    if not isinstance(key, str) or not key:
+        raise R4Error(
+            "Malformed workflow result manifest: output location key must be a non-empty string"
+        )
+    return key
+
+
 class WorkflowClient:
     """
-    Workflow client for n8n pipeline management.
+    Workflow client for UMRS workflow management and triggering.
 
     Access via Client.workflows:
         client = Client()
@@ -411,7 +554,7 @@ class WorkflowClient:
 
     Features:
     - Upload user-defined workflows
-    - Trigger n8n workflows
+    - Trigger UMRS workflows
     - Monitor execution status
     - Retrieve results and artifacts
     - Cancel running workflows
@@ -420,7 +563,7 @@ class WorkflowClient:
     Common workflows:
     - ct-analysis: CT scan segmentation
     - video-analysis: video processing
-    - embedding: Document embedding pipeline
+    - embedding: Document embedding workflow
     """
 
     def __init__(self, parent: "Client"):
@@ -1197,6 +1340,70 @@ class WorkflowClient:
         except Exception as e:
             raise R4Error(f"Failed to fetch execution results: {e}")
         return self._workflow_result_from_results_response(data, execution_id)
+
+    def get_result_manifest(self, execution_id: str) -> Dict[str, Any]:
+        """Return the versioned native-file result manifest unchanged (ADR-128 D-3)."""
+        url = self._execution_url(quote(execution_id, safe=""), "manifest")
+        try:
+            manifest = self._parent.http.get(url, timeout=self._config.timeout)
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to fetch execution result manifest: {e}")
+        _validate_result_manifest_version(manifest)
+        _validate_result_manifest_execution_id(manifest, execution_id)
+        outputs = manifest.get("outputs", [])
+        if not isinstance(outputs, list):
+            raise R4Error("Malformed workflow result manifest: outputs must be a list")
+        if not all(isinstance(output, dict) for output in outputs):
+            raise R4Error("Malformed workflow result manifest: output entries must be objects")
+        return manifest
+
+    def download_result_outputs(
+        self,
+        execution_id: str,
+        destination: str | Path,
+        manifest: Optional[Dict[str, Any]] = None,
+    ) -> List[Path]:
+        """Download or reuse verified native outputs below *destination* in manifest order."""
+        if manifest is None:
+            manifest = self.get_result_manifest(execution_id)
+        _validate_result_manifest_version(manifest)
+        _validate_result_manifest_execution_id(manifest, execution_id)
+        outputs = manifest.get("outputs", [])
+        if not isinstance(outputs, list):
+            raise R4Error("Malformed workflow result manifest: outputs must be a list")
+        root = Path(destination).expanduser().resolve()
+        files = getattr(self._parent, "files", None)
+        if files is None:
+            from .files import FilesClient
+
+            files = FilesClient(self._config)
+
+        targets: List[tuple[Dict[str, Any], Path]] = []
+        for output in outputs:
+            key = _validate_result_output_location(output)
+            target = (root / key).resolve()
+            if not target.is_relative_to(root):
+                raise R4Error(f"Workflow output key escapes the download destination: {key}")
+            targets.append((output, target))
+
+        _validate_result_output_targets(targets)
+        downloaded: List[Path] = []
+        for output, target in targets:
+            _download_result_output(files, output, target)
+            downloaded.append(target)
+        return downloaded
+
+    def get_outputs(self, execution_id: str) -> Dict[str, Any]:
+        """Return the server-built per-source outputs manifest (ADR-115 D-4)."""
+        url = self._execution_url(execution_id, "outputs")
+        try:
+            return self._parent.http.get(url, timeout=self._config.timeout)
+        except R4Error:
+            raise
+        except Exception as e:
+            raise R4Error(f"Failed to fetch execution outputs: {e}")
 
     def cancel(
         self,

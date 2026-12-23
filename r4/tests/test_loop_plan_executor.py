@@ -70,12 +70,39 @@ class _Knowledge:
         self.ingests.append((a, k))  # the loop never ingests
 
 
+class _Artifacts:
+    def __init__(self):
+        self.registrations = []
+
+    def register(self, artifact_type, name, owner_id, uri, **kwargs):
+        self.registrations.append((artifact_type, name, owner_id, uri, kwargs))
+        return {"id": "artifact-round-body"}
+
+
 class _Client(SimpleNamespace):
     catalog_writes: list
+
+    def __init__(self, **kwargs):
+        self.catalog_pins = kwargs.pop("catalog_pins", [])
+        super().__init__(**kwargs)
+        self.artifacts = _Artifacts()
+        self.uploads = []
+        self.catalog_pin_lookups = []
+
+    def _get_username(self):
+        return "round-owner"
+
+    def upload_file_bytes(self, filename, content, *, content_type, purpose, key=None):
+        self.uploads.append((filename, content, content_type, purpose))
+        return {"uri": "memory://round-body"}
 
     def create_scientific_catalog(self, **kw):
         self.catalog_writes.append(kw)  # a catalog candidate is never written
         return {"catalog_id": "c"}
+
+    def catalog_pins_by_ref(self, ref, *, project_id=None):
+        self.catalog_pin_lookups.append((ref, project_id))
+        return {"ref": ref, "pins": list(self.catalog_pins)}
 
     def list_models(self):
         return []

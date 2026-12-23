@@ -347,8 +347,10 @@ def test_send_streaming_preamble_round_keeps_tool_calls(mock_client):
     assert types.count(CompanionEventType.RESPONSE_DONE) == 1
 
 
-def test_tool_blocked_when_denied(mock_client):
+def test_tool_blocked_when_denied(mock_client, monkeypatch):
     """Tool calls should be blocked when permission is denied."""
+    # This test pins permission enforcement, not lexical family selection.
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
     tool_response = MagicMock(
         content="",
         model="test-model",
@@ -1087,11 +1089,13 @@ class TestRepairToolArguments:
         assert _repair_tool_arguments('"just a string"') is None
 
 
-def test_dialect_call_executes_end_to_end_without_crash(mock_client):
+def test_dialect_call_executes_end_to_end_without_crash(mock_client, monkeypatch):
     """Regression for the dict-args TypeError: an open-pipe dialect call must
     reach the executor, not crash _prepare_tool_call."""
     import r4.companion.agent as agent_mod
 
+    # Keep the dialect/executor regression independent of family activation.
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
     dialect_text = TestOpenPipeDialect._dialect("uptime")  # shell_exec call
     mock_client._request.side_effect = [
         _chat_response(dialect_text),
@@ -1225,6 +1229,31 @@ class TestTransientRetry:
             agent.send("hi")
         assert calls["n"] == 2
 
+    def test_a_busy_endpoint_is_waited_out_past_three_tries(self, mock_client):
+        # 2026-12-22: "max_parallel_requests ... Current limit: 10" ended
+        # worker turns after three tries within three seconds.
+        from r4.errors import RateLimitError
+
+        calls, waits = {"n": 0}, []
+
+        def _busy(payload, **kwargs):
+            calls["n"] += 1
+            if calls["n"] < 7:
+                raise RateLimitError("Limit type: max_parallel_requests. Current limit: 10")
+            return _chat_response("through")
+
+        mock_client._request.side_effect = _busy
+        agent = ResearchCompanion(
+            mock_client,
+            context_manager=ContextManager(client=mock_client),
+            skill_registry=SkillRegistry(),
+            permission_manager=PermissionManager(mode=PermissionMode.TRUST),
+        )
+        agent._cancelable_sleep = waits.append  # type: ignore[assignment]
+        assert agent.send("hi") == "through"
+        assert calls["n"] == 7
+        assert len(waits) == 6 and min(waits) >= 15.0
+
     def test_cancel_during_backoff_stops_retry(self, mock_client):
         from r4.companion.cancellation import TurnCancellation
         from r4.companion.cancellation import TurnCancelledError as _TCE
@@ -1247,9 +1276,11 @@ class TestTransientRetry:
             agent.send("hi")
 
 
-def test_budget_wrap_up_uses_model_summary(mock_client):
+def test_budget_wrap_up_uses_model_summary(mock_client, monkeypatch):
     """B4 (opencode MAX_STEPS): budget end gets ONE no-tools wrap-up round —
     the model's own checkpoint instead of only the deterministic digest."""
+    # The budget guard must see the scripted tool call regardless of family.
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
     tool_call = _chat_response(
         None,
         finish_reason="tool_calls",
@@ -1280,6 +1311,96 @@ def test_budget_wrap_up_uses_model_summary(mock_client):
     assert response == "Checkpoint: found file1.py + file2.py; next: read them."
     # no digest markers — the model wrap-up answered instead
     assert "Checkpoint after" not in response
+
+
+def test_a_turn_stopped_at_the_hard_limit_is_flagged_until_the_next_turn(mock_client):
+    """2026-12-22: the model writes the checkpoint, so its text looks like a
+    finished answer; ``r4 worker`` reads the flag instead."""
+    call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "list_dir", "arguments": '{"path": "."}'},
+    }
+    tool_call = _chat_response(None, finish_reason="tool_calls", tool_calls=[call])
+    checkpoint = "Found file1.py; next: read it."
+    mock_client._request.side_effect = [tool_call, tool_call, _chat_response(checkpoint)]
+    agent = ResearchCompanion(
+        mock_client,
+        context_manager=ContextManager(client=mock_client),
+        skill_registry=SkillRegistry(),
+        permission_manager=PermissionManager(mode=PermissionMode.TRUST),
+    )
+    agent.max_total_tool_rounds = 2
+
+    assert agent.send("survey the folder", tools=[_list_dir_tool()]) == checkpoint
+    assert agent.stopped_by_guard is True
+
+    mock_client._request.side_effect = [_chat_response("All done.")]
+    assert agent.send("and now?", tools=[_list_dir_tool()]) == "All done."
+    assert agent.stopped_by_guard is False
+
+
+class _Control:
+    """A stand-in for ``r4.worker_control.TurnControl``: one message before
+    the second round, the time up before the third."""
+
+    def __init__(self):
+        self.asked = 0
+
+    def notes(self):
+        self.asked += 1
+        return ["[message] look at b.py"] if self.asked == 2 else []
+
+    def must_close(self):
+        return self.asked >= 3
+
+
+def _controlled_turn(mock_client):
+    """An agent after a turn of two tool rounds under :class:`_Control`,
+    continuing an earlier one, and its last request."""
+    call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "list_dir", "arguments": '{"path": "."}'},
+    }
+    tool_call = _chat_response(None, finish_reason="tool_calls", tool_calls=[call])
+    mock_client._request.side_effect = [tool_call, tool_call, _chat_response("Handed over.")]
+    agent = ResearchCompanion(
+        mock_client,
+        context_manager=ContextManager(client=mock_client),
+        skill_registry=SkillRegistry(),
+        permission_manager=PermissionManager(mode=PermissionMode.TRUST),
+    )
+    agent.turn_control = _Control()
+    agent.prior_rounds = [
+        {"role": "user", "content": "the first task"},
+        {"role": "assistant", "content": "the first answer"},
+    ]
+    assert agent.send("go on", tools=[_list_dir_tool()]) == "Handed over."
+    return agent, mock_client._request.call_args_list[-1].args[0]
+
+
+def test_a_worker_turn_closes_without_tools_when_its_time_is_up(mock_client):
+    """ADR-134 D-1: the answer is a stopped turn's, not a finished one's."""
+    agent, last = _controlled_turn(mock_client)
+
+    assert agent.stopped_by_guard is True
+    assert not last.get("tools")
+
+
+def test_a_worker_turn_reads_messages_and_the_turn_it_continues(mock_client):
+    _agent, last = _controlled_turn(mock_client)
+
+    said = "\n".join(str(message.get("content")) for message in last["messages"])
+    assert "the first answer" in said
+    assert "look at b.py" in said
+
+
+def test_a_worker_turn_keeps_its_rounds_for_a_later_one(mock_client):
+    agent, _last = _controlled_turn(mock_client)
+
+    roles = [message["role"] for message in agent.round_messages]
+    assert roles.count("tool") == 2
 
 
 def test_budget_wrap_up_falls_back_to_digest_on_failure(mock_client):
@@ -1482,7 +1603,9 @@ def test_checkpoint_note_stays_in_place_in_an_unattended_run(mock_client, monkey
 class TestDeniedToolPrune:
     """B6b (opencode deny→hide): a denied tool leaves the advertised set."""
 
-    def test_denied_tool_hidden_next_turn_and_revealed_on_blanket(self, mock_client):
+    def test_denied_tool_hidden_next_turn_and_revealed_on_blanket(self, mock_client, monkeypatch):
+        # This pin concerns deny→hide, so keep the risky tool offered.
+        monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
         risky_tool = {
             "name": "shell_exec",
             "description": "run shell",

@@ -16,9 +16,16 @@ from __future__ import annotations
 import atexit
 import os
 import shutil
+import sys
 import tempfile
+from pathlib import Path
 
 import pytest
+
+# Direct pytest runs must use this worktree, not an installed r4 or an outer
+# checkout.  This conftest is loaded before test modules import r4.
+_R4_SRC = str(Path(__file__).resolve().parents[1] / "src")
+sys.path.insert(0, _R4_SRC)
 
 # Many r4 paths are ``expanduser("~/.config/r4/...")`` (companion memory and
 # lessons, teamup_sessions, logs, progress), several resolved at import time,
@@ -94,6 +101,12 @@ def _isolate_r4_config(tmp_path_factory, monkeypatch):
     # R4_CONFIG_HOME outranks XDG_CONFIG_HOME (2026-11-23); an outer value (the
     # v3 test preload, a developer shell) must not steer the suite.
     monkeypatch.delenv("R4_CONFIG_HOME", raising=False)
+    # R4_SOURCE is a supported runtime override, but ambient selection must not
+    # outrank the active source in a test's temporary store.
+    monkeypatch.delenv("R4_SOURCE", raising=False)
+    # Knowledge's human path is the default even when the suite itself runs
+    # in a companion subprocess; companion-specific tests set this themselves.
+    monkeypatch.delenv("R4_COMPANION_SESSION", raising=False)
 
     # Reset module-level caches that depend on the source store so state does
     # not leak between tests.

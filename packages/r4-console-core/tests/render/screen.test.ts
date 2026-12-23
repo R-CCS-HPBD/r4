@@ -15,6 +15,7 @@ import {
   headerRow,
   liveLine,
   makeCtx,
+  markdownLines,
   pageFooterRow,
   queuedRows,
   renderLines,
@@ -143,7 +144,9 @@ describe("composer and page footer", () => {
   });
 
   test("a toast replaces the left half; limited detail is an exception", () => {
-    expect(footer(finished().view, 80, { toast: "all folds open" })).toMatch(/^ all folds open · chat · ctx 18% +\^T tasks · \? help$/);
+    expect(footer(finished().view, 80, { toast: "all folds open" })).toMatch(/^ all folds open · chat · ctx 18% +\^O detail · \^T tasks · \? help$/);
+    // The detail key is named only while a block has detail to open (QA 2026-12-14).
+    expect(footer(idleNew().view, 80)).not.toContain("^O detail");
     expect(footer(limited().view, 80)).toContain("limited detail (remote) · ");
   });
 
@@ -296,11 +299,15 @@ describe("renderLines", () => {
     }
   });
 
-  test("prose is capped at 100 columns; code may use the full width", () => {
+  test("prose and code use the full width (QA 2026-12-14: no 100-column cap)", () => {
     const { view, ui } = finished();
     const rows = text(renderLines(view, 180, ui));
     const prose = rows.find((row) => row.includes("The linear fit gives")) as string;
-    expect(displayWidth(prose)).toBeLessThanOrEqual(103);
+    expect(displayWidth(prose)).toBeLessThanOrEqual(180);
+    // A paragraph longer than 100 columns stays on one row of a wide terminal.
+    const long = Array.from({ length: 22 }, (_, i) => `word${i}`).join(" ");
+    const wide = markdownLines(long, { prose: makeCtx(view, 180, ui).avail, full: 176 });
+    expect(wide.map((row) => displayWidth(row.spans.map((one) => one.text).join("")))).toEqual([displayWidth(long)]);
     const code = rows.find((row) => row.includes("residuals = t -")) as string;
     expect(code).toEndWith("per-station report");
   });

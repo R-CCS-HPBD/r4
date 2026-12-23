@@ -97,6 +97,10 @@
         }
       }
     },
+    "continues": {
+      "type": ["string", "null"],
+      "description": "--continue ID: the task whose conversation this run starts from. Optional (2026-12-22)."
+    },
     "pid": {
       "type": "integer",
       "description": "The run's process; `running` is derived from it, never stored"

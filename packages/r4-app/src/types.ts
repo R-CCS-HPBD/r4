@@ -44,6 +44,7 @@ export type Route =
   | { page: "session"; sid: string }
   | { page: "task"; sid: string; taskId: string }
   | { page: "models" }
+  | { page: "media" }
   | { page: "workflows" }
   | { page: "workflow"; executionId: string }
   /** A path under the app that names no page; `path` is what was asked. */

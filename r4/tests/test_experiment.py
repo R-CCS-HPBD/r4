@@ -373,6 +373,28 @@ def test_json_parser_jsonl():
     assert result["loss"] == 0.3
 
 
+def test_json_parser_mixed_valid_and_malformed_jsonl():
+    parser = JSONParser()
+    raw = '{"loss": 0.5, "step": 1}\nnot json\n\n{"loss": 0.25, "accuracy": 0.9}\n'
+    result = parser.parse(raw, {"loss": float, "step": int, "accuracy": float})
+    assert result == {"loss": 0.25, "step": 1, "accuracy": 0.9}
+
+
+def test_json_parser_missing_nested_values():
+    parser = JSONParser(key="metrics")
+    assert parser.parse('{"other": {"loss": 0.5}}', {"loss": float}) == {}
+
+    raw = '{"metrics": {"loss": 0.5}}\n{"other": {"loss": 0.9}}'
+    assert parser.parse(raw, {"loss": float}) == {"loss": 0.5}
+
+
+def test_json_parser_whole_document_fallback():
+    parser = JSONParser()
+    raw = '{\n  "loss": 0.125,\n  "accuracy": 0.75\n}'
+    result = parser.parse(raw, {"loss": float, "accuracy": float})
+    assert result == {"loss": 0.125, "accuracy": 0.75}
+
+
 def test_json_parser_empty():
     parser = JSONParser()
     result = parser.parse("", {})
@@ -391,6 +413,26 @@ def test_csv_parser_empty():
     parser = CSVParser()
     result = parser.parse("", {})
     assert result == {}
+
+
+def test_csv_parser_short_last_row():
+    parser = CSVParser()
+    raw = " step , loss , accuracy \n1,0.5,0.8\n2,0.25"
+    result = parser.parse(raw, {"step": int, "loss": float, "accuracy": float})
+    assert result == {"step": 2, "loss": 0.25}
+
+
+@pytest.mark.parametrize(
+    ("parser", "raw_output", "expected"),
+    [
+        (RegexParser(pattern=r"step=(?P<step>\S+)"), "step=bad", {"step": "bad"}),
+        (JSONParser(), '{"step": "bad"}', {"step": "bad"}),
+        (JSONParser(), '{"step": ["bad"]}', {"step": ["bad"]}),
+        (CSVParser(), "step\nbad", {"step": "bad"}),
+    ],
+)
+def test_failed_schema_coercion_preserves_value(parser, raw_output, expected):
+    assert parser.parse(raw_output, {"step": int}) == expected
 
 
 def test_composite_parser():
@@ -471,6 +513,30 @@ def test_sweep_latin_hypercube():
         assert exp.parameters["y"] in [10, 20, 30, 40]
 
 
+@pytest.mark.parametrize("seed", [0, 1, 42])
+def test_sweep_latin_hypercube_independent_strata(seed):
+    values = {"x": [1, 2, 3, 4], "y": [10, 20, 30, 40]}
+    sweep = ParameterSweep(
+        base_name="test",
+        slurm_spec=SlurmExperimentSpec(script_path="/run.sh"),
+        parameters=values,
+        strategy=SweepStrategy.LATIN_HYPERCUBE,
+        max_experiments=4,
+        seed=seed,
+    )
+
+    parameters = [e.parameters for e in sweep.generate_jobs()]
+    columns = list(zip(*[(p["x"], p["y"]) for p in parameters]))
+
+    assert sorted(columns[0]) == values["x"]
+    assert sorted(columns[1]) == values["y"]
+    assert parameters == [e.parameters for e in sweep.generate_jobs()]
+
+    x_strata = dict(zip(values["x"], range(4)))
+    y_strata = dict(zip(values["y"], range(4)))
+    assert any(x_strata[x] != y_strata[y] for x, y in zip(*columns))
+
+
 def test_sweep_bayesian_fallback():
     sweep = ParameterSweep(
         base_name="test",
@@ -529,6 +595,133 @@ def test_sweep_results_aggregation():
     assert results.completed == 2
     assert results.best_parameters == {"x": 1}  # 0.9 > 0.7
     assert results.best_score == 0.9
+
+
+def test_sweep_aggregation_counts_completed_without_results():
+    sweep = ParameterSweep(
+        base_name="test",
+        slurm_spec=SlurmExperimentSpec(script_path="/run.sh"),
+        parameters={"x": [1]},
+        strategy=SweepStrategy.GRID,
+        score_key="accuracy",
+    )
+    runner = ExperimentRunner(_mock_client())
+    experiment = Experiment(
+        name=sweep.base_name,
+        slurm_spec=sweep.slurm_spec,
+        parameters={"x": 1},
+        status=ExperimentStatus.COMPLETED,
+        results=None,
+    )
+    runner._experiments[experiment.experiment_id] = experiment
+
+    results = sweep.aggregate_results(runner)
+
+    assert results.completed == 1
+    assert results.failed == 0
+    assert results.ranked_results == []
+    assert results.best_parameters == {}
+    assert results.best_score == float("-inf")
+    assert results.convergence_data == []
+
+
+def _completed_sweep_experiment(
+    sweep: ParameterSweep,
+    runner: ExperimentRunner,
+    parameters: dict,
+    parsed_outputs: dict,
+) -> Experiment:
+    experiment = Experiment(
+        name=sweep.base_name,
+        slurm_spec=sweep.slurm_spec,
+        parameters=parameters,
+        status=ExperimentStatus.COMPLETED,
+        results=ExperimentResults(exit_code=0, parsed_outputs=parsed_outputs),
+    )
+    runner._experiments[experiment.experiment_id] = experiment
+    return experiment
+
+
+@pytest.mark.parametrize("maximize", [True, False])
+def test_sweep_aggregation_excludes_missing_and_non_numeric_scores(maximize):
+    sweep = ParameterSweep(
+        base_name="test",
+        slurm_spec=SlurmExperimentSpec(script_path="/run.sh"),
+        parameters={"x": [0, 1, 2]},
+        strategy=SweepStrategy.GRID,
+        score_key="accuracy",
+        maximize=maximize,
+    )
+    runner = ExperimentRunner(_mock_client())
+    _completed_sweep_experiment(sweep, runner, {"x": 0}, {})
+    _completed_sweep_experiment(sweep, runner, {"x": 1}, {"accuracy": "not-a-number"})
+    scored = _completed_sweep_experiment(sweep, runner, {"x": 2}, {"accuracy": "0"})
+
+    results = sweep.aggregate_results(runner)
+
+    assert results.completed == 3
+    assert results.failed == 0
+    assert results.best_parameters == {"x": 2}
+    assert results.best_score == 0.0
+    assert results.ranked_results == [
+        {"parameters": {"x": 2}, "score": 0.0, "experiment_id": scored.experiment_id}
+    ]
+    assert results.convergence_data == [
+        {"experiment_id": scored.experiment_id, "score": 0.0, "parameters": {"x": 2}}
+    ]
+
+
+@pytest.mark.parametrize("maximize", [True, False])
+def test_sweep_aggregation_excludes_non_finite_scores(maximize):
+    sweep = ParameterSweep(
+        base_name="test",
+        slurm_spec=SlurmExperimentSpec(script_path="/run.sh"),
+        parameters={"x": [0, 1, 2, 3]},
+        strategy=SweepStrategy.GRID,
+        score_key="accuracy",
+        maximize=maximize,
+    )
+    runner = ExperimentRunner(_mock_client())
+    for value, score in enumerate(["nan", "inf", "-inf"]):
+        _completed_sweep_experiment(sweep, runner, {"x": value}, {"accuracy": score})
+    scored = _completed_sweep_experiment(sweep, runner, {"x": 3}, {"accuracy": -2})
+
+    results = sweep.aggregate_results(runner)
+
+    assert results.completed == 4
+    assert results.failed == 0
+    assert results.best_parameters == {"x": 3}
+    assert results.best_score == -2.0
+    assert results.ranked_results == [
+        {"parameters": {"x": 3}, "score": -2.0, "experiment_id": scored.experiment_id}
+    ]
+    assert results.convergence_data == [
+        {"experiment_id": scored.experiment_id, "score": -2.0, "parameters": {"x": 3}}
+    ]
+
+
+@pytest.mark.parametrize("maximize", [True, False])
+def test_sweep_aggregation_without_parseable_scores_has_no_best_result(maximize):
+    sweep = ParameterSweep(
+        base_name="test",
+        slurm_spec=SlurmExperimentSpec(script_path="/run.sh"),
+        parameters={"x": [0, 1]},
+        strategy=SweepStrategy.GRID,
+        score_key="accuracy",
+        maximize=maximize,
+    )
+    runner = ExperimentRunner(_mock_client())
+    _completed_sweep_experiment(sweep, runner, {"x": 0}, {})
+    _completed_sweep_experiment(sweep, runner, {"x": 1}, {"accuracy": "invalid"})
+
+    results = sweep.aggregate_results(runner)
+
+    assert results.completed == 2
+    assert results.failed == 0
+    assert results.best_parameters == {}
+    assert results.best_score == float("-inf")
+    assert results.ranked_results == []
+    assert results.convergence_data == []
 
 
 # ── Integration: ResearchSession with experiments ────────────────────────────

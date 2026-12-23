@@ -84,7 +84,7 @@ UMRS exposes a FastAPI surface for platform integration:
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/umrs/endpoints/provision` | POST | Provision Mini-RiVault endpoint |
+| `/umrs/endpoints/provision` | POST | Provision an endpoint in the mini-RiVault model sandbox |
 | `/umrs/endpoints/{id}` | GET/DELETE | Inspect/teardown endpoint |
 | `/umrs/mcp/servers` | GET/POST | MCP server management |
 | `/umrs/mcp/invoke` | POST | Invoke MCP tool (alias of `/call`) |
@@ -188,7 +188,7 @@ UMRS stores conversations and memory durably:
 | Controlled egress | `MODEL_DOWNLOAD` and `KNOWLEDGE_INGEST` are the controlled public-egress job classes; ordinary inference is offline |
 | Execution authority | Never changes after job creation |
 | User file transfer | UMRS streamed transfers and appropriate internal presigned compute paths enforce their respective authorization and size checks; the removed sidecar-presign/X-Accel chain is not current |
-| RAG placement | Mounted, local, frontend, and mini-RiVault placements exist; universal sandboxing is not guaranteed |
+| RAG placement | UMRS knowledge adapters own indexing and embedding; retrieval runs in the UMRS retrieval core; text embedding uses the UMRS process by default or a site's opt-in embedding-job sandbox |
 | MCP placement | Mounted/local/frontend Hatch and remote servers exist; defaults may be host processes, so sandboxing is route-specific |
 
 ## Durability & Migrations (2026-08 wave)

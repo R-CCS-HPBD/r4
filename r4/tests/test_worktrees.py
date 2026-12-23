@@ -93,6 +93,51 @@ def test_remove_refuses_changes_and_children(repo: Path) -> None:
     assert branches.strip() == ""
 
 
+def test_remove_keeps_registry_when_git_worktree_removal_fails(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent, _ = wt.create(repo, "parent")
+    (Path(parent.path) / "a.txt").write_text("two\n")
+    made, _ = wt.create(parent.path, "recoverable")
+    snapshot_ref = made.snapshot_ref
+    assert snapshot_ref
+    branch_ref = f"refs/heads/{made.branch}"
+    remove_args = ("worktree", "remove", "--force", made.path)
+    real_git_quiet = wt._git_quiet
+    fail_remove = True
+    calls: list[tuple[str, ...]] = []
+
+    def fake_git_quiet(cwd: Path, *args: str) -> bool:
+        calls.append(args)
+        if fail_remove and args == remove_args:
+            return False
+        return real_git_quiet(cwd, *args)
+
+    def ref_exists(ref: str) -> bool:
+        return run_git(repo, "show-ref", "--verify", "--quiet", ref, check=False).returncode == 0
+
+    monkeypatch.setattr(wt, "_git_quiet", fake_git_quiet)
+    with pytest.raises(wt.WorkspaceError) as failed:
+        wt.remove(repo, made.id)
+
+    assert failed.value.code == "remove_failed"
+    assert (wt.list_worktrees(repo), ref_exists(branch_ref), ref_exists(snapshot_ref), calls) == (
+        [parent, made],
+        True,
+        True,
+        [remove_args],
+    )
+
+    fail_remove = False
+    removed = wt.remove(repo, made.id)
+    assert (removed, wt.list_worktrees(repo), ref_exists(branch_ref), ref_exists(snapshot_ref)) == (
+        made,
+        [parent],
+        False,
+        False,
+    )
+
+
 def test_clean_removes_unchanged_leaves_first_and_keeps_changed(repo: Path) -> None:
     parent, _ = wt.create(repo, "top")
     wt.create(parent.path, "leaf")
@@ -100,6 +145,33 @@ def test_clean_removes_unchanged_leaves_first_and_keeps_changed(repo: Path) -> N
     (Path(kept.path) / "a.txt").write_text("changed\n")
     assert sorted(wt.clean(repo)) == ["leaf", "top"]
     assert [w.id for w in wt.list_worktrees(repo)] == ["busy"]
+
+
+def test_clean_continues_after_failed_leaf_removal(repo: Path, monkeypatch) -> None:
+    wt.create(repo, "first")
+    wt.create(repo, "second")
+    real_remove = wt.remove
+    failure = wt.WorkspaceError("remove_failed", "mocked removal failure")
+    attempts: list[str] = []
+
+    def fail_first(start, wt_id, *, discard=False):
+        attempts.append(wt_id)
+        if wt_id == "first":
+            assert attempts.count(wt_id) == 1, "failed leaf retried in one clean call"
+            raise failure
+        return real_remove(start, wt_id, discard=discard)
+
+    monkeypatch.setattr(wt, "remove", fail_first)
+    with pytest.raises(wt.WorkspaceError) as failed:
+        wt.clean(repo)
+
+    assert failed.value is failure
+    assert attempts == ["first", "second"]
+    assert [w.id for w in wt.list_worktrees(repo)] == ["first"]
+
+    monkeypatch.setattr(wt, "remove", real_remove)
+    assert wt.clean(repo) == ["first"]
+    assert wt.list_worktrees(repo) == []
 
 
 def test_names_and_duplicates_are_refused_by_name(repo: Path) -> None:
@@ -110,6 +182,40 @@ def test_names_and_duplicates_are_refused_by_name(repo: Path) -> None:
     with pytest.raises(wt.WorkspaceError) as dup:
         wt.create(repo, "once")
     assert dup.value.code == "exists"
+
+
+def test_invalid_registry_is_not_treated_as_empty(repo: Path) -> None:
+    registry = repo / ".r4" / "worktrees" / "registry.json"
+    registry.parent.mkdir(parents=True)
+    original = b'[{"id": "broken"'
+    registry.write_bytes(original)
+
+    with pytest.raises(wt.WorkspaceError) as listed:
+        wt.list_worktrees(repo)
+    assert listed.value.code == "registry_invalid"
+    assert registry.read_bytes() == original
+
+    with pytest.raises(wt.WorkspaceError) as created:
+        wt.create(repo, "must-not-overwrite")
+    assert created.value.code == "registry_invalid"
+    assert registry.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "contents",
+    ['["not-an-object"]', '[{"id": "incomplete"}]'],
+    ids=["non-object", "incomplete"],
+)
+def test_invalid_registry_records_are_rejected(repo: Path, contents: str) -> None:
+    registry = repo / ".r4" / "worktrees" / "registry.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(contents)
+
+    with pytest.raises(wt.WorkspaceError) as refused:
+        wt.list_worktrees(repo)
+
+    assert refused.value.code == "registry_invalid"
+    assert registry.read_text() == contents
 
 
 def test_not_a_git_repo_is_refused_by_name(tmp_path: Path) -> None:
@@ -178,6 +284,42 @@ def test_a_changed_worktree_is_kept_unless_discarded(repo: Path, monkeypatch) ->
     host.bridge.worktree_enter({"name": "busy"})  # re-enter the kept one
     gone = host.bridge.worktree_exit({"action": "remove", "discard": True})
     assert gone["removed"] and wt.list_worktrees(repo) == []
+
+
+@pytest.mark.parametrize("discard", ["false", "0"])
+def test_bridge_exit_discard_false_as_text_keeps_a_changed_worktree(
+    repo: Path, monkeypatch, discard: str
+) -> None:
+    """Textual false must not become permission to discard changed work."""
+    host = _Host()
+    monkeypatch.chdir(repo)
+    host.bridge.worktree_enter({"name": "busy"})
+    edited = Path("a.txt").resolve()
+    edited.write_text("changed in the worktree\n")
+
+    left = host.bridge.worktree_exit({"action": "remove", "discard": discard})
+
+    assert (left["ok"], left["removed"], left["changed"]) == (True, False, True)
+    assert edited.read_text() == "changed in the worktree\n"
+    assert [w.id for w in wt.list_worktrees(repo)] == ["busy"]
+
+
+def test_bridge_exit_rejects_unclear_discard_without_exiting(repo: Path, monkeypatch) -> None:
+    host = _Host()
+    monkeypatch.chdir(repo)
+    host.bridge.worktree_enter({"name": "busy"})
+    edited = Path("a.txt").resolve()
+    edited.write_text("changed in the worktree\n")
+    before = Path.cwd()
+
+    left = host.bridge.worktree_exit({"action": "remove", "discard": "maybe"})
+
+    assert left["ok"] is False
+    assert "discard must be true or false" in left["message"]
+    assert Path.cwd() == before
+    assert host.controller.worktree is not None
+    assert edited.read_text() == "changed in the worktree\n"
+    assert [w.id for w in wt.list_worktrees(repo)] == ["busy"]
 
 
 # ── the CLI (`r4 worktree`, `r4 --worktree NAME`) ────────────────────────

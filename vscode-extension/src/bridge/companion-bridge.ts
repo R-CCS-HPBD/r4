@@ -66,8 +66,8 @@ export interface CompanionBridgeOptions {
   initTimeoutMs?: number;
   /** SIGTERM → SIGKILL grace for a wedged bridge. */
   killGraceMs?: number;
-  /** The session a (re)started process initializes into ("" = a new one). */
-  initialSessionId?: () => string;
+  /** The session the first process initializes into ("" = a new one). */
+  initialSessionId?: string;
 }
 
 interface Pending {
@@ -90,10 +90,15 @@ export class CompanionBridge extends EventEmitter {
   readonly defaultTimeoutMs: number;
   /** The last initialize result (the session snapshot). */
   initResult: unknown = null;
+  /** The session a (re)started process initializes into ("" = a new one).
+   * The host keeps it at the session on screen, so a crash does not move the
+   * chat to an empty session. */
+  resumeSession: string;
 
   constructor(private readonly options: CompanionBridgeOptions) {
     super();
     this.spawner = options.spawner ?? nodeSpawner;
+    this.resumeSession = options.initialSessionId ?? "";
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 120_000;
   }
 
@@ -188,7 +193,7 @@ export class CompanionBridge extends EventEmitter {
    * falls back to a fresh session (the console's w3-tui rule). */
   private async initializeSession(): Promise<unknown> {
     const initTimeout = this.options.initTimeoutMs ?? 30_000;
-    const sessionId = this.options.initialSessionId?.() ?? "";
+    const sessionId = this.resumeSession;
     if (!sessionId) return this.request("initialize", {}, initTimeout);
     try {
       return await this.request("initialize", { session_id: sessionId }, initTimeout);
@@ -262,6 +267,8 @@ export class CompanionBridge extends EventEmitter {
       }
     }
     this.killProcess();
+    // A request written while it was shutting down gets no answer either.
+    this.failPending(new Error("bridge stopped"));
   }
 
   private killProcess(): void {

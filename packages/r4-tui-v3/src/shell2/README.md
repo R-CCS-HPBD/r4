@@ -127,6 +127,8 @@ A refused Enter (offline, a command) never empties the composer: the draft stays
 
 ### Panes, the mouse and notices (lane L4, 2026-12-04)
 
+QA 2026-12-14: the header of the Thread and of every pane starts `account@project` once a state reply names the account (`state/account.ts`); the help and command output page takes the whole width (the Tasks dock hides under it, as under Sessions) and styles `— title —` and `/name — text` lines (`help/page.ts` `outputLines`); the footer names `^O detail` while a block has detail.
+
 A region is **drawn** or **has the keys**; the two are apart from 100 columns. Tab from the Tasks list, a viewer or a page beside the chat gives the keys to the composer and the region stays drawn; the composer's side names the way back (`tab tasks`, `tab pane`), and Tab on an empty composer takes it (before Thread objects). Esc on the composer closes a drawn region without the keys. A click focuses the region it lands in; a click on the chat gives the keys back to the composer. Under 100 columns a region is a page and always has the keys.
 
 From 120 columns a page of lane UX-S6a (pickers, documents, `/log`, …) is a pane beside the chat, 38 % of the width below 140 and 45 % from 140 (`tasks/aside.ts`, as the classic panes); the Thread keeps the rest. Settings and the run form stay full width: their rows name long commands, and a pane would cut them.
@@ -135,6 +137,7 @@ From 120 columns a page of lane UX-S6a (pickers, documents, `/log`, …) is a pa
 |---|---|
 | Home, End (empty composer); Ctrl+Home, Ctrl+End | the top and the tail of the Thread |
 | wheel | scrolls what it is over: the Thread (3 rows), a page, the Tasks list, the command page |
+| click | on a Thread row: opens or closes that block's detail (a tool's call, then its result; a thought; a fold), as Enter on the focused object does, without taking the keys from the composer (`objects/model.ts` `discloseRow`, QA 2026-12-14). A drag is not a click |
 | drag | selects text; it is copied on release (OSC 52) with a `copied N chars` toast; Ctrl+Y copies it again while it is selected |
 | Ctrl+Alt+M | mouse on and off (off: the terminal selects text itself) |
 | Ctrl+L | redraws the screen |

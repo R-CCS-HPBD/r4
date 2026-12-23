@@ -211,3 +211,39 @@ def test_the_script_is_shellcheck_clean():
         ["shellcheck", "-s", "bash", str(SCRIPT)], capture_output=True, text=True, check=False
     )
     assert proc.returncode == 0, proc.stdout
+
+
+def test_alias_in_a_separate_dir_other_logins_can_reach(images, tmp_path):
+    """RIKYU (2026-12-22): the archive dir sits in a project-only tree, so the
+    gated name goes to its own dir; a second run changes nothing."""
+    archive = _archive(images, SHA12, "image bytes", "b" * 64)
+    gated = tmp_path / "gated"
+    proc = _alias_to(images, gated)
+    assert proc.returncode == 0, proc.stderr
+    alias = gated / f"{'b' * 64}.tar"
+    assert _out(proc)["alias"] == str(alias) and alias.read_text() == archive.read_text()
+    assert (gated.stat().st_mode & 0o777, alias.stat().st_mode & 0o777) == (0o755, 0o644)
+    assert not (images / alias.name).exists()
+    before = alias.stat().st_mtime_ns
+    assert _out(_alias_to(images, gated))["how"] == "present"
+    assert alias.stat().st_mtime_ns == before
+    assert _alias_to(images, Path("relative")).returncode == 1
+
+
+def _alias_to(images: Path, gated: Path) -> subprocess.CompletedProcess[str]:
+    return _run("alias", str(images), ARCH, SHA12, "b" * 64, str(gated))
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="GNU find -printf")
+def test_the_separate_dir_keeps_the_current_name_and_the_two_newest(images, tmp_path):
+    _archive(images, SHA12, "image bytes", "b" * 64, age=50)
+    gated = tmp_path / "gated"
+    gated.mkdir()
+    for age, digit in enumerate("1234"):
+        old = gated / f"{digit * 64}.tar"
+        old.write_text(digit)
+        os.utime(old, (2_000_000 - age * 100,) * 2)
+    (gated / "notes.tar").write_text("kept")
+    assert _alias_to(images, gated).returncode == 0
+    kept = {path.name for path in gated.iterdir()}
+    assert kept == {f"{digit * 64}.tar" for digit in "12b"} | {"notes.tar"}

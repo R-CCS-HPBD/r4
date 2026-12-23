@@ -93,15 +93,19 @@ def _platform_sources() -> tuple[list[Any], str | None]:
     from .source import get_source_store
 
     store = get_source_store()
-    return [s for s in store.list() if s.kind == "platform"], store.get_active()
+    platforms = [s for s in store.list() if s.kind == "platform"]
+    active = store.get_active()
+    if active not in {s.name for s in platforms}:
+        active = store.get_active_platform()
+    return platforms, active
 
 
 def platform_source(config: Any) -> Any | None:
     """The platform source whose roles serve this client.
 
-    Order: the active source when it is a platform source; else the platform
-    source on the deployment ``config.gateway_url`` points at (a public
-    source keeps the gateway on the platform); else the only platform source.
+    Order: the active source when it is a platform source, else the platform
+    in use beside an active public source; else the platform source on the
+    deployment ``config.gateway_url`` points at; else the only platform source.
     """
     from .source_context import same_deployment
 

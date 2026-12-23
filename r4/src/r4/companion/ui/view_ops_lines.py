@@ -111,6 +111,7 @@ BRIDGE_LINES: dict[str, Disposition] = {
     "channel:search_server_event": {
         "dropped": "connection health: a footer exception and /status, not a block"
     },
+    "channel:job_notification": {"dropped": "TUI v3 owning-tab status notice, not conversation"},
     "channel:session_inbox": {"ops": f"a Thread note for this session's own inbox: {_SHELL2_ONLY}"},
     # -- What the console sent
     "request:send_message": {

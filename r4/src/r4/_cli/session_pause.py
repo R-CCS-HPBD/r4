@@ -5,6 +5,7 @@ Server: companion_venue.py pause_venue / resume_venue.
 
 from __future__ import annotations
 
+import json
 import sys
 from argparse import Namespace
 
@@ -21,7 +22,11 @@ def _post_verb(args: Namespace, verb: str) -> int:
         cli._refuse_subagent_cli_session(store, session_id)
         payload = client.post(cli._venue_url(client, session_id, f"/{verb}"), json={}, timeout=60)
     except Exception as exc:  # noqa: BLE001 — CLI renders the typed error code
-        print(f"{verb} failed: {cli._venue_error(exc)}", file=sys.stderr)
+        error = cli._venue_error(exc)
+        if getattr(args, "as_json", False):
+            print(json.dumps({"action": verb, "session_id": session_id, "error": error}))
+        else:
+            print(f"{verb} failed: {error}", file=sys.stderr)
         return 1
     cli._print_venue(
         payload if isinstance(payload, dict) else {},

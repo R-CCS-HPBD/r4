@@ -82,6 +82,24 @@ def test_cli_routes_modern_bundles_to_the_platform(tmp_path, monkeypatch, capsys
     assert "Imported (verified) into project caller-proj" in capsys.readouterr().out
 
 
+def test_cli_import_reports_all_accepted_versions(tmp_path, capsys):
+    from r4._cli import knowledge as kcli
+    from r4.knowledge_bundle import BUNDLE_ACCEPTED_VERSIONS
+
+    bundle = tmp_path / "legacy"
+    bundle.mkdir()
+    (bundle / "manifest.json").write_text('{"version": "9.9"}')
+
+    handler = kcli.KnowledgeCommand()
+    args = Namespace(bundle=str(bundle), project_id=None, allow_unsigned=False, as_json=False)
+    assert handler._handle_import(args) == 1
+
+    accepted = ", ".join(sorted(BUNDLE_ACCEPTED_VERSIONS))
+    assert capsys.readouterr().err == (
+        f"✗ Unsupported bundle version: 9.9 (accepted: {accepted})\n"
+    )
+
+
 def test_export_download_resolves_a_job_id_to_the_project_key(tmp_path, monkeypatch, capsys):
     from r4._cli import knowledge as kcli
 

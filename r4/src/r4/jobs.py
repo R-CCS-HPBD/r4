@@ -78,6 +78,7 @@ class Job:
     # The site that claims the row (multi-HPC plan S3; "" = shared row,
     # None = a server that does not report it yet).
     venue: Optional[str] = None
+    request_id: Optional[str] = None
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Job":
@@ -104,6 +105,7 @@ class Job:
             commit_attempt_id=data.get("commit_attempt_id"),
             attempts=attempts,
             venue=data.get("venue"),
+            request_id=data.get("request_id"),
         )
 
 
@@ -157,37 +159,6 @@ class JobClient:
         the recorded and current code versions.
         """
         return self._request("POST", f"/gw/jobs/{job_id}/reproduce")
-
-    def attempt_credentials_mint(self, job_id: str, attempt_id: str) -> Dict[str, Any]:
-        """Mint (idempotent) the attempt's credential record (WP-11 round 1)."""
-        return self._request("POST", f"/gw/jobs/{job_id}/attempts/{attempt_id}/credentials")
-
-    def attempt_credentials_sts(self, job_id: str, attempt_id: str) -> Dict[str, Any]:
-        """Federate the attempt's record into per-attempt STS credentials.
-
-        Returns {access_key, secret_key, session_token, expiration} — the
-        server keeps no copy of the token (round-1 mint record is the audit
-        trail); the caller prints it ONCE and keeps it local.
-        """
-        return self._request(
-            "POST",
-            f"/gw/jobs/{job_id}/attempts/{attempt_id}/credentials/sts",
-        )
-
-    def attempt_presign(
-        self,
-        job_id: str,
-        attempt_id: str,
-        key: str,
-        *,
-        method: str = "get",
-        ttl_sec: int | None = None,
-    ) -> Dict[str, Any]:
-        """Attempt-scoped presign; server refuses keys outside the minted scope."""
-        body: Dict[str, Any] = {"key": key, "method": method}
-        if ttl_sec is not None:
-            body["ttl_sec"] = ttl_sec
-        return self._request("POST", f"/gw/jobs/{job_id}/attempts/{attempt_id}/presign", json=body)
 
     def _request(
         self,

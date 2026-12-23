@@ -31,7 +31,7 @@ Docker Compose (or Podman Compose) provides the simplest deployment method for:
 │                    Docker Compose Network                       │
 │                                                                 │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐  │
-│  │   Gateway   │  │    UMRS     │  │   mock Mini-RiVault     │  │
+│  │   Gateway   │  │    UMRS     │  │   mock mini-RiVault     │  │
 │  │   :8080     │─→│   :8000     │─→│  ┌─────────┐ ┌────────┐ │  │
 │  └─────────────┘  └──────┬──────┘  │  │  vLLM   │ │LiteLLM │ │  │
 │                          │         │  │  :8000  │ │ :11434 │ │  │
@@ -256,10 +256,10 @@ curl http://localhost:8080/gw/endpoints \
 ## Production-like Environment
 
 `docker-compose.e2e.yaml` is the development and E2E harness. It intentionally
-uses `compute-mock` to emulate a Mini-RiVault endpoint without requiring a GPU.
+uses `compute-mock` to emulate a mini-RiVault endpoint without requiring a GPU.
 
 For real GPU inference, do not expose vLLM or LiteLLM directly from a Compose
-override. Provision Mini-RiVault through UMRS so endpoint state, model staging,
+override. Provision mini-RiVault through UMRS so endpoint state, model staging,
 offline inference settings, and cleanup remain under the durable job system:
 
 ```bash
@@ -307,7 +307,7 @@ The Gateway no longer supports direct LiteLLM mode. LLM traffic flows through UM
 | `UMRS_BACKEND` | `slurm` | Orchestration backend |
 | `TRANSFORMERS_OFFLINE` | `1` | Prevent in-container downloads; staging/download jobs run outside the inference container |
 
-#### Mini-RiVault (vLLM)
+#### mini-RiVault (vLLM)
 
 | Variable | Default | Description |
 |----------|---------|-------------|

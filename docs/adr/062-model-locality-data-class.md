@@ -39,3 +39,10 @@ says when each is allowed.
   act attributable to its owner.
 - No current deployment changes. The routing-layer gate and the project
   column migration are the follow-up implementation wave.
+
+## Amendment (2026-12-22): a project may allow named public providers
+
+*Maintainer: "any public source or any other sources should be allowed if users allow to use them in their project."*
+[ADR-135](135-one-login-sites-and-model-sources.md) D-6: the project's owner or an admin may allow a public provider by
+its exact host, with a typed confirmation and an audit record. The project stays `sensitive` and every other public
+provider stays refused. Not built yet (plan slices PS-1 to PS-3); until then the class is the only per-project choice.

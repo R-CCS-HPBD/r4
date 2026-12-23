@@ -2,6 +2,10 @@
 
 **Goal:** chat with a working model in about 5 minutes. Have your administrator-issued token ready; the site and its model infrastructure should already be deployed.
 
+UMRS owns accounts, projects, model execution, storage, and durable jobs; R4 is the optional agent client.
+On HPC deployments, UMRS runs model servers in the mini-RiVault model sandbox.
+The stand-alone local model service is not a separate mini-RiVault.
+
 <ol class="doc-step-flow" aria-label="Quickstart at a glance">
   <li data-owner="R4">
     <a href="#step-1-install-the-client">

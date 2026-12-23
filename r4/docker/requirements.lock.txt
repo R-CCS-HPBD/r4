@@ -16,10 +16,17 @@ certifi==2026.10.19 ; python_full_version >= '3.11.5'
     # via
     #   httpcore
     #   httpx
-cffi==2.0.0 ; python_full_version >= '3.11.5' and platform_python_implementation != 'PyPy'
-    # via cryptography
+    #   requests
+cffi==2.0.0 ; (python_full_version >= '3.11.5' and implementation_name == 'pypy') or (python_full_version >= '3.11.5' and platform_python_implementation != 'PyPy')
+    # via
+    #   cryptography
+    #   pyzmq
+charset-normalizer==3.4.7 ; python_full_version >= '3.11.5'
+    # via requests
 cryptography==50.0.0 ; python_full_version >= '3.11.5'
     # via pyjwt
+defusedxml==0.7.1 ; python_full_version >= '3.11.5'
+    # via umrs
 h11==0.16.0 ; python_full_version >= '3.11.5'
     # via httpcore
 httpcore==1.0.9 ; python_full_version >= '3.11.5'
@@ -32,6 +39,7 @@ idna==3.18 ; python_full_version >= '3.11.5'
     # via
     #   anyio
     #   httpx
+    #   requests
 jmespath==1.1.0 ; python_full_version >= '3.11.5'
     # via
     #   boto3
@@ -51,11 +59,13 @@ mdit-py-plugins==0.6.1 ; python_full_version >= '3.11.5'
     # via textual
 mdurl==0.1.2 ; python_full_version >= '3.11.5'
     # via markdown-it-py
+packaging==26.3 ; python_full_version >= '3.11.5'
+    # via r4
 platformdirs==4.10.0 ; python_full_version >= '3.11.5'
     # via textual
 psycopg2-binary==2.9.13 ; python_full_version >= '3.11.5'
     # via umrs
-pycparser==3.0 ; python_full_version >= '3.11.5' and implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+pycparser==3.0 ; (python_full_version >= '3.11.5' and implementation_name != 'PyPy' and platform_python_implementation != 'PyPy') or (python_full_version >= '3.11.5' and implementation_name == 'pypy' and platform_python_implementation == 'PyPy')
     # via cffi
 pygments==2.20.0 ; python_full_version >= '3.11.5'
     # via
@@ -69,10 +79,16 @@ pyyaml==6.0.3 ; python_full_version >= '3.11.5'
     # via
     #   r4
     #   umrs
+pyzmq==27.1.0 ; python_full_version >= '3.11.5'
+    # via
+    #   r4
+    #   umrs
 referencing==0.37.0 ; python_full_version >= '3.11.5'
     # via
     #   jsonschema
     #   jsonschema-specifications
+requests==2.34.2 ; python_full_version >= '3.11.5'
+    # via umrs
 rich==15.0.0 ; python_full_version >= '3.11.5'
     # via
     #   r4
@@ -96,4 +112,6 @@ typing-extensions==4.16.0 ; python_full_version >= '3.11.5'
 uc-micro-py==2.0.0 ; python_full_version >= '3.11.5'
     # via linkify-it-py
 urllib3==2.8.0 ; python_full_version >= '3.11.5'
-    # via botocore
+    # via
+    #   botocore
+    #   requests

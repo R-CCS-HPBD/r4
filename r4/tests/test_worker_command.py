@@ -141,7 +141,8 @@ def test_the_models_own_words_are_kept_apart_and_never_clear_the_review(
     worker_cli("run", "--task-file", task, "--id", "t1")
 
     report = _report(repo, "t1")
-    assert report["claimed"] == {"summary": "I changed a.txt and added new.txt. I ran nothing."}
+    said = "I changed a.txt and added new.txt. I ran nothing."
+    assert report["claimed"] == {"summary": said, "handoff": None}
     assert report["requires_review"] is True
     assert (_record(repo, "t1") / "answer.txt").read_text() == report["claimed"]["summary"]
 
@@ -154,10 +155,12 @@ def test_the_record_holds_the_same_files_whatever_the_turn_did(
     assert sorted(path.name for path in _record(repo, "quiet").iterdir()) == [
         "activity.log",
         "answer.txt",
+        "conversation.json",
         "patch.diff",
         "report.json",
         "task.json",
         "task.md",
+        "turn-ended",
     ]
 
 
@@ -362,6 +365,47 @@ def test_a_failed_turn_is_still_measured_and_its_checks_are_not_run(
     assert report["modified_files"] == ["half.txt"]
     ran = {check["name"]: check["ran"] for check in report["validation"]}
     assert ran == {"task": False}
+
+
+def test_a_turn_that_ran_out_of_tool_rounds_is_exhausted_not_completed(
+    repo: Path, harness: Harness, task: str
+) -> None:
+    """2026-12-21: such a turn reported ``completed`` and, with no file
+    changed, the line took the task for a false premise."""
+    from r4.companion.agent import ROUND_CHECKPOINT_PREFIX
+
+    harness.script = lambda _session, _prompt: f"{ROUND_CHECKPOINT_PREFIX}75 tool rounds"
+
+    code = worker_cli("run", "--task-file", task, "--id", "t1", "--validate", "true")
+
+    report = _report(repo, "t1")
+    assert (code, report["status"], report["exit_code"]) == (1, "exhausted", 1)
+    assert "rounds_exhausted" in report["issues"]
+    assert {check["name"]: check["ran"] for check in report["validation"]} == {"task": False}
+
+
+def test_a_checkpoint_the_model_wrote_itself_is_exhausted_too(
+    repo: Path, harness: Harness, task: str
+) -> None:
+    """2026-12-22: only the fallback digest carries the prefix; the usual
+    checkpoint is the model's own text and was reported ``completed``."""
+
+    def stopped(session: FakeSession, _prompt: str) -> str:
+        session.agent.stopped_by_guard = True
+        return "Found two files; next: read them."
+
+    harness.script = stopped
+
+    code = worker_cli("run", "--task-file", task, "--id", "t1", "--validate", "true")
+
+    assert (code, _report(repo, "t1")["status"]) == (1, "exhausted")
+
+
+def test_the_round_checkpoint_starts_with_the_prefix_the_worker_reads():
+    from r4.companion.agent import ROUND_CHECKPOINT_PREFIX, ResearchCompanion
+
+    digest = ResearchCompanion._round_exhausted_fallback(None, [], 75)  # type: ignore[arg-type]
+    assert digest.startswith(f"{ROUND_CHECKPOINT_PREFIX}75 tool rounds")
 
 
 def test_a_turn_past_its_timeout_is_cancelled_and_exits_124(

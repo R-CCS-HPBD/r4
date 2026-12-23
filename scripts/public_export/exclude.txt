@@ -154,3 +154,8 @@ deploy/ansible/.vscode/
 # The private CI (self-hosted runner, private secrets); the export ships
 # public-workflows/ instead (replace_workflows).
 .github/workflows/
+
+# An internal operations record, like docs/admin above (v0.3.3, 2026-12-23).
+docs/adr/125-host-security-dual-homed-servers.md
+# Describes how today's logins work while the replacement is not built; publish it once it is.
+docs/adr/137-login-issuer-and-site-tokens.md

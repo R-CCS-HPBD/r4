@@ -84,7 +84,7 @@ class HookRegistry:
                     reason=result.reason or "blocked by pre-hook",
                 )
             if result.action == HookAction.MODIFY and result.modified_args:
-                current_args = result.modified_args
+                current_args = dict(result.modified_args)
 
         if current_args != args:
             return PreToolResult(

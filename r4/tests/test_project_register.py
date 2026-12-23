@@ -15,6 +15,7 @@ import pytest
 
 from r4.errors import APIError, AuthenticationError, R4ConnectionError
 from r4.project import ProjectConfig, ProjectManager
+from r4.project_classes import DEFAULT_DATA_CLASS, normalize_data_class
 from r4.project_register import (
     LOCAL_ONLY_NOTE,
     RegisterError,
@@ -35,10 +36,12 @@ class _Client:
     ) -> None:
         self.config = _Config(gateway_url)
         self.fail = fail
-        self.calls: list[tuple[str, str]] = []
+        self.calls: list[tuple[str, str, str]] = []
 
-    def create_platform_project(self, project_id: str, *, name: str = "") -> dict[str, Any]:
-        self.calls.append((project_id, name))
+    def create_platform_project(
+        self, project_id: str, *, name: str = "", data_class: str = DEFAULT_DATA_CLASS
+    ) -> dict[str, Any]:
+        self.calls.append((project_id, name, data_class))
         if self.fail:
             raise self.fail
         return {
@@ -55,12 +58,113 @@ def pm(tmp_path) -> ProjectManager:
 def test_register_creates_the_server_row_and_the_local_entry(pm: ProjectManager) -> None:
     client = _Client()
     result = register_project(client, " mof5 ", name="MOF-5", pm=pm)
-    assert client.calls == [("mof5", "MOF-5")]
+    assert client.calls == [("mof5", "MOF-5", "sensitive")]
     assert result["local"] == "added"
     assert result["owner"] == "alice"
     record = pm.get("mof5")
     assert record is not None and record.gateway_url == "https://gw.example"
     assert "registered on https://gw.example (owner: alice)" in registered_text(result)
+
+
+def test_register_sends_and_stores_the_requested_data_class(
+    pm: ProjectManager, monkeypatch, capsys
+) -> None:
+    """The CLI option reaches the real client body and the local registry."""
+    from argparse import ArgumentParser
+
+    import r4.client as client_module
+    from r4._cli.project import ProjectCommand, _project_register
+
+    parser = ArgumentParser()
+    ProjectCommand().register(parser.add_subparsers(dest="command"))
+    args = parser.parse_args(
+        ["project", "register", "mof5", "--name", "MOF-5", "--data-class", "sensitive"]
+    )
+    client = client_module.Client.__new__(client_module.Client)
+    client._config = _Config()
+    client._is_umrs_direct = False
+    requests: list[dict[str, Any]] = []
+
+    def post(path: str, **kwargs: Any) -> dict[str, Any]:
+        requests.append({"path": path, **kwargs})
+        return {
+            "status": "ok",
+            "project": {
+                "project_id": args.project_id,
+                "name": args.name,
+                "owner_id": "alice",
+                "data_class": "sensitive",
+            },
+        }
+
+    client.post = post
+    monkeypatch.setattr(client_module, "Client", lambda: client)
+    _project_register(args, pm, "default", None, None)
+
+    assert requests == [
+        {
+            "path": "/gw/projects",
+            "json": {"project_id": "mof5", "name": "MOF-5", "data_class": "sensitive"},
+            "headers": {"X-Project-ID": ""},
+            "timeout": 15,
+        }
+    ]
+    record = pm.get("mof5")
+    assert record is not None and record.metadata["data_class"] == "sensitive"
+    assert "✓ project mof5 is registered" in capsys.readouterr().out
+
+
+def test_register_sends_explicit_data_class() -> None:
+    """Creation always posts a class; spelling normalization is shared and offline."""
+    from r4.cli import _build_parser
+    from r4.client import Client
+
+    args = _build_parser().parse_args(["project", "register", "mof5"])
+    assert args.data_class == "sensitive"
+    assert (
+        normalize_data_class(None),
+        normalize_data_class(" SENSITIVE "),
+        normalize_data_class(" NON_SENSITIVE "),
+        normalize_data_class("", default=""),
+    ) == ("sensitive", "sensitive", "non_sensitive", "")
+
+    client = Client.__new__(Client)
+    client._is_umrs_direct = False
+    client.post = lambda *args, **kwargs: kwargs
+    reply = client.create_platform_project("mof5", name="MOF-5", data_class=" NON_SENSITIVE ")
+    assert reply["json"] == {
+        "project_id": "mof5",
+        "name": "MOF-5",
+        "data_class": "non_sensitive",
+    }
+
+    default_reply = client.create_platform_project("mof5", name="MOF-5")
+    client.patch = lambda *args, **kwargs: kwargs
+    set_reply = client.set_project_data_class("mof5", " NON_SENSITIVE ")
+    assert (default_reply["json"]["data_class"], set_reply["json"]["data_class"]) == (
+        "sensitive",
+        "non_sensitive",
+    )
+
+    client.get = lambda *args, **kwargs: {"project": {"data_class": " NON_SENSITIVE "}}
+    assert client._fetch_project_data_class("mof5") == ("non_sensitive", 0)
+    client.get = lambda *args, **kwargs: {"project": {}}
+    assert client._fetch_project_data_class("mof5") == ("", 0)
+
+
+def test_create_project_omits_an_unrequested_data_class() -> None:
+    """The historical omission case now explicitly sends the safe default."""
+    from r4.client import Client
+
+    client = Client.__new__(Client)
+    client._is_umrs_direct = False
+    client.post = lambda *args, **kwargs: kwargs
+    reply = client.create_platform_project("mof5", name="MOF-5")
+    assert reply["json"] == {
+        "project_id": "mof5",
+        "name": "MOF-5",
+        "data_class": "sensitive",
+    }
 
 
 def test_a_local_only_project_gets_its_gateway_recorded(pm: ProjectManager) -> None:
@@ -147,7 +251,11 @@ def test_client_sends_an_empty_project_header() -> None:
 
     _Probe().create_platform_project("mof5", name="MOF-5")
     assert sent["path"] == "/gw/projects"
-    assert sent["json"] == {"project_id": "mof5", "name": "MOF-5"}
+    assert sent["json"] == {
+        "project_id": "mof5",
+        "name": "MOF-5",
+        "data_class": "sensitive",
+    }
     assert sent["headers"] == {"X-Project-ID": ""}
 
 

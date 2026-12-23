@@ -83,12 +83,14 @@ _TASK_STATES = {
 }
 
 
-def _ensure_task(p: Projection, at: int, task_id: str, session: Rec) -> None:
-    """Announce a Task the projection has not seen yet."""
+def _ensure_task(p: Projection, at: int, task_id: str, session: Rec, *, later_page: bool) -> None:
+    """Announce a new Task, or settle a known one from a later terminal page."""
+    state = _TASK_STATES.get(text(session.get("status")), "running")
     if task_id in p.tasks:
+        if later_page and state != "running":
+            emit(p, at, "task.upsert", {"task": {"id": task_id, "state": state}})
         return
     title = first_line(text(session.get("task"))) or task_id
-    state = _TASK_STATES.get(text(session.get("status")), "running")
     task: Rec = {
         "id": task_id,
         "kind": "agent",
@@ -187,12 +189,15 @@ def subagent_log(p: Projection, at: int, result: Rec, handlers: Mapping[str, Eve
       or the Task id. ``state``: ``session["status"]`` mapped ``running ->
       running, completed -> done, cancelled -> stopped, failed -> failed``,
       anything else ``running``. Then ``p.tasks[taskId] = TaskTrack(None, at)``.
+      A known Task receives a ``task.upsert`` with only ``id`` and ``state``
+      when a later page reports a terminal status; its first page and running
+      pages add no Task op.
     * The child's log is ``p.children[child]``; a new one is
       ``ChildLog(Thread("<child>:t", task_id=taskId), task=session["task"])``.
     * The rows are the objects of ``result["events"]`` whose ``id`` (read
-      with ``count``) is above ``log.last_event_id`` when the page arrives.
-      For each, in order: ``log.last_event_id = max(it, id)``; the row's
-      time is ``row_time(row, at)``; then by ``row["event_type"]``:
+      with ``count``) is above the current ``log.last_event_id``. For each,
+      in order: ``log.last_event_id = max(it, id)``; the row's time is
+      ``row_time(row, at)``; then by ``row["event_type"]``:
 
       - ``session_start``: close the child's open turn as ``done`` (nothing
         when none is open), then open a turn (id made up) with the user
@@ -215,12 +220,11 @@ def subagent_log(p: Projection, at: int, result: Rec, handlers: Mapping[str, Eve
     task_id = text(session.get("agent_id")) or p.task_of_child.get(child, "")
     if not child or not task_id:
         return
-    _ensure_task(p, at, task_id, session)
+    _ensure_task(p, at, task_id, session, later_page=child in p.children)
     log = _child_log(p, child, task_id, session)
-    seen = log.last_event_id
     for row in records(result.get("events")):
         row_id = count(row.get("id"))
-        if row_id <= seen:
+        if row_id <= log.last_event_id:
             continue
         log.last_event_id = max(log.last_event_id, row_id)
         _project_row(p, log, row_time(row, at), row, handlers)

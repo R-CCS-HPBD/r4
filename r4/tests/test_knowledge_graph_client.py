@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from r4.knowledge import KnowledgeClient
 
 
@@ -47,6 +49,58 @@ class TestGraphRegistryMethods:
         assert call["params"]["q"] == "fwi"
         assert call["params"]["status"] == "active"
 
+    def test_graph_schema_is_a_single_read_returning_the_server_payload(self):
+        knowledge, inner = _knowledge()
+        payload = {
+            "graph_id": "g-a",
+            "ontology": {"ontology_id": "onto-a", "version": "1"},
+            "schema": {"classes": [{"name": "Experiment"}], "relations": []},
+        }
+        inner.next = payload
+
+        assert knowledge.graph_schema("g-a") is payload
+        assert inner.calls == [{"method": "GET", "url": "/gw/knowledge/graphs/g-a/schema"}]
+
+    @pytest.mark.parametrize(
+        ("method_name", "args", "collection"),
+        [
+            ("graphs", (), "graphs"),
+            ("graph_proposals", ("g-1",), "proposals"),
+        ],
+    )
+    @pytest.mark.parametrize("shape", ["payload", "collection", "entry"])
+    def test_collection_rejects_malformed_shapes(self, method_name, args, collection, shape):
+        knowledge, inner = _knowledge()
+        payloads = {
+            "payload": "not an object",
+            "collection": {collection: "not a list"},
+            "entry": {collection: [{"id": "valid"}, "not an object"]},
+        }
+        inner.next = payloads[shape]
+
+        with pytest.raises(ValueError, match=rf"malformed {collection}"):
+            getattr(knowledge, method_name)(*args)
+
+    @pytest.mark.parametrize(
+        ("method_name", "args", "collection"),
+        [
+            ("graphs", (), "graphs"),
+            ("graph_proposals", ("g-1",), "proposals"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            pytest.param([], id="empty"),
+            pytest.param([{"id": "row-1"}, {"name": "row-2"}], id="populated"),
+        ],
+    )
+    def test_collection_returns_valid_rows_unchanged(self, method_name, args, collection, rows):
+        knowledge, inner = _knowledge()
+        inner.next = {collection: rows}
+
+        assert getattr(knowledge, method_name)(*args) == rows
+
     def test_graph_create_body(self):
         knowledge, inner = _knowledge()
         inner.next = {"graph_id": "g-new"}
@@ -71,6 +125,63 @@ class TestGraphRegistryMethods:
         assert call["method"] == "PATCH"
         assert call["url"] == "/gw/knowledge/graphs/g-1"
         assert call["json"] == {"status": "archived"}
+
+
+class TestGraphMethods:
+    @pytest.mark.parametrize("payload", [[], "not an object", 7])
+    def test_graph_content_rejects_a_non_object_payload(self, payload):
+        knowledge, inner = _knowledge()
+        inner.next = payload
+
+        with pytest.raises(ValueError, match="malformed graph content"):
+            knowledge.graph_content("g-1")
+
+    def test_graph_content_returns_valid_payload_unchanged(self):
+        knowledge, inner = _knowledge()
+        payload = {"nodes": [{"id": "n-1"}], "edges": []}
+        inner.next = payload
+
+        assert knowledge.graph_content("g-1") is payload
+        call = inner.calls[0]
+        assert call["url"] == "/gw/knowledge/graphs/g-1/content"
+        assert call["params"] == {"node_limit": 200, "edge_limit": 400}
+
+
+def test_graph_claims_reads_claims():
+    knowledge, inner = _knowledge()
+    inner.next = {"claims": [{"claim_id": "c-1", "statement": "A finding"}]}
+
+    claims = knowledge.graph_claims("g-1", status="current", kind="finding", valid=False, limit=7)
+
+    assert claims == [{"claim_id": "c-1", "statement": "A finding"}]
+    assert inner.calls == [
+        {
+            "method": "GET",
+            "url": "/gw/knowledge/graphs/g-1/claims",
+            "params": {
+                "status": "current",
+                "kind": "finding",
+                "valid": "false",
+                "limit": 7,
+            },
+        }
+    ]
+
+    knowledge.graph_claims("g-1")
+    assert inner.calls[1]["params"] == {}
+
+
+def test_graph_claims_forwards_subject_filter():
+    knowledge, inner = _knowledge()
+    inner.next = {"claims": []}
+
+    knowledge.graph_claims("g-1", subject="node-7")
+
+    assert inner.calls[0]["url"] == "/gw/knowledge/graphs/g-1/claims"
+    assert inner.calls[0]["params"] == {"subject": "node-7"}
+
+    knowledge.graph_claims("g-1")
+    assert inner.calls[1]["params"] == {}
 
 
 class TestProposalMethods:

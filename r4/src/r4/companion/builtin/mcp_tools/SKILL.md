@@ -26,13 +26,15 @@ first instead of improvising around it.
   with `mcp_list_tools` — a silent registration failure must not surface as
   a failed invoke later.
 - Remove with `mcp_unregister_server`.
-- Custom mounted servers (inside mini-RiVault) need a config.json declaring
-  capabilities + sandbox: filesystem=read_only, network=egress_guard, no
+- Local custom servers belong to the R4 session add-on, not mini-RiVault.
+- UMRS-mounted servers in the mini-RiVault model sandbox need a config.json
+  declaring capabilities + sandbox: filesystem=read_only, network=egress_guard, no
   shell entry points, entry point inside the mounted directory.
 
 ## Rules
 
-- MCP tool calls do not bypass EgressGuard; external network access works
-  only for domains on the endpoint's egress allowlist.
+- Local companion tools follow the local tool sandbox's web access policy
+  (`none`, `allowlist`, or `public`); local MCP servers use their own
+  per-server `sandbox.web` entry; UMRS-mounted MCP tool calls do not bypass EgressGuard.
 - On invoke errors, surface the raw JSON error verbatim — do not paraphrase
   protocol errors into friendly guesses.

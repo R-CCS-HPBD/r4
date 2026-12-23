@@ -7,7 +7,7 @@ Complete command tree for the `r4` CLI. For exact flags on any command, use `r4 
 | CLI | Audience | Boundary |
 |-----|----------|----------|
 | `r4` | End users | Gateway-mediated user workflows |
-| `umrs` | Operators | Direct UMRS diagnostics |
+| `umrs` | Users and operators | Standalone UMRS client for model, data, workflow and result operations; direct diagnostics |
 | `umrs-server admin` | Site admins | Offline administration on trusted hosts |
 
 ## Interactive TUI (no subcommand)
@@ -171,6 +171,7 @@ Subcommands:
 r4 project list
 r4 project create ID [--name NAME] [--gateway URL] [--model NAME]
                       [--security-level LEVEL]
+r4 project register PROJECT_ID [--name NAME]
 r4 project switch ID
 r4 project current
 r4 project delete ID
@@ -227,6 +228,11 @@ r4 project data-class set [ID] {sensitive|non_sensitive}
 r4 project export [ID] [--strict] [--with-raw [--acknowledge-sensitive]]
                                     # Signed server export job → .kb.tar.gz (ch. 27)
 ```
+
+`r4 project register PROJECT_ID [--name NAME]` creates the project on the
+connected platform and makes the signed-in user its owner. `r4 project create`
+without `--register` only creates local client configuration; registration is
+the separate `register` command, not a flag on `create`.
 
 ### Models (`r4 model`)
 
@@ -379,6 +385,8 @@ r4 workflow export NAME[@VERSION] [--version V] [-o PATH] [--force] [--extract D
 r4 workflow upload WORKFLOW_DIR|.zip [--name NAME] [--scope {user,system}]   # --scope system: admin only
 r4 workflow run WORKFLOW_DIR|.zip [--param KEY=VALUE ...] [--wait]   # upload + trigger
                          [--serve-for DURATION] [--keep-endpoints]   # window / keep for its endpoints
+                         [--data [DEST=]PATH ...] [--bucket-alias ALIAS] [--setup] [--plan-setup]
+                         [--download DIR]   # one command: bucket + upload + check + run + outputs
 r4 workflow lint PATH                  # Check a bundle against the upload contract (description, depends_on), offline
 r4 workflow adopt OLD_NAME --as NAME --version V   # re-register a name-versioned workflow as NAME@V
 r4 workflow delete NAME[@VERSION] [--version V] [--yes]   # one version, or every version
@@ -386,6 +394,11 @@ r4 workflow trigger NAME[@VERSION] [--version V] [--param KEY=VALUE] [--params-f
                          [--params-json JSON] [--input-file FILE_ID_OR_S3]
                          [--project ID] [--wait] [--serve-for DURATION] [--keep-endpoints]
                                        # window / keep for the endpoints the run starts
+                         [--data [DEST=]PATH ...] [--bucket-alias ALIAS] [--setup] [--plan-setup]
+                         [--download DIR]
+                                       # one command (2026-12-15): create the bucket when none is given,
+                                       # upload PATH under the prefix or parameter the workflow stages,
+                                       # refuse a run whose staged prefix is empty, run, fetch runs/<id>/
 r4 workflow trigger NAME[@VERSION] --site SITE [--project ID] [--param KEY=VALUE]
                          [--params-file FILE] [--params-json JSON]
                          [--input-file FILE_ID_OR_S3] [--listed-input STEP S3_URI FILE]
@@ -393,7 +406,11 @@ r4 workflow trigger NAME[@VERSION] --site SITE [--project ID] [--param KEY=VALUE
                                        # sign one run under my own account at SITE (chapter 31)
 r4 workflow status EXEC_ID [--json] [-w|--watch [--interval SEC]] [--no-graph]
                                        # Status, step DAG with serve badges, serving table
-r4 workflow results EXEC_ID [--json]   # Per-step output keys + extras, and the
+r4 workflow manifest EXEC_ID [--json] [--site SITE]
+                                       # Native-file result manifest (recorded bucket/key per output)
+r4 workflow outputs EXEC_ID [--json] [--site SITE]
+                                       # Server-built outputs manifest and playback candidates
+r4 workflow results EXEC_ID [--json] [--download DIR]   # Per-step output keys + extras, and the
                                        # `r4 files download … --recursive` line
 r4 workflow watch EXEC_ID [--interval SEC] [--json]   # --json: one object per poll (NDJSON)
 r4 workflow show NAME[@VERSION] [--version V] [--graph [--mermaid]]
@@ -493,6 +510,12 @@ r4 workflow cancel EXEC_ID
   `serving` (the server's block as sent, `null` from an older server). The
   wording, the states and the notices are in
   [§9, Serving status of a run](09-workflows-jobs.md#serving-status-of-a-run).
+- `r4 workflow manifest` and `r4 workflow outputs` accept `--site SITE` to
+  read the selected registered site's manifest with that site's URL and
+  credentials. Without `--site`, they use the configured home client. An
+  explicit `manifest --download DIR` uses the same selected client; by
+  default these commands display metadata only and do not store result bytes
+  locally.
 - `r4 workflow logs` — under a step whose endpoint failed it,
   `endpoint for <model>: NO ROUTE`, `GAVE UP` or `REFUSED`, and the step's
   wait for its endpoint (`waited 12m for an endpoint`, `waited for an
@@ -1039,9 +1062,17 @@ table (default), Graphviz DOT (`--dot`), or JSON (`--json`).
 
 ```
 r4 recipe list
+r4 recipe show FILE [--json]
 r4 recipe validate FILE
 r4 recipe run FILE [--param KEY=VALUE ...]
 ```
+
+`r4 recipe show` is read-only: it loads one local recipe and displays its
+complete definition without running it or creating a companion session. Text
+output includes typed parameter requirements, defaults and descriptions, the
+model, tools, execution limits, and the full instructions and prompt. `--json`
+prints the same metadata as one JSON object, including `source_path`. The
+`list` command continues to print recipe summaries.
 
 ### Schedule (`r4 schedule`)
 
@@ -1165,6 +1196,10 @@ r4 worker run --task-file task.md --id fix-readme --base origin/main --json
 r4 worker report fix-readme --json   # The report again (running / interrupted while it has none)
 r4 worker validate fix-readme        # Run the checks again on the worktree as it is now
 r4 worker list                       # Every task of this repository
+r4 worker watch fix-readme           # Follow a running task, then print its report
+r4 worker tell fix-readme "use the helper in x.py"   # Read before its next model call
+r4 worker stop fix-readme --reason "the plan changed"  # Hand over and end (--now: cancel at once)
+r4 worker run --continue fix-readme --task-file review.md   # Go on from what it read and did
 r4 worktree remove w-fix-readme --discard   # Drop the worker's worktree when you are done
 ```
 
@@ -1186,6 +1221,7 @@ r4 worktree remove w-fix-readme --discard   # Drop the worker's worktree when yo
 | `--validate CMD` | A command that checks the result. It runs with `bash -c` in the worktree, 600 s limit. |
 | `--no-validate` | Do not run the checks now (`r4 worker validate` runs them later). |
 | `--timeout SEC` | Stop the turn after this long (default 900). |
+| `--continue ID` | Start from the conversation of task `ID`, so that nothing has to be read twice. The task file says what to do now. Works in the first task's worktree with the first base (the report measures the whole change), or in `--worktree`. |
 | `--worktree PATH` | Work in this existing linked work tree of this repository instead of making one. It must be clean (exit 2 otherwise, so your own edits are never counted as the worker's); its HEAD is the base, so `--base` is refused with it. The checkout that holds `.r4/workers/` is refused: the turn could write its own record. |
 | `--sandbox on\|off` | The [local tool sandbox](appendix-d-security.md#local-tool-sandbox-on-your-workstation). Default **on**. Without a working backend `run` refuses; it never falls back to off. |
 | `--json` | Print the report as JSON. |
@@ -1197,19 +1233,24 @@ r4 worktree remove w-fix-readme --discard   # Drop the worker's worktree when yo
 | `task.json`, `task.md` | What was asked. Written once. |
 | `report.json` | The report (below). |
 | `patch.diff` | The worker's change against the base commit, untracked files included. |
+| `conversation.json` | What the agent read and did, file contents included; `--continue` starts from it. |
+| `inbox.jsonl` | Messages sent with `tell` and `stop` (only when there were any). |
 | `answer.txt`, `activity.log` | The agent's final answer; one line per tool call and result. |
 | `validate-task.log`, `validate-gate.log` | Output of the checks. |
 
 **The report.** Every field is measured by the command, not taken from the model:
 
-- `status` (`completed`, `error`, `timeout`), `exit_code`, `seconds`, `model`, `source`, `session_id`
+- `status` (`completed`, `error`, `timeout`, `exhausted` when the turn ran out of tool rounds or time to work, or says that work remains, `stopped` by `r4 worker stop`), `exit_code`, `seconds`, `model`, `source`, `session_id`
 - `worktree` (`path`, `branch`, `base_commit`, `removed`), `sandbox`
 - `modified_files`, `diff_stat`, `patch_sha256`, `commits_ahead`, `refs_changed` (from git)
 - `measure_error`: why git could not measure the worktree (empty when it could). Then `modified_files` is only what `git status` names (empty when the worktree is gone) and the patch is empty; never read an empty list as "nothing changed" without it
 - `tool_calls`, `tool_errors`, `tool_blocked`, `usage` (from the session)
 - `validation`: one entry per check with `ran`, `passed`, `exit_code`, `log`
-- `issues`: `turn_error`, `timeout`, `measure_failed`, `no_files_modified`, `worker_committed`, `refs_changed`, `validation_failed`, `sandbox_off`, `patch_changed`
+- `issues`: `turn_error`, `timeout`, `rounds_exhausted`, `time_exhausted`, `work_remains`, `stopped`, `measure_failed`, `no_files_modified`, `worker_committed`, `refs_changed`, `validation_failed`, `sandbox_off`, `patch_changed`
 - `claimed.summary`: the end of the agent's own answer. This is a claim, not evidence.
+- `claimed.handoff`: what the agent says it leaves behind: `state` (`done`, `partial`, `blocked`), `done`, `failed`, `remaining`, `findings`, `blockers`. A claim too; `null` when it gave none.
+- `unfinished`: why an `exhausted` turn did not finish (`rounds`, `time`, or its `handoff` says so)
+- `continues`, `messages`: the task it continued; what `tell` and `stop` sent and whether it was read
 - `requires_review`: always `true`
 
 The JSON schemas are in `contracts/worker/v1/`. `schema_version` is `1`.
@@ -1219,7 +1260,7 @@ The JSON schemas are in `contracts/worker/v1/`. `schema_version` is `1`.
 | Code | `run` | `validate` |
 |---|---|---|
 | 0 | The turn completed and every check passed (or there was none) | Every check passed |
-| 1 | The turn failed, or its change could not be measured (`measure_failed`) | The worktree could not be measured |
+| 1 | The turn failed, was stopped or left work unfinished, or its change could not be measured (`measure_failed`) | The worktree could not be measured |
 | 2 | Not started: a bad id, task file, base or worktree; the id exists; no sandbox backend | Unknown id, worktree gone, nothing to run |
 | 3 | The turn completed, a check failed | A check failed or ran out of time |
 | 124 | Timeout | |
@@ -1236,6 +1277,8 @@ Exit 0 says the turn ended and the checks passed. It does not say the change is 
 - The file is read from the task's **base commit**, never from the worktree, so a worker cannot loosen its own gate.
 - `.r4/` is excluded locally, so add the file with `git add -f .r4/worker.json`.
 - The gate runs after the task's `--validate` command, in the same sandbox as the turn.
+
+**While it runs.** `watch` prints each tool call and exits with the task's exit code. A message from `tell` is read between two model calls, never in the middle of a command. `stop` gives the worker up to 5 minutes to leave the files consistent and hand over. The worker is told its time limit at the start and again when 30 % and 15 % of it are left; in the last 5 %, at least the last 90 seconds, it can only write its answer (from 10 minutes up). Once the turn has ended and its checks run, `tell` and `stop` are refused.
 
 **Good to know.**
 
@@ -1261,7 +1304,17 @@ artifacts, durations. Distinct from `r4 admin trace` (request audit trail).
 ```
 r4 sweep templates        # List installed sweep templates
 r4 sweep render ...       # Render parameterized sbatch bundles from a template
+r4 sweep preview ...      # Print the rendered plan locally; never writes a bundle
 ```
+
+`preview` accepts the same template, `--param` grid, `--combos`, `--max-jobs`,
+`--sample`, `--seed`, and `--job-name-prefix` options as `render`, but does not
+require `--out`. An optional `--out` is accepted for render-compatible callers
+and is ignored. Preview expands and renders entirely in memory: no directories
+or files are created, no jobs are submitted, and no cluster is contacted. Human
+output includes every job's parameters, script, and digest. With `--json`, the
+`jobs` array contains `name`, `params`, `script`, and `digest` for each job;
+the digest is the SHA-256 of the UTF-8 script content.
 
 ### Course (`r4 course`)
 
@@ -1505,7 +1558,7 @@ r4 source set NAME [--api-key-stdin | --api-key-env VAR | --api-key KEY]
 r4 source remove NAME             # removes the local source and its UMRS profile
                                   # JSON, .token, auth-store row and CURVE session
                                   # file (audit G-2); see remote-unpush rule below
-r4 source use [NAME]              # Omit NAME to clear active source
+r4 source use [NAME]              # Omit NAME to clear; a public source keeps the platform in use
 r4 source push NAME [--allow-paths P,..] [--yes] [--json]   # public, non-loopback sources only
 r4 source unpush NAME [--json]
 r4 source audit NAME [--limit N] [--json]

@@ -8,6 +8,9 @@ host instead of on your laptop. The agent keeps working after you
 disconnect, and it can use **your own provider credentials** without ever
 possessing the key.
 
+The optional server extension is the R4 session add-on (package `umrs-r4`).
+It hosts remote R4 agent sessions on the server; UMRS runs models, workflows and jobs without it.
+
 ## What the worker can and cannot do
 
 | Can | Cannot |

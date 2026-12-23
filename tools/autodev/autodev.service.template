@@ -1,0 +1,32 @@
+# systemd --user unit template for the development line (ADR-126).
+# The maintainer installs it on the host; real paths belong to the private
+# operations repository (ADR-107). Python 3.11 or newer is required.
+#
+#   install -D -m 0644 autodev.service ~/.config/systemd/user/autodev.service
+#   systemctl --user daemon-reload && systemctl --user enable --now autodev
+#   loginctl enable-linger "$USER"        # keeps it running without a login
+#
+# Stop everything now:  systemctl --user stop autodev
+# Stop starting work:   python3 -m tools.autodev pause "why"   (resume: ... resume)
+
+[Unit]
+Description=autodev: unattended development line (ADR-126)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# The dedicated clone named as `checkout` in the configuration.
+WorkingDirectory=%h/autodev/r4
+Environment=AUTODEV_CONFIG=%h/.config/autodev/config.toml
+ExecStart=/usr/bin/env python3 -m tools.autodev run
+# Exit 75 means "my own code changed on the base branch": start the new code.
+Restart=always
+RestartSec=30
+# Stopping the unit stops the workers and gates it started.
+KillMode=control-group
+TimeoutStopSec=60
+Nice=10
+
+[Install]
+WantedBy=default.target

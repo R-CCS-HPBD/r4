@@ -193,12 +193,19 @@ describe("inspector rendering", () => {
     }
   });
 
-  it("tells the truth for a remote child instead of fabricating a local transcript", async () => {
-    let calls = 0;
+  it("renders a remote child from an explicit remote inspection", async () => {
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     setCompanionBridgeForTests({
-      request: async () => {
-        calls += 1;
-        return inspection();
+      request: async (method: string, params: Record<string, unknown>) => {
+        calls.push({ method, params });
+        const result = inspection();
+        return {
+          ...result,
+          session: { ...result.session, id: "remote-child", agent_id: "remote-agent", venue: "frontend" },
+          session_id: "remote-child",
+          source: "frontend",
+          remote_available: true,
+        };
       },
     } as unknown as CompanionBridgeClient);
     actions.openSubagentInspector({
@@ -212,10 +219,11 @@ describe("inspector rendering", () => {
     try {
       for (let index = 0; index < 3; index++) await setup.renderOnce();
       const frame = setup.captureCharFrame();
-      expect(frame).toContain("local-only");
-      expect(frame).toContain("S5");
-      expect(frame).not.toContain("the actual child response");
-      expect(calls).toBe(0);
+      expect(frame).toContain("the actual child response");
+      expect(frame).toContain("frontend");
+      expect(frame).not.toContain("local-only");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ method: "inspect_subagent", params: { remote: true } });
     } finally {
       setup.renderer.destroy();
     }

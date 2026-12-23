@@ -1,6 +1,7 @@
 """R4 main client.
 
-The primary interface for interacting with the RiVault AI platform.
+R4 is the client interface to UMRS, which owns model execution and platform
+services.
 """
 
 from __future__ import annotations
@@ -12,8 +13,10 @@ import dataclasses
 import json
 import logging
 import os
+import sys
 import threading
 import time
+from collections.abc import Iterable
 from typing import Any, Iterator, List, Mapping, Optional, Union, cast
 
 from ._http import HTTPCore, raise_for_status, raise_if_web_login, wrap_non_json
@@ -24,6 +27,7 @@ from .dashboard import DashboardClient
 from .data import DataClient
 from .data_catalog import DataCatalogClient
 from .errors import APIError, ModelRouteRefusedError, R4Error, RateLimitError
+from .infer_lease import LeaseRelayRoute, WorkstationLeases
 from .jobs import JobClient
 from .mcp import MCPClient
 from .model_routing import (
@@ -33,12 +37,27 @@ from .model_routing import (
     public_endpoint,
     resolve_model_route,
 )
+from .project_classes import DEFAULT_DATA_CLASS, normalize_data_class
 from .rag import RAGClient
 from .stream_assembly import ChatStreamAssembler, RoundGuard, RoundLimits, StreamError
 from .vision import VisionClient
 from .workflows import WorkflowClient
 
 logger = logging.getLogger(__name__)
+
+# C-6a-1: diagnostics are process-wide so a chat turn with several rounds
+# does not repeat them. Routing remains unchanged until the lease path lands.
+_DIRECT_CALL_DIAGNOSTICS: set[str] = set()
+_DIRECT_CALL_DIAGNOSTICS_LOCK = threading.Lock()
+
+
+def _print_direct_call_diagnostic(kind: str, message: str) -> None:
+    with _DIRECT_CALL_DIAGNOSTICS_LOCK:
+        if kind in _DIRECT_CALL_DIAGNOSTICS:
+            return
+        _DIRECT_CALL_DIAGNOSTICS.add(kind)
+        print(message, file=sys.stderr)
+
 
 # Back-compat alias retained for callers that imported the private helper.
 _coerce_chat_message = coerce_chat_message
@@ -199,6 +218,17 @@ def _stream_blocking_enabled() -> bool:
     )
 
 
+# ADR-129: a request field the provider routes forward as keyword arguments
+# (D-5), with ``top_p`` that they used to drop.
+_EFFORT_FIELD = "reasoning_effort"
+_PROVIDER_EXTRA_FIELDS = ("top_p", _EFFORT_FIELD)
+
+
+def _provider_extras(payload: dict[str, Any]) -> dict[str, Any]:
+    """Request fields a provider receives as keyword arguments, only when present."""
+    return {key: payload[key] for key in _PROVIDER_EXTRA_FIELDS if key in payload}
+
+
 def _json_body(response: Any) -> dict[str, Any]:
     """Parse a non-SSE reply to a streamed request as a full JSON response."""
     raw = response.read()
@@ -346,6 +376,21 @@ def _lower_str(value: Any) -> str:
     return str(value or "").lower()
 
 
+def _unready_report(data: Any) -> dict[str, Any]:
+    """The readiness report in a 503 body: under ``detail``, or the body itself.
+
+    The gateway answers 503 with the report at the top level; before
+    2026-12-14 only ``detail`` was read, the per-service checks were dropped
+    and ``r4 health`` said only "Service not ready".
+    """
+    detail = data.get("detail") if isinstance(data, dict) else None
+    if isinstance(detail, dict):
+        return detail
+    if isinstance(data, dict) and isinstance(data.get("checks"), dict):
+        return {**data, "ready": False}
+    return {"ready": False, "message": str(detail or "Service not ready")}
+
+
 def _decode_gateway_readiness(response: Any) -> Optional[dict[str, Any]]:
     """Decode a Gateway readiness response; return None to request /health fallback."""
     if response.status_code == 200:
@@ -358,14 +403,68 @@ def _decode_gateway_readiness(response: Any) -> Optional[dict[str, Any]]:
                 "ready": False,
                 "message": "Gateway returned HTTP 503 Service Unavailable",
             }
-        detail = data.get("detail") if isinstance(data, dict) else None
-        if isinstance(detail, dict):
-            return detail
-        return {"ready": False, "message": str(detail or "Service not ready")}
+        return _unready_report(data)
     if response.status_code == 404:
         return None
     raise_for_status(response)
     raise R4Error(f"Unexpected health response: {response.status_code}")
+
+
+def _validate_catalog_redaction_text(value: Any, label: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must be a non-empty string")
+
+
+def _validate_catalog_redaction_kinds(rule: dict[str, Any], label: str) -> None:
+    if "kinds" not in rule:
+        return
+    kinds = rule["kinds"]
+    if not isinstance(kinds, list):
+        raise ValueError(f"{label}.kinds must be a list of non-empty strings")
+    for kind_index, kind in enumerate(kinds):
+        _validate_catalog_redaction_text(kind, f"{label}.kinds[{kind_index}]")
+
+
+def _validate_catalog_redaction_rule(rule: Any, index: int) -> None:
+    label = f"redaction_rules[{index}]"
+    if not isinstance(rule, dict):
+        raise ValueError(f"{label} must be an object")
+    if "field" not in rule and "target" not in rule:
+        raise ValueError(f"{label} must contain a non-empty field or target")
+    for key in ("field", "target"):
+        if key in rule:
+            _validate_catalog_redaction_text(rule[key], f"{label}.{key}")
+    if rule.get("action") not in ("drop", "hash"):
+        raise ValueError(f"{label}.action must be 'drop' or 'hash'")
+    _validate_catalog_redaction_kinds(rule, label)
+
+
+def _validate_catalog_redaction_rules(rules: Any) -> None:
+    """Reject malformed create rules without changing their JSON representation."""
+    if not isinstance(rules, list):
+        raise ValueError("redaction_rules must be a list")
+    for index, rule in enumerate(rules):
+        _validate_catalog_redaction_rule(rule, index)
+
+
+_CATALOG_STRING_COLLECTION_FIELDS = (
+    "member_graph_ids",
+    "skill_ids",
+    "mcp_server_ids",
+    "embedding_model_ids",
+    "contributors",
+)
+
+
+def _validate_catalog_string_collection(value: Any, field: str) -> list[str]:
+    """Validate and copy one catalog member/contributor string collection."""
+    if isinstance(value, (str, bytes, Mapping)) or not isinstance(value, Iterable):
+        raise ValueError(f"{field} must be a collection of non-empty strings")
+    values = list(value)
+    for index, item in enumerate(values):
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"{field}[{index}] must be a non-empty string")
+    return values
 
 
 # Re-exports kept for public API stability.
@@ -554,6 +653,47 @@ class Client:
             return True
         return cancellable and self._should_bypass_provider_for_cancel(provider, True)
 
+    def honours_reasoning_effort(self, model: Optional[str]) -> bool:
+        """Whether a ``reasoning_effort`` would reach ``model``'s endpoint
+        (ADR-129 D-5): plain HTTP posts it verbatim and the OpenAI-compatible
+        and LiteLLM providers forward it; Ollama, Bedrock and the Bedrock HTTP
+        adapter do not (until their own controls are mapped)."""
+        return self._route_honours_effort(
+            self._resolve_gated_route(str(model or self._config.model))
+        )
+
+    def _route_honours_effort(self, route: Any) -> bool:
+        """:meth:`honours_reasoning_effort` for a resolved route."""
+        provider = self._provider_for_route(route)
+        if provider is not None:
+            from .providers.litellm import LiteLLMProvider
+            from .providers.openai_compat import OpenAICompatibleProvider
+
+            return isinstance(provider, (OpenAICompatibleProvider, LiteLLMProvider))
+        return not self._route_uses_bedrock_adapter(route)
+
+    def _route_uses_bedrock_adapter(self, route: Any) -> bool:
+        """Whether ``route``'s HTTP call goes through the Bedrock HTTP adapter
+        (the same rule :meth:`_http_for_route` applies)."""
+        if getattr(self._config, "endpoint_provider", None) != "bedrock":
+            return False
+        return route.kind == "public" and not route.source_name
+
+    def _effort_for_route(self, payload: dict[str, Any], route: Any) -> dict[str, Any]:
+        """Drop a ``reasoning_effort`` the route would not honour, with a
+        warning naming the route once per client (ADR-129 D-5)."""
+        if _EFFORT_FIELD not in payload or self._route_honours_effort(route):
+            return payload
+        label = str(route.source_name or route.kind)
+        warned = self.__dict__.setdefault("_effort_dropped_routes", set())
+        if label not in warned:
+            warned.add(label)
+            logger.warning(
+                "Route %s does not honour reasoning_effort; sending the request without it",
+                label,
+            )
+        return {key: value for key, value in payload.items() if key != _EFFORT_FIELD}
+
     def preflight_model_route(self, model: Optional[str]) -> None:
         """Resolve ``model`` through the ADR-062 gate without sending anything.
 
@@ -623,7 +763,7 @@ class Client:
 
     @property
     def workflows(self) -> WorkflowClient:
-        """Get the Workflows client for n8n pipeline management."""
+        """Get the Workflows client for UMRS workflow management."""
         if self._workflows is None:
             self._workflows = WorkflowClient(self)
         return self._workflows
@@ -914,8 +1054,13 @@ class Client:
             self._provider_registry = build_registry(self._config)
         return self._provider_registry
 
-    def _provider_for_route(self, route):
-        """Look up a Provider for the given ModelRoute, or return None."""
+    def _provider_for_route(self, route: Any) -> Any:
+        """Look up a Provider for the given ModelRoute, or return None.
+
+        A lease relay route gets none: its provider object would dial the
+        provider with the workstation key (D-37, C-6a-2)."""
+        if isinstance(route, LeaseRelayRoute):
+            return None
         if route.source_name:
             provider = self.provider_registry.get(route.source_name)
             if provider is not None:
@@ -1151,7 +1296,7 @@ class Client:
         return self._endpoint_auth_headers()
 
     @staticmethod
-    def _route_source(route):
+    def _route_source(route: Any) -> Any:
         """The registered source a route names, or None."""
         if not route.source_name:
             return None
@@ -1182,6 +1327,8 @@ class Client:
         return HTTPCore(config_for_source(src, self._config))
 
     def _http_for_route(self, route):
+        if isinstance(route, LeaseRelayRoute):
+            return self.platform_http  # the relay, never a provider adapter
         routed = self._route_source_http(route)
         if routed is not None:
             return routed
@@ -1201,6 +1348,8 @@ class Client:
         *,
         extra_headers: Optional[dict[str, str]] = None,
     ) -> Optional[dict[str, str]]:
+        if isinstance(route, LeaseRelayRoute):
+            return route.auth_headers()  # the lease token, never a provider key
         if route.kind == "public":
             return self._public_auth_headers(route)
         return extra_headers
@@ -1306,12 +1455,12 @@ class Client:
                 project_id,
                 status,
             )
-            return "sensitive", status
+            return DEFAULT_DATA_CLASS, status
         # The server's envelope is {"status": "ok", "project": {...}}
         # (S2, 2026-10-15: a top-level read never fires — fixed).
         project = row.get("project") if isinstance(row, dict) else None
-        data_class = str(project.get("data_class", "") or "") if isinstance(project, dict) else ""
-        return data_class, 0
+        data_class = project.get("data_class", "") if isinstance(project, dict) else ""
+        return normalize_data_class(data_class, default=""), 0
 
     def _data_class_remedy(self, project: str) -> str:
         """The refusal's last clause: widening the class helps only for a row
@@ -1330,7 +1479,7 @@ class Client:
         authoritative gates live server-side (venue start + the lease
         proxy); this stops the workstation from sending the request at
         all. No active project / unknown class → no gate."""
-        if self._project_data_class() != "sensitive":
+        if normalize_data_class(self._project_data_class(), default="") != DEFAULT_DATA_CLASS:
             return
         why = self._public_route_reason(route)
         if why is None:
@@ -1387,7 +1536,88 @@ class Client:
         route = resolve_model_route(self._config, raw_model)
         if route.kind == "public":
             self._refuse_public_route_for_sensitive_project(route)
+            project = self._lease_relay_project(route)
+            if project:
+                source = self._route_source(route)
+                provider = getattr(source, "provider", None)
+                if not route.source_name:
+                    provider = getattr(self._config, "endpoint_provider", None)
+                if str(provider or "").strip().lower() == "bedrock":
+                    raise ModelRouteRefusedError(
+                        f"Public inference route '{route.source_name or 'bedrock'}' refused: "
+                        f"Bedrock cannot use the relay for platform-bound project '{project}' "
+                        "because AWS Converse or Converse Stream is not the relay's "
+                        "OpenAI-compatible HTTP contract. Use an OpenAI-compatible source for "
+                        "this project, or use Bedrock from a platform-free project."
+                    )
+                return self._infer_leases.relay_route(route, project)
+            self._label_direct_public_call(route)
         return route
+
+    @property
+    def _infer_leases(self) -> WorkstationLeases:
+        """This client's workstation leases (created on first use)."""
+        leases: Optional[WorkstationLeases] = self.__dict__.get("_infer_lease_cache")
+        if leases is None:
+            leases = WorkstationLeases(self)
+            self.__dict__["_infer_lease_cache"] = leases
+        return leases
+
+    def _lease_relay_project(self, route: Any) -> Optional[str]:
+        """The gated project when ``route`` must ride the relay, else ``None``.
+
+        D-37 C-6a-2 (ADR-062 amendment 2026-11-24): a public-locality route
+        for a platform-bound project whose deployment advertises
+        ``public_via_proxy``. Without the advertisement the C-6a-1 direct
+        path (with its notice) is unchanged.
+        """
+        from .source_locality import (
+            classify_url,
+            effective_institutional_hosts,
+            effective_public_via_proxy,
+        )
+
+        gateway = getattr(self._config, "gateway_url", None)
+        if classify_url(route.base_url, hosts=effective_institutional_hosts(gateway)) != "public":
+            return None
+        project = self._gate_project_id()
+        if not project or not project_expected_on_platform(project):
+            return None
+        return project if effective_public_via_proxy(gateway) is True else None
+
+    def _label_direct_public_call(self, route: Any) -> None:
+        """Label the legacy direct dial without changing its destination."""
+        try:
+            from .source_locality import (
+                classify_url,
+                effective_institutional_hosts,
+                effective_public_via_proxy,
+            )
+
+            gateway = getattr(self._config, "gateway_url", None)
+            hosts = effective_institutional_hosts(gateway)
+            if classify_url(route.base_url, hosts=hosts) != "public":
+                return
+            project = self._gate_project_id()
+            if not project:
+                return
+            if not project_expected_on_platform(project):
+                _print_direct_call_diagnostic(
+                    "local-only",
+                    f"local-only direct call: project '{project}' has no platform; "
+                    "calling the public provider directly",
+                )
+                return
+            advertised = effective_public_via_proxy(gateway)
+            if advertised is not True:
+                _print_direct_call_diagnostic(
+                    "deprecation",
+                    "Deprecation notice: direct public-provider calls are deprecated "
+                    "for platform-bound projects; this deployment does not advertise "
+                    "public_via_proxy. The call remains direct for compatibility.",
+                )
+        except Exception:  # noqa: BLE001 — a label must never break a call
+            return
 
     def _normalize_route(self, payload: dict[str, Any]) -> tuple[dict[str, Any], Any]:
         """Resolve the gated model route; strip ``@source`` from the payload model."""
@@ -1396,7 +1626,7 @@ class Client:
         ref = parse_model_ref(raw_model)
         if ref.source is not None:
             payload = {**payload, "model": ref.model}
-        return payload, route
+        return self._effort_for_route(payload, route), route
 
     def _request_via_provider(
         self, provider: Any, payload: dict[str, Any], route: Any, turn_cancel: Any
@@ -1413,6 +1643,7 @@ class Client:
             temperature=payload.get("temperature", 0.7),
             max_tokens=payload.get("max_tokens"),
             tools=payload.get("tools"),
+            **_provider_extras(payload),
         )
         if turn_cancel is not None:
             turn_cancel.check()
@@ -1565,6 +1796,7 @@ class Client:
                 temperature=payload.get("temperature", 0.7),
                 max_tokens=payload.get("max_tokens"),
                 tools=payload.get("tools"),
+                **_provider_extras(payload),
             ):
                 if turn_cancel is not None:
                     turn_cancel.check()
@@ -1835,7 +2067,9 @@ class Client:
         """The durable project row (GET /gw/projects/{id} → ``{"project": …}``)."""
         return self.get(f"{self._api_prefix}/projects/{project_id}", timeout=15)
 
-    def create_platform_project(self, project_id: str, *, name: str = "") -> dict[str, Any]:
+    def create_platform_project(
+        self, project_id: str, *, name: str = "", data_class: str = DEFAULT_DATA_CLASS
+    ) -> dict[str, Any]:
         """Register ``project_id`` on the platform (POST /gw/projects, ADR-051
         D-1): any verified user; the caller becomes the owner; idempotent for
         that owner, ``conflict`` when another user holds the id.
@@ -1845,9 +2079,14 @@ class Client:
         project being created is not one yet — empty means the token's own
         project (2026-11-03, ``r4 project register``).
         """
+        body = {
+            "project_id": project_id,
+            "name": name,
+            "data_class": normalize_data_class(data_class),
+        }
         reply: dict[str, Any] = self.post(
             f"{self._api_prefix}/projects",
-            json={"project_id": project_id, "name": name},
+            json=body,
             headers={"X-Project-ID": ""},
             timeout=15,
         )
@@ -1900,7 +2139,10 @@ class Client:
         this method sends the verb."""
         return self.patch(
             f"{self._api_prefix}/projects/{project_id}",
-            json={"action": "set_data_class", "data_class": data_class},
+            json={
+                "action": "set_data_class",
+                "data_class": normalize_data_class(data_class, default=""),
+            },
         )
 
     # -- external storage binding (ADR-077) ---------------------------------
@@ -2152,16 +2394,24 @@ class Client:
             "version": version,
             "description": description,
             "ontology": ontology,
-            "member_graph_ids": member_graph_ids or [],
-            "skill_ids": skill_ids or [],
-            "mcp_server_ids": mcp_server_ids or [],
-            "embedding_model_ids": embedding_model_ids or [],
-            "contributors": contributors or [],
+            "member_graph_ids": member_graph_ids,
+            "skill_ids": skill_ids,
+            "mcp_server_ids": mcp_server_ids,
+            "embedding_model_ids": embedding_model_ids,
+            "contributors": contributors,
             "licence": licence,
             "provenance": provenance or {},
             "change_note": change_note,
-            "redaction_rules": redaction_rules or [],
         }
+        for field in _CATALOG_STRING_COLLECTION_FIELDS:
+            value = payload[field]
+            if value is None:
+                del payload[field]
+            else:
+                payload[field] = _validate_catalog_string_collection(value, field)
+        if redaction_rules is not None:
+            _validate_catalog_redaction_rules(redaction_rules)
+            payload["redaction_rules"] = redaction_rules
         return self.http.post(self._scat_url(), json_body=payload, timeout=timeout or 10)
 
     def list_scientific_catalogs(
@@ -2181,6 +2431,17 @@ class Client:
         self, catalog_id: str, *, patch: dict, timeout: Optional[float] = None
     ) -> dict[str, Any]:
         """Metadata-only update (description/ontology/contributors/licence/provenance)."""
+        patch = dict(patch)
+        for field in _CATALOG_STRING_COLLECTION_FIELDS:
+            if field not in patch:
+                continue
+            value = patch[field]
+            if value is None:
+                del patch[field]
+            else:
+                patch[field] = _validate_catalog_string_collection(value, field)
+        if patch.get("redaction_rules") is not None:
+            _validate_catalog_redaction_rules(patch["redaction_rules"])
         return self.http.patch(
             self._scat_url(f"/{catalog_id}"), json_body=patch, timeout=timeout or 10
         )
@@ -2229,9 +2490,12 @@ class Client:
         timeout: Optional[float] = None,
     ) -> dict[str, Any]:
         """Inverse pin index (D-45): which catalog versions pinned this ref."""
+        from urllib.parse import quote
+
+        encoded_ref = quote(ref, safe="")
         params = {"project_id": project_id} if project_id else None
         return self.http.get(
-            self._scat_url(f"/pins/by-ref/{ref}"),
+            self._scat_url(f"/pins/by-ref/{encoded_ref}"),
             params=params,
             timeout=timeout or 10,
         )
@@ -3131,7 +3395,7 @@ class Client:
         return progress
 
     # =========================================================================
-    # Endpoint Management (Multi-tenant Mini-RiVault)
+    # Endpoint Management (mini-RiVault model sandbox)
     # =========================================================================
 
     def provision_endpoint(
@@ -3158,7 +3422,7 @@ class Client:
         serve_sec: Optional[int] = None,
         **serving_options: Any,
     ) -> dict[str, Any]:
-        """Provision a mini-rivault endpoint.
+        """Provision an endpoint in the mini-RiVault model sandbox.
 
         ``model`` is the primary served model (back-compat). ``models`` is
         the full list of base models for multi-model endpoints; if omitted,
@@ -3170,8 +3434,9 @@ class Client:
         ``loras`` is a list of ``{"name": str, "source": str}`` dicts
         (multi-lora only — currently 501 server-side).
 
-        ``tier``, ``mounts`` and ``egress_domains`` are forwarded to UMRS so
-        mini-RiVault provisioning can enable user/project MCP and RAG mounts.
+        ``tier``, ``mounts`` and ``egress_domains`` are forwarded to UMRS.
+        The UMRS knowledge service handles user/project MCP and RAG mounts.
+        MCP filesystem mounts and RAG retrieval are distinct operations.
 
         ``ttl_sec`` sets the endpoint lifetime in seconds; ``0`` requests a
         non-expiring endpoint (never auto-recycled). It is distinct from
@@ -3376,7 +3641,7 @@ class Client:
         instance_id: str,
         force: bool = False,
     ) -> dict[str, Any]:
-        """Stop a mini-rivault endpoint.
+        """Stop an endpoint in the mini-RiVault model sandbox.
 
         Retries up to 3 times on HTTP 404 with a short backoff: a job
         that was just accepted by UMRS may not yet be visible to the
@@ -3417,7 +3682,7 @@ class Client:
         include_stopped: bool = False,
         timeout: Optional[float] = None,
     ) -> dict[str, Any]:
-        """List mini-rivault endpoints."""
+        """List endpoints in the mini-RiVault model sandbox."""
         base = f"{self._config.gateway_url}{self._api_prefix}/endpoints"
         if include_stopped:
             url = base
@@ -3443,7 +3708,7 @@ class Client:
         instance_id: str,
         timeout: Optional[float] = None,
     ) -> dict[str, Any]:
-        """Get status of a mini-rivault endpoint."""
+        """Get status of an endpoint in the mini-RiVault model sandbox."""
         url = f"{self._config.gateway_url}{self._api_prefix}/endpoints/{instance_id}"
         try:
             data = self.http.get(url, timeout=timeout)
@@ -3472,7 +3737,7 @@ class Client:
         tail: int = 100,
         follow: bool = False,
     ) -> Union[dict[str, Any], Iterator[str]]:
-        """Get logs from a mini-rivault endpoint."""
+        """Get logs from an endpoint in the mini-RiVault model sandbox."""
         if follow:
             raise R4Error(
                 "Follow mode is not supported by the current UMRS job API. "
@@ -3499,7 +3764,10 @@ class Client:
         return self._build_endpoint_log_summary(job_data)
 
     def close(self):
-        """Close the client and release resources."""
+        """Close the client and release resources (revokes workstation leases)."""
+        leases = self.__dict__.get("_infer_lease_cache")
+        if leases is not None:
+            leases.revoke_all()
         if self._session:
             self._session.close()
             self._session = None

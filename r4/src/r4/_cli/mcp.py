@@ -84,7 +84,7 @@ class MCPCommand(CommandHandler):
             help="Hatchling package management (user-layer MCP server development)",
             description=(
                 "Manage Hatch! packages — user-authored MCP server bundles that "
-                "publish tools/resources into mini-rivault instances. See "
+                "publish tools/resources into the mini-RiVault model sandbox. See "
                 "mcp-servers/README.md and docs/r4/ for the authoring guide."
             ),
             epilog=(

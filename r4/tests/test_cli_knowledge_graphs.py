@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from typing import Any
 
 import pytest
@@ -30,6 +31,18 @@ class _FakeKnowledge:
     def graph_info(self, graph_id):
         self.calls.append({"graph_info": graph_id})
         return {"graph_id": graph_id, "name": "project-a"}
+
+    def graph_claims(self, graph_id, **kwargs):
+        self.calls.append({"graph_claims": {"graph_id": graph_id, **kwargs}})
+        return [
+            {
+                "claim_id": "c-1",
+                "kind": "finding",
+                "status": "current",
+                "valid": True,
+                "statement": "A governed finding",
+            }
+        ]
 
     def graph_create(self, name, **kwargs):
         self.calls.append({"graph_create": {"name": name, **kwargs}})
@@ -70,6 +83,8 @@ def _args(**kwargs) -> argparse.Namespace:
         "exclude_graphs": None,
         "scope": "all",
         "limit": 20,
+        "status": None,
+        "valid": None,
     }
     defaults.update(kwargs)
     return argparse.Namespace(**defaults)
@@ -123,3 +138,72 @@ class TestGraphRegistryCommands:
         assert call["exclude_graphs"] == ["institutional"]
         out = capsys.readouterr().out
         assert "graphs: g-a" in out
+
+
+def test_graph_claims_prints_claims(capsys):
+    rc = KnowledgeCommand().handle(
+        _args(
+            knowledge_command="graph-claims",
+            graph_id="g-a",
+            status="current",
+            kind="finding",
+            valid="false",
+            limit=5,
+        )
+    )
+
+    assert rc == 0
+    assert _FakeClient.knowledge.calls[-1]["graph_claims"] == {
+        "graph_id": "g-a",
+        "status": "current",
+        "kind": "finding",
+        "valid": False,
+        "limit": 5,
+    }
+    out = capsys.readouterr().out
+    assert "c-1" in out
+    assert "finding" in out
+    assert "A governed finding" in out
+
+
+def test_graph_claims_forwards_subject_filter():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command")
+    KnowledgeCommand().register(sub)
+    args = parser.parse_args(["knowledge", "graph-claims", "g-1", "--subject", "node-7"])
+
+    rc = KnowledgeCommand().handle(args)
+
+    assert rc == 0
+    assert _FakeClient.knowledge.calls[-1]["graph_claims"] == {
+        "graph_id": "g-1",
+        "status": None,
+        "kind": None,
+        "valid": None,
+        "limit": None,
+        "subject": "node-7",
+    }
+
+
+def test_graph_claims_prints_json(capsys):
+    rc = KnowledgeCommand().handle(
+        _args(knowledge_command="graph-claims", graph_id="g-a", as_json=True, kind=None)
+    )
+
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["claims"][0]["claim_id"] == "c-1"
+
+
+def test_graph_claims_transport_failure_is_an_error(monkeypatch, capsys):
+    def fail(*args, **kwargs):
+        raise RuntimeError("transport unavailable")
+
+    monkeypatch.setattr(_FakeClient.knowledge, "graph_claims", fail)
+
+    rc = KnowledgeCommand().handle(_args(knowledge_command="graph-claims", graph_id="g-a"))
+
+    assert rc == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Failed to list claims: transport unavailable" in captured.err

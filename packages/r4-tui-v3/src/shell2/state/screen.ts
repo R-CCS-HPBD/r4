@@ -29,6 +29,7 @@ import { type DockFace, dockCap, dockFaceRows, dockFooterKeys, placeDock } from 
 import { KEY, helpKey } from "../keys-vocab";
 import { type ObjectControllerState, type ObjectSelection, initialObjectState, updateObjectSelection } from "../objects";
 import { type StatuslineContext, refreshStatusline } from "../../lib/statusline";
+import { activeAccount } from "./account";
 import { SHELL_VERSION } from "../brand";
 import { activeGlyphOptions } from "../settings/active";
 import { type NavState, toastAt } from "./nav";
@@ -130,10 +131,12 @@ function isOffline(input: ScreenInput): boolean {
  * is on every empty Thread with room for it, work running or not (review
  * R7, 2026-12-04: a researcher with a live job saw it never); the core
  * drops it when the welcome's own rows (Recent, work) need the room. */
-function brandUi(input: ScreenInput): Pick<ThreadUi, "brand" | "offline" | "statusline"> {
+function brandUi(input: ScreenInput): Pick<ThreadUi, "brand" | "offline" | "statusline" | "account"> {
   const statusline = input.statusline ?? statuslineSegment(input.view);
+  const account = activeAccount();
   return {
     brand: { version: SHELL_VERSION },
+    ...(account === "" ? {} : { account }),
     ...(isOffline(input) ? { offline: true } : {}),
     ...(statusline === "" ? {} : { statusline }),
   };

@@ -6,7 +6,7 @@ and durable job surfaces.
 ## What It Shows
 
 - `r4 endpoint list / status / logs`
-- Mini-RiVault mount profile intent (MCP, RAG, project data, EgressGuard)
+- mini-RiVault mount profile intent (MCP, RAG, project data, EgressGuard)
 - `r4 job list / describe` — durable job inspection
 
 ## Quick Start
@@ -27,7 +27,7 @@ Run `00_onboarding` first to provision the endpoint.
    r4 endpoint status <id>   # detail of one instance
    r4 endpoint logs  <id>    # events/logs
    ```
-2. Mini-RiVault mount intent (echoed by the demo):
+2. mini-RiVault mount intent (echoed by the demo):
    mounts MCP `/mcp-servers/demo-tools`, RAG `/rag-index`, project `/project`,
    EgressGuard domains
 3. Durable jobs

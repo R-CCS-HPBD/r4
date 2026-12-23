@@ -30,6 +30,8 @@ def _interactive(monkeypatch):
         "R4_COMPANION_PROMPT_HYGIENE",
     ):
         monkeypatch.delenv(name, raising=False)
+    # Keep the web/skill filter independent of the default family filter.
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
     # A search backend, so the gate offers web_search (nothing calls it).
     monkeypatch.setenv("R4_WEB_SEARCH_URL", "https://searx.example.org")
 

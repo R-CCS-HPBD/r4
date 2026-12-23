@@ -69,6 +69,7 @@ export const BRIDGE_LINES: Readonly<Record<string, Disposition>> = {
   "channel:project_job_event": { dropped: TASKS_LANE },
   "channel:worktree_event": { dropped: "UI state of the worktree picker, not conversation" },
   "channel:search_server_event": { dropped: "connection health: a footer exception and /status, not a block" },
+  "channel:job_notification": { dropped: "TUI v3 owning-tab status notice, not conversation" },
   "channel:session_inbox": { ops: "a Thread note (turn.open, block.add notice, turn.close; block.patch when it is already there), for this session's own inbox only" },
 
   // ── What the console sent ──

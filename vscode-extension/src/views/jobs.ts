@@ -7,9 +7,11 @@ import * as vscode from "vscode";
 import { GatewayClient, type Job } from "../gateway-client";
 
 const STATUS_ICONS: Record<string, vscode.ThemeIcon> = {
-  pending: new vscode.ThemeIcon("clock"),
+  planned: new vscode.ThemeIcon("clock"),
+  queued: new vscode.ThemeIcon("clock"),
   running: new vscode.ThemeIcon("loading~spin"),
   completed: new vscode.ThemeIcon("pass-filled", new vscode.ThemeColor("testing.iconPassed")),
+  all_complete: new vscode.ThemeIcon("pass-filled", new vscode.ThemeColor("testing.iconPassed")),
   failed: new vscode.ThemeIcon("error", new vscode.ThemeColor("testing.iconFailed")),
   cancelled: new vscode.ThemeIcon("circle-slash"),
   lost: new vscode.ThemeIcon("warning", new vscode.ThemeColor("problemsWarningIcon.foreground")),

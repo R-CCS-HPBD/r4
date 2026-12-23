@@ -1,5 +1,7 @@
 """Tests for shared catalog hit formatting."""
 
+import pytest
+
 from r4.search.catalog_format import (
     format_catalog_entry,
     format_catalog_search_response,
@@ -28,6 +30,41 @@ def test_format_catalog_entry_includes_suggested_read() -> None:
     assert entry["s3_key"].endswith("batch.csv")
     assert entry["suggested_read"] == "content"
     assert entry["has_extracted_text"] is False
+
+
+@pytest.mark.parametrize("modality", [7, ["document"], {"type": "document"}])
+def test_format_catalog_entry_treats_non_string_modality_as_absent(modality) -> None:
+    entry = format_catalog_entry({"detected_modality": modality})
+    assert entry["detected_modality"] is None
+    assert entry["suggested_read"] == "content"
+
+
+@pytest.mark.parametrize("extracted_text_ref", [7, ["ref"], {"ref": "value"}])
+def test_format_catalog_entry_treats_non_string_extracted_text_ref_as_absent(
+    extracted_text_ref,
+) -> None:
+    entry = format_catalog_entry(
+        {
+            "detected_modality": "document",
+            "extracted_text_ref": extracted_text_ref,
+        }
+    )
+    assert entry["extracted_text_ref"] is None
+    assert entry["has_extracted_text"] is False
+    assert entry["suggested_read"] == "raw_bytes"
+
+
+@pytest.mark.parametrize("field", ["tags", "filename_signals"])
+@pytest.mark.parametrize("value", ["ab", ("a", "b"), {"a", "b"}, {"a": "b"}, 7])
+def test_format_catalog_entry_only_exposes_list_metadata(field, value) -> None:
+    entry = format_catalog_entry({field: value})
+    assert entry[field] == []
+
+
+@pytest.mark.parametrize("score", ["not-a-number", "1,5", object(), [2.5], 10**400])
+def test_format_catalog_entry_defaults_malformed_relevance_score(score) -> None:
+    entry = format_catalog_entry({"relevance_score": score})
+    assert entry["relevance_score"] == 0.0
 
 
 def test_suggest_read_document_with_extracted_text() -> None:
@@ -68,3 +105,19 @@ def test_format_lab_file_read_response_maps_representation() -> None:
     assert payload["representation"] == "extracted_text"
     assert payload["binary"] is False
     assert payload["text"] == "hello"
+
+
+@pytest.mark.parametrize("extracted_text_ref", [7, ["ref"], {"ref": "value"}])
+def test_format_lab_file_read_response_treats_non_string_extracted_text_ref_as_absent(
+    extracted_text_ref,
+) -> None:
+    payload = format_lab_file_read_response({"extracted_text_ref": extracted_text_ref})
+    assert payload["extracted_text_ref"] is None
+
+
+@pytest.mark.parametrize("extracted_text_ref", ["_data_catalog/extracted/doc.txt", ""])
+def test_format_lab_file_read_response_preserves_string_extracted_text_ref(
+    extracted_text_ref,
+) -> None:
+    payload = format_lab_file_read_response({"extracted_text_ref": extracted_text_ref})
+    assert payload["extracted_text_ref"] == extracted_text_ref

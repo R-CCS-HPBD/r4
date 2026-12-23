@@ -46,7 +46,7 @@ The platform exposes three command-line entrypoints. They are not interchangeabl
 
 | CLI | Owner | Audience | Allowed Scope | Examples |
 | --- | --- | --- | --- | --- |
-| `r4` | R4 platform UX | End users, notebook users, workflow authors | Gateway-mediated user workflows only | `r4 chat`, `r4 model list`, `r4 endpoint up`, `r4 workflow list`, `r4 job status` |
+| `r4` | R4 client UX | End users, notebook users, workflow authors | Gateway-mediated user workflows only | `r4 chat`, `r4 model list`, `r4 endpoint up`, `r4 workflow list`, `r4 job status` |
 | `umrs` | UMRS transport/debug client | Operators and developers validating UMRS internals | Direct UMRS control-plane diagnostics and migration helpers; no default admin authority | `umrs ping`, `umrs job list`, `umrs model list`, `umrs workflow run`, `umrs monitor` |
 | `umrs-server admin` | UMRS server/operator tooling | Site admins on trusted hosts | Offline user, token, Slurm account, and daemon-local administration | `umrs-server admin bootstrap`, `umrs-server admin user add`, `umrs-server admin token generate`, `umrs-server admin slurm accounts` |
 
@@ -87,7 +87,7 @@ The codebase mirrors that policy in its package layout: `r4-contracts` contains 
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│  UMRS (RAG) │ Mini-RiVault (LLM) │ MCP Servers │ S3/PGVector  │
+│  UMRS (RAG) │ mini-RiVault (LLM) │ MCP Servers │ S3/PGVector  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 

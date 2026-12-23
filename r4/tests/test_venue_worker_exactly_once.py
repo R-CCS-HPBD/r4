@@ -20,7 +20,7 @@ import httpx
 
 from r4.companion.session_models import SessionMessage
 from r4.venue_rail import VenueRailClient, VenueRailError, claim_unsupported
-from r4.venue_worker import VenueWorker, WorkerEnv
+from r4.venue_worker import QUEUE_TURN_ATTEMPT_CAP, VenueWorker, WorkerEnv
 
 
 class _Crash(BaseException):
@@ -160,6 +160,24 @@ def _roles(journal: Journal) -> list[tuple[str, str]]:
     return [(m.role, m.content) for m in journal.messages]
 
 
+def _dead_letter_rows(journal: Journal) -> list[SessionMessage]:
+    return [m for m in journal.messages if m.metadata.get("dead_letter")]
+
+
+def _assert_dead_letter(journal: Journal) -> None:
+    assert len(journal.messages) == 2
+    user, terminal = journal.messages
+    assert (user.role, user.content, user.metadata["queue_id"]) == ("user", "poisoned", "q-a1")
+    assert terminal.role == "assistant"
+    assert "dead letter" in terminal.content.lower()
+    assert terminal.metadata == {
+        "queue_id": "q-a1",
+        "outcome": "dead_letter",
+        "dead_letter": True,
+        "attempts": QUEUE_TURN_ATTEMPT_CAP,
+    }
+
+
 # ── the acceptance ─────────────────────────────────────────────────────────
 
 
@@ -216,6 +234,60 @@ def test_a_duplicate_delivery_runs_the_turn_once():
         pass
     assert session.sent == ["dup"]
     assert _roles(journal) == [("user", "dup"), ("assistant", "re: dup")]
+
+
+def test_retries_below_the_attempt_cap_still_run_normally():
+    queue = ServerQueue([_turn("q-a1", "retry me")])
+    journal = Journal()
+    for _ in range(QUEUE_TURN_ATTEMPT_CAP - 2):
+        _crash_one_attempt(queue, journal)
+    session = Session(journal.restore())
+    worker = _worker(Rail(queue), session, journal)
+    assert worker.run_once() is True
+    assert session.sent == ["retry me"]
+    assert _roles(journal) == [("user", "retry me"), ("assistant", "re: retry me")]
+    assert queue.acks == ["q-a1"]
+
+
+def test_the_attempt_cap_dead_letters_without_running_and_preserves_the_user_turn():
+    queue = ServerQueue([_turn("q-a1", "poisoned")])
+    journal = Journal()
+    for _ in range(QUEUE_TURN_ATTEMPT_CAP - 1):
+        _crash_one_attempt(queue, journal)
+    session = Session(journal.restore())
+    rail = Rail(queue, fail_acks=1)
+    worker = _worker(rail, session, journal)
+    assert worker.run_once() is True
+    assert session.sent == []
+    assert (len(queue.entries), queue.acks) == (1, [])
+    _assert_dead_letter(journal)
+
+    # A failed ack leaves a real redelivery; it cannot add another reply.
+    redelivery = _worker(Rail(queue), Session(journal.restore()), journal)
+    assert redelivery.run_once() is True
+    assert redelivery.run_once() is False
+    assert (len(_dead_letter_rows(journal)), queue.entries, queue.acks) == (1, [], ["q-a1"])
+
+
+def test_a_dead_letter_ack_waits_for_a_healthy_mirror():
+    queue = ServerQueue([_turn("q-a1", "poisoned")])
+    journal = Journal()
+    for _ in range(QUEUE_TURN_ATTEMPT_CAP - 1):
+        _crash_one_attempt(queue, journal)
+    store = DegradedStore(journal, failures=1)
+    session = Session(journal.restore())
+    worker = _worker_on(store, Rail(queue), session)
+    assert worker.run_once() is False
+    assert (queue.acks, len(queue.entries)) == ([], 1)
+    assert _roles(journal) == [("user", "poisoned")]
+    assert _dead_letter_rows(journal) == []
+    assert worker.run_once() is True
+    assert (queue.entries, queue.acks, len(_dead_letter_rows(journal)), session.sent) == (
+        [],
+        ["q-a1"],
+        1,
+        [],
+    )
 
 
 # ── legacy servers and the rail client ─────────────────────────────────────

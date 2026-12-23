@@ -6,6 +6,15 @@
 security), ADR-009 (research loop), INV-09 (RAG/MCP inside mini-RiVault),
 Gateway-boundary invariant (mutation-safety)
 
+> **Amendment (2026-12-22) — Assistant Service architecture superseded:** The
+> compute-node Assistant Service mode described below was removed and is not a
+> deployed feature. Its historical mini-RiVault RAG/MCP and service-ownership
+> claims are superseded by [ADR-128](128-umrs-client-and-r4-separation.md) D-1
+> and the [current component inventory](../architecture/design/components.md):
+> UMRS owns the knowledge service; local MCP execution belongs to the R4 session
+> add-on; mini-RiVault is the model-serving sandbox. The accepted history and
+> the later removal record below are preserved.
+
 ## Context
 
 Project knowledge produced by the research loop (`r4 project ingest/understand/run`)

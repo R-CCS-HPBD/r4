@@ -12,13 +12,17 @@ from .registry import command
 @command
 class JobCommand(CommandHandler):
     name = "job"
-    help = "Job management"
+    help = "Durable UMRS jobs"
 
     def register(self, subparsers) -> ArgumentParser:
         p = subparsers.add_parser(
             self.name,
             help=self.help,
-            description="Inspect, cancel, and retry durable UMRS jobs.",
+            description=(
+                "Inspect, cancel, and retry durable UMRS jobs. Workflow jobs use "
+                "scheduler-managed job isolation; model servers run in the mini-RiVault "
+                "model sandbox."
+            ),
             epilog=(
                 "Examples:\n"
                 "  r4 job list --status running\n"
@@ -66,6 +70,12 @@ class JobCommand(CommandHandler):
             "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
         )
 
+        job_receipt = sub.add_parser("receipt", help="Show a job's durable result receipt")
+        job_receipt.add_argument("job_id", help="Job ID")
+        job_receipt.add_argument(
+            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
+
         job_cancel = sub.add_parser("cancel", help="Cancel a job")
         job_cancel.add_argument("job_id", help="Job ID to cancel")
         job_cancel.add_argument("--force", "-f", action="store_true", help="Force cancel")
@@ -94,37 +104,6 @@ class JobCommand(CommandHandler):
             "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
         )
 
-        job_creds = sub.add_parser(
-            "attempt-credentials",
-            help="Mint attempt-scoped credentials (or STS identity) for one attempt (WP-11)",
-            description=(
-                "WP-11: mints (idempotent) the attempt's scoped credential "
-                "record — key space jobs/<job>/attempt_<n>/, 900s default "
-                "TTL — or, with --sts, Federates it into real per-attempt "
-                "STS credentials (AssumeRole prefix-scoped policy, "
-                "fail-closed on venue fault, token printed once to stdout "
-                "only — never persisted anywhere)."
-            ),
-        )
-        job_creds.add_argument("job_id", help="Job ID")
-        job_creds.add_argument("attempt_id", help="Attempt ID")
-        job_creds.add_argument("--sts", action="store_true", help="Mint real STS credentials")
-        job_creds.add_argument(
-            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
-        )
-
-        job_presign = sub.add_parser(
-            "attempt-presign",
-            help="Attempt-scoped presigned URL for a key under the minted scope (WP-11)",
-        )
-        job_presign.add_argument("job_id", help="Job ID")
-        job_presign.add_argument("attempt_id", help="Attempt ID")
-        job_presign.add_argument("key", help="S3 object key under the attempt scope")
-        job_presign.add_argument("--method", choices=["get", "put"], default="get")
-        job_presign.add_argument("--ttl-sec", type=int, default=None)
-        job_presign.add_argument(
-            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
-        )
         job_retry.add_argument("job_id", help="Job ID to retry")
         return p
 
@@ -175,20 +154,25 @@ def _job_list_item(job) -> dict:
         "attempts": len(job.attempts),
         "max_attempts": job.max_attempts,
         "created_at": job.created_at.isoformat() if job.created_at else None,
+        "request_id": job.request_id,
     }
 
 
 def _print_job_list(jobs: list) -> None:
     status_icons = _job_status_icons()
-    print(f"{'JOB ID':<36}  {'TYPE':<18}  {'STATUS':<12}  {'ATTEMPTS':<8}  CREATED")
-    print("-" * 100)
+    print(
+        f"{'JOB ID':<36}  {'TYPE':<18}  {'STATUS':<12}  {'ATTEMPTS':<8}  "
+        f"{'CREATED':<16}  REQUEST ID"
+    )
+    print("-" * 140)
     for job in jobs:
         icon = status_icons.get(job.status, "❓")
         attempt_str = f"{len(job.attempts)}/{job.max_attempts}"
         created = job.created_at.strftime("%Y-%m-%d %H:%M") if job.created_at else "N/A"
+        request_id = job.request_id or "N/A"
         print(
             f"{job.job_id:<36}  {job.job_type:<18}  {icon} {job.status:<10}  "
-            f"{attempt_str:<8}  {created}"
+            f"{attempt_str:<8}  {created:<16}  {request_id}"
         )
 
 
@@ -323,6 +307,7 @@ def _print_job_description(job) -> None:
     icon = _job_status_icons().get(job.status, "❓")
     print(f"Job: {job.job_id}")
     print("=" * 60)
+    print(f"  Request ID:     {job.request_id or 'N/A'}")
     print(f"  Type:           {job.job_type}")
     print(f"  Status:         {icon} {job.status}")
     print(f"  Project:        {job.project_id}")
@@ -341,6 +326,16 @@ def _cmd_job_describe(args, client):
         _json_print(_job_description(job))
     else:
         _print_job_description(job)
+
+
+def _cmd_job_receipt(args: Namespace, client: Any) -> None:
+    receipt = client.jobs.receipt(args.job_id)
+    if getattr(args, "as_json", False):
+        _json_print(receipt)
+        return
+    print(f"Receipt for job: {args.job_id}")
+    for key, value in receipt.items():
+        print(f"  {key}: {value}")
 
 
 def _cmd_job_cancel(args, client):
@@ -377,56 +372,12 @@ def _cmd_job_reproduce(args, client):
         print(f"  drift: code changed {recorded[:12]} → {current[:12]}")
 
 
-def _cmd_job_attempt_credentials(args, client):
-    """Mint (idempotent) attempt credentials, or STS identity (WP-11)."""
-    if getattr(args, "sts", False):
-        result = client.jobs.attempt_credentials_sts(args.job_id, args.attempt_id)
-    else:
-        result = client.jobs.attempt_credentials_mint(args.job_id, args.attempt_id)
-    if getattr(args, "as_json", False):
-        _json_print(result)
-        return
-    status = result.get("status", "?")
-    creds = result.get("credentials") or {}
-    scope = result.get("scope_prefixes") or creds.get("scope_prefixes") or []
-    print(f"✓ attempt credentials {status}: {args.job_id}/{args.attempt_id}")
-    for prefix in scope:
-        print(f"  scope: {prefix}")
-    if "ttl_sec" in creds:
-        print(f"  ttl: {creds['ttl_sec']}s (expires {creds.get('expires_at', '')})")
-    if status == "federated":
-        # STS leg: token fields print once, loudly, and are never persisted.
-        tok = result.get("credentials", {})
-        print("  ⚠ STS session credential follows — note it down now; it is never stored.")
-        print(f"  access_key:    {tok.get('access_key')}")
-        print(f"  secret_key:    {tok.get('secret_key')}")
-        print(f"  session_token: {tok.get('session_token')}")
-        print(f"  expiration:    {tok.get('expiration')}")
-
-
-def _cmd_job_attempt_presign(args, client):
-    """Presign a key under the attempt's minted scope (WP-11)."""
-    result = client.jobs.attempt_presign(
-        args.job_id,
-        args.attempt_id,
-        args.key,
-        method=getattr(args, "method", "get"),
-        ttl_sec=getattr(args, "ttl_sec", None),
-    )
-    if getattr(args, "as_json", False):
-        _json_print(result)
-        return
-    print(f"✓ presigned ({result.get('method')}, {result.get('expires_in_sec')}s)")
-    print(f"  url: {result.get('url')}")
-
-
 def _job_command_handlers():
     return {
         "list": _cmd_job_list,
         "describe": _cmd_job_describe,
+        "receipt": _cmd_job_receipt,
         "cancel": _cmd_job_cancel,
         "retry": _cmd_job_retry,
         "reproduce": _cmd_job_reproduce,
-        "attempt-credentials": _cmd_job_attempt_credentials,
-        "attempt-presign": _cmd_job_attempt_presign,
     }

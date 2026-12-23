@@ -25,12 +25,12 @@ flowchart TD
     R4 <--> SC[Scientific Catalog<br/>RAG · vector DB · KG · skills]
     R4 <--> MCP[Custom MCP servers<br/>Hatch / Hatchling]
     R4 -- ZeroMQ data plane + HTTPS control plane --> U[UMRS server + edge<br/>front-end]
-    U --> JOB[Workflow jobs<br/>mini-RiVault on Slurm / k8s / Podman]
-    U --> AG[Remote agent sessions<br/>front-end or CPU-only servers]
+    U --> JOB[Workflow jobs<br/>scheduler-managed job isolation on Slurm / k8s / Podman]
+    U --> AG[Remote agent sessions<br/>optional R4 session add-on<br/>front-end or CPU-only servers]
     U --> S3[(S3 buckets<br/>raw + processed data)]
     U -- raw → vector --> PG[(Postgres + pgvector)]
     PG -. vector DB .-> SC
-    JOB --> MOD[Self-deployed<br/>LLM · Vision · VLM]
+    U --> MOD[Self-deployed<br/>LLM · Vision · VLM]
     AG <--> SC
     U -.registry.-> MCP
 ```
@@ -41,10 +41,10 @@ flowchart TD
 | UMRS | Accounts and quotas; the client–server transport (ZeroMQ/CurveZMQ/ZAP data plane + HTTPS control plane through its edge process, ADR-059); workflow-job scheduling on Slurm / Kubernetes / Podman; remote agent-session scheduling on the front-end or CPU-only servers; self-deployment of LLM / Vision / VLM servers in mini-RiVault sandboxes; raw → vector conversion into Postgres + pgvector; S3 storage by project; MCP registry. UMRS is the parent process of everything it launches. |
 | Scientific Catalog | One portable, versioned bundle per domain or project: source materials, RAG index + vectors, knowledge graph (entities, relations, procedures, results, provenance), skills, MCP server definitions, metadata (domain, contributors, version, provenance, licence). Grows by explicit ingestion and semi-automatically from loop cycles; exportable and importable between installations. |
 | Custom MCP servers | Built and published with Hatch, discovered, pulled and run with Hatchling; registered in UMRS with version, owner and required placement (local / front-end / trusted host); hardware-bound servers only on trusted hosts and reached through UMRS. |
-| mini-RiVault | The one sandbox type: a firewalled Podman container around every job, agent session and model server, with controlled ingress/egress and mounted data only. |
+| mini-RiVault | The model-serving sandbox: a firewalled Podman container around self-deployed model servers, with controlled ingress/egress and mounted data only. |
 
 Security is meant to be explainable as one gateway (UMRS: server + edge
-process), one sandbox type (mini-RiVault), one authenticated transport pair
+process), one model-serving sandbox (mini-RiVault), one authenticated transport pair
 (ZeroMQ/Curve/ZAP data plane + HTTPS control plane) and two stores (S3,
 Postgres + pgvector) — the design's wording since ADR-059 (this file said
 "one transport" until 2026-10-18).
@@ -67,7 +67,7 @@ Postgres + pgvector) — the design's wording since ADR-059 (this file said
 | UMRS server core | `umrs/src/server_umrs.py`, `umrs/src/umrs/core/` (ZeroMQ `MessageQueue`, CURVE/ZAP), `umrs/src/umrs/server/http_sidecar.py` (FastAPI router registry), `umrs/src/umrs/api/` (26 lane-classified families) | Implemented |
 | Durable jobs | `umrs/src/umrs/jobs/` (Job/Attempt, scheduler, reconciler, backends per `JobType`: index build, embedding, pipeline, workflow, endpoint provision, model download, knowledge ingest/understand/embed/verify/export/reindex, companion worker, frontend session, research loop, vision infer, batch infer, model eval, fine-tune gated) | Implemented (ADR-002/004/044/047) |
 | Orchestration | `umrs/src/umrs/orchestrator/` — `slurm_podman_backend.py` (preferred), `slurm_backend.py` (Singularity, legacy), `kubernetes_backend.py`, `compose_backend.py`, `hybrid/`, `site_config.py` + `site_profiles/` | Podman path preferred; Singularity still present (D-12) |
-| mini-RiVault runtime | `umrs/src/umrs/mini-rivault-llm/` (`serve-model.yaml` compose profiles `harness` / `vllm` / `vision-bentoml`, `serve-model.slurm`, `venue.sh`, `assert-offline.sh`, `attempt_budget.sh`) | Compute sandbox; no named profile contract (D-13) |
+| mini-RiVault runtime | `umrs/src/umrs/mini-rivault-llm/` (`serve-model.yaml` compose profiles `harness` / `vllm` / `vision-bentoml`, `serve-model.slurm`, `venue.sh`, `assert-offline.sh`, `attempt_budget.sh`) | Model-serving sandbox; no named profile contract (D-13) |
 | Models | `umrs/src/umrs/model_registry/` (scopes system/project/user, versions, certification, capability detection), `umrs/src/umrs/api/llm.py` (OpenAI-compatible proxy to LiteLLM), `umrs/src/umrs/vision_service/` (BentoML; SAM3, MAE, HMAE) | LLM + vision implemented; VLM path undocumented (D-10); no single inference contract (D-11) |
 | Knowledge spine | `umrs/src/umrs/knowledge/` (ingest, understand, extract, ontology, graph registry, proposals, verify, bundle export/import, planner, loop), `knowledge_graph/`, `knowledge_model/`, `scientific_memory/`, `embeddings_api/`, `search_api/`, `evidence/`, `experiment_registry/`; migrations 0055–0093 | Implemented as pieces; no catalog object (D-39) |
 | Vector store | Postgres + pgvector: `memory_vectors` (0010, HNSW), `knowledge_node_embeddings` (0075), embedding jobs in `umrs/src/umrs/inference/embeddings.py`, `jobs/vector_version_store.py` | Text implemented; image partial; video absent (D-14, D-15) |
@@ -109,8 +109,8 @@ described 2026-09-22 and now follow gap rows D-03 and D-04.)
 | Workload | Sandbox today | Design target |
 |---|---|---|
 | LLM / vision endpoint on a GPU node | podman-compose stack launched by the Slurm wrapper; offline at boot; EgressGuard per tier | mini-RiVault `model-server` profile |
-| Workflow job | same stack (`umrs_job` / `python_exec` / `shell_exec` steps run under the endpoint's attempt) | mini-RiVault `gpu-job` |
-| Remote agent session | rootless Podman on the front-end, `egress-net`, credential-injecting proxy; nftables guard privileged/opt-in | mini-RiVault `cpu-agent` |
+| Workflow job | same stack (`umrs_job` / `python_exec` / `shell_exec` steps run under the endpoint's attempt) | Scheduler-managed job isolation on Slurm / Kubernetes / Podman |
+| Remote agent session | rootless Podman on the front-end, `egress-net`, credential-injecting proxy; nftables guard privileged/opt-in | Optional R4 session add-on |
 | Docling + GLiNER ingest | Default warm `umrs-docmodels` container; an optional one-shot ingest sandbox is a bounded fallback, with process placement otherwise configuration-dependent | Broader mini-RiVault `embedding-job` coverage remains a target (D-12) |
 | Text embedding | Separate text-embedding backend; `UMRS_EMBEDDING_SANDBOX=podman` opts into the one-shot sandbox, otherwise it runs in the configured backend/server process | mini-RiVault `embedding-job` (D-12) |
 | Other knowledge extraction | Not universally sandboxed; follows the configured server/API process path | Universal mini-RiVault coverage remains a target (D-12) |

@@ -16,7 +16,7 @@
 // assistantComplete, the session left running, a stop that never ends it).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -25,7 +25,8 @@ import { fileURLToPath } from "node:url";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.join(testDir, "..");
-const scratch = mkdtempSync(path.join(os.tmpdir(), "r4-bridge-turn-"));
+// realpath: macOS tmpdir is a symlink (/var -> /private/var) and the stub reports its real cwd.
+const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "r4-bridge-turn-")));
 const outDir = path.join(scratch, "bundle");
 execFileSync(
   path.join(rootDir, "node_modules", "esbuild", "bin", "esbuild"),

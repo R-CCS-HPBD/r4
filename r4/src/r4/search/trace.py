@@ -107,7 +107,7 @@ class ToolCallTrace:
         return {
             "tool_name": self.tool_name,
             "arguments": self.arguments,
-            "result": str(self.result)[:500] if self.result else None,
+            "result": str(self.result)[:500] if self.result is not None else None,
             "error": self.error,
             "duration_ms": self.duration_ms,
         }
@@ -519,28 +519,49 @@ class TraceFormatter:
             "--- Events ---",
         ]
 
-        for event in trace.events:
+        lines.extend(TraceFormatter._format_event_lines(trace.events))
+        lines.extend(TraceFormatter._format_tool_call_lines(trace.tool_calls))
+        lines.extend(TraceFormatter._format_decision_lines(trace.decisions))
+
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_event_lines(events: list[TraceEvent]) -> list[str]:
+        """Format event lines without adding a section header."""
+        lines: list[str] = []
+        for event in events:
             indent = "  " if event.parent_event_id else ""
             time_str = event.timestamp.strftime("%H:%M:%S.%f")[:-3]
             lines.append(f"{indent}[{time_str}] {event.event_type.value}: {event.message}")
+        return lines
 
-        if trace.tool_calls:
-            lines.extend(["", "--- Tool Calls ---"])
-            for tc in trace.tool_calls:
-                status = "✓" if tc.result else ("✗" if tc.error else "?")
-                lines.append(
-                    f"  {status} {tc.tool_name} ({tc.duration_ms:.0f}ms)"
-                    if tc.duration_ms
-                    else f"  {status} {tc.tool_name}"
-                )
+    @staticmethod
+    def _format_tool_call_lines(tool_calls: list[ToolCallTrace]) -> list[str]:
+        """Format the optional tool-call section."""
+        if not tool_calls:
+            return []
 
-        if trace.decisions:
-            lines.extend(["", "--- Decisions ---"])
-            for dec in trace.decisions:
-                lines.append(f"  [{dec.decision_type}] Chose: {dec.chosen}")
-                lines.append(f"    Reasoning: {dec.reasoning}")
+        lines = ["", "--- Tool Calls ---"]
+        for tc in tool_calls:
+            status = "✓" if tc.result else ("✗" if tc.error else "?")
+            lines.append(
+                f"  {status} {tc.tool_name} ({tc.duration_ms:.0f}ms)"
+                if tc.duration_ms
+                else f"  {status} {tc.tool_name}"
+            )
+        return lines
 
-        return "\n".join(lines)
+    @staticmethod
+    def _format_decision_lines(decisions: list[DecisionTrace]) -> list[str]:
+        """Format the optional decision section."""
+        if not decisions:
+            return []
+
+        lines = ["", "--- Decisions ---"]
+        for dec in decisions:
+            lines.append(f"  [{dec.decision_type}] Chose: {dec.chosen}")
+            lines.append(f"    Reasoning: {dec.reasoning}")
+        return lines
 
     @staticmethod
     def to_markdown(trace: ReasoningTrace) -> str:

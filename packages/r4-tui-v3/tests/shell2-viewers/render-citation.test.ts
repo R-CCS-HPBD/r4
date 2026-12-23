@@ -37,13 +37,13 @@ describe("citationLines", () => {
     expect(lines[1]).toEqual({ spans: truncateSpans([span("source src-1 · artifact art-9 · chunks 3, 4", "dim")], 10) });
   });
 
-  test("prose wraps at the width, and never wider than 100 columns", () => {
+  test("prose wraps at the width, a wide viewer included (QA 2026-12-14: no 100-column cap)", () => {
     const words = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
     const wide = citationLines({ ...CITE, text: words }, 200).slice(3);
-    expect(wide).toEqual(wrapProseLine(words, 100).map((piece) => ({ spans: [span(piece)] })));
+    expect(wide).toEqual(wrapProseLine(words, 200).map((piece) => ({ spans: [span(piece)] })));
     const narrow = citationLines({ ...CITE, text: words }, 30).slice(3);
     expect(narrow).toEqual(wrapProseLine(words, 30).map((piece) => ({ spans: [span(piece)] })));
-    for (const line of wide) expect(Bun.stringWidth(line.spans[0]?.text ?? "")).toBeLessThanOrEqual(100);
+    expect(Math.max(...wide.map((line) => Bun.stringWidth(line.spans[0]?.text ?? "")))).toBeGreaterThan(100);
   });
 
   test("a passage with no text says so", () => {

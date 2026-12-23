@@ -1,6 +1,6 @@
 # Skill Routing: When to Use Which R4 Skill
 
-The autoresearch skill orchestrates — R4 platform skills execute. This reference maps research activities to the skills R4 ships.
+The autoresearch skill orchestrates — R4 agent skills execute, calling UMRS for model, data, and workflow services. This reference maps research activities to the skills R4 ships.
 
 ## Routing Principle
 

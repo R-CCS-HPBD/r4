@@ -18,6 +18,14 @@ import pytest
 from role_fixtures import chat_once_factory
 
 import r4.teamup.session as session_module
+from r4.companion.sandbox import (
+    SandboxContext,
+    SandboxSetting,
+    current_sandbox,
+    pin_sandbox,
+    set_current_sandbox,
+)
+from r4.companion.web_access import make_web_access
 from r4.teamup.comms import AgentCommunication
 from r4.teamup.roles import AgentRole
 from r4.teamup.session import TeamupSession, TeamupSessionConfig
@@ -188,6 +196,37 @@ def test_a_one_call_factory_fans_out_unchanged(tmp_path, monkeypatch) -> None:
     team._subcompanion_factory = chat_once_factory(client)
     outputs = team._run_turns_sync()
     assert set(outputs) == set(ROLES) and len(calls) == 3
+
+
+@pytest.mark.parametrize("fan_out", ["async", "sync"])
+def test_parallel_role_turns_pin_the_callers_sandbox(tmp_path, monkeypatch, fan_out: str) -> None:
+    caller = SandboxContext(
+        setting=lambda: SandboxSetting("on", "", "test-caller"),
+        web_access=lambda: make_web_access("none", source="test-caller"),
+        workspace_root=tmp_path / "caller-workspace",
+    )
+    ambient = SandboxContext(
+        setting=lambda: SandboxSetting("off", "", "test-ambient"),
+        web_access=lambda: make_web_access("public", source="test-ambient"),
+        workspace_root=tmp_path / "ambient-workspace",
+    )
+    set_current_sandbox(ambient)
+    observed: dict[AgentRole, SandboxContext] = {}
+
+    def role_turn(role, _context, _system_prompt, _model):
+        observed[role] = current_sandbox()
+        return role.value
+
+    team = _session(tmp_path / fan_out, parallel=2, monkeypatch=monkeypatch)
+    team._agent_turn = role_turn
+    with pin_sandbox(caller):
+        if fan_out == "async":
+            asyncio.run(team._run_agent_turns())
+        else:
+            team._run_turns_sync()
+
+    assert set(observed) == set(ROLES)
+    assert all(context is caller for context in observed.values())
 
 
 @pytest.mark.parametrize("writers", [8])

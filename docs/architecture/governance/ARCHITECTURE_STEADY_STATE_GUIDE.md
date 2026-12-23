@@ -32,7 +32,7 @@ They should NOT be modified without explicit justification and full test pass.
 | Job tracking handler | `umrs/server/job_tracking_handler.py` | End-to-end job tests |
 | Site config + profiles | `umrs/shared/loaded_config_profiles.py` | config_drift_validator |
 | HTTP Sidecar | `umrs/server/http_sidecar.py` | Gateway integration tests |
-| Mini-RiVault launch | `umrs/mini-rivault-llm/serve-model.slurm` | HPC deployment validation |
+| mini-RiVault launch | `umrs/mini-rivault-llm/serve-model.slurm` | HPC deployment validation |
 
 ### Enforcement Infrastructure (Stable)
 

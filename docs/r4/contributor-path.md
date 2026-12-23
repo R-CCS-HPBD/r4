@@ -1,8 +1,8 @@
-# R4 Platform — New Contributor Path
+# R4 + UMRS Platform — New Contributor Path
 
 This guide is the recommended onboarding path for **short-term contributors**
 (interns, visiting researchers, collaborative project members) who want to
-understand, use, and extend the R4 platform within a real research context.
+understand, use, and extend the R4 + UMRS platform within a real research context.
 
 It is structured around three sequential tasks that build on each other:
 
@@ -79,7 +79,7 @@ Key concepts to understand before proceeding:
 - **`r4` is the user-facing entry point** — you will spend most time here.
 - **UMRS** owns durable jobs, files, models, RAG, and endpoint lifecycle.
 - **Gateway** is the auth + routing boundary. Never talk to vLLM or LiteLLM directly.
-- **mini-RiVault** is the per-session isolated inference environment provisioned by UMRS.
+- **mini-RiVault** is the model sandbox provisioned by UMRS.
 
 ### Day 3–4: Hands-On Setup and Demos
 
@@ -138,7 +138,7 @@ You may adapt or combine entries. Fill in the worksheet before proceeding.
 | A | **Literature review assistant** — feed domain PDFs → RAG → conversational Q&A | RAG, `r4 chat`, streaming | Any research domain |
 | B | **Simulation log summarizer** — parse HPC job output → LLM → structured report | batch_processing, file upload, `r4 job` | Computational science |
 | C | **Materials / dataset Q&A** — structured dataset + RAG + streaming retrieval | RAG, `r4 rag`, `r4 model` | Materials science, chemistry |
-| D | **Custom MCP tool** — expose a domain-specific API (lab instrument, DB, web service) as an MCP tool inside mini-RiVault | `mcp-servers/`, demo 26 | Any domain with a callable API |
+| D | **Custom MCP tool** — expose a domain-specific API (lab instrument, DB, web service) as an MCP tool with local, front-end, or a dedicated trusted server placement; mini-RiVault is reserved for model execution | `mcp-servers/`, demo 26 | Any domain with a callable API |
 | E | **Multi-step image analysis pipeline** — lab images → vision model → structured annotations | demos 09/10, `r4 workflow` | Bio-imaging, remote sensing |
 | F | **Agentic research assistant** — multi-turn conversation with tool calls and memory | `r4` TUI, MCP tools, companion | General research support |
 

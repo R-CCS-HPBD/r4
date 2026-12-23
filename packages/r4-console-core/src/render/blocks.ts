@@ -33,16 +33,22 @@ function bodyLines(body: string | undefined): string[] {
   return text === "" ? [] : text.split("\n");
 }
 
-/** A body under the bar: 20 lines at level 1 with `… N more lines`, all of
- * it at level 2. Long lines continue after `↪`. */
-export function barDetail(block: Block, ctx: RenderCtx): Line[] {
-  const level = expandLevel(ctx, block.id);
-  const all = bodyLines(block.body);
-  if (level === 0 || all.length === 0) return [];
+/** Lines under the bar: 20 at level 1 with `… N more lines`, all of them
+ * at level 2. Long lines continue after `↪`. */
+function barSection(all: string[], level: number, ctx: RenderCtx, style: "code" | "dim"): Line[] {
+  if (all.length === 0) return [];
   const shown = level >= 2 ? all : all.slice(0, DETAIL_LINES);
-  const rows = shift(shown.flatMap((source) => barLines(source, ctx.full - 2, "dim")), 2);
+  const rows = shift(shown.flatMap((source) => barLines(source, ctx.full - 2, style)), 2);
   const more = all.length - shown.length;
   return more > 0 ? [...rows, line(span(`  ${MARK.more} ${more} more lines`, "dim"))] : rows;
+}
+
+/** The detail of an expanded block under the bar: a tool's call (its
+ * arguments text, as code; 2026-12-14), then the body, dim. */
+export function barDetail(block: Block, ctx: RenderCtx): Line[] {
+  const level = expandLevel(ctx, block.id);
+  if (level === 0) return [];
+  return [...barSection(bodyLines(block.tool?.args), level, ctx, "code"), ...barSection(bodyLines(block.body), level, ctx, "dim")];
 }
 
 /** A body as dim wrapped prose, with no line cap. */
@@ -285,5 +291,5 @@ const ALWAYS_EXPANDABLE = new Set<KnownBlockKind>(["task", "ask", "artifact"]);
 export function isExpandable(block: Block): boolean {
   const kind = blockDisplayKind(block);
   if (ALWAYS_EXPANDABLE.has(kind)) return true;
-  return kind !== "text" && bodyLines(block.body).length > 0;
+  return kind !== "text" && bodyLines(block.body).length + bodyLines(block.tool?.args).length > 0;
 }

@@ -6,15 +6,18 @@
 
 ## 1. What it is, in one paragraph
 
-An AI platform for working scientists: **R4** is the researcher-facing agent
-environment (console, agent harness, skills, sessions, projects, research
-loop); **UMRS** is the backbone on the cluster front-end (accounts, secure
+An AI platform for working scientists: **R4** is an optional agent client
+(console, agent harness, skills, sessions, projects, research loop); its
+session component is the optional R4 session add-on, which has not yet been
+extracted; **UMRS** is the backbone on the cluster front-end (accounts, secure
 transfer, durable jobs and scheduling on Slurm / Kubernetes / Podman,
-self-deployed models in sandboxes, S3 + Postgres/pgvector storage, MCP
-registry); the **Scientific Catalog** is the knowledge bundle both build and
-consume. Everything runs inside the institution. Today the catalog exists as
-its parts (knowledge spine, vectors, data catalog, skills and MCP registries,
-signed `.kb` bundle) rather than as one object (D-39).
+self-deployed models in the **mini-RiVault model sandbox**, S3 +
+Postgres/pgvector storage, MCP registry); the **Scientific Catalog** is the
+knowledge bundle both build and consume. Everything runs inside the
+institution. Today the catalog exists as its parts (knowledge spine, vectors,
+data catalog, skills and MCP registries, signed `.kb` bundle) rather than as
+one object (D-39). UMRS owns the knowledge service, while R4 is the optional
+agent and session layer.
 
 ## 2. The map today
 
@@ -59,7 +62,7 @@ mode. ADR-001, ADR-003, ADR-014, ADR-018.
 | Plane | Authority | Lives in |
 |---|---|---|
 | Postgres (+ pgvector) | jobs, attempts, endpoints, models, projects, knowledge graph + vectors, data catalog, session journal, trust, grants, audit, A2L | `umrs/src/umrs/migrations/` (0001–0154; latest `0154_security_watch_enrichment.sql`) |
-| S3 | raw uploads, attempt-scoped outputs, bundles, RAG payloads | `S3_BACKEND` abstraction (ADR-055): supported current profiles deploy SeaweedFS 4.47; umrs-front has used it since 2026-09-14. MinIO is a support adapter / legacy compatibility path, not the server on other profiles (D-17); since 2026-10-01 a project may bind its own object store / Postgres by locator (ADR-077; files API, workflow runs and artifacts follow it; test pair on rccs login1, `umrs/deploy/extdb/`); presigned URLs internal to compute; per-user `s3cfg` delivery is winding down (D-16) |
+| S3 | raw uploads, attempt-scoped outputs, bundles, RAG payloads | `S3_BACKEND` abstraction (ADR-055): supported current profiles deploy SeaweedFS 4.47; umrs-front has used it since 2026-09-14. MinIO is a support adapter / legacy compatibility path, not the server on other profiles (D-17); since 2026-10-01 a project may bind its own object store / Postgres by locator (ADR-077; files API, workflow runs and artifacts follow it; test pair on rccs login1, `umrs/deploy/extdb/`); presigned URLs internal to compute; per-user `s3cfg` delivery is winding down (D-16). ADR-128 D-2 (implementation pending) keeps relay through UMRS available and defines direct transfer as a site-policy choice, not a general S3 bypass; UMRS authorizes direct object access without handing out store credentials. Direct transfer is object-scoped and enabled only by site policy. |
 | User records | role, Slurm accounts, projects, quota | Postgres-first reads when the venue-scoped lane is wired, with JSON under `user_files/` retained for offline bootstrap/recovery and fallback; writes dual-write JSON and Postgres (D-06, migrations 0110/0113) |
 
 ## 3. Elements — purpose · how it works · code · production · gaps
@@ -115,8 +118,9 @@ Links: ADR-002 · ADR-004 · ADR-007 · ADR-008 · ADR-043 · ADR-044 · ADR-045
 
 ### 3.6 mini-RiVault — models on GPU nodes
 
-- **Purpose**: the design's self-deployed LLM / Vision / VLM servers (D-10): one sandbox per endpoint with its own RAG + MCP + EgressGuard, never a shared always-on daemon.
+- **Purpose**: the design's self-deployed LLM / Vision / VLM servers (D-10): one model-serving sandbox per endpoint with EgressGuard, never a shared always-on daemon.
 - **How it works**: a `ENDPOINT_PROVISION` job allocates (Slurm/K8s/Compose), the wrapper launches the compose stack (vLLM + LiteLLM + NGINX + CoreDNS; BentoML vision service for SAM3 / MAE / HMAE), readiness is an explicit probe on `/v1/models`, models are pre-staged and the container asserts offline at boot; tiers `system` (warm, no egress) / `project` / `user` (on-demand, EgressGuard allowlists); UMRS proxies `/umrs/llm/v1/*` to the endpoint's LiteLLM with alias rewriting and usage accounting (`umrs/src/umrs/api/llm.py`). Vision-capable LLM architectures are detected by the model registry and served by vLLM; there is no documented VLM endpoint class yet (D-10) and no single inference contract across LLM / vision / embedding (D-11).
+- **Outside the model sandbox**: the **UMRS knowledge service** provides knowledge retrieval/RAG (section 3.7), and the optional **R4 session add-on** provides agent sessions; neither is a component of mini-RiVault. The S3/Postgres storage boundary described above is unchanged, and clients do not reach S3, Postgres, vLLM or LiteLLM directly.
 - **Models**: registry scopes (system/project/user), versions, capability detection and guarded model staging exist (`umrs/src/umrs/model_registry/`). Conversion is specification-only without an execution backend. Certification schema and provision-time lookup exist, but there is no normal certification writer; production currently uses warn mode when certification rows are absent. Staging uses only `MODEL_DOWNLOAD` durable jobs with allowlisted egress; user surfaces include `r4 model stage / list` and `r4 endpoint up / down / list`.
 - **Code**: `umrs/src/umrs/mini-rivault-llm/`, `umrs/src/umrs/orchestrator/`, `umrs/src/umrs/vision_service/`, `umrs/src/umrs/model_registry/`, `umrs/src/umrs/api/{llm,endpoints,models,vision}.py`.
 - **Production**: Slurm + podman-compose on RCCS and AI4S nodes; bdrt (dgx-spark) uses netavark, one mini-RiVault per node (static host ports), vendored podman-compose; dedicated builds for hot models.

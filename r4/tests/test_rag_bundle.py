@@ -427,7 +427,12 @@ def _jsonl(path: Path, rows: list[dict]) -> None:
 
 
 def _bundle(
-    root: Path, *, version: str = "1.2", vectors: list[dict] | None = None, nodes=None
+    root: Path,
+    *,
+    version: str = "1.2",
+    vectors: list[dict] | None = None,
+    nodes=None,
+    upgraded_from: str | None = None,
 ) -> Path:
     root.mkdir(parents=True)
     _jsonl(root / "artifacts.jsonl", [_artifact(a) for a in _BODIES])
@@ -447,6 +452,8 @@ def _bundle(
     }
     if version == "1.3":
         manifest["chunk_text"] = True
+    if upgraded_from is not None:
+        manifest["upgraded_from"] = upgraded_from
     (root / "manifest.json").write_text(json.dumps(manifest), "utf-8")
     return root
 
@@ -465,6 +472,57 @@ def _loaded(mock_client: MagicMock, tmp_path: Path, version: str = "1.2", **kwar
 
 def _node_ids(response) -> list[str]:
     return [source.metadata["node_id"] for source in response.sources]
+
+
+def test_validate_bundle_rejects_unpinned_table_path_escape(tmp_path: Path) -> None:
+    from r4.knowledge_bundle import _validate_table_rows, validate_bundle
+
+    bundle = _bundle(tmp_path / "kb")
+    outside = tmp_path / "outside.jsonl"
+    outside.write_text("validation must not read this file\n", "utf-8")
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    manifest.pop("embedding", None)
+    manifest["tables"]["nodes"]["file"] = "../outside.jsonl"
+    manifest_path.write_text(json.dumps(manifest), "utf-8")
+
+    with pytest.raises(ValueError, match="invalid table path"):
+        validate_bundle(bundle)
+    # Exercise the row validator directly as well: manifest parsing already
+    # rejects this descriptor, but the file boundary must not depend on it.
+    with patch.object(Path, "open", side_effect=AssertionError("outside table was read")):
+        with pytest.raises(ValueError, match="invalid table path"):
+            _validate_table_rows(bundle, {"nodes": {"file": "../outside.jsonl"}})
+
+
+def test_validate_bundle_rejects_absolute_table_path(tmp_path: Path) -> None:
+    from r4.knowledge_bundle import validate_bundle
+
+    bundle = _bundle(tmp_path / "kb")
+    outside = tmp_path / "absolute.jsonl"
+    outside.write_text("validation must not read this file\n", "utf-8")
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    manifest.pop("embedding", None)
+    manifest["tables"]["nodes"]["file"] = str(outside)
+    manifest_path.write_text(json.dumps(manifest), "utf-8")
+
+    with pytest.raises(ValueError, match="invalid table path"):
+        validate_bundle(bundle)
+
+
+def test_validate_bundle_accepts_relative_table_path(tmp_path: Path) -> None:
+    from r4.knowledge_bundle import validate_bundle
+
+    bundle = _bundle(tmp_path / "kb")
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    manifest.pop("embedding", None)
+    manifest_path.write_text(json.dumps(manifest), "utf-8")
+
+    validated = validate_bundle(bundle)
+
+    assert validated.tables["nodes"]["file"] == "nodes.jsonl"
 
 
 class TestOfflineRetrieve:
@@ -536,6 +594,38 @@ class TestOfflineRetrieve:
         result = rag.retrieve("anything")
         mock_client.http.get.assert_not_called()
         assert (rag.has_local_bundle, result.searched, result.passages) == (True, 0, ())
+
+
+class TestLocalBundleSummary:
+    """The offline summary retains compatibility-upgrade provenance."""
+
+    @pytest.mark.parametrize("version", ["1.0", "1.1"])
+    def test_legacy_bundle_reports_its_original_version(
+        self, mock_client: MagicMock, tmp_path: Path, version: str
+    ) -> None:
+        summary = _loaded(mock_client, tmp_path, version).local_bundle_summary()
+        assert (summary["version"], summary["upgraded_from"]) == (version, version)
+
+    def test_upgraded_bundle_preserves_manifest_provenance(
+        self, mock_client: MagicMock, tmp_path: Path
+    ) -> None:
+        rag = _loaded(mock_client, tmp_path, "1.2", upgraded_from="1.0")
+        summary = rag.local_bundle_summary()
+        assert (summary["version"], summary["upgraded_from"]) == ("1.2", "1.0")
+
+    def test_current_bundle_has_no_upgrade_provenance(
+        self, mock_client: MagicMock, tmp_path: Path
+    ) -> None:
+        summary = _loaded(mock_client, tmp_path).local_bundle_summary()
+        assert summary == {
+            "version": "1.2",
+            "project_id": "p",
+            "chunks": 4,
+            "text_sources": {"excerpt": 4},
+            "vectors": 0,
+            "space": "",
+            "upgraded_from": "",
+        }
 
 
 class TestOfflineQuery:

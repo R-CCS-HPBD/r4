@@ -199,6 +199,122 @@ class TestProgressTracker:
         assert "summary" in summary
         assert "total_turns" in summary
 
+    def test_generate_summary_exact_text_fields_and_saved_state(self, tmp_path):
+        import json
+        from types import SimpleNamespace
+
+        from r4.companion.harness.progress import ProgressTracker
+
+        tracker = ProgressTracker(progress_dir=tmp_path)
+        tracker.record_turn("turn", "Submitted batch job 42")
+        tracker.add_milestone("Finished milestone")
+        tracker.update_milestone("Finished milestone", "completed")
+        tracker.add_milestone("Pending milestone")
+
+        result = tracker.generate_summary(
+            [
+                {"role": "user", "content": "Dictionary question"},
+                SimpleNamespace(role="assistant", content="I created the attribute answer"),
+                SimpleNamespace(role="user", content="Attribute question"),
+                {"role": "assistant", "content": "I submitted the dictionary answer"},
+            ]
+        )
+
+        expected_summary = (
+            "Discussed: Dictionary question; Attribute question\n"
+            "Accomplished: I created the attribute answer; I submitted the dictionary answer\n"
+            "Remaining: Pending milestone\n"
+        )
+        assert result == {
+            "summary": expected_summary,
+            "milestones": [
+                {"label": "Finished milestone", "status": "completed"},
+                {"label": "Pending milestone", "status": "pending"},
+            ],
+            "artifacts": ["slurm:42"],
+            "total_turns": 1,
+        }
+        assert tracker._state.last_summary == expected_summary.strip()
+        saved = json.loads((tmp_path / "current.json").read_text())
+        assert saved["last_summary"] == expected_summary.strip()
+        reloaded = ProgressTracker(progress_dir=tmp_path)
+        assert reloaded._state.last_summary == expected_summary.strip()
+
+    def test_generate_summary_accepts_empty_message_content(self, tmp_path):
+        from types import SimpleNamespace
+
+        from r4.companion.harness.progress import ProgressTracker
+
+        tracker = ProgressTracker(progress_dir=tmp_path)
+        result = tracker.generate_summary(
+            [
+                {"role": "user", "content": ""},
+                SimpleNamespace(role="assistant", content=""),
+                {"role": "user"},
+                SimpleNamespace(role="assistant"),
+            ]
+        )
+
+        assert result == {
+            "summary": "",
+            "milestones": [],
+            "artifacts": [],
+            "total_turns": 0,
+        }
+        assert tracker._state.last_summary == ""
+
+    def test_generate_summary_keyword_matching_is_case_insensitive(self, tmp_path):
+        from r4.companion.harness.progress import ProgressTracker
+
+        tracker = ProgressTracker(progress_dir=tmp_path)
+        result = tracker.generate_summary(
+            [
+                {"role": "assistant", "content": "I CREATED the analysis"},
+                {"role": "assistant", "content": "I SUBMITTED the job"},
+                {"role": "assistant", "content": "I SAVED the results"},
+                {"role": "assistant", "content": "I WROTE the report"},
+                {"role": "assistant", "content": "I checked the results"},
+                {
+                    "role": "assistant",
+                    "content": "Created header\nSaved artifact\nWrote notes\nSubmitted fourth",
+                },
+            ]
+        )
+        assert result["summary"] == (
+            "Accomplished: I CREATED the analysis; I SUBMITTED the job; "
+            "Created header; Saved artifact; Wrote notes\n"
+        )
+
+    def test_generate_summary_keeps_last_five_entries(self, tmp_path):
+        from r4.companion.harness.progress import ProgressTracker
+
+        tracker = ProgressTracker(progress_dir=tmp_path)
+        messages = [{"role": "user", "content": f"question {i}"} for i in range(6)]
+        messages += [{"role": "assistant", "content": f"created task {i}"} for i in range(6)]
+
+        result = tracker.generate_summary(messages)
+
+        assert result["summary"] == (
+            "Discussed: question 1; question 2; question 3; question 4; question 5\n"
+            "Accomplished: created task 1; created task 2; created task 3; "
+            "created task 4; created task 5\n"
+        )
+
+    def test_generate_summary_truncates_entries_at_100_characters(self, tmp_path):
+        from r4.companion.harness.progress import ProgressTracker
+
+        tracker = ProgressTracker(progress_dir=tmp_path)
+        result = tracker.generate_summary(
+            [
+                {"role": "user", "content": "u" * 205},
+                {"role": "assistant", "content": "created " + "a" * 205},
+            ]
+        )
+
+        assert result["summary"] == (
+            "Discussed: " + "u" * 100 + "\nAccomplished: created " + "a" * 92 + "\n"
+        )
+
     def test_artifact_extraction(self, tmp_path):
         from r4.companion.harness.progress import ProgressTracker
 

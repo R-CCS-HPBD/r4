@@ -1,7 +1,7 @@
 # UMRS/R4 Boundary Specification
 
 > Design reference for RC1 and beyond.
-> **UMRS owns scientific knowledge. R4 orchestrates scientific research.**
+> **UMRS owns scientific knowledge, workflow scheduling, and execution. R4 is an optional agent layer for research sessions.**
 
 ---
 
@@ -9,15 +9,15 @@
 
 The boundary between UMRS and R4 is defined by a single principle:
 
-> **UMRS owns scientific knowledge. R4 orchestrates scientific research.**
+> **UMRS owns scientific knowledge, workflow scheduling, and execution. R4 is an optional agent layer for research sessions.**
 
 This means:
 
 - UMRS is the **single source of truth** for all scientific knowledge.
-- R4 is the **orchestration layer** that coordinates scientific research workflows.
+- R4 is the **optional agent layer** for research sessions.
 - R4 **never** stores scientific knowledge locally.
 - R4 **always** accesses scientific knowledge through UMRS APIs.
-- UMRS **never** orchestrates research workflows.
+- UMRS owns **workflow scheduling and execution** for research workflows.
 - UMRS **always** provides knowledge management APIs for R4 to consume.
 
 ---
@@ -40,7 +40,7 @@ For every capability, the owner is either UMRS or R4.
 | Provenance (directed acyclic graph of what produced what) | UMRS | Provenance tracking, reusable |
 | Context (conversations, messages, memory items, conversation summaries, memory vectors) | UMRS | Context store, reusable |
 | Research planning (research objectives, hypotheses, experiments, validation methods, expected outcomes) | R4 | Research-specific, orchestration |
-| Workflow orchestration (pipeline stages, phase transitions, workflow audit trail) | R4 | Orchestration logic |
+| Durable workflow orchestration and execution (pipeline stages, phase transitions, workflow state and audit trail) | UMRS | Durable execution and state |
 | Agent coordination (multi-agent orchestration, agent spawning, agent governance) | R4 | Agent orchestration |
 | Project lifecycle (project creation, ingestion, understanding, readiness, research, completion) | R4 | Project orchestration |
 | User interfaces (CLI, TUI, Jupyter, MCP apps) | R4 | User-facing |
@@ -327,9 +327,9 @@ class ResearchPlanner:
 
 ### 4.2 `r4.workflow_orchestrator`
 
-**Purpose:** Orchestrate the scientific workflow pipeline.
+**Purpose:** Provide R4 client coordination for scientific workflows executed by UMRS.
 
-**Owner:** R4
+**Owner:** UMRS
 
 **Public Interface:**
 ```python
@@ -340,7 +340,7 @@ class WorkflowOrchestrator:
     def replay_workflow(self, project_id: str) -> WorkflowResult
 ```
 
-**Data Ownership:** R4 owns the workflow orchestration logic. R4 stores transitions in UMRS as provenance.
+**Data Ownership:** UMRS owns durable workflow orchestration, execution state, and transitions. R4 is only a client and research coordinator; it does not own workflow execution state.
 
 ---
 
@@ -536,18 +536,18 @@ The following violations should be detected by automated checks:
 
 The boundary between UMRS and R4 is defined by a single principle:
 
-> **UMRS owns scientific knowledge. R4 orchestrates scientific research.**
+> **UMRS owns scientific knowledge, workflow scheduling, and execution. R4 is an optional agent layer for research sessions.**
 
 This means:
 
 - UMRS is the **single source of truth** for all scientific knowledge.
-- R4 is the **orchestration layer** that coordinates scientific research workflows.
+- R4 is the **optional agent layer** for research sessions.
 - R4 **never** stores scientific knowledge locally.
 - R4 **always** accesses scientific knowledge through UMRS APIs.
-- UMRS **never** orchestrates research workflows.
+- UMRS owns **workflow scheduling and execution** for research workflows.
 - UMRS **always** provides knowledge management APIs for R4 to consume.
 
 The key architectural rule is:
 
-- **R4 orchestrates scientific research.**
-- **UMRS owns scientific knowledge.**
+- **R4 is an optional agent layer for research sessions.**
+- **UMRS owns scientific knowledge, workflow scheduling, and execution.**

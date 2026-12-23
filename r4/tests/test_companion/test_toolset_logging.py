@@ -88,11 +88,13 @@ def test_toolset_logged_once_with_handshake_context(caplog):
         assert needle in line, line
 
 
-def test_unlabeled_availability_removals_not_user_denied(mock_client) -> None:
+def test_unlabeled_availability_removals_not_user_denied(mock_client, monkeypatch) -> None:
     """Availability-gate removals appear in `unavailable`, NOT `disabled`.
 
     Before the fix, filtered_out.disabled duplicated them as 'user_denied'.
     """
+    # Isolate availability attribution from lexical family activation.
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
     agent = ResearchCompanion(
         mock_client,
         context_manager=ContextManager(client=mock_client),

@@ -74,7 +74,13 @@ class DataCatalogClient:
                 raise
             except Exception as exc:
                 raise R4Error(f"Failed to list catalog objects: {exc}") from exc
-            for item in data.get("results", []):
+            results = data.get("results", [])
+            if not isinstance(results, list):
+                raise R4Error(
+                    f"Malformed catalog results page for {state} search: "
+                    f"'results' must be a list, got {type(results).__name__}"
+                )
+            for item in results:
                 if isinstance(item, dict):
                     key = str(item.get("s3_key", ""))
                     if key:

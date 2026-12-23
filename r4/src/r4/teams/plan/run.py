@@ -74,7 +74,7 @@ import os
 import re
 import time
 import unicodedata
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -163,6 +163,7 @@ _RUNNERS = {
     "gate": "_gate_step",
     "plan": "_nested_plan_step",
     "merge_back": "_merge_back_step",
+    "workflow": "_workflow_step",
 }
 _GUARDS = (
     ("tokens", "_tokens_out"),
@@ -320,10 +321,21 @@ class PlanRun(EngineRun):
     (written once, at the end).
     """
 
-    def __init__(self, plan: PlanProgram, services: RuntimeServices) -> None:
+    def __init__(
+        self,
+        plan: PlanProgram,
+        services: RuntimeServices,
+        *,
+        workflow_runner: Any = None,
+        client: Any = None,
+        permission_manager: Any = None,
+    ) -> None:
         self._plan = plan
         self._program = plan.program
         self._svc = services
+        self._workflow_runner = workflow_runner or _service_workflow_runner(
+            services, client=client, permission_manager=permission_manager
+        )
         self._dir = Path(services.run.working_dir)
         # Slice 7: the journal is the cache of the run's durable record (UMRS)
         # when the services name one; its failure is reported here.
@@ -474,7 +486,7 @@ class PlanRun(EngineRun):
             if self._durable_halt is not None:
                 self._fail(self._durable_halt)
                 return
-            if self._svc.agents is None:
+            if self._svc.agents is None and any(iter_agent_parts(self._program)):
                 self._fail("agent broker not wired")
                 return
             refused = await self._preflight()
@@ -565,12 +577,60 @@ class PlanRun(EngineRun):
         frame.taint[step["id"]] = taint
         return output
 
+    async def _workflow_step(
+        self, phase: dict[str, Any], step: dict[str, Any], frame: _Frame
+    ) -> Any:
+        """Replay a committed workflow, or commit one signed workflow plan."""
+        call = self._base_call(phase, step, frame)
+        output, _taint = await self._fanned(call)
+        return output
+
+    async def _workflow_call(self, call: _Call) -> tuple[dict[str, Any] | None, Taint]:
+        """Run one workflow call using the same item/replica journal identity as agents."""
+        tally = self._tally(call.step_id)
+        try:
+            request = _workflow_request(call.step, call.scope)
+            key = _workflow_key(call, request)
+            record = self._memo.get(key)
+            replayed_output = record.get("output") if record else None
+            if (
+                self._cancel_reason is None
+                and _workflow_replayable(record)
+                and isinstance(replayed_output, dict)
+            ):
+                tally.add(True, replayed=True)
+                return replayed_output, ()
+            output = await asyncio.to_thread(self._run_workflow, call.step, call.scope)
+        except Exception as exc:  # noqa: BLE001 — a client failure is a bounded step null
+            tally.add(False, _workflow_error(exc))
+            return None, ()
+        self._journal.append(
+            _workflow_record(
+                call,
+                key,
+                output,
+                self._svc.run.attempt_id,
+            )
+        )
+        tally.add(True)
+        return output, ()
+
+    def _run_workflow(self, step: dict[str, Any], scope: dict[str, Any]) -> dict[str, Any]:
+        if self._workflow_runner is None:
+            raise RuntimeError("workflow runner not wired")
+        name, parameters, input_files, version = _workflow_request(step, scope)
+        result = self._workflow_runner(
+            name=name, parameters=parameters, input_files=input_files, version=version
+        )
+        return _workflow_result(result)
+
     async def _fanned(self, call: _Call) -> tuple[Any, Taint]:
         """One call, or independent replicas: a list with a null per failed one."""
         replicas = [_placed(c) for c in _replicas(call)]
+        invoke = self._workflow_call if call.step.get("kind") == "workflow" else self._call_agent
         if not replicas:
-            return await self._call_agent(_placed(call))
-        results = await asyncio.gather(*(self._call_agent(c) for c in replicas))
+            return await invoke(_placed(call))
+        results = await asyncio.gather(*(invoke(c) for c in replicas))
         return [out for out, _taint in results], self._capped(
             call.step_id, *(t for _out, t in results)
         )
@@ -1776,6 +1836,169 @@ class PlanRun(EngineRun):
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
+
+
+WorkflowRunner = Callable[..., dict[str, Any]]
+
+
+def _service_workflow_runner(
+    services: RuntimeServices, *, client: Any = None, permission_manager: Any = None
+) -> WorkflowRunner | None:
+    """The run's injected client, else the existing team broker's client."""
+    agents = services.agents
+    if client is None:
+        client = getattr(agents, "_client", None)
+    if permission_manager is None:
+        permission_manager = getattr(agents, "_parent", None)
+    if client is None:
+        return None
+    return _client_workflow_runner(client, permission_manager)
+
+
+def _client_workflow_runner(client: Any, permission_manager: Any) -> WorkflowRunner:
+    """Adapt the existing workflows client; never construct a transport."""
+
+    def run(
+        name: str, *, parameters: dict[str, Any], input_files: list[Any], version: str | None
+    ) -> dict[str, Any]:
+        plan = client.workflows.plan(
+            workflow_name=name, parameters=parameters, input_files=input_files, version=version
+        )
+        signed, digest = _signed_plan(plan)
+        human = _take_workflow_approval(permission_manager, digest)
+        committed: dict[str, Any] = client.workflows.commit(
+            workflow_name=name, signed=signed, digest=digest, auto=not human
+        )
+        return committed
+
+    return run
+
+
+def _signed_plan(plan: Any) -> tuple[dict[str, Any], str]:
+    if not isinstance(plan, dict):
+        raise TypeError("workflow plan returned no signed plan")
+    signed, digest = plan.get("signed"), plan.get("digest")
+    if not isinstance(signed, dict) or not isinstance(digest, str) or not digest:
+        raise ValueError("workflow plan returned no signed plan/digest")
+    return signed, digest
+
+
+def _take_workflow_approval(permission_manager: Any, digest: str) -> bool:
+    return bool(permission_manager is not None and permission_manager.take_commit_approval(digest))
+
+
+def _workflow_request(
+    step: dict[str, Any], scope: dict[str, Any]
+) -> tuple[str, dict[str, Any], list[Any], str | None]:
+    workflow = _render_workflow_value(step["workflow"], scope)
+    name, version = _workflow_name_version(str(workflow))
+    parameters = _render_workflow_value(step.get("parameters") or {}, scope)
+    if not isinstance(parameters, dict):
+        raise TypeError("workflow parameters must render to an object")
+    parameters = dict(parameters)
+    input_files = parameters.pop("input_files", [])
+    if input_files is None:
+        input_files = []
+    if not isinstance(input_files, list):
+        raise TypeError("workflow input_files must render to a list")
+    return name, parameters, input_files, version
+
+
+def _workflow_key(call: _Call, request: tuple[str, dict[str, Any], list[Any], str | None]) -> str:
+    """The node and rendered request identify one deterministic workflow call."""
+    name, parameters, input_files, version = request
+    return str(
+        canonical_hash(
+            {
+                "node": call.node,
+                "item": call.item_key,
+                "item_index": call.item_index,
+                "replica": call.replica,
+                "workflow": name,
+                "parameters": parameters,
+                "input_files": input_files,
+                "version": version,
+            }
+        )
+    )
+
+
+def _workflow_replayable(record: dict[str, Any] | None) -> bool:
+    """Only a successful record with a committed run identity can replay."""
+    if not record or record.get("kind") != "workflow" or not record.get("ok"):
+        return False
+    output = record.get("output")
+    return (
+        isinstance(output, dict)
+        and output.get("ok") is not False
+        and output.get("status") not in {"error", "failed", "refused"}
+        and bool(_workflow_run_identity(output))
+    )
+
+
+def _workflow_record(
+    call: _Call,
+    key: str,
+    output: dict[str, Any],
+    attempt: str,
+) -> dict[str, Any]:
+    """A successful workflow commit in the same journal shape as other calls."""
+    return {
+        "call_key": key,
+        "kind": "workflow",
+        "label": call.label,
+        "step": call.step_id,
+        "phase": call.phase_id,
+        "node": call.node,
+        "item_index": call.item_index,
+        "replica": call.replica,
+        "ok": True,
+        "output": output,
+        "attempt": attempt,
+    }
+
+
+def _workflow_result(result: Any) -> dict[str, Any]:
+    if not isinstance(result, dict):
+        raise TypeError("workflow commit returned no result object")
+    if result.get("ok") is False or result.get("status") in {"error", "failed", "refused"}:
+        raise RuntimeError(str(result.get("error") or "workflow commit refused"))
+    if not _workflow_run_identity(result):
+        raise ValueError("workflow commit returned no run identity")
+    return result
+
+
+def _workflow_name_version(reference: str) -> tuple[str, str | None]:
+    """Split the contract's ``name@version`` reference without a new contract."""
+    name, separator, version = reference.rpartition("@")
+    if separator:
+        if not name or not version:
+            raise ValueError("workflow reference must be name or name@version")
+        return name, version
+    if not reference:
+        raise ValueError("workflow name is empty")
+    return reference, None
+
+
+def _render_workflow_value(value: Any, scope: dict[str, Any]) -> Any:
+    """Render the same ``{{...}}`` references used by the other plan steps."""
+    if isinstance(value, str):
+        return render(value, scope, envelope=False)
+    if isinstance(value, list):
+        return [_render_workflow_value(item, scope) for item in value]
+    if isinstance(value, dict):
+        return {key: _render_workflow_value(item, scope) for key, item in value.items()}
+    return value
+
+
+def _workflow_run_identity(result: dict[str, Any]) -> str:
+    """The committed workflow run id, never the signed plan id."""
+    return str(result.get("execution_id") or result.get("run_id") or "")
+
+
+def _workflow_error(exc: Exception) -> str:
+    text = str(exc).strip() or type(exc).__name__
+    return f"workflow_failed: {text}"[:MAX_REASON_CHARS]
 
 
 def _replicas(call: _Call) -> list[_Call]:

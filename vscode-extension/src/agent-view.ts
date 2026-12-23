@@ -12,7 +12,8 @@ import { GatewayClient } from "./gateway-client";
 import { rankSatelliteGraphs, topicTerms } from "./topic-graph";
 import {
   buildMgmtCardParams,
-  MGMT_CARD_QUERY_MAP,
+  acpCardMethod,
+  acpCardPayload,
   MGMT_KINDS,
 } from "./mgmt-card-map";
 import { appendPromptHistory, promptHistory } from "./prompt-history";
@@ -178,6 +179,9 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
   private bridgeFactory?: () => HostBridge & { shutdown(): Promise<void> };
   private bridge?: HostBridge & { shutdown(): Promise<void> };
   private bridgeHost?: BridgeAgentHost;
+  /** Why no bridge could be made ("" = not tried, or it works). The probe for
+   * a Python that imports r4 blocks, so it runs again only when asked to. */
+  private bridgeFailure = "";
 
   setBridgeFactory(factory: () => HostBridge & { shutdown(): Promise<void> }): void {
     this.bridgeFactory = factory;
@@ -190,7 +194,7 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
 
   private getBridgeHost(): BridgeAgentHost {
     if (this.bridgeHost) return this.bridgeHost;
-    const bridge = this.bridgeFactory!();
+    const bridge = this.makeBridge();
     this.bridge = bridge;
     const hooks = createHostHooks((text) => {
       appendPromptHistory(text);
@@ -200,20 +204,58 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     return this.bridgeHost;
   }
 
+  private makeBridge(): HostBridge & { shutdown(): Promise<void> } {
+    if (this.bridgeFailure) throw new Error(this.bridgeFailure);
+    try {
+      return this.bridgeFactory!();
+    } catch (error) {
+      this.bridgeFailure = `${safeErrorMessage(error)} Then press Restart.`;
+      throw new Error(this.bridgeFailure);
+    }
+  }
+
   /** Bridge backend first (chat core), then the ACP path for everything else. */
   private async dispatchMessage(value: unknown): Promise<void> {
     if (!this.bridgeBackendOn() || !isRecord(value) || value.messageToken !== this.messageToken) {
       await this.handleMessage(value);
       return;
     }
+    const opening = value.type === "ready" || value.type === "restart";
+    if (opening) this.bridgeFailure = "";
     try {
       const routed = await routeBridgeViewMessage(this.getBridgeHost(), value, {
         afterReady: () => this.afterBridgeReady(),
+        afterRefresh: () => this.afterBridgeRefresh(),
+        afterRestart: () => this.afterBridgeRestart(),
+        afterProjectSwitch: (projectId) => this.switchStudioProject(projectId),
       });
       if (!routed) await this.handleMessage(value);
     } catch (error) {
-      this.post({ type: "error", message: safeErrorMessage(error) });
+      this.bridgeMessageFailed(value, error, opening);
     }
+  }
+
+  /** The error, the typed text back, and an honest status (it stayed on
+   * "connecting" when no Python could import r4). */
+  private bridgeMessageFailed(message: Record<string, unknown>, error: unknown, opening: boolean): void {
+    this.post({ type: "error", message: safeErrorMessage(error) });
+    if (message.type === "send" && typeof message.sessionId === "string") {
+      this.post({ type: "restoreDraft", sessionId: message.sessionId, text: String(message.text ?? "") } as never);
+    }
+    if (opening || !this.bridgeHost) this.post({ type: "status", status: "disconnected" });
+  }
+
+  /** Studio and Knowledge still read `r4 acp`: they follow the bridge's verbs. */
+  private async afterBridgeRefresh(): Promise<void> {
+    await this.refreshInventory();
+    void this.refreshStudio().catch(() => undefined);
+  }
+
+  private async afterBridgeRestart(): Promise<void> {
+    const studioInUse = this.client !== undefined;
+    this.resetTransport();
+    await this.refreshInventory();
+    if (studioInUse) void this.refreshStudio().catch(() => undefined);
   }
 
   private async afterBridgeReady(): Promise<void> {
@@ -1054,27 +1096,12 @@ export class R4AgentViewProvider implements vscode.WebviewViewProvider, vscode.D
     kind: string,
     arg?: string,
   ): Promise<void> {
-    let params: Record<string, unknown>;
     try {
-      params = buildMgmtCardParams(kind, arg);
-    } catch (error) {
-      this.postMgmtCard(requestId, sessionId, kind, undefined, "error", safeErrorMessage(error));
-      return;
-    }
-    const spec = MGMT_CARD_QUERY_MAP[kind];
-    if (!spec) {
-      this.postMgmtCard(requestId, sessionId, kind, undefined, "error", `unknown management kind "${kind}"`);
-      return;
-    }
-    try {
+      const params = buildMgmtCardParams(kind, arg);
+      const method = acpCardMethod(kind);
       const client = await this.getClient();
-      const payload = await client.request<Record<string, unknown>>(spec.method, params);
-      if (kind === "knowledge-graph" && payload) {
-        // Bridge returns the full content record; the card expects a graph row list.
-        this.postMgmtCard(requestId, sessionId, kind, { graphs: [payload] }, "ok");
-        return;
-      }
-      this.postMgmtCard(requestId, sessionId, kind, payload, "ok");
+      const reply = await client.request<Record<string, unknown>>(method, params);
+      this.postMgmtCard(requestId, sessionId, kind, acpCardPayload(kind, reply, arg), "ok");
     } catch (error) {
       this.postMgmtCard(requestId, sessionId, kind, undefined, "error", safeErrorMessage(error));
     }

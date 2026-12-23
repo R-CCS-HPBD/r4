@@ -44,7 +44,7 @@ async function route(message) {
 
 test("chat-core messages route to the host", async () => {
   assert.deepEqual(await route({ type: "ready" }), { routed: true, calls: ["initialize()"], afterReady: 1 });
-  assert.deepEqual((await route({ type: "send", text: "hi", model: "m" })).calls, ['setModel("m")', 'send("hi")']);
+  assert.deepEqual((await route({ type: "send", text: "hi", model: "m" })).calls, ['send("hi","m")']);
   assert.deepEqual((await route({ type: "selectSession", sessionId: " s2 " })).calls, ['selectSession("s2")']);
   assert.deepEqual((await route({ type: "deleteSession", sessionId: "s2" })).calls, ['archiveSession("s2")']);
   assert.deepEqual((await route({ type: "unpinSession", sessionId: "s2" })).calls, ['pinSession("s2",false)']);
@@ -80,8 +80,35 @@ test("VP-2b message verbs, citations and changed files route to the host", async
 test("malformed asks do nothing; other panels fall through to the ACP path", async () => {
   assert.deepEqual(await route({ type: "selectSession" }), { routed: true, calls: [], afterReady: 0 });
   assert.deepEqual((await route({ type: "approvalDecision", decision: "once" })).calls, []);
-  for (const type of ["refreshStudio", "catalogSearch", "mgmtCardQuery", "acceptEdit", "nope"]) {
+  for (const type of ["refreshStudio", "catalogSearch", "acceptEdit", "nope"]) {
     assert.equal((await route({ type })).routed, false, type);
     assert.equal(BRIDGE_VIEW_TYPES.has(type), false);
   }
+});
+
+test("refresh, restart, the project picker and the cards act on the bridge; the sidebar's other half follows", async () => {
+  const after = [];
+  const hooks = {
+    afterReady: async () => undefined,
+    afterRefresh: async () => after.push("refresh"),
+    afterRestart: async () => after.push("restart"),
+    afterProjectSwitch: async (id) => after.push(`project ${id}`),
+  };
+  const calls = [];
+  let allowed = true;
+  const host = {
+    refreshSessions: async () => calls.push("refreshSessions"),
+    restart: async () => calls.push("restart"),
+    switchProject: async (id) => (calls.push(`switchProject ${id}`), allowed),
+    mgmtCard: async (q) => calls.push(q),
+  };
+  const send = (message) => routeBridgeViewMessage(host, message, hooks);
+  assert.equal(await send({ type: "refresh" }), true);
+  assert.equal(await send({ type: "restart" }), true);
+  assert.equal(await send({ type: "switchProject", projectId: "p1" }), true);
+  allowed = false;
+  await send({ type: "switchProject", projectId: "p2" });
+  assert.deepEqual(after, ["refresh", "restart", "project p1"], "a refused switch leaves Studio where it is");
+  await send({ type: "mgmtCardQuery", requestId: "r", sessionId: "s", kind: "wf-show", arg: "kb" });
+  assert.deepEqual(calls.at(-1), { requestId: "r", sessionId: "s", kind: "wf-show", arg: "kb" });
 });

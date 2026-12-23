@@ -69,3 +69,27 @@ def test_upload_never_falls_back_to_retired_route() -> None:
         raise AssertionError("expected R4Error")
     finally:
         _P(p).unlink(missing_ok=True)
+
+
+def test_directory_upload_never_falls_back_to_retired_http(tmp_path):
+    client = _client()
+    transport = MagicMock(is_connected=False)
+    transport.connect.return_value = False
+    transport.last_connect_error = RuntimeError("HTTP Error 401: Unauthorized")
+    client._umrs_transport = transport
+    client._upload_via_http = MagicMock()
+
+    source = tmp_path / "source"
+    source.mkdir()
+    file_path = source / "one.txt"
+    file_path.write_text("one", encoding="utf-8")
+
+    with pytest.raises(R4Error) as single_error:
+        client.upload(str(file_path))
+    with pytest.raises(R4Error) as directory_error:
+        client.upload_directory(str(source))
+
+    assert type(directory_error.value) is type(single_error.value)
+    assert directory_error.value.message == single_error.value.message
+    assert directory_error.value.message.startswith("[zmq_unavailable:auth_failed]")
+    client._upload_via_http.assert_not_called()

@@ -4,7 +4,7 @@
    ∴ thought #.#s
    I will look at the data files first.
    ✓ list_dir data · 2 lines · #.#s
-   ⠋ file_read data/picks.csv                                                                        #s
+   ⠋ file_read data/picks.csv                                                                                        #s
 
 
 

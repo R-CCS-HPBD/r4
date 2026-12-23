@@ -1,0 +1,7 @@
+# Synthetic inventory for host_security tests. Not a deployable site.
+all:
+  children:
+    host_security:
+      hosts:
+        edge-test:
+          ansible_connection: local

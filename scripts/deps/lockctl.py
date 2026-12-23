@@ -588,6 +588,25 @@ def present_compiled_locks(root: Path = ROOT) -> list[CompiledLock]:
     ]
 
 
+def declared_problems(root: Path = ROOT) -> list[str]:
+    """[] when uv.lock holds what every workspace pyproject.toml declares now.
+
+    The exports read uv.lock alone (``--frozen``), so a dependency added to a
+    pyproject.toml without `uv lock` was missing from the lock and from every
+    image lock alike, and `check` passed (r4's `packaging`, 2026-12-22: the
+    converge failed at the worker image's `pip check`)."""
+    done = subprocess.run(
+        [os.environ.get("R4_UV", "uv"), "lock", "--check", "--offline"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode == 0:
+        return []
+    detail = done.stderr.strip()[-400:]
+    return [f"uv.lock: not what the pyproject.toml files declare (run `uv lock`): {detail}"]
+
+
 def check_problems(root: Path = ROOT) -> list[str]:
     """Every image lock exists, pins every line, and matches uv.lock: the
     workspace locks exactly (both directions), the compiled ones on every
@@ -673,7 +692,7 @@ def dockerfile_problems(text: str) -> list[str]:
 
 
 def cmd_check(_args: argparse.Namespace) -> int:
-    problems = check_problems() + umrs_lock_problems()
+    problems = declared_problems() + check_problems() + umrs_lock_problems()
     for problem in problems:
         print(problem, file=sys.stderr)
     print("lockctl check: " + ("FAILED" if problems else "ok"))

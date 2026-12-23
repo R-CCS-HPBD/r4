@@ -992,8 +992,13 @@ def _grep_search(
     regex: bool = True,
     max_results: int = 200,
     case_insensitive: bool = False,
+    glob: str = "",
 ) -> str:
     """Search files for ``pattern``. Uses ripgrep when available, else Python ``re``.
+
+    ``glob`` keeps only files whose name or path under ``path`` matches it
+    (``*.py``, ``tests/**/*.ts``). Models send it unasked: without the
+    parameter the call failed on a Python ``TypeError`` (2026-12-15).
 
     Returns matching lines in the form ``file:line:text``.
     """
@@ -1007,11 +1012,12 @@ def _grep_search(
     if not root.exists():
         return f"Error: path not found: {path}"
 
-    rg_output = _grep_with_rg(pattern, root, regex, max_results, case_insensitive)
+    glob = str(glob or "").strip()
+    rg_output = _grep_with_rg(pattern, root, regex, max_results, case_insensitive, glob)
     if rg_output is not None:
         return rg_output
 
-    return _grep_with_python(pattern, root, regex, max_results, case_insensitive)
+    return _grep_with_python(pattern, root, regex, max_results, case_insensitive, glob)
 
 
 def _grep_with_rg(
@@ -1020,6 +1026,7 @@ def _grep_with_rg(
     regex: bool,
     max_results: int,
     case_insensitive: bool,
+    glob: str = "",
 ) -> str | None:
     rg = subprocess.run(
         ["which", "rg"], capture_output=True, text=True, stdin=subprocess.DEVNULL
@@ -1032,13 +1039,28 @@ def _grep_with_rg(
         cmd.append("--fixed-strings")
     if case_insensitive:
         cmd.append("-i")
+    if glob:
+        # One argument, value attached: model text never stands as a flag.
+        cmd.append(f"--glob={glob}")
+    search_root = root
+    run_cwd = None
+    if glob and root.is_dir():
+        # rg resolves a glob containing a slash against its cwd. Use an
+        # absolute path as well when the caller supplied a relative root.
+        search_root = root.resolve()
+        run_cwd = search_root
     # The pattern goes after -e and the path after --: model text in a
     # positional slot is read as an rg flag (--pre=sh ran a shell on every
     # file; "-v" inverted the search) — 2026-11-23 hunt.
-    cmd.extend(["--max-count", str(max_results), "-e", pattern, "--", str(root)])
+    cmd.extend(["--max-count", str(max_results), "-e", pattern, "--", str(search_root)])
     try:
         result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            stdin=subprocess.DEVNULL,
+            cwd=run_cwd,
         )
     except Exception as e:
         return f"Error: rg failed: {e}"
@@ -1061,6 +1083,7 @@ def _grep_with_python(
     regex: bool,
     max_results: int,
     case_insensitive: bool,
+    glob: str = "",
 ) -> str:
     import re as _re
 
@@ -1071,7 +1094,7 @@ def _grep_with_python(
         return f"Error: invalid regex: {e}"
 
     matches: list[str] = []
-    for file_path in _grep_targets(root):
+    for file_path in _grep_targets(root, glob):
         try:
             if _append_python_grep_matches(matches, file_path, compiled, max_results):
                 return "\n".join(matches)
@@ -1080,9 +1103,18 @@ def _grep_with_python(
     return "\n".join(matches) if matches else "(no matches)"
 
 
-def _grep_targets(root: Path) -> list[Path]:
+def _glob_keeps(file_path: Path, root: Path, glob: str) -> bool:
+    import fnmatch
+
+    relative = file_path.relative_to(root).as_posix()
+    return fnmatch.fnmatch(file_path.name, glob) or fnmatch.fnmatch(relative, glob)
+
+
+def _grep_targets(root: Path, glob: str = "") -> list[Path]:
     if root.is_file():
         return [root]
+    if glob:
+        return [p for p in _grep_targets(root) if _glob_keeps(p, root, glob)]
     # In a plan agent's workspace, a symlink that leads out is not followed
     # into a read (ADR-092 slice 5); without one, contained() is always True.
     return [p for p in root.rglob("*") if p.is_file() and ".git" not in p.parts and contained(p)]
@@ -1263,8 +1295,8 @@ def _test_code(
 # ---------------------------------------------------------------------------
 
 # D-37 / V-01 (2026-09-22): the companion never talks to a scheduler from a
-# workstation — these tools are CLUSTER-VENUE scoped (login node, where
-# sbatch/squeue exist). Off-cluster they refuse with the durable path named.
+# workstation. Submission is cluster-venue scoped (sbatch); status is durable.
+# Off-cluster both refuse with the durable path named.
 _HPC_OFF_CLUSTER_REFUSAL = (
     "unavailable off-cluster (D-37): the companion does not talk to a "
     "scheduler directly from a workstation. Use the durable UMRS path "
@@ -1401,27 +1433,19 @@ def _hpc_submit_via_umrs(script_path: str) -> str | None:
 
 
 def _hpc_job_status(job_id: str | None = None) -> str:
-    """Check Slurm job status (cluster venue only — see _HPC_OFF_CLUSTER_REFUSAL)."""
+    """Check durable UMRS job status (cluster venue only)."""
     refusal = _off_cluster("hpc_job_status")
     if refusal is not None:
         return refusal
-    # Durable-first: a UMRS durable id (``job-<hex>``, the submit tool's
-    # return) or a numeric id resolves via UMRS; other ids stay legacy.
+    # A UMRS durable id (``job-<hex>``, the submit tool's return) or a numeric
+    # id resolves via UMRS; legacy scheduler ids and omitted ids get guidance.
     durable = _hpc_durable_status(job_id)
     if durable is not None:
         return durable
-    cmd = ["squeue", "--me", "--format=%i %j %T %M %P %l"]
-    if job_id:
-        cmd = ["squeue", "-j", str(job_id), "--format=%i %j %T %M %P %l"]
-    try:
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL
-        )
-        return result.stdout or "(no jobs found)"
-    except FileNotFoundError:
-        return "Error: squeue not found — are you on an HPC login node?"
-    except Exception as e:
-        return f"Error: {e}"
+    return (
+        "Error: a durable UMRS job id is required. Use the durable UMRS route: "
+        "`r4 job list` to find a job or `r4 job describe <job-id>` for status."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1435,7 +1459,7 @@ _DURABLE_JOB_ID = re.compile(r"(?:job-[0-9a-f]+|\d+)")
 
 
 def _hpc_durable_status(job_id: str | None) -> str | None:
-    """GET the durable job's status; None when the id is not durable/reachable."""
+    """GET a durable job's status; None only for legacy ids or empty replies."""
     if not job_id or not _DURABLE_JOB_ID.fullmatch(job_id.strip()):
         return None
     try:
@@ -1443,8 +1467,8 @@ def _hpc_durable_status(job_id: str | None) -> str | None:
 
         client = Client()
         data = client.get(f"{getattr(client, '_api_prefix', '/gw')}/jobs/{job_id.strip()}")
-    except Exception:
-        return None  # not a durable id (or UMRS down) → the legacy squeue lane
+    except Exception as e:
+        return f"Error: durable UMRS status lookup failed for {job_id.strip()} ({str(e)[:120]})"
     status = str(data.get("status") or "")
     if not status:
         return None
@@ -1962,6 +1986,10 @@ def _core_tools() -> list[dict[str, Any]]:
                     },
                     "case_insensitive": {"type": "boolean", "default": False},
                     "max_results": {"type": "integer", "default": 200},
+                    "glob": {
+                        "type": "string",
+                        "description": "Only search files matching this glob (e.g. '*.py')",
+                    },
                 },
                 "required": ["pattern"],
             },
@@ -2117,13 +2145,13 @@ def _core_tools() -> list[dict[str, Any]]:
         ),
         _tool(
             "hpc_job_status",
-            "Check Slurm job queue status (cluster venue; refuses off-cluster, D-37)",
+            "Check durable UMRS job status (cluster venue; refuses off-cluster, D-37)",
             {
                 "type": "object",
                 "properties": {
                     "job_id": {
                         "type": "string",
-                        "description": "Job ID (optional, default: all my jobs)",
+                        "description": "Durable UMRS job id (numeric or job-hex)",
                     },
                 },
             },
@@ -2869,7 +2897,7 @@ def _client_tools(  # noqa: C901
     tools.append(
         _tool(
             "endpoint_provision",
-            "Provision a new inference endpoint (mini-RiVault instance)."
+            "Provision a new inference endpoint (mini-RiVault model sandbox)."
             " Customized envs: mounts + egress_domains attach MCP/RAG/data and allow APIs;"
             " ask_user first when tier or mounts are ambiguous",
             {
@@ -4332,6 +4360,17 @@ _CONCURRENCY_SAFE_TOOLS: frozenset[str] = frozenset(
         "lab_file_read",
         "search_docs",
         "open_passage",
+        # ADR-085 D-4: bounded knowledge reads are safe to run concurrently.
+        "kg_search",
+        "kg_schema",
+        "kg_find",
+        "kg_node",
+        "kg_neighbors",
+        "kg_evidence",
+        "kg_claims",
+        "kg_path",
+        "kg_lineage",
+        "kg_runs",
         "list_models",
         "endpoint_list",
         "endpoint_status",

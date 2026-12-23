@@ -22,6 +22,7 @@ Subtree::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import sys
@@ -65,6 +66,15 @@ def _knowledge_root() -> Path:
 
 def _print_json(data: Any) -> None:
     print(json.dumps(data, indent=2, default=str))
+
+
+def _graph_claim_row(claim: dict[str, Any]) -> str:
+    """One compact human-readable claim row."""
+    claim_id = claim.get("claim_id") or claim.get("id") or ""
+    kind = claim.get("kind") or claim.get("claim_kind") or ""
+    status = claim.get("status") or claim.get("lifecycle") or ""
+    statement = claim.get("statement") or claim.get("text") or ""
+    return f"{claim_id}  {kind}  {status}  valid={claim.get('valid')}  {statement}"
 
 
 def _csv_list(raw: str | None) -> list[str]:
@@ -414,16 +424,17 @@ class KnowledgeCommand(CommandHandler):
     """``r4 knowledge`` — Knowledge bundle export/import (ADR-013)."""
 
     name = "knowledge"
-    help = "Knowledge bundle export/import (ADR-013, INV-13)"
+    help = "UMRS knowledge service and portable knowledge bundles (ADR-013, INV-13)"
 
     def register(self, subparsers) -> argparse.ArgumentParser:
         parser = subparsers.add_parser(
             self.name,
             help=self.help,
             description=(
-                "Export, import, and manage knowledge bundles (.kb format). "
-                "Knowledge bundles are portable archives of a project's "
-                "knowledge base (documents + embeddings + graph + catalog)."
+                "Use the UMRS knowledge service and export, import, and manage "
+                "portable knowledge bundles (.kb format). Knowledge bundles are "
+                "portable archives of a project's knowledge base (documents + "
+                "embeddings + graph + catalog)."
             ),
             epilog=(
                 "Examples:\n"
@@ -529,6 +540,12 @@ class KnowledgeCommand(CommandHandler):
         p_info.add_argument(
             "bundle",
             help="Path to .kb bundle (file or directory)",
+        )
+        p_info.add_argument(
+            "--json",
+            action="store_true",
+            dest="as_json",
+            help="Output the reader manifest as JSON",
         )
 
         # ---- validate -------------------------------------------------------
@@ -648,6 +665,24 @@ class KnowledgeCommand(CommandHandler):
         )
         p_graph.add_argument("graph_id", help="Graph id or exact name")
         p_graph.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        p_claims = sub.add_parser(
+            "graph-claims",
+            help="List governed claims in a knowledge graph",
+        )
+        p_claims.add_argument("graph_id", help="Graph id or exact name")
+        p_claims.add_argument("--subject", help="Filter by claim subject node id")
+        p_claims.add_argument("--status", help="Filter by claim lifecycle status")
+        p_claims.add_argument("--kind", help="Filter by claim kind")
+        p_claims.add_argument(
+            "--valid",
+            nargs="?",
+            const="true",
+            choices=("true", "false"),
+            help="Filter by claim validity (true or false)",
+        )
+        p_claims.add_argument("--limit", type=int, help="Maximum claims to return")
+        p_claims.add_argument("--json", "-j", action="store_true", dest="as_json")
 
         p_gcreate = sub.add_parser(
             "graph-create",
@@ -876,6 +911,7 @@ class KnowledgeCommand(CommandHandler):
             "export-download": self._handle_export_download,
             "graphs": self._handle_graphs,
             "graph": self._handle_graph,
+            "graph-claims": self._handle_graph_claims,
             "graph-create": self._handle_graph_create,
             "graph-archive": self._handle_graph_archive,
             "graph-access": self._handle_graph_access,
@@ -1128,6 +1164,35 @@ class KnowledgeCommand(CommandHandler):
             _print_json(graph)
         else:
             _print_json({k: v for k, v in graph.items() if v not in (None, "", {})})
+        return 0
+
+    def _handle_graph_claims(self, args: argparse.Namespace) -> int:
+        """List governed claims for one knowledge graph."""
+        from ..client import Client
+
+        valid_arg = getattr(args, "valid", None)
+        valid = None if valid_arg is None else valid_arg is True or valid_arg == "true"
+        try:
+            claims = Client().knowledge.graph_claims(
+                args.graph_id,
+                status=getattr(args, "status", None),
+                kind=getattr(args, "kind", None),
+                valid=valid,
+                limit=getattr(args, "limit", None),
+                **({"subject": args.subject} if getattr(args, "subject", None) is not None else {}),
+            )
+        except Exception as exc:
+            print(f"✗ Failed to list claims: {exc}", file=sys.stderr)
+            logger.debug("knowledge graph claims failed", exc_info=True)
+            return 1
+        if getattr(args, "as_json", False):
+            _print_json({"claims": claims})
+            return 0
+        if not claims:
+            print("No claims found.")
+            return 0
+        for claim in claims:
+            print(_graph_claim_row(claim))
         return 0
 
     def _handle_graph_create(self, args: argparse.Namespace) -> int:
@@ -1467,6 +1532,9 @@ class KnowledgeCommand(CommandHandler):
             _write_jsonl(work_dir / f"{name}.jsonl", rows)
 
         manifest = self._build_client_manifest(project_id, rows_map)
+        for entry in manifest["tables"].values():
+            table_path = work_dir / entry["file"]
+            entry["sha256"] = hashlib.sha256(table_path.read_bytes()).hexdigest()
         _write_json(work_dir / "manifest.json", manifest)
 
         if staged:
@@ -1535,8 +1603,9 @@ class KnowledgeCommand(CommandHandler):
             reader = KnowledgeBundleReader(bundle_path)
             manifest = reader.read_manifest()
             if manifest.version not in BUNDLE_ACCEPTED_VERSIONS:
+                accepted = ", ".join(sorted(BUNDLE_ACCEPTED_VERSIONS))
                 print(
-                    f"✗ Unsupported bundle version: {manifest.version} (accepted: 1.0, 1.1, 1.2)",
+                    f"✗ Unsupported bundle version: {manifest.version} (accepted: {accepted})",
                     file=sys.stderr,
                 )
                 return 1
@@ -1632,6 +1701,10 @@ class KnowledgeCommand(CommandHandler):
             reader = KnowledgeBundleReader(bundle_path)
             manifest = reader.read_manifest()
             reader.cleanup()
+
+            if getattr(args, "as_json", False):
+                _print_json(manifest.to_dict())
+                return 0
 
             print("Knowledge Bundle:")
             print(f"  Format: {manifest.format}")

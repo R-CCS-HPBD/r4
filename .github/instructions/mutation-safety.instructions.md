@@ -5,6 +5,14 @@ applyTo: '**'
 
 # Mutation Safety Rules
 
+> **2026-12-17 amendment:** the approved client-library, direct-upload and
+> optional-loop boundaries in [ADR-128](../../docs/adr/128-umrs-client-and-r4-separation.md)
+> supersede conflicting blanket rules below. Only the narrow shared client
+> API and authorized object-scoped upload capabilities are permitted; no
+> server internals, storage keys, second scheduler or second loop engine.
+> Runtime enforcement changes require the corresponding migration and tests.
+
+
 Updated 2026-09-22 (design reset): rules re-derived from
 [CONSTITUTION.md](../../CONSTITUTION.md) §1, §2, §6 and §7; scorecard and
 validator count re-run on that date. Where the tree still differs from

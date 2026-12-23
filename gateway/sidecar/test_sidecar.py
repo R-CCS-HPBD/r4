@@ -322,6 +322,20 @@ def test_web_login_rejects_invalid_token():
     assert resp.status_code == 401
 
 
+def test_web_login_failures_share_one_body() -> None:
+    """data0 handoff A2 (2026-12-23): 401 bodies of 47/58/61/66 bytes told a
+    guesser which check its token failed. Every rejected token answers alike."""
+    wrong_key = jwt.encode({"sub": "u", "project_id": "p"}, "x" * 40, algorithm="HS256")
+    no_subject = _make_token({"project_id": "proj-1"})
+    bodies: set[str] = set()
+    with TestClient(app) as c:
+        for token in ("garbage", "a.b.c", wrong_key, no_subject):
+            resp = c.post("/auth/web-login", data={"token": token}, follow_redirects=False)
+            assert resp.status_code == 401
+            bodies.add(resp.text)
+    assert len(bodies) == 1
+
+
 def test_web_login_sanitizes_redirect():
     token = _make_token({"sub": "user-1", "project_id": "proj-1"})
     for evil in ("https://evil.example.com/", "//evil.example.com/", "javascript:alert(1)"):
@@ -663,12 +677,15 @@ class _LiveUmrs:
         self.fail = fail
         self.calls = 0
         self.disabled: object = None  # None = an older UMRS: no `disabled` field
+        self.role: object = None  # None = an older UMRS: no `role` field
         self.params: dict[str, str] = {}
 
     def body(self) -> dict[str, object]:
         body: dict[str, object] = {"memberships": self.memberships}
         if self.disabled is not None:
             body["disabled"] = self.disabled
+        if self.role is not None:
+            body["role"] = self.role
         return body
 
 
@@ -957,6 +974,78 @@ def test_an_older_umrs_ignoring_standing_only_still_answers(live_umrs: _LiveUmrs
     live_umrs.disabled = True
     live_umrs.memberships = []
     assert _ask(roles=["admin"]).headers["x-auth-error"] == "account_disabled"
+
+
+def _media_cookie_call(token: str, headers: dict[str, str]) -> httpx.Response:
+    with TestClient(app) as c:
+        c.cookies.set("r4_jwt", token)
+        response: httpx.Response = c.get("/validate", headers=headers)
+        return response
+
+
+def _assert_media_refusal(response: httpx.Response, token: str) -> None:
+    assert response.status_code == 503
+    assert response.headers["X-Auth-Error"] == "media.membership_mode_required"
+    assert response.json() == {"detail": "media.membership_mode_required"}
+    assert token not in response.text
+    assert "x-user-id" not in response.headers
+    assert "x-project-id" not in response.headers
+
+
+def test_media_playable_requires_live_membership_mode(
+    monkeypatch: pytest.MonkeyPatch, allowed_console: None, live_umrs: _LiveUmrs
+) -> None:
+    monkeypatch.setattr(sidecar_main, "GATEWAY_PROJECT_MEMBERSHIP", "token")
+    media_uri = "/gw/media/playable?bucket=project-output&key=run%2Fmovie.mp4"
+    token = _make_token({"sub": "user-1", "project_id": "proj-1"})
+    media_headers = {"X-Original-URI": media_uri, "X-Original-Method": "GET"}
+
+    bearer = client.get("/validate", headers={**media_headers, "Authorization": f"Bearer {token}"})
+    _assert_media_refusal(bearer, token)
+    _assert_media_refusal(_media_cookie_call(token, media_headers), token)
+
+    control = client.get(
+        "/validate",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "X-Original-URI": "/gw/files/download/report.pdf",
+        },
+    )
+    assert control.status_code == 200
+    assert control.headers["X-User-Id"] == "user-1"
+
+    live_umrs.memberships = ["proj-1"]
+    monkeypatch.setattr(sidecar_main, "GATEWAY_PROJECT_MEMBERSHIP", "live")
+    live = client.get("/validate", headers={**media_headers, "Authorization": f"Bearer {token}"})
+    assert live.status_code == 200
+    assert live.headers["X-User-Id"] == "user-1"
+    assert live_umrs.calls == 1
+
+
+def test_media_playable_preserves_auth_and_origin_refusals(
+    monkeypatch: pytest.MonkeyPatch, allowed_console: None
+) -> None:
+    monkeypatch.setattr(sidecar_main, "GATEWAY_PROJECT_MEMBERSHIP", "token")
+    media_headers = {
+        "X-Original-URI": "/gw/media/playable",
+        "X-Original-Method": "GET",
+    }
+    invalid_bearer = client.get(
+        "/validate", headers={**media_headers, "Authorization": "Bearer broken"}
+    )
+    assert invalid_bearer.status_code == 401
+    assert invalid_bearer.json()["detail"].startswith("Invalid token:")
+    invalid_cookie = _media_cookie_call("broken", media_headers)
+    assert invalid_cookie.status_code == 401
+    assert invalid_cookie.json()["detail"].startswith("Invalid token:")
+
+    cross_origin = _cookie_call(
+        "/validate",
+        "POST",
+        {**media_headers, "Origin": "https://outside.invalid"},
+    )
+    assert cross_origin.status_code == 403
+    assert cross_origin.headers["X-Auth-Error"] == "origin_not_allowed"
 
 
 # =============================================================================

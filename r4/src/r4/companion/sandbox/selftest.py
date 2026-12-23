@@ -9,7 +9,8 @@ Runs a small probe INSIDE the real backend with the policy about to be used:
   namespace; macOS: a loopback connect to a closed port is denied by the
   profile instead of refused by the kernel, which also holds offline).
 
-Results are cached per process by ``(backend, policy digest)``.
+Results are cached per process by backend name, executable (when exposed),
+and policy digest. Backends without an executable retain the name-based key.
 """
 
 from __future__ import annotations
@@ -31,7 +32,8 @@ if TYPE_CHECKING:
     from .backends import Backend
     from .context import SandboxContext
 
-_CACHE: dict[tuple[str, str], tuple[bool, str]] = {}
+_CACHE: dict[tuple[str, ...], tuple[bool, str]] = {}
+_EXPECTED_PROBE_RESULTS = (("write", "blocked"), ("read", "blocked"), ("net", "isolated"))
 _TIMEOUT = 30
 
 #: The probe, run as ``python -I -c PROBE <write target> <sentinel> <net mode>``.
@@ -125,7 +127,7 @@ def _parse(proc: subprocess.CompletedProcess[str]) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def _failures(result: dict[str, Any], target: str) -> list[str]:
+def _failures(result: dict[str, Any], target: str, net_mode: str = "linux") -> list[str]:
     failures = []
     if target and os.path.lexists(target):
         failures.append("a write outside the writable roots reached the host")
@@ -133,15 +135,27 @@ def _failures(result: dict[str, Any], target: str) -> list[str]:
         failures.append("a file in the r4 config directory was readable")
     if str(result.get("net", "")).startswith("open"):
         failures.append(f"the network is not isolated ({result.get('net')})")
+    expected_results = _EXPECTED_PROBE_RESULTS
+    if net_mode == "skip":
+        expected_results = (*_EXPECTED_PROBE_RESULTS[:2], ("net", "skipped"))
+    for name, expected in expected_results:
+        if name not in result:
+            failures.append(f"probe {name} outcome missing (expected {expected})")
+        elif result[name] != expected:
+            failures.append(
+                f"probe {name} outcome unrecognized: {result[name]!r} (expected {expected})"
+            )
     return failures
 
 
-def _verdict(proc: subprocess.CompletedProcess[str], target: str) -> tuple[bool, str]:
+def _verdict(
+    proc: subprocess.CompletedProcess[str], target: str, net_mode: str = "linux"
+) -> tuple[bool, str]:
     result = _parse(proc)
     if result is None:
         tail = " ".join(proc.stderr.split())[-300:]
         return False, f"the self-test probe did not report (rc {proc.returncode}): {tail}"
-    failures = _failures(result, target)
+    failures = _failures(result, target, net_mode)
     return (not failures), "; ".join(failures)
 
 
@@ -163,7 +177,8 @@ def _run_probe(backend: Backend, policy: SandboxPolicy) -> tuple[bool, str]:
         reason = _unprovable(target, sentinel)
         if reason:
             return False, f"the self-test cannot run: {reason}"
-        argv = backend.build_argv([*probe, _net_mode(backend, policy)], policy, None)
+        net_mode = _net_mode(backend, policy)
+        argv = backend.build_argv([*probe, net_mode], policy, None)
         proc = subprocess.run(
             argv,
             capture_output=True,
@@ -172,7 +187,7 @@ def _run_probe(backend: Backend, policy: SandboxPolicy) -> tuple[bool, str]:
             env=_probe_env(backend, policy),
             stdin=subprocess.DEVNULL,
         )
-        return _verdict(proc, target)
+        return _verdict(proc, target, net_mode)
     except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
         return False, f"the self-test probe did not run: {exc_reason(exc)}"
     finally:
@@ -188,7 +203,12 @@ def self_test_backend(backend: Backend, policy: SandboxPolicy) -> tuple[bool, st
     Only a pass is remembered: a transient failure (a timeout under load, a
     fork that failed) is retried by the next spawn (2026-10-30, review LC-4).
     """
-    key = (backend.name, policy.digest())
+    executable = getattr(backend, "executable", None)
+    key = (
+        (backend.name, policy.digest())
+        if executable is None
+        else (backend.name, executable, policy.digest())
+    )
     hit = _CACHE.get(key)
     if hit is not None:
         return hit

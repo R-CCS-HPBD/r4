@@ -3,11 +3,109 @@
 See: docs/autonomous-science/DEVELOPMENT_PLAN.md §2.4
 """
 
+from types import SimpleNamespace
+
 from science.experiment import (
     Experiment,
     ExperimentResults,
     ExperimentStatus,
 )
+
+
+def test_execute_preserves_native_result_manifest():
+    """The native manifest survives execution and result serialisation intact."""
+    manifest = {
+        "schema_version": 1,
+        "execution_id": "exec-native-1",
+        "outputs": [
+            {
+                "bucket": "research-results",
+                "key": "executions/exec-native-1/model.json",
+                "version_id": "version-7",
+                "etag": '"0123456789abcdef"',
+                "checksum": {"algorithm": "sha256", "value": "ab" * 32},
+                "verification": {
+                    "status": "verified",
+                    "verified_at": "2026-12-18T12:00:00Z",
+                },
+            }
+        ],
+        "provenance": {"workflow_version": "1.2.0"},
+    }
+    record = SimpleNamespace(
+        status="succeeded",
+        results={"accuracy": 0.9375, "result_manifest": manifest},
+        logs="workflow completed",
+        error=None,
+    )
+
+    def runner(*args, **kwargs):
+        return record
+
+    exp = Experiment(hypothesis_id="h_native", workflow_ref="example_analyze")
+    results = exp.execute(workflow_runner=runner, workflow_json={})
+
+    assert results.result_manifest is manifest
+    assert results.result_manifest == manifest
+    assert results.metrics == {"accuracy": 0.9375}
+    serialised = results.to_dict()
+    assert serialised["result_manifest"] is manifest
+    assert serialised["result_manifest"] == manifest
+    artifact_uri = "s3://research-results/executions/exec-native-1/model.json"
+    assert results.artifacts == [artifact_uri]
+    assert serialised["artifacts"] == [artifact_uri]
+
+
+def test_execute_preserves_failed_status_and_native_results():
+    """A failed record retains its native outputs for later diagnosis."""
+    manifest = {
+        "schema_version": 1,
+        "execution_id": "exec-failed-1",
+        "outputs": [
+            {
+                "bucket": "research-results",
+                "key": "executions/exec-failed-1/partial-model.json",
+                "version_id": "version-failed-1",
+                "checksum": {"algorithm": "sha256", "value": "cd" * 32},
+            }
+        ],
+        "provenance": {"workflow_version": "1.2.0"},
+    }
+    record = SimpleNamespace(
+        execution_id="exec-failed-1",
+        status="failed",
+        results={"recall": 0.41, "result_manifest": manifest},
+        artifacts=["s3://research-results/executions/exec-failed-1/config.json"],
+        logs="training step failed after writing a partial model",
+        error="training step failed",
+    )
+
+    def runner(workflow_json, **kwargs):
+        return record
+
+    exp = Experiment(hypothesis_id="h_failed", workflow_ref="example_train")
+    results = exp.execute(workflow_runner=runner, workflow_json={})
+
+    assert (exp.status, results.succeeded, results.error) == (
+        ExperimentStatus.FAILED,
+        False,
+        "training step failed",
+    )
+    assert (results.metrics, results.logs) == ({"recall": 0.41}, record.logs)
+    assert results.result_manifest is manifest
+    assert results.artifacts == [
+        "s3://research-results/executions/exec-failed-1/config.json",
+        "s3://research-results/executions/exec-failed-1/partial-model.json",
+    ]
+
+    serialised = exp.to_dict()
+    assert serialised["status"] == "failed"
+    assert serialised["results"]["succeeded"] is False
+    assert serialised["results"]["result_manifest"] is manifest
+    assert (serialised["results"]["artifacts"], serialised["results"]["logs"]) == (
+        results.artifacts,
+        record.logs,
+    )
 
 
 class TestExperimentCreation:
@@ -82,6 +180,40 @@ class TestExperimentExecute:
         assert exp.status == ExperimentStatus.FAILED
         assert not results.succeeded
         assert "Workflow crashed" in results.error
+
+
+def test_execute_populates_artifacts_from_native_result_manifest():
+    """Native outputs extend explicit artifacts without duplicates."""
+
+    class MockRecord:
+        status = "completed"
+        results = {
+            "recall": 0.82,
+            "result_manifest": {
+                "outputs": [
+                    {"bucket": "bucket", "key": "native/output.json"},
+                    {"bucket": "bucket", "key": "native/metrics.json"},
+                ]
+            },
+        }
+        artifacts = [
+            "s3://bucket/existing.json",
+            "s3://bucket/native/output.json",
+        ]
+        logs = "Execution completed"
+
+    def mock_runner(workflow_json, **kwargs):
+        return MockRecord()
+
+    exp = Experiment(hypothesis_id="h_001")
+    results = exp.execute(workflow_runner=mock_runner, workflow_json={})
+
+    assert results.metrics == {"recall": 0.82}
+    assert results.artifacts == [
+        "s3://bucket/existing.json",
+        "s3://bucket/native/output.json",
+        "s3://bucket/native/metrics.json",
+    ]
 
 
 class TestExperimentResults:

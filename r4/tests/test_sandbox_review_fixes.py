@@ -36,8 +36,15 @@ class FakeSandbox:
 
     setting = SandboxSetting("on", "", "slash")
 
-    def __init__(self, error: SandboxError | None = None) -> None:
+    def __init__(
+        self,
+        error: SandboxError | None = None,
+        tmp_dir: Path | None = None,
+        backend: str = "fake",
+    ) -> None:
         self.error = error
+        self.tmp_dir = tmp_dir
+        self.backend = backend
         self.calls: list[Any] = []
 
     def wrap(self, args: Any, *, shell: bool, cwd: Any, env: dict[str, str]) -> SpawnSpec:
@@ -46,7 +53,9 @@ class FakeSandbox:
             raise self.error
         inner = ["/bin/sh", "-c", args] if shell else list(args)
         child_env = {**env, "FAKE_SBX_ENV": "wrapped"}
-        return SpawnSpec(["env", *inner], False, child_env, True, "fake", wrapped=True)
+        if self.tmp_dir is not None:
+            child_env["TMPDIR"] = str(self.tmp_dir)
+        return SpawnSpec(["env", *inner], False, child_env, True, self.backend, wrapped=True)
 
 
 @pytest.fixture(autouse=True)
@@ -298,6 +307,58 @@ def test_an_inherited_spec_is_never_a_private_view(tmp_path: Path) -> None:
         proc.kill()
         proc.wait()
         shell_detach._DETACHED.pop(proc.pid, None)
+
+
+def test_wrapped_bwrap_spills_into_the_session_tmp(tmp_path: Path) -> None:
+    """The host path is also the child's path: bwrap binds session tmp at /tmp."""
+    session_tmp = tmp_path / "session-tmp"
+    session_tmp.mkdir()
+    set_current_sandbox(FakeSandbox(tmp_dir=session_tmp, backend="bwrap"))  # type: ignore[arg-type]
+    run = shell_detach.run_to_files(
+        "printf session-output; sleep 30", cwd=str(tmp_path), timeout=0.01, env={}, tail_chars=1000
+    )
+    assert run.detached is not None
+    handle = run.detached
+    try:
+        assert handle.stdout_path.parent == session_tmp
+        assert handle.stderr_path.parent == session_tmp
+        assert handle.private_view is True
+        text = handle.describe()
+        assert "pid view is private" in text
+        assert "sees neither" not in text
+        assert "spill files" in text
+        assert "readable" in text
+    finally:
+        shell_detach.terminate_detached()
+
+
+@pytest.mark.parametrize("sandboxed", [False, True], ids=["off", "inherited"])
+def test_other_spawns_keep_the_host_spill_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sandboxed: bool
+) -> None:
+    host_spill = tmp_path / "host-spill"
+    host_spill.mkdir()
+    monkeypatch.setattr(shell_detach, "_SPILL_DIR", host_spill)
+    spec = SpawnSpec(
+        ["/bin/sh", "-c", "printf host-output; sleep 30"],
+        False,
+        {},
+        sandboxed=sandboxed,
+        backend="bwrap",
+    )
+    monkeypatch.setattr(shell_detach, "wrap_spawn", lambda *_a, **_kw: spec)
+    run = shell_detach.run_to_files(
+        "printf host-output; sleep 30", cwd=str(tmp_path), timeout=0.01, env={}, tail_chars=1000
+    )
+    assert run.detached is not None
+    handle = run.detached
+    try:
+        assert handle.stdout_path.parent == host_spill
+        assert handle.stderr_path.parent == host_spill
+        assert handle.private_view is False
+        assert "Sandboxed (ADR-101)" not in handle.describe()
+    finally:
+        shell_detach.terminate_detached()
 
 
 # ── OFF-1: a build marker above the agent workspace ─────────────────────────

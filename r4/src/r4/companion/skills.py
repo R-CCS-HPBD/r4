@@ -339,6 +339,7 @@ ALWAYS_ON_TOOL_NAMES: frozenset[str] = frozenset(
         # harness plumbing, not skill domain tools).
         "async_agent_spawn",
         "async_agent_status",
+        "async_agent_cancel",
         # G17b: follow-ups resume a finished agent's context.
         "async_agent_message",
         # G15: the sprint reviewer drives the same harness lane.

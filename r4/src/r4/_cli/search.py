@@ -20,7 +20,9 @@ def build_search_parser(subparsers, *, name: str = "search") -> ArgumentParser:
     sp = subparsers.add_parser(
         name,
         help="Agentic multi-hop search",
-        description="Run an agentic search over RAG, code, and optionally the web.",
+        description=(
+            "Run an agentic search over the UMRS knowledge service, code, and optionally the web."
+        ),
         epilog=(
             "Examples:\n"
             f'  r4 {name} "find workflow upload validation"\n'

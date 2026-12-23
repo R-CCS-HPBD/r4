@@ -4,6 +4,12 @@ Endpoints are running model instances that serve inference requests. R4 supports
 
 ## Platform Endpoints
 
+Platform endpoints run in UMRS's mini-RiVault model-serving sandbox; R4 is the client that provisions and manages them through UMRS.
+The sandbox covers model execution and only the MCP servers explicitly mounted into an endpoint.
+
+Local stdio MCP servers belong to the R4 session add-on, while hardware MCP servers run on trusted hosts and are reached through UMRS.
+Workflow jobs and agent sessions have their own sandboxes, not mini-RiVault.
+
 ### Provisioning
 
 ```bash

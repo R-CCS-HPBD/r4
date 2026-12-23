@@ -5,6 +5,16 @@
 **Relates to:** ADR-006 (mini-RiVault container security), ADR-012 (Assistant Service),
 INV-09 (RAG/MCP sandbox), INV-13 (knowledge portability)
 
+> **Amendment (2026-12-22) — component boundaries superseded:** The historical
+> claims below that mini-RiVault owns RAG, the knowledge service, or local MCP
+> execution are superseded by
+> [ADR-128](128-umrs-client-and-r4-separation.md) D-1 and the
+> [current component inventory](../architecture/design/components.md). UMRS owns
+> the knowledge service; local MCP execution belongs to the R4 session add-on;
+> mini-RiVault is the model-serving sandbox. The offline-inference and
+> portable-knowledge decisions, including container isolation and egress-control
+> security invariants, remain unchanged.
+
 ## Context
 
 ADR-006 established that inference containers run fully offline, with RAG and

@@ -1,9 +1,9 @@
-# R4 Platform — User Manual
+# R4 + UMRS — User Manual
 
 > **Version:** August 2026  
 > **Status:** Production (HPC validation ongoing)
 
-This manual covers everything needed to use, administer, and extend the R4 platform. It is organized by audience — start with the chapter that matches your role.
+This manual covers everything needed to use, administer, and extend the R4 client and UMRS platform. It is organized by audience — start with the chapter that matches your role.
 
 ---
 
@@ -14,7 +14,9 @@ This manual covers everything needed to use, administer, and extend the R4 platf
 | Chapter | Audience | Description |
 |---------|----------|-------------|
 | [0. Account Creation & Onboarding](00-onboarding.md) | Admins + New users | Step-by-step: create an account (admin) and complete first login (user) |
+| [User management overview](user-management-overview.md) | Admins + New users | Short administrator and user steps |
 | [1. Introduction](01-introduction.md) | Everyone | What R4 is, naming conventions, and platform mental model |
+| [When you need R4](when-you-need-r4.md) | Everyone | Choose between the `umrs` client and the full R4 client |
 | [2. Quick Start](02-quickstart.md) | End users | Install the client, authenticate, and run your first commands |
 | [3. Authentication](03-authentication.md) | End users | API-key, OIDC, and profile management |
 

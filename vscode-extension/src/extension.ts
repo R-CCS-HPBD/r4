@@ -123,7 +123,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // ── Chat participant ───────────────────────────────────────
 
-  const chatParticipant = new R4ChatParticipant(getClient);
+  // `lmProvider` is registered below; the participant asks for it per request.
+  const chatParticipant = new R4ChatParticipant(getClient, context.extensionUri, (id) =>
+    lmProviderRef?.route(id),
+  );
   context.subscriptions.push(chatParticipant);
 
   // ── Dedicated R4 Agent view ────────────────────────────────
@@ -1014,9 +1017,8 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!c || !item?.jobId) { return; }
 
       try {
-        const logs = await c.getJobLogs(item.jobId);
         const doc = await vscode.workspace.openTextDocument({
-          content: logs || "(no logs available)",
+          content: await c.getJobReport(item.jobId),
           language: "log",
         });
         await vscode.window.showTextDocument(doc, { preview: true });
@@ -1218,17 +1220,8 @@ function createCompanionBridge(initialSessionId?: string): CompanionBridge {
     throw new Error(`No Python that can import r4 (tried ${tried.join(", ")}). Set r4.pythonPath.`);
   }
   // A resumed tab initializes into its session (the console's tab restore);
-  // after a restart (New chat) it opens a fresh one.
-  let resume = initialSessionId ?? "";
-  return new CompanionBridge({
-    python,
-    workspace,
-    initialSessionId: () => {
-      const id = resume;
-      resume = "";
-      return id;
-    },
-  });
+  // from then on the host says which session a restart resumes.
+  return new CompanionBridge({ python, workspace, initialSessionId });
 }
 
 /** ADR-103 VP-0: run `r4 console` in an editor-area terminal (every console

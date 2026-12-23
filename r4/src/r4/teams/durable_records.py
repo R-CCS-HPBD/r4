@@ -224,12 +224,12 @@ def _umrs_source_configured() -> bool:
     if os.environ.get("R4_GATEWAY_URL"):
         return True
     try:
-        from ..source import resolve_active_source
+        from ..source import resolve_active_platform_source
 
-        source = resolve_active_source()
+        source = resolve_active_platform_source()
     except Exception:  # noqa: BLE001 — an unreadable source store is no source
         return False
-    return source is not None and getattr(source, "kind", "") == "platform"
+    return source is not None
 
 
 __all__ = [

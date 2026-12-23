@@ -1,6 +1,6 @@
 # 18. HPC Deployment
 
-Deploy R4 on HPC clusters with Slurm and Podman sandboxes.
+Deploy UMRS on HPC clusters with Slurm and Podman sandboxes.
 
 > **Corrected 2026-12-03:** the generic `slurm` orchestrator and
 > `SingularityWrapper` are retired by
@@ -15,8 +15,8 @@ HPC deployment uses a hybrid architecture:
 
 - **Front-end or login node:** runs the NGINX + auth-sidecar edge, UMRS,
   PostgreSQL, and a SeaweedFS/S3 object store as containers or native services.
-- **Compute nodes:** run mini-RiVault workloads in Podman sandboxes after Slurm
-  allocation.
+- **Compute nodes:** run model-serving workloads in the mini-RiVault model
+  sandbox after Slurm allocation.
 - **Identity:** every site declares `scheduler.hpc_access`; Slurm accounting is
   attribution, not permission to fall back to another Unix login
   ([ADR-112](../adr/112-user-hpc-accounts-gated-delegation.md)).

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from r4_contracts.workflow_params import check_workflow_params
@@ -498,10 +499,20 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
         if denied:
             return denied
         try:
+            from ..errors import APIError
+
             result = target.client.workflows.wait_for_completion(
                 target.ident,
                 timeout=timeout or DEFAULT_WAIT_TIMEOUT_SEC,
             )
+            if result.status in {"succeeded", "completed"}:
+                try:
+                    manifest = target.client.workflows.get_result_manifest(target.ident)
+                except APIError as exc:
+                    if exc.status_code != 404:
+                        raise
+                else:
+                    return _result_json(result, target, result_manifest=manifest)
             return _result_json(result, target)
         except Exception as exc:
             return _structured_error("workflow_wait_failed", str(exc))
@@ -523,7 +534,12 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
         )
     )
 
-    def _workflow_results(execution_id: str, site: str | None = None) -> str:
+    def _workflow_results(
+        execution_id: str,
+        site: str | None = None,
+        native: bool = True,
+        destination: str | None = None,
+    ) -> str:
         target, refused = _site_target(client, site, execution_id)
         if target is None:
             return refused
@@ -531,6 +547,23 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
         if denied:
             return denied
         try:
+            from ..errors import APIError
+
+            if native:
+                try:
+                    manifest = target.client.workflows.get_result_manifest(target.ident)
+                except APIError as exc:
+                    if exc.status_code != 404:
+                        raise
+                    # Optional native manifest: fall back to the legacy result.
+                else:
+                    if destination:
+                        downloaded = target.client.workflows.download_result_outputs(
+                            target.ident, Path(destination), manifest=manifest
+                        )
+                        manifest = dict(manifest)
+                        manifest["downloaded_files"] = [str(path) for path in downloaded]
+                    return json.dumps(manifest, indent=2, default=str)
             result = target.client.workflows.get_results(target.ident)
             return _result_json(result, target)
         except Exception as exc:
@@ -542,7 +575,21 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
             WORKFLOW_TOOL_HELP["results"],
             {
                 "type": "object",
-                "properties": {"execution_id": {"type": "string"}, "site": _SITE_PARAM},
+                "properties": {
+                    "execution_id": {"type": "string"},
+                    "site": _SITE_PARAM,
+                    "native": {
+                        "type": "boolean",
+                        "description": "Return the versioned native-file result manifest",
+                        "default": True,
+                    },
+                    "destination": {
+                        "type": "string",
+                        "description": (
+                            "Optional local directory for verified native output downloads"
+                        ),
+                    },
+                },
                 "required": ["execution_id"],
             },
             _workflow_results,

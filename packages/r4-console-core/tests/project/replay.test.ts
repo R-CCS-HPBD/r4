@@ -15,7 +15,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createProjection, project } from "../../src/project";
 import { type Block, type ViewOp, OP_NAMES, applyOp, applyOps, emptyViewState, openAsks, turnsOf } from "../../src/view";
-import { RECORDING_NAMES, SID, T0, blocksOf, recording, replay } from "./helpers";
+import { RECORDING_NAMES, SID, T0, blocksOf, recording, replay, wire } from "./helpers";
 
 const GOLDEN = join(import.meta.dir, "golden");
 const UPDATE = process.env.R4_GOLDEN_UPDATE === "1";
@@ -114,7 +114,7 @@ describe("fx-rich: the canonical turn", () => {
 
   test("a call pairs with its result by call id: argument from the event, size from the result", () => {
     const grep = blocks.find((block) => block.id === "t1:tool:call_fx_03");
-    expect(grep?.tool).toEqual({ name: "grep_search", primaryArg: "residual", resultSize: "2 lines" });
+    expect(grep?.tool).toEqual({ name: "grep_search", primaryArg: "residual", args: "pattern: residual\npath: src", resultSize: "2 lines" });
     expect(grep?.body).toBe("src/fit.py:12:def residuals(picks):\nsrc/fit.py:31:    return residuals(picks)");
     expect(grep).toMatchObject({ startedAt: T0 + 350, endedAt: T0 + 440 });
     const added = ops.find((op) => op.op === "block.add" && op.block.id === "t1:tool:call_fx_03");
@@ -216,6 +216,35 @@ describe("fx-rich: the canonical turn", () => {
   test("no block is left running or waiting", () => {
     const all = view.turns.order.flatMap((id) => blocksOf(view, id));
     expect(all.filter((block) => block.state === "running" || block.state === "waiting")).toEqual([]);
+  });
+});
+
+describe("sub-agent event pages", () => {
+  test("duplicate ids project once while newer rows keep their arrival order", () => {
+    const w = wire();
+    w.init();
+    const row = (id: number, event_type: string, message = "") => ({ id, event_type, message, data: {} });
+    const page = (events: Record<string, unknown>[]) => ({
+      session_id: "child-1",
+      session: { id: "child-1", agent_id: "agent-1", task: "outer" },
+      events,
+    });
+    const firstPage = [
+      row(1, "session_start"),
+      row(2, "response_chunk", "one"),
+      row(2, "response_chunk", "duplicate"),
+      row(3, "response_chunk", " two"),
+    ];
+    w.ok(w.request("inspect_subagent", { session_id: "child-1" }), page(firstPage));
+    w.ok(w.request("inspect_subagent", { session_id: "child-1" }), page([
+      ...firstPage,
+      row(4, "response_chunk", " three"),
+      row(5, "response_done"),
+    ]));
+
+    const { view } = replay(w.entries);
+    const text = blocksOf(view, "child-1:t1").filter((block) => block.kind === "text");
+    expect(text.map((block) => block.body)).toEqual(["one two three"]);
   });
 });
 

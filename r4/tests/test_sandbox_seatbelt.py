@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
+import socket
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -59,6 +62,27 @@ def _run(context, command, cwd):
     )
 
 
+def _group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_seatbelt_killpg_reaches_every_sandboxed_process(ctx):
+    context, ws, _ = ctx
+    spec = context.wrap("sleep 60 & sleep 60; wait", shell=True, cwd=str(ws), env=dict(os.environ))
+    proc = subprocess.Popen(spec.argv, env=spec.env, start_new_session=True)
+    time.sleep(0.8)
+    os.killpg(proc.pid, signal.SIGTERM)
+    proc.wait(timeout=2)
+    deadline = time.monotonic() + 2
+    while _group_alive(proc.pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _group_alive(proc.pid)
+
+
 def test_seatbelt_confines_writes_and_reads(ctx, outside):
     context, ws, _ = ctx
     result = _run(context, f"echo in > in.txt; echo out > {outside}/x; cat ~/.ssh/id_x", ws)
@@ -82,3 +106,23 @@ def test_seatbelt_denies_network_with_web_none(ctx):
     )
     result = _run(context, f'{sys.executable} -c "{code}"', ws)
     assert "OPEN" not in result.stdout, result.stderr
+
+
+def test_seatbelt_denies_unix_socket_connections(ctx):
+    context, ws, _ = ctx
+    socket_path = ws / "host.sock"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(str(socket_path))
+        server.listen(1)
+        server.settimeout(0.2)
+        code = (
+            "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); "
+            "print('TRY', flush=True); "
+            f"s.connect({str(socket_path)!r}); print('OPEN')"
+        )
+        result = _run(context, f'{sys.executable} -c "{code}"', ws)
+        assert "TRY" in result.stdout, result.stderr
+        with pytest.raises(socket.timeout):
+            connection, _ = server.accept()
+            connection.close()
+        assert "OPEN" not in result.stdout, result.stderr

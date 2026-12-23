@@ -102,7 +102,13 @@ function projectRow(p: Projection, log: ChildLog, at: number, row: Rec): void {
 /** The rows of a page the log has not taken yet, by their log id. */
 function newRows(log: ChildLog, events: unknown): Rec[] {
   const rows = Array.isArray(events) ? events.filter(isRecord) : [];
-  return rows.filter((row) => count(row.id) > log.lastEventId);
+  const seen = new Set<number>();
+  return rows.filter((row) => {
+    const id = count(row.id);
+    if (id <= log.lastEventId || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
 }
 
 /** One `inspect_subagent` page. */

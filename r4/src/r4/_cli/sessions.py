@@ -68,6 +68,19 @@ class SessionsCommand(CommandHandler):
             default="all",
             help="Filter by session kind (default: all)",
         )
+        parser.add_argument(
+            "--subagents",
+            action="store_true",
+            help="List durable subagent child sessions instead of ordinary sessions",
+        )
+        parser.add_argument(
+            "--parent-session-id",
+            help="Filter --subagents to one immediate parent session",
+        )
+        parser.add_argument(
+            "--subagent-status",
+            help="Filter --subagents by exact stored child status",
+        )
         parser.add_argument("--endpoint", help="Filter sessions by endpoint or instance ID")
         parser.add_argument("--project", help="Filter sessions by project ID")
         parser.add_argument(
@@ -191,11 +204,13 @@ def _handle_fork(args: Namespace) -> int:
 
     Mirror rides the fork row's first live save, like every session (WP-04).
     Unknown --from-turn ids fail closed with the named turn error.
+    A missing local row gets one journal pull before the same SQL fork retries.
     """
     session_id = getattr(args, "session_id", None)
     if not session_id:
         print("session fork requires a session ID", file=sys.stderr)
         return 2
+    as_json = bool(getattr(args, "as_json", False))
     from uuid import uuid4
 
     from ..companion.session_store import CompanionSessionStore, SessionExistsError
@@ -203,22 +218,29 @@ def _handle_fork(args: Namespace) -> int:
     new_id = getattr(args, "new_id", None) or f"sess-{uuid4().hex[:12]}"
     store = CompanionSessionStore()
     try:
-        summary = store.fork(
-            session_id,
-            new_id,
-            new_name=getattr(args, "name", "") or "",
-            from_turn=getattr(args, "from_turn", "") or "",
-        )
+        summary = _fork_with_journal(store, session_id, new_id, args, as_json=as_json)
     except KeyError as exc:
-        print(f"fork.turn_not_found: {exc.args[0]}", file=sys.stderr)
+        if as_json:
+            print(
+                _json.dumps(
+                    {
+                        "session_id": session_id,
+                        "ok": False,
+                        "error": str(exc.args[0]),
+                    },
+                    indent=2,
+                    default=str,
+                )
+            )
+        else:
+            print(f"fork.turn_not_found: {exc.args[0]}", file=sys.stderr)
         return 1
     except SessionExistsError as exc:
         print(f"{exc} (choose another --new-id)", file=sys.stderr)
         return 1
     if summary is None:
-        print(f"session not found: {session_id}", file=sys.stderr)
         return 1
-    if getattr(args, "as_json", False):
+    if as_json:
         print(_json.dumps(summary, indent=2, default=str))
         return 0
     name = summary["name"]
@@ -227,7 +249,56 @@ def _handle_fork(args: Namespace) -> int:
     return 0
 
 
+def _fork_with_journal(
+    store: Any, session_id: str, new_id: str, args: Namespace, *, as_json: bool = False
+) -> dict[str, Any] | None:
+    """Run the local fork, retrying once after a missing-source journal pull."""
+    fork_kwargs = {
+        "new_name": getattr(args, "name", "") or "",
+        "from_turn": getattr(args, "from_turn", "") or "",
+    }
+    summary: dict[str, Any] | None = store.fork(session_id, new_id, **fork_kwargs)
+    if summary is not None:
+        return summary
+    if not _pull_for_fork(store, session_id, as_json=as_json):
+        return None
+    summary = store.fork(session_id, new_id, **fork_kwargs)
+    if summary is None:
+        if as_json:
+            raise KeyError(f"session not found: {session_id}")
+        print(f"session not found: {session_id}", file=sys.stderr)
+    return summary
+
+
+def _pull_for_fork(store: Any, session_id: str, *, as_json: bool = False) -> bool:
+    """Materialize a missing fork source, reporting why it cannot be pulled."""
+    from ..client import Client
+
+    try:
+        outcome = store.pull_session(Client(), session_id)
+    except Exception as exc:  # noqa: BLE001 — profile optional
+        error = f"fork failed: client profile unavailable: {exc}"
+    else:
+        if outcome in {"pulled", "already-local"}:
+            return True
+        if outcome == "subagent":
+            error = f"fork failed: subagent session {session_id} is read-only; use inspect_subagent"
+        elif outcome == "unavailable":
+            error = (
+                f"fork failed: snapshot journal unreachable "
+                f"(session not found: {session_id} locally)"
+            )
+        else:
+            error = f"session not found: {session_id}"
+    if as_json:
+        raise KeyError(error)
+    print(error, file=sys.stderr)
+    return False
+
+
 def _handle_list(args: Namespace) -> int:
+    if getattr(args, "subagents", False) or getattr(args, "parent_session_id", None):
+        return _handle_subagent_list(args)
     error = _validate_filter_tokens(args)
     if error:
         print(error, file=sys.stderr)
@@ -243,30 +314,90 @@ def _handle_list(args: Namespace) -> int:
     return 0
 
 
+def _handle_subagent_list(args: Namespace) -> int:
+    """List durable child rows without entering the ordinary session inventory."""
+    from ..companion.session_store import CompanionSessionStore
+
+    parent_session_id = getattr(args, "parent_session_id", None)
+    if parent_session_id and not getattr(args, "subagents", False):
+        print("--parent-session-id requires --subagents", file=sys.stderr)
+        return 2
+    store = CompanionSessionStore()
+    sessions = store.list_sessions(
+        limit=getattr(args, "limit", 50),
+        include_archived=getattr(args, "include_archived", False),
+        include_empty=True,
+        session_kind="subagent",
+        parent_session_id=parent_session_id,
+        subagent_status=getattr(args, "subagent_status", None),
+    )
+    rows = [_subagent_row(session) for session in sessions]
+    if getattr(args, "as_json", False):
+        print(_json.dumps(rows, indent=2, default=str))
+    else:
+        _print_subagent_rows(rows, parent_session_id)
+    return 0
+
+
 def _handle_conclude(args: Namespace) -> int:
     """Explicit completion (plan 2026-09-09): records state='completed'.
 
     Never inferred by the engine. Companion rows only for round 1; remote
-    journal mirroring rides the next save/mirror window (stored locally
-    first — absent remote rows must be pulled before concluding).
+    journal mirroring rides the next save/mirror window. A remote-only row
+    is pulled once before the same local state transition is applied.
     """
     session_id = getattr(args, "session_id", None)
     if not session_id:
         print("session conclude requires a session ID", file=sys.stderr)
         return 2
+    from ..client import Client
     from ..companion.session_store import CompanionSessionStore
 
+    as_json = bool(getattr(args, "as_json", False))
     store = CompanionSessionStore()
+    if store.get_session_record(session_id) is None:
+        try:
+            client = Client()
+        except Exception as exc:
+            return _conclude_failure(session_id, as_json, f"client profile unavailable: {exc}")
+        outcome = store.pull_session(client, session_id)
+        if outcome not in ("pulled", "already-local"):
+            return _conclude_failure(session_id, as_json, _conclude_pull_error(outcome, session_id))
     if store.set_state(session_id, "completed"):
-        print(f"Concluded companion session {session_id} (state=completed).")
+        if as_json:
+            print(_json.dumps({"session_id": session_id, "concluded": True, "state": "completed"}))
+        else:
+            print(f"Concluded companion session {session_id} (state=completed).")
         return 0
-    print(
-        f"Conclude failed: no local row for {session_id}. "
-        "Remote-only sessions must be pulled before concluding "
-        "(rebuild via `r4 chat` attach or a fresh-machine rebuild).",
-        file=sys.stderr,
+    return _conclude_failure(
+        session_id,
+        as_json,
+        f"the local state transition to completed failed for {session_id}",
     )
+
+
+def _conclude_failure(session_id: str, as_json: bool, message: str) -> int:
+    if as_json:
+        print(_json.dumps({"session_id": session_id, "concluded": False, "state": None}))
+    else:
+        print(f"Conclude failed: {message}", file=sys.stderr)
     return 1
+
+
+def _conclude_pull_error(outcome: str, session_id: str) -> str:
+    messages = {
+        "not-found": (
+            f"no remote snapshot for {session_id} "
+            "(absent in the journal, or owned by another user); "
+            "a local row must be pulled before concluding"
+        ),
+        "subagent": (f"subagent session {session_id} is read-only; use inspect_subagent"),
+        "unavailable": (
+            f"snapshot journal unreachable for {session_id}; "
+            "a local row must be pulled before concluding"
+        ),
+    }
+    return messages.get(outcome, f"session pull returned {outcome!r} for {session_id}")
 
 
 # ── frontend-venue runtime verbs (wave 2026-09-21, ADR-046 A2) ─────────────
@@ -597,6 +728,10 @@ def _handle_pull(args: Namespace) -> int:
         print(f"pull failed: client profile unavailable: {exc}", file=sys.stderr)
         return 1
     outcome = CompanionSessionStore().pull_session(client, session_id)
+    if getattr(args, "as_json", False):
+        ok = outcome in {"pulled", "already-local"}
+        print(_json.dumps({"session_id": session_id, "outcome": outcome, "ok": ok}))
+        return 0 if ok else 1
     if outcome == "pulled":
         print(f"Pulled session {session_id} from the server journal.")
         return 0
@@ -647,7 +782,7 @@ def _handle_reconcile(args: Namespace) -> int:
         print(
             "note: "
             f"{counters['conflicts']} conflict(s) recorded on row metadata "
-            "(_mirror_conflicts) — winners per timestamp, loser retained by upload/adopt",
+            "(_mirror_conflicts) — winners per revision, loser retained by upload/adopt",
             file=sys.stderr,
         )
     return 0
@@ -681,7 +816,7 @@ def _handle_show(args: Namespace) -> int:
     if not session_id:
         print("session show requires a session ID", file=sys.stderr)
         return 2
-    record = _find_record(session_id, getattr(args, "kind", "all"))
+    record = _explicit_action_record(session_id, getattr(args, "kind", "all"))
     if record is None:
         print(f"Session not found: {session_id}", file=sys.stderr)
         return 1
@@ -693,38 +828,69 @@ def _handle_show(args: Namespace) -> int:
 
 
 def _handle_archive(args: Namespace) -> int:
+    as_json = bool(getattr(args, "as_json", False))
     targets, error = _action_targets(args, include_archived=False, protect_named=False)
     if error:
         print(error, file=sys.stderr)
+        if as_json:
+            print(_json.dumps({"results": []}, indent=2))
         return 2
-    if not targets:
-        print("No matching sessions to archive.")
-        return 0
     archived = 0
+    results: list[dict[str, Any]] = []
     for target in targets:
-        if _archive_session(target["kind"], target["id"]):
+        did_archive = bool(_archive_session(target["kind"], target["id"]))
+        results.append({"kind": target["kind"], "id": target["id"], "archived": did_archive})
+        if did_archive:
             archived += 1
-            print(f"Archived {target['kind']} session {target['id']}")
+            if not as_json:
+                print(f"Archived {target['kind']} session {target['id']}")
+    if as_json:
+        print(_json.dumps({"results": results}, indent=2))
+    elif not targets:
+        print("No matching sessions to archive.")
     return 0 if archived == len(targets) else 1
 
 
 def _handle_remove(args: Namespace) -> int:
+    as_json = bool(getattr(args, "as_json", False))
     targets, error = _action_targets(args, include_archived=True, protect_named=True)
     if error:
         print(error, file=sys.stderr)
+        _print_remove_results([], as_json=as_json)
         return 2
     if not targets:
-        print("No matching sessions to remove.")
+        _print_remove_empty(as_json=as_json)
         return 0
     if len(targets) > 1 and not getattr(args, "yes", False):
         print("Bulk remove requires --yes.", file=sys.stderr)
         return 2
     removed = 0
+    results: list[dict[str, Any]] = []
     for target in targets:
-        if _remove_session(target["kind"], target["id"]):
-            removed += 1
-            print(f"Removed {target['kind']} session {target['id']}")
+        result = _remove_target(target, as_json=as_json)
+        results.append(result)
+        removed += int(result["removed"])
+    _print_remove_results(results, as_json=as_json)
     return 0 if removed == len(targets) else 1
+
+
+def _remove_target(target: dict[str, Any], *, as_json: bool) -> dict[str, Any]:
+    did_remove = bool(_remove_session(target["kind"], target["id"]))
+    if did_remove and not as_json:
+        print(f"Removed {target['kind']} session {target['id']}")
+    return {"kind": target["kind"], "id": target["id"], "removed": did_remove}
+
+
+def _print_remove_results(results: list[dict[str, Any]], *, as_json: bool) -> None:
+    if as_json:
+        print(_json.dumps({"results": results}, indent=2))
+
+
+def _print_remove_empty(*, as_json: bool) -> None:
+    if as_json:
+        _print_remove_results([], as_json=True)
+    else:
+        print("No matching sessions to remove.")
 
 
 PRUNE_DEFAULT_DAYS = 7
@@ -790,7 +956,7 @@ def _action_targets(
     session_id = getattr(args, "session_id", None)
     older_than_days = getattr(args, "older_than_days", None)
     if session_id:
-        record = _find_record(session_id, getattr(args, "kind", "all"))
+        record = _explicit_action_record(session_id, getattr(args, "kind", "all"))
         return ([record] if record else []), None
     if older_than_days is None:
         return [], "session archive/remove requires a session ID or --older-than-days"
@@ -806,6 +972,26 @@ def _action_targets(
             file=sys.stderr,
         )
     return targets, None
+
+
+def _explicit_action_record(session_id: str, kind_filter: str) -> dict[str, Any] | None:
+    """Find an explicit target, materializing a remote-only companion once."""
+    record = _find_record(session_id, kind_filter)
+    if record is not None or kind_filter not in ("all", "companion"):
+        return record
+
+    from ..client import Client
+    from ..companion.session_store import CompanionSessionStore
+
+    store = CompanionSessionStore()
+    try:
+        client = Client()
+    except Exception:  # noqa: BLE001 — an offline pull keeps the old empty result
+        return None
+    outcome = store.pull_session(client, session_id)
+    if outcome not in ("pulled", "already-local"):
+        return None
+    return _find_record(session_id, kind_filter)
 
 
 def _kept_by_user(row: dict[str, Any], *, protect_named: bool) -> bool:
@@ -959,6 +1145,30 @@ def _companion_rows() -> list[dict[str, Any]]:
         row["named"] = bool(session.get("named"))
         rows.append(row)
     return rows
+
+
+def _subagent_row(session: dict[str, Any]) -> dict[str, Any]:
+    row = _base_row(
+        kind="subagent",
+        session_id=session["id"],
+        name=session.get("name", ""),
+        updated_at=session.get("updated_at", ""),
+        created_at=session.get("created_at", ""),
+        project=session.get("project_id", ""),
+        endpoints=session.get("endpoints", []),
+        info=f"{session.get('message_count', 0)} msgs",
+        archived_at=session.get("archived_at", ""),
+    )
+    row.update(
+        {
+            "session_kind": "subagent",
+            "parent_session_id": session.get("parent_session_id", ""),
+            "agent_id": session.get("agent_id", ""),
+            "execution_kind": session.get("execution_kind", ""),
+            "subagent_status": session.get("subagent_status", ""),
+        }
+    )
+    return row
 
 
 def _teamup_rows() -> list[dict[str, Any]]:
@@ -1270,6 +1480,26 @@ def _session_path(kind: str, session_id: str) -> Path | None:
 
         return teamup_sessions_dir() / session_id / "session.json"
     return None
+
+
+def _print_subagent_rows(rows: list[dict[str, Any]], parent_session_id: str | None) -> None:
+    if parent_session_id:
+        print(f"Parent session: {parent_session_id}")
+    if not rows:
+        print("No subagent sessions found.")
+        return
+    print(
+        f"{'CHILD ID':<36} {'PARENT SESSION':<36} {'AGENT':<20} "
+        f"{'EXECUTION':<12} {'STATUS':<12} {'NAME':<22} UPDATED"
+    )
+    print("-" * 163)
+    for row in rows:
+        print(
+            f"{row['id']:<36} {row['parent_session_id']:<36} "
+            f"{row['agent_id'][:20]:<20} {row['execution_kind'][:12]:<12} "
+            f"{row['subagent_status'][:12]:<12} {str(row.get('name') or '')[:22]:<22} "
+            f"{row.get('updated_at', '')[:19]}"
+        )
 
 
 def _print_rows(rows: list[dict[str, Any]]) -> None:

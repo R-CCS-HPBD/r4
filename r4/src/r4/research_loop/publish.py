@@ -6,6 +6,8 @@ from ResearchLoopState.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any
 
@@ -19,20 +21,37 @@ def _render_evidence_pool(state) -> list[str]:
     lines: list[str] = []
     for evid, ev in state.evidence_pool.items():
         direction = "✅ Supports" if ev.supports else "❌ Contradicts"
-        lines.append(f"### {evid}: {direction} hypothesis {ev.hypothesis_id}")
+        safe_evid = _escape_markdown_table_cell(evid)
+        if ev.hypothesis_id is None:
+            heading = "Unlinked evidence"
+        else:
+            safe_hypothesis_id = _escape_markdown_table_cell(ev.hypothesis_id)
+            heading = f"{direction} hypothesis {safe_hypothesis_id}"
+        safe_experiment_id = _escape_markdown_table_cell(ev.experiment_id)
+        lines.append(f"### {safe_evid}: {heading}")
         lines.append(f"- **Strength:** {ev.strength:.2f}")
-        lines.append(f"- **Experiment:** {ev.experiment_id}")
+        lines.append(f"- **Experiment:** {safe_experiment_id}")
         if ev.source_artifact:
-            lines.append(f"- **Source:** {ev.source_artifact}")
-        lines.append(f"- **Summary:** {ev.summary}")
+            lines.append(f"- **Source:** {_escape_markdown_table_cell(ev.source_artifact)}")
+        lines.append(f"- **Summary:** {_escape_markdown_table_cell(ev.summary)}")
         if ev.p_value is not None:
             lines.append(f"- **p-value:** {ev.p_value}")
         if ev.effect_size is not None:
             lines.append(f"- **Effect size:** {ev.effect_size}")
         if ev.statistical_test:
-            lines.append(f"- **Test:** {ev.statistical_test}")
+            lines.append(f"- **Test:** {_escape_markdown_table_cell(ev.statistical_test)}")
         lines.append("")
     return lines
+
+
+def _escape_markdown_table_cell(value: str) -> str:
+    """Escape pipes and newlines for inline Markdown and table cells."""
+    return (
+        value.replace("|", "\\|")
+        .replace("\r\n", "<br>")
+        .replace("\r", "<br>")
+        .replace("\n", "<br>")
+    )
 
 
 def _render_evidence_table(state, evidence_items: list[str]) -> list[str]:
@@ -44,18 +63,24 @@ def _render_evidence_table(state, evidence_items: list[str]) -> list[str]:
     for evid in evidence_items:
         ev = state.evidence_pool[evid]
         direction = "Supports" if ev.supports else "Contradicts"
-        source = ev.source_artifact or "—"
-        lines.append(f"| {evid} | {direction} | {ev.strength:.2f} | {source} | {ev.summary[:60]} |")
+        source = _escape_markdown_table_cell(ev.source_artifact or "—")
+        summary = _escape_markdown_table_cell(ev.summary[:60])
+        lines.append(
+            f"| {_escape_markdown_table_cell(evid)} | {direction} | "
+            f"{ev.strength:.2f} | {source} | {summary} |"
+        )
     lines.append("")
     return lines
 
 
 def _report_header(state) -> list[str]:
+    safe_objective = _escape_markdown_table_cell(state.objective)
+    safe_domain = _escape_markdown_table_cell(state.domain or "General science")
     return [
-        f"# Research Report: {state.objective}",
+        f"# Research Report: {safe_objective}",
         "",
-        f"**Loop ID:** {state.loop_id}",
-        f"**Domain:** {state.domain or 'General science'}",
+        f"**Loop ID:** {_escape_markdown_table_cell(state.loop_id)}",
+        f"**Domain:** {safe_domain}",
         f"**Generated:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
         f"**Status:** {state.phase.value.upper()}",
         "",
@@ -63,7 +88,7 @@ def _report_header(state) -> list[str]:
         "",
         "## Summary",
         "",
-        f"Research objective: *{state.objective}*",
+        f"Research objective: *{safe_objective}*",
         "",
         f"The research loop completed **{state.iteration_number} iterations** "
         f"with **{state.budget.experiments_run} experiments**.",
@@ -75,13 +100,16 @@ def _report_hypotheses(state) -> list[str]:
     lines = ["## Hypotheses Tested", ""]
     for hid, h in state.hypotheses.items():
         active = " **(active)**" if hid == state.current_hypothesis_id else ""
-        lines.append(f"### {hid}: {h.statement}{active}")
+        safe_id = _escape_markdown_table_cell(hid)
+        safe_statement = _escape_markdown_table_cell(h.statement)
+        lines.append(f"### {safe_id}: {safe_statement}{active}")
         lines.append(f"- **Status:** {h.status.value.upper()}")
         lines.append(f"- **Confidence:** {h.confidence:.2f}")
         lines.append(f"- **Supporting evidence:** {len(h.evidence_for)} items")
         lines.append(f"- **Contradicting evidence:** {len(h.evidence_against)} items")
         if h.parent_hypothesis_id:
-            lines.append(f"- **Parent hypothesis:** {h.parent_hypothesis_id}")
+            safe_parent_id = _escape_markdown_table_cell(h.parent_hypothesis_id)
+            lines.append(f"- **Parent hypothesis:** {safe_parent_id}")
         lines.append("")
     return lines
 
@@ -89,16 +117,27 @@ def _report_hypotheses(state) -> list[str]:
 def _report_experiments(state) -> list[str]:
     lines = ["## Experiments", ""]
     for eid, e in state.experiments.items():
-        lines.append(f"### {eid}: {e.name}")
+        safe_eid = _escape_markdown_table_cell(eid)
+        safe_name = _escape_markdown_table_cell(e.name)
+        lines.append(f"### {safe_eid}: {safe_name}")
         lines.append(f"- **Status:** {e.status.value}")
         lines.append(f"- **Hypothesis:** {e.hypothesis_id}")
         if e.pipeline_ref:
-            lines.append(f"- **Pipeline:** {e.pipeline_ref}")
+            safe_pipeline_ref = _escape_markdown_table_cell(e.pipeline_ref)
+            lines.append(f"- **Pipeline:** {safe_pipeline_ref}")
         if e.results:
             summary = e.results.get("summary", "No summary available")
-            lines.append(f"- **Results:** {summary}")
+            safe_summary = _escape_markdown_table_cell(str(summary))
+            lines.append(f"- **Results:** {safe_summary}")
+            for key, value in e.results.items():
+                if key == "summary":
+                    continue
+                safe_key = _escape_markdown_table_cell(str(key))
+                safe_value = _escape_markdown_table_cell(str(value))
+                lines.append(f"- **{safe_key}:** {safe_value}")
         if e.error_message:
-            lines.append(f"- **Error:** {e.error_message}")
+            safe_error = _escape_markdown_table_cell(e.error_message)
+            lines.append(f"- **Error:** {safe_error}")
         lines.append("")
     return lines
 
@@ -107,7 +146,7 @@ def _report_conclusion(hyp) -> list[str]:
     lines = [
         "## Conclusion",
         "",
-        f"**Hypothesis:** {hyp.statement}",
+        f"**Hypothesis:** {_escape_markdown_table_cell(hyp.statement)}",
         f"**Verdict:** {hyp.status.value.upper()}",
         f"**Final confidence:** {hyp.confidence:.2f}",
         "",
@@ -115,7 +154,7 @@ def _report_conclusion(hyp) -> list[str]:
     if hyp.status.value == "supported":
         lines.append(
             "The evidence supports this hypothesis. "
-            "Results are statistically significant and consistent across experiments."
+            "The recorded evidence summaries above provide the basis for this status."
         )
     elif hyp.status.value == "refuted":
         lines.append(
@@ -144,8 +183,11 @@ def _report_budget_and_log(state) -> list[str]:
         lines.append("## Iteration Log")
         lines.append("")
         for d in state.decisions[-10:]:
+            safe_decision = _escape_markdown_table_cell(
+                str(d["decision"]).replace("[", "\\[").replace("]", "\\]")
+            )
             lines.append(
-                f"- **Iter {d['iteration']}:** {d['decision']} "
+                f"- **Iter {d['iteration']}:** {safe_decision} "
                 f"(confidence={d.get('confidence', 'N/A')})"
             )
         lines.append("")
@@ -178,8 +220,8 @@ def generate_report(state) -> str:
 
     lines.append("---")
     lines.append(
-        f"*Report generated by R4 Research Loop. "
-        f"State file: ~/.config/r4/research_loops/{state.loop_id}/state.json*"
+        "*Report generated by R4 Research Loop. State file: "
+        f"{_escape_markdown_table_cell(str(state._state_path()))}*"
     )
 
     return "\n".join(lines)
@@ -199,7 +241,8 @@ def generate_paper_draft(state) -> str:
 
     lines = _paper_abstract(state, hyp)
     lines.extend(_paper_intro_and_methods(state))
-    if state.hypotheses:
+    has_unlinked_evidence = any(ev.hypothesis_id is None for ev in state.evidence_pool.values())
+    if state.hypotheses or has_unlinked_evidence:
         lines.extend(_paper_results(state))
     lines.extend(_paper_discussion_and_tail(state, hyp))
 
@@ -212,22 +255,24 @@ def _paper_abstract(state, hyp) -> list[str]:
         "",
         "## Abstract",
         "",
-        f"This study investigated: {state.objective}. ",
+        f"This study investigated: {_escape_markdown_table_cell(state.objective)}. ",
         "",
     ]
     if hyp:
+        evidence_count = len(hyp.evidence_for) + len(hyp.evidence_against)
         lines.append(
-            f"The primary hypothesis — *{hyp.statement}* — was "
+            "The primary hypothesis — "
+            f"*{_escape_markdown_table_cell(hyp.statement)}* — was "
             f"**{hyp.status.value.upper()}** with a confidence of "
-            f"{hyp.confidence:.2f} based on {len(state.evidence_pool)} "
+            f"{hyp.confidence:.2f} based on {evidence_count} "
             "pieces of evidence collected across "
             f"{state.budget.experiments_run} experiments over "
             f"{state.iteration_number} iterations."
         )
         lines.append("")
     lines.append(
-        f"*Keywords:* {state.domain}, automated research, "
-        "hypothesis-driven science, {state.phase.value}"
+        f"*Keywords:* {_escape_markdown_table_cell(state.domain)}, automated research, "
+        f"hypothesis-driven science, {state.phase.value}"
     )
     lines.append("")
     return lines
@@ -237,7 +282,7 @@ def _paper_intro_and_methods(state) -> list[str]:
     lines = [
         "## 1. Introduction",
         "",
-        f"Research question: *{state.objective}*",
+        f"Research question: *{_escape_markdown_table_cell(state.objective)}*",
         "",
         "This research was conducted using an automated hypothesis-driven "
         "scientific workflow (R4 Research Loop). The loop iteratively "
@@ -250,7 +295,7 @@ def _paper_intro_and_methods(state) -> list[str]:
         "### 2.1 Research Loop Configuration",
         "",
         f"- Maximum iterations: {state.budget.max_iterations}",
-        f"- Domain: {state.domain}",
+        f"- Domain: {_escape_markdown_table_cell(state.domain)}",
         "- Agent roles: RL, DA, ED, PR",
         "",
     ]
@@ -258,9 +303,9 @@ def _paper_intro_and_methods(state) -> list[str]:
         lines.append("### 2.2 Experiments")
         lines.append("")
         for eid, e in state.experiments.items():
-            lines.append(f"#### {e.name}")
+            lines.append(f"#### {_escape_markdown_table_cell(e.name)}")
             lines.append(f"- Status: {e.status.value}")
-            lines.append(f"- Pipeline: {e.pipeline_ref or 'local'}")
+            lines.append(f"- Pipeline: {_escape_markdown_table_cell(e.pipeline_ref or 'local')}")
             if e.protocol:
                 steps = e.protocol.get("steps", [])
                 if steps:
@@ -272,7 +317,10 @@ def _paper_intro_and_methods(state) -> list[str]:
 def _paper_results(state) -> list[str]:
     lines = ["## 3. Results", ""]
     for hid, h in state.hypotheses.items():
-        lines.append(f"### 3.{list(state.hypotheses.keys()).index(hid) + 1} {h.statement}")
+        lines.append(
+            f"### 3.{list(state.hypotheses.keys()).index(hid) + 1} "
+            f"{_escape_markdown_table_cell(h.statement)}"
+        )
         lines.append("")
         lines.append(f"**Status:** {h.status.value.upper()}")
         lines.append(f"**Confidence:** {h.confidence:.2f}")
@@ -284,14 +332,19 @@ def _paper_results(state) -> list[str]:
         ]
         if evidence_items:
             lines.extend(_render_evidence_table(state, evidence_items))
+    unlinked_items = [evid for evid, ev in state.evidence_pool.items() if ev.hypothesis_id is None]
+    if unlinked_items:
+        lines.append(f"### 3.{len(state.hypotheses) + 1} Unlinked Evidence")
+        lines.append("")
+        lines.extend(_render_evidence_table(state, unlinked_items))
     return lines
 
 
 def _paper_discussion(hyp, state) -> list[str]:
     if hyp.status.value == "supported":
         text = (
-            f"The evidence supports the hypothesis that "
-            f"{hyp.statement[:120]}. "
+            "The evidence supports the hypothesis that "
+            f"{_escape_markdown_table_cell(hyp.statement[:120])}. "
             f"Confidence reached {hyp.confidence:.2f} after "
             f"{state.iteration_number} iterations."
         )
@@ -317,15 +370,20 @@ def _paper_discussion_and_tail(state, hyp) -> list[str]:
         lines.append(f"- Token budget: {state.budget.tokens_consumed:,} consumed.")
     lines.append("")
 
-    conclusion_verdict = (
-        "provided supporting evidence"
-        if hyp and hyp.status.value == "supported"
-        else "yielded inconclusive results"
-    )
+    refuted = [h for h in state.hypotheses.values() if h.status.value == "refuted"]
+    if hyp and hyp.status.value == "supported":
+        conclusion_verdict = "provided supporting evidence"
+    elif refuted:
+        conclusion_verdict = (
+            "refuted the hypothesis" if len(refuted) == 1 else "refuted the hypotheses"
+        )
+    else:
+        conclusion_verdict = "yielded inconclusive results"
     lines.append("## 5. Conclusion")
     lines.append("")
     lines.append(
-        f"This automated research investigation of *{state.objective}* "
+        "This automated research investigation of "
+        f"*{_escape_markdown_table_cell(state.objective)}* "
         f"{conclusion_verdict} "
         f"after {state.iteration_number} iterations and "
         f"{state.budget.experiments_run} experiments."
@@ -341,7 +399,7 @@ def _paper_discussion_and_tail(state, hyp) -> list[str]:
     lines.append("## References")
     lines.append("")
     lines.append("*Generated by R4 Research Loop. This is an automated draft.*")
-    lines.append(f"*State: ~/.config/r4/research_loops/{state.loop_id}/state.json*")
+    lines.append(f"*State: {_escape_markdown_table_cell(str(state._state_path()))}*")
     lines.append("")
     return lines
 
@@ -350,8 +408,28 @@ def _paper_title(state) -> str:
     """Generate a paper title from the objective."""
     objective = state.objective.strip()
     if len(objective) > 80:
-        return objective[:77] + "..."
-    return objective
+        objective = objective[:77] + "..."
+    return _escape_markdown_table_cell(objective)
+
+
+def _copy_publication_claims(
+    record: dict[str, Any], claims: Sequence[Mapping[str, Any]] | None
+) -> dict[str, Any]:
+    """Copy typed claims and their evidence without sharing mutable dictionaries."""
+    if claims is None:
+        return record
+    copied: list[dict[str, Any]] = []
+    for claim in claims:
+        if not isinstance(claim, Mapping):
+            raise ValueError("publication claims must be JSON objects")
+        evidence = claim.get("evidence")
+        if not isinstance(evidence, Sequence) or isinstance(evidence, (str, bytes)) or not evidence:
+            raise ValueError("publication claims must carry evidence")
+        item = dict(claim)
+        item["evidence"] = [dict(entry) for entry in evidence]
+        copied.append(deepcopy(item))
+    record["claims"] = copied
+    return record
 
 
 def build_publication(
@@ -359,6 +437,7 @@ def build_publication(
     authors: list[str] | None = None,
     catalog_ids: list[str] | None = None,
     content_uri: str = "",
+    claims: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict:
     """Construct the D-45 Publication record for a loop draft (provenance attached).
 
@@ -372,6 +451,10 @@ def build_publication(
     pinned this draft — resolved via the inverse pin index
     (``r4 catalog pinned-by``). Each becomes a CATALOG provenance node;
     an empty list stays empty, none fabricated.
+
+    Optional typed ``claims`` follow the additive dictionary convention of
+    ``build_round_publication``. Every supplied claim must carry evidence;
+    claim and evidence dictionaries are copied so the input is never mutated.
     """
     from r4_contracts.research import (
         PrimitiveKind,
@@ -410,20 +493,24 @@ def build_publication(
             )
         )
 
+    abstract = (
+        f"This study investigated: {state.objective}. "
+        f"Automated draft after {state.iteration_number} iterations "
+        f"and {state.budget.experiments_run} experiments."
+    )
+    hypothesis = state.current_hypothesis
+    if hypothesis is not None:
+        abstract += (
+            f" The primary hypothesis — {hypothesis.statement} — was "
+            f"{hypothesis.status.value.upper()}."
+        )
+
     pub = Publication(
         id=f"pub-{state.loop_id}",
         project_id=str(getattr(state, "project_id", "") or state.loop_id),
         title=_paper_title(state),
         status=PublicationStatus.DRAFT,
-        abstract=" ".join(
-            [
-                f"This study investigated: {state.objective}.",
-                (
-                    f"Automated draft after {state.iteration_number} iterations "
-                    f"and {state.budget.experiments_run} experiments."
-                ),
-            ]
-        ),
+        abstract=abstract,
         authors=list(authors or []),
         experiment_ids=sorted(state.experiments.keys()),
         hypothesis_ids=sorted(state.hypotheses.keys()),
@@ -432,7 +519,7 @@ def build_publication(
         created_at=datetime.now(timezone.utc).isoformat(),
         updated_at=datetime.now(timezone.utc).isoformat(),
     )
-    return {
+    record = {
         "id": pub.id,
         "project_id": pub.project_id,
         "title": pub.title,
@@ -449,6 +536,7 @@ def build_publication(
         "created_at": pub.created_at,
         "updated_at": pub.updated_at,
     }
+    return _copy_publication_claims(record, claims)
 
 
 def store_publication_body(client, pub: dict, body_md: str, *, owner_id: str) -> dict:
@@ -458,8 +546,8 @@ def store_publication_body(client, pub: dict, body_md: str, *, owner_id: str) ->
     registered as a registry artifact (type ``result``, metadata carrying
     the publication id) so the draft's claims resolve through a citable
     artifact, and ``content_uri`` lands on the record. Never fabricates:
-    a receipt without a uri raises; registration failure raises; the
-    input record is never mutated in place.
+    a receipt without a uri raises; registration failure or a missing
+    artifact id raises; the input record is never mutated in place.
     """
     receipt = client.upload_file_bytes(
         f"publication-{pub['id']}.md",
@@ -480,9 +568,14 @@ def store_publication_body(client, pub: dict, body_md: str, *, owner_id: str) ->
         project_id=pub.get("project_id") or None,
         metadata={"publication_id": pub["id"], "kind": "draft"},
     )
-    stored = dict(pub)
+    artifact_id = artifact.get("id") or artifact.get("artifact_id")
+    if not artifact_id:
+        raise ValueError(
+            f"artifact registration for publication {pub['id']} is missing artifact id"
+        )
+    stored = deepcopy(pub)
     stored["content_uri"] = uri
-    stored["artifact_id"] = artifact.get("id") or artifact.get("artifact_id") or ""
+    stored["artifact_id"] = artifact_id
     return stored
 
 

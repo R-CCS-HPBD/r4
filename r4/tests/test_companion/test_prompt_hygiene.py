@@ -59,6 +59,13 @@ def test_platform_skill_bodies_stay_out_while_the_platform_is_down(monkeypatch, 
     assert "[Skill: code]" in system
 
 
+def test_platform_skill_omission_names_umrs(monkeypatch, tmp_path):
+    system, _, _ = first_request(monkeypatch, tmp_path)
+    omission = next(line for line in system.splitlines() if line.startswith("[Skills not loaded:"))
+    assert "they need the UMRS deployment, which this session cannot reach" in omission
+    assert "R4 platform" not in omission
+
+
 def test_platform_skill_bodies_load_with_a_live_platform(monkeypatch, tmp_path):
     from r4.companion import tool_availability
 

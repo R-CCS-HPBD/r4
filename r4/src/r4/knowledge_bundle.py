@@ -62,6 +62,7 @@ import json
 import logging
 import re
 import shutil
+import stat
 import tarfile
 import zipfile
 from array import array
@@ -118,6 +119,276 @@ _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 # ---------------------------------------------------------------------------
 
 
+def _validate_manifest_root(data: dict[str, Any]) -> None:
+    """Reject non-object JSON roots before manifest field access."""
+    if not isinstance(data, dict):
+        raise ValueError("Manifest root must be a JSON object")
+
+
+def _reject_null_manifest_collections(data: dict[str, Any]) -> None:
+    for field_name in ("skills", "mcp_configs", "tables"):
+        if field_name in data and data[field_name] is None:
+            raise ValueError(f"Manifest field '{field_name}' must not be null")
+
+
+def _validate_manifest_field_types(data: dict[str, Any]) -> None:
+    """Reject JSON values whose types cannot satisfy the manifest contract."""
+    field_types = {
+        "format": (str, "a string"),
+        "version": (str, "a string"),
+        "project_id": (str, "a string"),
+        "project_name": (str, "a string"),
+        "generator": (str, "a string"),
+        "generator_version": (str, "a string"),
+        "created_at": (str, "a string"),
+        "exported_at": (str, "a string"),
+        "embedding_model": (str, "a string"),
+        "upgraded_from": (str, "a string"),
+        "signature": (str, "a string"),
+        "skills": (list, "an array"),
+        "mcp_configs": (list, "an array"),
+        "embedding": (dict, "an object"),
+        "tables": (dict, "an object"),
+        "raw": (dict, "an object"),
+        "catalog": (dict, "an object"),
+        "ownership": (dict, "an object"),
+        "identity": (dict, "an object"),
+        "unsigned": (bool, "a boolean"),
+        "chunk_text": (bool, "a boolean"),
+    }
+    for field_name, (field_type, type_name) in field_types.items():
+        if field_name in data and not isinstance(data[field_name], field_type):
+            raise ValueError(f"Manifest field '{field_name}' must be {type_name}")
+
+    integer_fields = (
+        "document_count",
+        "chunk_count",
+        "entity_count",
+        "relation_count",
+        "catalog_object_count",
+        "embedding_dimension",
+    )
+    for field_name in integer_fields:
+        value = data.get(field_name, 0)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"Manifest field '{field_name}' must be an integer")
+        if field_name != "embedding_dimension" and value < 0:
+            raise ValueError(f"Manifest field '{field_name}' must be a nonnegative integer")
+
+
+def _validate_manifest_reference_metadata(
+    collection: str, index: int, entry: dict[str, Any]
+) -> None:
+    """Validate optional metadata without restricting unknown fields."""
+    if "scope" in entry:
+        scope = entry["scope"]
+        if not isinstance(scope, str) or not scope:
+            raise ValueError(
+                f"Manifest {collection} entry {index} field 'scope' must be a non-empty string"
+            )
+    if "enabled" in entry and not isinstance(entry["enabled"], bool):
+        raise ValueError(f"Manifest {collection} entry {index} field 'enabled' must be a boolean")
+
+
+def _validate_manifest_reference_entries(data: dict[str, Any]) -> None:
+    """Reject malformed skill and MCP registry references at the boundary."""
+    for collection in ("skills", "mcp_configs"):
+        for index, entry in enumerate(data.get(collection, [])):
+            if not isinstance(entry, dict):
+                raise ValueError(f"Manifest {collection} entry {index} must be an object")
+            for field_name in ("ref", "version_pin"):
+                value = entry.get(field_name)
+                if not isinstance(value, str) or not value:
+                    raise ValueError(
+                        f"Manifest {collection} entry {index} field '{field_name}' "
+                        "must be a non-empty string"
+                    )
+            _validate_manifest_reference_metadata(collection, index, entry)
+
+
+def _validate_nested_manifest_field_types(data: dict[str, Any]) -> None:
+    """Validate the declared fields in the schema-final metadata blocks."""
+    field_types = {
+        "catalog": {
+            "catalog_id": (str, "a string"),
+            "origin_fingerprint": (str, "a string"),
+            "name": (str, "a string"),
+            "version": (str, "a string"),
+            "description": (str, "a string"),
+            "ontology": (str, "a string"),
+            "licence": (str, "a string"),
+            "contributors": (list, "an array"),
+            "provenance": (dict, "an object"),
+            "redaction_rules": (list, "an array"),
+            "change_notes": (list, "an array"),
+            "members": (dict, "an object"),
+        },
+        "ownership": {
+            "generator_site": (str, "a string"),
+            "owner_id": (str, "a string"),
+            "contributors": (list, "an array"),
+            "licence": (str, "a string"),
+        },
+        "identity": {
+            "contract": (str, "a string"),
+            "normalizations": (dict, "an object"),
+        },
+    }
+    for block_name, fields in field_types.items():
+        block = data.get(block_name)
+        if not isinstance(block, dict):
+            continue
+        for name, (expected_type, requirement) in fields.items():
+            if name in block and not isinstance(block[name], expected_type):
+                raise ValueError(f"Manifest field '{block_name}.{name}' must be {requirement}")
+
+
+def _validate_nested_manifest_count(value: Any, field_path: str) -> None:
+    """Require a nonnegative integer, excluding JSON booleans."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"Manifest field '{field_path}' must be a nonnegative integer")
+
+
+def _validate_catalog_member_metadata(data: dict[str, Any]) -> None:
+    """Validate the declared member collections and unresolved count."""
+    catalog = data.get("catalog")
+    if not isinstance(catalog, dict):
+        return
+    members = catalog.get("members")
+    if not isinstance(members, dict):
+        return
+    for field_name in ("graphs", "skills", "mcp_servers", "embedding_models"):
+        if field_name in members and not isinstance(members[field_name], list):
+            raise ValueError(f"Manifest field 'catalog.members.{field_name}' must be an array")
+    if "unresolved" in members:
+        _validate_nested_manifest_count(members["unresolved"], "catalog.members.unresolved")
+
+
+def _validate_manifest_object_entries(entries: Any, field_path: str) -> None:
+    """Require every entry in an optional metadata array to be an object."""
+    if not isinstance(entries, list):
+        return
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Manifest {field_path} entry {index} must be an object")
+
+
+def _validate_nested_manifest_object_entries(data: dict[str, Any]) -> None:
+    """Validate object entries in ownership, catalog provenance, and member arrays."""
+    ownership = data.get("ownership")
+    if isinstance(ownership, dict):
+        _validate_manifest_object_entries(ownership.get("contributors"), "ownership.contributors")
+
+    catalog = data.get("catalog")
+    if not isinstance(catalog, dict):
+        return
+    for field_name in ("redaction_rules", "change_notes", "contributors"):
+        _validate_manifest_object_entries(catalog.get(field_name), f"catalog.{field_name}")
+    members = catalog.get("members")
+    if isinstance(members, dict):
+        for field_name in ("graphs", "skills", "mcp_servers", "embedding_models"):
+            _validate_manifest_object_entries(
+                members.get(field_name), f"catalog.members.{field_name}"
+            )
+
+
+def _validate_identity_normalizations(data: dict[str, Any]) -> None:
+    """Normalization names map to non-negative artifact counts (ADR-032)."""
+    identity = data.get("identity")
+    if not isinstance(identity, dict):
+        return
+    normalizations = identity.get("normalizations")
+    if not isinstance(normalizations, dict):
+        return
+    for name, count in normalizations.items():
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise ValueError(
+                f"Manifest field 'identity.normalizations.{name}' must be a nonnegative integer"
+            )
+
+
+def _validate_table_metadata(table_name: str, entry: dict[str, Any]) -> None:
+    """Check the optional digest and count on one schema-final table entry."""
+    if "sha256" in entry:
+        digest = entry["sha256"]
+        if not isinstance(digest, str) or not _HEX64.fullmatch(digest):
+            raise ValueError(
+                f"Manifest table {table_name!r} sha256 must be 64 lowercase hex characters"
+            )
+    if "count" in entry:
+        count = entry["count"]
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError(f"Manifest table {table_name!r} count must be a nonnegative integer")
+
+
+def _validate_table_entry(table_name: str, entry: Any) -> None:
+    """Reject malformed table metadata before the reader trusts its file."""
+    if not isinstance(entry, dict):
+        raise ValueError(f"Manifest table {table_name!r} must be an object")
+    file_name = entry.get("file")
+    if (
+        not isinstance(file_name, str)
+        or file_name in {"", ".", ".."}
+        or Path(file_name).name != file_name
+    ):
+        raise ValueError(
+            f"Manifest table {table_name!r} file must be a plain file name (invalid table path)"
+        )
+    _validate_table_metadata(table_name, entry)
+
+
+def _validate_manifest_tables(data: dict[str, Any]) -> None:
+    for table_name, entry in data.get("tables", {}).items():
+        _validate_table_entry(table_name, entry)
+
+
+def _validate_upgrade_provenance(data: dict[str, Any]) -> None:
+    upgraded_from = data.get("upgraded_from", "")
+    if not upgraded_from:
+        return
+    if upgraded_from not in BUNDLE_ACCEPTED_VERSIONS:
+        raise ValueError("Manifest field 'upgraded_from' must name an accepted bundle version")
+
+    version = data.get("version", BUNDLE_VERSION)
+    if version in BUNDLE_ACCEPTED_VERSIONS and tuple(
+        int(part) for part in upgraded_from.split(".")
+    ) >= tuple(int(part) for part in version.split(".")):
+        raise ValueError(
+            "Manifest field 'upgraded_from' must name an older bundle version "
+            "than the manifest version"
+        )
+
+
+def _validate_embedding_pin_types(data: dict[str, Any]) -> None:
+    """Reject malformed values inside the optional embedding trust pin."""
+    embedding = data.get("embedding", {})
+    if not isinstance(embedding, dict):
+        return
+
+    field_types = {
+        "model": (str, "a string"),
+        "dimensions": (int, "an integer"),
+        "pending": (bool, "a boolean"),
+    }
+    for field_name, (field_type, type_name) in field_types.items():
+        if field_name not in embedding:
+            continue
+        value = embedding[field_name]
+        if (field_name == "dimensions" and isinstance(value, bool)) or not isinstance(
+            value, field_type
+        ):
+            raise ValueError(f"Manifest field 'embedding.{field_name}' must be {type_name}")
+
+    if embedding.get("dimensions", 1) <= 0 and not embedding.get("pending", False):
+        raise ValueError("Manifest field 'embedding.dimensions' must be greater than zero")
+
+
+def _optional_manifest_object(data: dict[str, Any], name: str) -> dict[str, Any] | None:
+    if name not in data:
+        return None
+    return dict(data[name])
+
+
 @dataclass
 class KnowledgeBundleManifest:
     """Manifest describing a knowledge bundle."""
@@ -136,6 +407,7 @@ class KnowledgeBundleManifest:
     catalog_object_count: int = 0
     # v1.2 fields (ADR-032 amendment 2026-09); all optional, absent in legacy
     # flat-layout manifests generated by the legacy writer below this class.
+    upgraded_from: str = ""
     generator: str = ""
     generator_version: str = ""
     exported_at: str = ""
@@ -144,25 +416,50 @@ class KnowledgeBundleManifest:
     mcp_configs: list = field(default_factory=list)
     embedding: dict = field(default_factory=dict)
     tables: dict = field(default_factory=dict)
+    # Schema-final portability and provenance objects. ``None`` means the
+    # optional object was absent, keeping legacy/default output unchanged.
+    raw: dict[str, Any] | None = None
+    catalog: dict[str, Any] | None = None
+    ownership: dict[str, Any] | None = None
+    identity: dict[str, Any] | None = None
     # v1.3 (ADR-093 D-12): chunk nodes carry their text.
     chunk_text: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        for name in ("raw", "catalog", "ownership", "identity"):
+            if data[name] is None:
+                del data[name]
+        return data
 
     def to_json(self, indent: int = 2) -> str:
         return json.dumps(self.to_dict(), indent=indent, sort_keys=True)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "KnowledgeBundleManifest":
+        _validate_manifest_root(data)
+        _reject_null_manifest_collections(data)
+        _validate_manifest_field_types(data)
+        _validate_nested_manifest_field_types(data)
+        _validate_catalog_member_metadata(data)
+        _validate_nested_manifest_object_entries(data)
+        _validate_identity_normalizations(data)
+        _validate_manifest_reference_entries(data)
+        _validate_manifest_tables(data)
+        _validate_upgrade_provenance(data)
+        _validate_embedding_pin_types(data)
         # Trust pin (v1.2): if present and not pending, it is authoritative
         # for the legacy alias fields instead of the hardcoded defaults.
         embedding = data.get("embedding") or {}
         pin_model = str(embedding.get("model", "")) if isinstance(embedding, dict) else ""
         pin_dims = int(embedding.get("dimensions") or 0) if isinstance(embedding, dict) else 0
+        version = data.get("version", BUNDLE_VERSION)
+        upgraded_from = data.get("upgraded_from", "")
+        if "upgraded_from" not in data and version in {"1.0", "1.1"}:
+            upgraded_from = version
         return cls(
             format=data.get("format", BUNDLE_FORMAT),
-            version=data.get("version", BUNDLE_VERSION),
+            version=version,
             project_id=data.get("project_id", ""),
             project_name=data.get("project_name", ""),
             created_at=data.get("created_at", ""),
@@ -179,15 +476,20 @@ class KnowledgeBundleManifest:
             entity_count=data.get("entity_count", 0),
             relation_count=data.get("relation_count", 0),
             catalog_object_count=data.get("catalog_object_count", 0),
+            upgraded_from=upgraded_from,
             generator=data.get("generator", ""),
             generator_version=data.get("generator_version", ""),
             exported_at=data.get("exported_at", ""),
-            unsigned=bool(data.get("unsigned", False)),
+            unsigned=data.get("unsigned", False),
             skills=list(data.get("skills", [])),
             mcp_configs=list(data.get("mcp_configs", [])),
             embedding=dict(embedding),
             tables=dict(data.get("tables", {})),
-            chunk_text=bool(data.get("chunk_text", False)),
+            raw=_optional_manifest_object(data, "raw"),
+            catalog=_optional_manifest_object(data, "catalog"),
+            ownership=_optional_manifest_object(data, "ownership"),
+            identity=_optional_manifest_object(data, "identity"),
+            chunk_text=data.get("chunk_text", False),
         )
 
     @classmethod
@@ -509,6 +811,20 @@ def _pick_space(by_space: dict[str, dict[str, array]], pinned: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _safe_extract_zip(archive: Path, dest: Path) -> None:
+    """Extract a ZIP archive after checking every member's path and type."""
+    with zipfile.ZipFile(archive) as zf:
+        members = zf.infolist()
+        for member in members:
+            parts = Path(member.filename).parts
+            if member.filename.startswith("/") or ".." in parts:
+                raise ValueError(f"unsafe path in bundle archive: {member.filename!r}")
+            kind = stat.S_IFMT(member.external_attr >> 16)
+            if kind not in (0, stat.S_IFREG, stat.S_IFDIR):
+                raise ValueError(f"unsupported member in bundle archive: {member.filename!r}")
+        zf.extractall(dest, members=members)  # noqa: S202 — members checked above
+
+
 def _safe_extract_tar(archive: Path, dest: Path) -> None:
     """Extract a bundle archive: regular files and directories only, no
     absolute or ``..`` paths (a hostile archive raises ValueError)."""
@@ -561,8 +877,7 @@ class KnowledgeBundleReader:
         if self.bundle_path.is_file() and self.bundle_path.suffix == ".kb":
             self._is_zip = True
             self._extracted_dir = self._fresh_extract_dir(self.bundle_path.stem)
-            with zipfile.ZipFile(self.bundle_path, "r") as zf:
-                zf.extractall(self._extracted_dir)
+            _safe_extract_zip(self.bundle_path, self._extracted_dir)
         elif self.bundle_path.is_file() and self.bundle_path.name.endswith(".tar.gz"):
             # The server export archive (D-40): <job>.kb.tar.gz.
             self._is_zip = True
@@ -741,13 +1056,233 @@ class KnowledgeBundleReader:
 # ---------------------------------------------------------------------------
 
 
+def _file_sha256(path: Path) -> str:
+    """Return a file's SHA-256 without loading the whole table into memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _reject_table_symlink(bundle_dir: Path, table_name: str, file_name: str) -> None:
+    """Reject a digest-pinned table whose path contains a symbolic link."""
+    path = bundle_dir / file_name
+    current = bundle_dir
+    for part in path.relative_to(bundle_dir).parts:
+        current /= part
+        if not current.is_symlink():
+            continue
+        if current == path:
+            raise ValueError(f"table {table_name!r} is a symlink: {file_name}")
+        raise ValueError(f"table {table_name!r} path traverses a symlink: {file_name}")
+
+
+def _validate_table_digests(bundle_dir: Path, tables: dict[str, Any]) -> None:
+    """Check digest-pinned tables and their counts; legacy entries still pass."""
+    for name, entry in tables.items():
+        if not isinstance(entry, dict) or "sha256" not in entry:
+            continue
+        file_name = entry.get("file")
+        if (
+            not isinstance(file_name, str)
+            or file_name in {"", ".", ".."}
+            or Path(file_name).name != file_name
+        ):
+            raise ValueError(f"Pinned table must use a plain file name: {file_name!r}")
+        _reject_table_symlink(bundle_dir, name, file_name)
+        path = bundle_dir / file_name
+        if not path.is_file():
+            raise ValueError(f"Pinned table is missing or not a regular file: {file_name}")
+        if _file_sha256(path) != entry["sha256"]:
+            raise ValueError(f"Bundle table digest mismatch: {file_name}")
+        _validate_pinned_table_count(path, name, entry.get("count"))
+
+
+def _validate_pinned_table_count(path: Path, name: str, declared: int | None) -> None:
+    """Enforce a schema-final table count after its digest has matched."""
+    if declared is None:
+        return
+    with path.open("r", encoding="utf-8") as handle:
+        actual = sum(1 for line in handle if line.strip())
+    if declared != actual:
+        raise ValueError(
+            f"Bundle table '{name}' count mismatch: manifest declares {declared}, found {actual}"
+        )
+
+
+def _table_path(bundle_dir: Path, table_name: str, entry: dict[str, Any]) -> Path:
+    """Return a contained table path that names a regular file."""
+    file_name = entry.get("file")
+    if not isinstance(file_name, str) or not file_name or "\x00" in file_name:
+        raise ValueError(f"Bundle table {table_name!r} has invalid table path: {file_name!r}")
+    relative = Path(file_name)
+    if relative.is_absolute() or relative.name != file_name or ".." in relative.parts:
+        raise ValueError(f"Bundle table {table_name!r} has invalid table path: {file_name!r}")
+    path = bundle_dir / relative
+    try:
+        path.relative_to(bundle_dir)
+    except ValueError:
+        raise ValueError(
+            f"Bundle table {table_name!r} has invalid table path: {file_name!r}"
+        ) from None
+    if not path.is_file():
+        raise ValueError(
+            f"Bundle table {table_name!r} is missing or not a regular file: {file_name}"
+        )
+    return path
+
+
+def _validate_table_rows(bundle_dir: Path, tables: dict[str, Any]) -> None:
+    """Validate declared JSONL rows and counts for tables without digest pins."""
+    for table_name, entry in tables.items():
+        path = _table_path(bundle_dir, table_name, entry)
+        actual = 0
+        with path.open("r", encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        f"Bundle table '{table_name}' line {line_number}: invalid JSON ({exc.msg})"
+                    ) from exc
+                if not isinstance(row, dict):
+                    raise ValueError(
+                        f"Bundle table '{table_name}' line {line_number}: expected a JSON object"
+                    )
+                actual += 1
+        declared = entry.get("count")
+        if "sha256" not in entry and declared is not None and declared != actual:
+            raise ValueError(
+                f"Bundle table '{table_name}' count mismatch: "
+                f"manifest declares {declared}, found {actual}"
+            )
+
+
+def _raw_object_path(bundle_dir: Path, row: dict[str, Any]) -> Path:
+    """Check a raw row's address and size metadata; return its payload path."""
+    content_hash = row.get("content_hash")
+    file_name = row.get("file")
+    if not isinstance(content_hash, str) or not _HEX64.fullmatch(content_hash):
+        raise ValueError(
+            f"raw object has an invalid content_hash: {content_hash!r} (file {file_name!r})"
+        )
+    if file_name != f"raw/{content_hash}":
+        raise ValueError(f"raw object file must be 'raw/{content_hash}': {file_name!r}")
+    size_bytes = row.get("size_bytes")
+    if isinstance(size_bytes, bool) or not isinstance(size_bytes, int) or size_bytes < 0:
+        raise ValueError(f"raw object size_bytes must be a nonnegative integer: {file_name}")
+
+    return bundle_dir / "raw" / content_hash
+
+
+def _validate_raw_object(bundle_dir: Path, row: dict[str, Any]) -> None:
+    """Verify one raw row's content-addressed path, size, and payload digest."""
+    path = _raw_object_path(bundle_dir, row)
+    file_name = row["file"]
+    if path.is_symlink():
+        raise ValueError(f"raw object is a symlink: {file_name}")
+    if not path.is_file():
+        raise ValueError(f"raw object missing: {file_name}")
+    actual_size = path.stat().st_size
+    if actual_size != row["size_bytes"]:
+        raise ValueError(
+            f"raw object size mismatch: {file_name} "
+            f"(declared {row['size_bytes']} bytes, found {actual_size})"
+        )
+    actual_hash = _file_sha256(path)
+    if actual_hash != row["content_hash"]:
+        raise ValueError(
+            f"raw object hash mismatch: {file_name} "
+            f"(expected SHA-256 {row['content_hash']}, found {actual_hash})"
+        )
+
+
+def _reject_duplicate_raw_row(row: dict[str, Any], seen_rows: set[str]) -> None:
+    """Reject an exact duplicate without conflating rows sharing a digest."""
+    row_key = json.dumps(row, sort_keys=True, separators=(",", ":"))
+    if row_key in seen_rows:
+        raise ValueError(f"duplicate raw object row: {row['file']}")
+    seen_rows.add(row_key)
+
+
+def _validate_raw_manifest_scalars(raw: Any) -> None:
+    """Validate optional raw-manifest scalars before raw-object validation uses them."""
+    if not isinstance(raw, dict):
+        return
+    if not isinstance(raw.get("included", False), bool):
+        raise ValueError("Manifest field 'raw.included' must be a boolean")
+    count = raw.get("count", 0)
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise ValueError("Manifest field 'raw.count' must be a nonnegative integer")
+
+
+def _require_raw_table_when_included(bundle_dir: Path, raw: Any) -> None:
+    """Require the raw-object table whenever the manifest includes raw objects."""
+    if (
+        isinstance(raw, dict)
+        and raw.get("included")
+        and not (bundle_dir / RAW_TABLE_FILENAME).is_file()
+    ):
+        raise ValueError(f"raw objects are included but {RAW_TABLE_FILENAME} is missing")
+
+
+def _reject_raw_symlink(path: Path) -> None:
+    """Reject raw-object symlinks, including links whose targets are missing."""
+    if path.is_symlink():
+        raise ValueError(f"raw object is a symlink: raw/{path.name}")
+
+
+def _raw_directory(bundle_dir: Path) -> Path:
+    """Return the raw directory after rejecting a symlinked parent."""
+    raw_dir = bundle_dir / "raw"
+    if raw_dir.is_symlink():
+        raise ValueError("raw directory is a symlink: raw")
+    return raw_dir
+
+
+def _validate_raw_objects(bundle_dir: Path) -> None:
+    """Validate listed payloads and reject unlisted regular files under raw/."""
+    raw_dir = _raw_directory(bundle_dir)
+
+    listed = set()
+    seen_rows: set[str] = set()
+    actual = 0
+    for row in _iter_optional(bundle_dir / RAW_TABLE_FILENAME):
+        if not isinstance(row, dict):
+            raise ValueError("raw object row must be a JSON object")
+        _validate_raw_object(bundle_dir, row)
+        _reject_duplicate_raw_row(row, seen_rows)
+        listed.add(row["content_hash"])
+        actual += 1
+
+    manifest_data = json.loads((bundle_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    raw = manifest_data.get("raw", {})
+    _validate_raw_manifest_scalars(raw)
+    _require_raw_table_when_included(bundle_dir, raw)
+    declared = raw.get("count", 0) if isinstance(raw, dict) else 0
+    if declared != actual:
+        raise ValueError(f"raw object count mismatch: manifest declares {declared}, found {actual}")
+
+    if not raw_dir.is_dir():
+        return
+    for path in sorted(raw_dir.rglob("*")):
+        _reject_raw_symlink(path)
+        relative_path = path.relative_to(raw_dir).as_posix()
+        if path.is_file() and relative_path not in listed:
+            raise ValueError(f"unlisted raw object: raw/{relative_path}")
+
+
 def validate_bundle(bundle_path: Path) -> KnowledgeBundleManifest:
     """Validate a knowledge bundle and return its manifest.
 
     Performs comprehensive validation including:
     - Bundle format and schema version
     - Manifest completeness (required fields)
-    - Content integrity (chunk count matches actual chunks)
+    - Content integrity (declared tables contain JSON objects and match digest pins)
+    - Content counts (chunk count matches actual chunks)
     - Graph consistency (entity/relation count matches)
 
     Raises:
@@ -756,25 +1291,30 @@ def validate_bundle(bundle_path: Path) -> KnowledgeBundleManifest:
     """
     reader = KnowledgeBundleReader(bundle_path)
 
-    # 1. Validate bundle path
-    if not reader.bundle_path.exists():
-        raise FileNotFoundError(f"Knowledge bundle not found: {reader.bundle_path}")
+    try:
+        # 1. Validate bundle path
+        if not reader.bundle_path.exists():
+            raise FileNotFoundError(f"Knowledge bundle not found: {reader.bundle_path}")
 
-    # 2. Validate manifest format and schema
-    manifest = reader.read_manifest()
-    _check_manifest_contract(manifest)
-    # 3. Validate content integrity (embeddings are counted, not held)
-    entities, relations = reader.read_graph()
-    actual = {
-        "chunks": len(reader.read_chunks()),
-        "embeddings": sum(1 for _row in reader.iter_embeddings()),
-        "entities": len(entities),
-        "relations": len(relations),
-        "catalog objects": len(reader.read_catalog()),
-    }
-    _warn_count_mismatches(manifest, actual)
-    reader.cleanup()
-    return manifest
+        # 2. Validate manifest format and schema
+        manifest = reader.read_manifest()
+        _check_manifest_contract(manifest)
+        _validate_table_digests(reader._work_dir, manifest.tables)
+        _validate_table_rows(reader._work_dir, manifest.tables)
+        _validate_raw_objects(reader._work_dir)
+        # 3. Validate content integrity (embeddings are counted, not held)
+        entities, relations = reader.read_graph()
+        actual = {
+            "chunks": len(reader.read_chunks()),
+            "embeddings": sum(1 for _row in reader.iter_embeddings()),
+            "entities": len(entities),
+            "relations": len(relations),
+            "catalog objects": len(reader.read_catalog()),
+        }
+        _warn_count_mismatches(manifest, actual)
+        return manifest
+    finally:
+        reader.cleanup()
 
 
 def _check_manifest_contract(manifest: KnowledgeBundleManifest) -> None:

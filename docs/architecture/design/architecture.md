@@ -19,18 +19,22 @@ data and models live), the **Scientific Catalog** (what the agents know)
 and **custom MCP servers** (what the agents can do). R4 talks to UMRS over
 one authenticated, encrypted channel; everything heavy runs behind UMRS.
 
+In the target, mini-RiVault is the model-serving sandbox. Workflow jobs run
+on the target scheduler with independent job isolation, and agent sessions
+belong to the optional R4 session add-on.
+
 ```mermaid
 flowchart TD
     S[Scientist] --> R4[R4 client<br/>TUI · agent harness · research loop]
     R4 <--> SC[Scientific Catalog<br/>RAG · vector DB · KG · skills]
     R4 <--> MCP[Custom MCP servers<br/>Hatch / Hatchling]
     R4 -- ZeroMQ · CurveZMQ · ZAP --> U[UMRS server<br/>front-end]
-    U --> JOB[Workflow jobs<br/>mini-RiVault on Slurm / k8s / Podman]
-    U --> AG[Remote agent sessions<br/>front-end or CPU-only servers]
+    U --> JOB[Workflow jobs<br/>Slurm / k8s / Podman<br/>independent job isolation]
+    U --> AG[Remote agent sessions<br/>optional R4 session add-on<br/>front-end or CPU-only servers]
     U --> S3[(S3 buckets<br/>raw + processed data)]
     U -- raw → vector --> PG[(Postgres + pgvector<br/>embeddings)]
     PG -. vector DB .-> SC
-    JOB --> MOD[Self-deployed<br/>LLM · Vision · VLM]
+    JOB --> MOD[Self-deployed LLM · Vision · VLM<br/>mini-RiVault model-serving sandbox]
     AG <--> SC
     U -.registry.-> MCP
 ```
@@ -43,11 +47,10 @@ flowchart TD
 | Custom MCP servers | Built and published with Hatch, discovered and run with Hatchling; registered in UMRS with version, owner and required placement; hardware-bound servers only on trusted hosts, reached through UMRS. | Local, front-end, or a dedicated trusted server |
 
 **Security statement.** An institution's security team should be able to
-reason about the platform as **one gateway** (UMRS), **one sandbox type**
-(mini-RiVault: a firewalled Podman container around every job, agent
-session and model server), **one transport** (ZeroMQ / CurveZMQ / ZAP) and
-**two stores** (S3, Postgres + pgvector). The per-layer table is in
-[security.md](security.md).
+reason about the platform as **one gateway** (UMRS), **mini-RiVault for model servers**
+(a firewalled Podman container), **one transport** (ZeroMQ / CurveZMQ / ZAP) and
+**two stores** (S3, Postgres + pgvector). Job and agent-session isolation are
+described in the per-layer table in [security.md](security.md).
 
 **The research loop.** R4 iterates; UMRS executes the heavy steps; the
 catalog is both input and output.
@@ -76,15 +79,15 @@ flowchart LR
     end
     subgraph FE[Front-end server]
         U[UMRS server]
-        AS[Agent sessions<br/>mini-RiVault]
+        AS[Agent sessions<br/>optional R4 session add-on]
         FM[MCP servers · registry]
     end
     subgraph HPC[HPC / GPU clusters]
         SCH[Slurm · k8s · podman]
-        WJ[Workflow jobs<br/>mini-RiVault]
-        MS[LLM · Vision · VLM servers]
+        WJ[Workflow jobs<br/>target scheduler<br/>independent job isolation]
+        MS[LLM · Vision · VLM servers<br/>mini-RiVault model-serving sandbox]
     end
-    CPU[CPU-only servers<br/>agent sessions]
+    CPU[CPU-only servers<br/>optional R4 session add-on<br/>agent sessions]
     TS[Trusted server<br/>robot / instrument MCP]
     S3[(S3 buckets)]
     PG[(Postgres + pgvector)]
@@ -172,11 +175,14 @@ and `fine_tune` are registered but dispatch-blocked
 
 **Orchestration and the sandbox.**
 
+The optional server extension is the R4 session add-on (package `umrs-r4`).
+It hosts remote R4 agent sessions on the server; UMRS runs models, workflows and jobs without it.
+
 | Workload | Sandbox today | Design target | Gap |
 |---|---|---|---|
 | LLM / vision endpoint on a GPU node | `orchestrator/slurm_podman_backend.py` submits the site's `mini-rivault-llm/serve-model.slurm`, which runs `podman-compose` profiles from `serve-model.yaml` (`harness` = NGINX + LiteLLM, `vllm`, `vision-bentoml`, `vision`, `rag`, `egress`, `custom-mcp`, `sts-renewal`, `litellm-db`); `assert-offline.sh` at boot; `kubernetes_backend.py` and `compose_backend.py` are the other execution authorities (ADR-004) | mini-RiVault `model-server` profile | D-13 |
-| Workflow job | same stack under the endpoint's attempt (`jobs/workflow_run.py`, `umrs/src/umrs/workflow/`, `pipeline_sdk/`) | mini-RiVault `gpu-job` | D-13 |
-| Remote agent session | rootless Podman on the front-end (`umrs/src/umrs/hosts/inline.py`, ADR-098 inline host runtime; r4 worker spec in `umrs_r4/venues/frontend_podman.py`; paths corrected 2026-11-24, SH-H0), dual-homed egress pod, nftables guard rendered by `venues/egress_nft.py` (privileged, opt-in), credential-injecting `umrs/src/umrs/infer_proxy/` | mini-RiVault `cpu-agent` | D-12, D-13 |
+| Workflow job | same stack under the endpoint's attempt (`jobs/workflow_run.py`, `umrs/src/umrs/workflow/`, `pipeline_sdk/`) | target scheduler with independent job isolation | D-13 |
+| Remote agent session | rootless Podman on the front-end (`umrs/src/umrs/hosts/inline.py`, ADR-098 inline host runtime; r4 worker spec in `umrs_r4/venues/frontend_podman.py`; paths corrected 2026-11-24, SH-H0), dual-homed egress pod, nftables guard rendered by `venues/egress_nft.py` (privileged, opt-in), credential-injecting `umrs/src/umrs/infer_proxy/` | optional R4 session add-on | D-12, D-13 |
 | Embedding / ingest compute | in the UMRS server process (`umrs/src/umrs/inference/embeddings.py`, `jobs/knowledge_adapters.py`) | `embedding-job` sandbox | D-12 |
 | Default MCP runtimes | host venv installed by the privileged Ansible cadence (`deploy/ansible/roles/front_end/tasks/frontend-default-mcp-deps.yaml`) | `mcp-trusted` profile | D-12, D-21 |
 | Singularity path | `orchestrator/slurm_backend.py` + `launcher_stack.py` still in the tree (legacy) | none | D-12 |

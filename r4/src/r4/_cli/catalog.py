@@ -6,15 +6,26 @@ Catalog as a named, versioned object — member graph/skill/MCP/embedding
 ids plus contributors, licence and provenance. One row per
 (project, name, version); versions are immutable in membership; retire
 is a tombstone, never a delete.
+
+``from-iteration`` promotes a candidate a research-loop round already
+staged (D-39): the loop and its iteration are read through the runtime
+API, the version itself is written through the same catalog routes.
 """
 
 from __future__ import annotations
 
 import json
+import re
+import sys
 from argparse import ArgumentParser, Namespace
+from pathlib import Path
+from typing import Any
 
 from .base import CommandHandler
 from .registry import command
+
+_CATALOG_BUNDLE_FORMAT = "r4-scientific-catalog"
+_CATALOG_BUNDLE_FORMAT_VERSION = 1
 
 
 @command
@@ -50,6 +61,12 @@ class CatalogCommand(CommandHandler):
         create.add_argument("--embedding-model", action="append", default=[], dest="embeds")
         create.add_argument("--contributor", action="append", default=[], dest="contributors")
         create.add_argument("--licence", default="")
+        create.add_argument(
+            "--provenance",
+            default=None,
+            metavar="JSON",
+            help="Catalog provenance as a JSON object",
+        )
         create.add_argument("--change-note", default="", dest="change_note")
         create.add_argument(
             "--redact",
@@ -61,6 +78,37 @@ class CatalogCommand(CommandHandler):
         )
         create.add_argument("--json", "-j", action="store_true", dest="as_json")
 
+        from_iter = sub.add_parser(
+            "from-iteration",
+            help="Promote a staged research-loop candidate into a version",
+        )
+        from_iter.add_argument("loop_id", help="Research loop id")
+        from_iter.add_argument("iteration", type=int, help="Iteration number")
+        from_iter.add_argument("name", help="Catalog name")
+        from_iter.add_argument("--version", default="0.1.0")
+        from_iter.add_argument("--description", default="")
+        from_iter.add_argument("--ontology", default="")
+        from_iter.add_argument("--graph", action="append", default=[], dest="graphs")
+        from_iter.add_argument("--contributor", action="append", default=[], dest="contributors")
+        from_iter.add_argument("--licence", default="")
+        from_iter.add_argument("--skill", action="append", default=[], dest="skills")
+        from_iter.add_argument("--mcp", action="append", default=[], dest="mcps")
+        from_iter.add_argument("--embed", action="append", default=[], dest="embeds")
+        from_iter.add_argument(
+            "--runtime",
+            choices=["umrs", "local", "hybrid"],
+            default=None,
+            help="Research runtime to read the loop from (default: umrs)",
+        )
+        from_iter.add_argument("--change-note", default="", dest="change_note")
+        from_iter.add_argument(
+            "--redact",
+            action="append",
+            metavar="FIELD:ACTION",
+            help="Export redaction rule (D-46), e.g. contributors:drop, provenance:hash",
+        )
+        from_iter.add_argument("--json", "-j", action="store_true", dest="as_json")
+
         list_cmd = sub.add_parser("list", help="List active catalogs")
         list_cmd.add_argument("--project", default=None, help="Project id filter")
         list_cmd.add_argument("--json", "-j", action="store_true", dest="as_json")
@@ -68,6 +116,17 @@ class CatalogCommand(CommandHandler):
         show = sub.add_parser("show", help="One catalog row")
         show.add_argument("catalog_id")
         show.add_argument("--json", "-j", action="store_true", dest="as_json")
+
+        export = sub.add_parser("export", help="Export a deterministic metadata bundle")
+        export.add_argument("catalog_id")
+        export.add_argument(
+            "--out", metavar="FILE", help="Write the bundle to FILE (default: stdout)"
+        )
+
+        import_cmd = sub.add_parser("import", help="Restore an exported metadata bundle")
+        import_cmd.add_argument("bundle", type=Path, help="Path to an exported JSON bundle")
+        import_cmd.add_argument("--project", default=None, help="Override the owning project")
+        import_cmd.add_argument("--json", "-j", action="store_true", dest="as_json")
 
         patch = sub.add_parser("patch", help="Metadata-only update")
         patch.add_argument("catalog_id")
@@ -122,6 +181,7 @@ class CatalogCommand(CommandHandler):
             action="store_true",
             help="Clear the list: only the owning project may read the catalog",
         )
+        access.add_argument("--json", dest="as_json", action="store_true")
         return p
 
     def handle(self, args: Namespace) -> int:
@@ -145,7 +205,10 @@ def cmd_catalog(args: Namespace) -> int:
     verb = getattr(args, "catalog_command", None) or ""
     handler = _VERBS.get(verb)
     if handler is None:
-        print("Usage: r4 catalog <create|list|show|patch|retire|access>")
+        print(
+            "Usage: r4 catalog "
+            "<create|from-iteration|list|show|export|import|patch|retire|versions|pin|pinned-by|access>"
+        )
         return 1
     return handler(client, args)
 
@@ -155,13 +218,38 @@ def _redact_rules(raw: list | None) -> list:
     rules = []
     for item in raw or []:
         field, _, action = item.partition(":")
+        field = field.strip()
         if not field or action not in ("drop", "hash"):
             raise ValueError(f"bad --redact spelling {item!r} (expected FIELD:drop|FIELD:hash)")
-        rules.append({"target": field.strip(), "action": action})
+        rules.append({"target": field, "action": action})
     return rules
 
 
+def _creation_redaction_rules(raw: list[str] | None) -> list[dict[str, str]] | None:
+    """Translate CLI redaction spellings to the catalog creation payload."""
+    return _redact_rules(raw) or None
+
+
+def _provenance(raw: str | None) -> dict[str, Any] | None:
+    """Decode an optional provenance JSON object before creating a catalog."""
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"--provenance must be valid JSON: {exc}") from exc
+    if not isinstance(value, dict):
+        raise ValueError("--provenance must be a JSON object")
+    return value
+
+
 def _create(client, args) -> int:
+    redact = getattr(args, "redact", None)
+    redaction_rules = None
+    if redact:
+        redaction_rules = [
+            {"field": rule["target"], "action": rule["action"]} for rule in _redact_rules(redact)
+        ]
     row = client.create_scientific_catalog(
         project_id=args.project,
         name=args.name,
@@ -174,9 +262,154 @@ def _create(client, args) -> int:
         embedding_model_ids=args.embeds,
         contributors=args.contributors,
         licence=args.licence,
+        provenance=_provenance(getattr(args, "provenance", None)),
         change_note=args.change_note,
-        redaction_rules=_redact_rules(getattr(args, "redact", None)),
+        redaction_rules=redaction_rules,
     )
+    _emit(
+        row,
+        args.as_json,
+        f"Catalog {row.get('catalog_id')} ({row.get('name')} v{row.get('version')}) ready.",
+    )
+    return 0
+
+
+def _resolve_loop(runtime: Any, loop_id: str) -> Any:
+    """The loop state, or None when this runtime has no such loop."""
+    from ..errors import APIError
+
+    try:
+        return runtime.get_loop(loop_id)
+    except LookupError:
+        return None
+    except APIError as exc:
+        if exc.status_code == 404:
+            return None
+        raise
+
+
+def _iteration_of(iterations: Any, wanted: int) -> Any:
+    """The one iteration whose number is ``wanted``; None when absent."""
+    for state in iterations or []:
+        if int(getattr(state, "iteration_number", 0) or 0) == wanted:
+            return state
+    return None
+
+
+def _candidate_of(state: Any) -> dict[str, Any]:
+    """The iteration's staged ``catalog_candidate`` mapping; {} when none."""
+    summary = getattr(state, "summary", None)
+    if not isinstance(summary, dict):
+        return {}
+    candidate = summary.get("catalog_candidate")
+    return dict(candidate) if isinstance(candidate, dict) else {}
+
+
+def _registry_member_ids(args: Namespace) -> dict[str, list[str]]:
+    """Map supplied member options to creation kwargs; omit empty lists."""
+    return {
+        key: values
+        for attr, key in (
+            ("skills", "skill_ids"),
+            ("mcps", "mcp_server_ids"),
+            ("embeds", "embedding_model_ids"),
+        )
+        if (values := getattr(args, attr, None))
+    }
+
+
+def _catalog_metadata(args: Namespace) -> dict[str, Any]:
+    """Map supplied descriptive metadata to creation kwargs; omit empty values."""
+    return {
+        key: value
+        for attr, key in (
+            ("description", "description"),
+            ("ontology", "ontology"),
+            ("contributors", "contributors"),
+            ("licence", "licence"),
+        )
+        if (value := getattr(args, attr, None))
+    }
+
+
+def _pin_promoted_catalog(
+    client: Any, row: dict[str, Any], candidate: dict[str, Any], args: Namespace
+) -> int:
+    """Attempt every loop pin, reporting each failure before returning its status."""
+    pin_failed = False
+    for kind, ref in (
+        ("finding", candidate.get("finding_id")),
+        ("job", candidate.get("run_id")),
+    ):
+        if not ref:
+            continue
+        try:
+            client.add_catalog_pin(
+                row["catalog_id"],
+                kind=kind,
+                ref=ref,
+                note=f"Promoted from research loop {args.loop_id}, iteration {args.iteration}",
+            )
+        except Exception as exc:  # noqa: BLE001 - report the partial promotion failure
+            print(
+                f"Error: catalog {row['catalog_id']} was created, but its {kind} pin failed: {exc}"
+            )
+            pin_failed = True
+    return int(pin_failed)
+
+
+def _from_iteration(client: Any, args: Namespace) -> int:
+    """Promote one staged loop candidate into a catalog version (D-39).
+
+    The loop and its iteration are read through the resolved runtime
+    (never a second storage path); the version is written through the
+    same ``create_scientific_catalog`` route as ``create``. A missing
+    loop, iteration or candidate is named and creates nothing.
+    """
+    redaction_rules = _creation_redaction_rules(getattr(args, "redact", None))
+
+    from ..runtime import get_runtime
+
+    loop_id = args.loop_id
+    runtime = get_runtime(mode=getattr(args, "runtime", None), client=client)
+    loop = _resolve_loop(runtime, loop_id)
+    if loop is None:
+        print(f"✗ No research loop {loop_id!r} on this runtime (see: r4 project loop list).")
+        return 1
+    state = _iteration_of(runtime.list_iterations(loop_id), args.iteration)
+    if state is None:
+        print(
+            f"✗ Loop {loop_id} has no iteration {args.iteration} "
+            f"(see: r4 project loop iterations {loop_id})."
+        )
+        return 1
+    candidate = _candidate_of(state)
+    graph_id = str(candidate.get("graph_id") or "")
+    if not graph_id:
+        print(
+            f"✗ Iteration {args.iteration} of loop {loop_id} staged no catalog "
+            "candidate (no published pick); nothing was created."
+        )
+        return 1
+    row = client.create_scientific_catalog(
+        project_id=loop.project_id,
+        name=args.name,
+        version=args.version,
+        member_graph_ids=[graph_id, *getattr(args, "graphs", [])],
+        **_catalog_metadata(args),
+        **_registry_member_ids(args),
+        provenance={
+            "research_loop": {
+                **candidate,
+                "loop_id": args.loop_id,
+                "iteration": args.iteration,
+            }
+        },
+        change_note=getattr(args, "change_note", "") or "",
+        redaction_rules=redaction_rules,
+    )
+    if _pin_promoted_catalog(client, row, candidate, args):
+        return 1
     _emit(
         row,
         args.as_json,
@@ -198,11 +431,14 @@ def _list(client, args) -> int:
         members = (
             f"graphs={len(row.get('member_graph_ids', []))} "
             f"skills={len(row.get('skill_ids', []))} "
-            f"mcp={len(row.get('mcp_server_ids', []))}"
+            f"mcp={len(row.get('mcp_server_ids', []))} "
+            f"embeddings={len(row.get('embedding_model_ids', []))}"
         )
+        status = row.get("status")
+        status_label = f"  status={status}" if status else ""
         print(
             f"{row.get('catalog_id')}  {row.get('project_id')}/"
-            f"{row.get('name')} v{row.get('version')}  {members}  "
+            f"{row.get('name')} v{row.get('version')}{status_label}  {members}  "
             f"licence={row.get('licence') or '—'}"
         )
     return 0
@@ -230,6 +466,46 @@ def _origin_label(row: dict[str, object]) -> str:
     return f"origin={origin} from {fingerprint}"
 
 
+def _membership_label(row: dict[str, Any]) -> str:
+    """Summarize member lists without changing the catalog response."""
+    members = row.get("members")
+    if not isinstance(members, dict) and not any(
+        key in row
+        for key in ("member_graph_ids", "skill_ids", "mcp_server_ids", "embedding_model_ids")
+    ):
+        return ""
+    source: dict[str, Any] = members if isinstance(members, dict) else row
+    fields = (
+        ("graphs", "graphs", "member_graph_ids"),
+        ("skills", "skills", "skill_ids"),
+        ("mcp", "mcps", "mcp_server_ids"),
+        ("embeddings", "embeds", "embedding_model_ids"),
+    )
+    counts = []
+    for label, key, flat_key in fields:
+        values = source.get(key) or source.get(flat_key) or []
+        counts.append(f"{label}={len(values)}")
+    return "  " + " ".join(counts)
+
+
+def _membership_details(row: dict[str, Any]) -> str:
+    """Format exact member identifiers for human catalog detail output."""
+    members = row.get("members")
+    source: dict[str, Any] = members if isinstance(members, dict) else row
+    fields = (
+        ("graphs", "graphs", "member_graph_ids"),
+        ("skills", "skills", "skill_ids"),
+        ("mcp", "mcps", "mcp_server_ids"),
+        ("embeddings", "embeds", "embedding_model_ids"),
+    )
+    lines = []
+    for label, key, flat_key in fields:
+        values = source.get(key) or source.get(flat_key) or []
+        if values:
+            lines.append(f"  {label}: {', '.join(str(value) for value in values)}")
+    return "\n" + "\n".join(lines) if lines else ""
+
+
 def _show(client, args) -> int:
     row = client.get_scientific_catalog(args.catalog_id)
     human = (
@@ -239,6 +515,13 @@ def _show(client, args) -> int:
     label = _origin_label(row)
     if label:
         human = f"{human}  {label}"
+    human = f"{human}{_membership_label(row)}{_membership_details(row)}"
+    redaction_rules = row.get("redaction_rules") or []
+    if redaction_rules and not args.as_json:
+        human += "\n  redaction rules:"
+        for rule in redaction_rules:
+            target = rule.get("target") or rule.get("field")
+            human += f"\n    {target}: {rule.get('action')}"
     _emit(
         row,
         args.as_json,
@@ -263,6 +546,11 @@ def _patch(client, args) -> int:
     if not patch:
         print("Nothing to patch (pass --description/--ontology/--licence/--contributor/--redact).")
         return 1
+    # Older embedders may omit `redact` from their Namespace; omission already
+    # preserves the server-side policy for that legacy calling convention.
+    if redact is None and hasattr(args, "redact"):
+        current = client.get_scientific_catalog(args.catalog_id)
+        patch["redaction_rules"] = current.get("redaction_rules", [])
     row = client.patch_scientific_catalog(args.catalog_id, patch=patch)
     _emit(row, args.as_json, f"Catalog {row.get('catalog_id')} updated.")
     return 0
@@ -293,6 +581,216 @@ def _versions(client, args) -> int:
     return 0
 
 
+def _export(client: Any, args: Namespace) -> int:
+    """Write one catalog's portable metadata, never graph or vector payloads."""
+    record = client.get_scientific_catalog(args.catalog_id)
+    data = client.list_catalog_versions(project_id=record["project_id"], name=record["name"])
+    versions = sorted(
+        data.get("versions") or [],
+        key=lambda row: (str(row.get("version") or ""), str(row.get("catalog_id") or "")),
+    )
+    access = client.get_catalog_access(args.catalog_id).get("access") or []
+    bundle = {
+        "format": _CATALOG_BUNDLE_FORMAT,
+        "format_version": _CATALOG_BUNDLE_FORMAT_VERSION,
+        "catalog": record,
+        "versions": versions,
+        "access": sorted(access),
+        "pins": (record.get("provenance") or {}).get("pins") or [],
+    }
+    payload = json.dumps(bundle, indent=2, sort_keys=True) + "\n"
+    output = getattr(args, "out", None)
+    if output:
+        Path(output).write_text(payload, encoding="utf-8")
+    else:
+        print(payload, end="")
+    return 0
+
+
+_MEMBER_FIELDS = ("member_graph_ids", "skill_ids", "mcp_server_ids", "embedding_model_ids")
+
+
+def _version_key(version: str) -> list[Any]:
+    """Order digit runs as numbers, so 0.9.0 sorts before 0.10.0."""
+    return [int(part) if part.isdecimal() else part for part in re.split(r"(\d+)", version)]
+
+
+def _import_payload(record: dict[str, Any], project_id: str, name: str) -> dict[str, Any]:
+    """Translate one exported version record to the catalog creation payload."""
+    members = record.get("members") or {}
+    return {
+        "project_id": project_id,
+        "name": name,
+        "version": record["version"],
+        "description": record.get("description", ""),
+        "ontology": record.get("ontology", ""),
+        "member_graph_ids": record.get("member_graph_ids", members.get("graphs", [])),
+        "skill_ids": record.get("skill_ids", members.get("skills", [])),
+        "mcp_server_ids": record.get("mcp_server_ids", members.get("mcps", [])),
+        "embedding_model_ids": record.get("embedding_model_ids", members.get("embeds", [])),
+        "contributors": record.get("contributors", []),
+        "licence": record.get("licence", ""),
+        "provenance": record.get("provenance"),
+        "change_note": record.get("change_note", ""),
+        "redaction_rules": record.get("redaction_rules"),
+    }
+
+
+def _import_version(
+    client: Any, payload: dict[str, Any], *, retired: bool, imported: dict[str, str]
+) -> dict[str, Any]:
+    """Create one version, record its id in ``imported`` and keep a retired one retired.
+
+    The create route returns an existing project/name/version row unchanged, so
+    a row whose immutable fields differ is another catalog, not this import.
+    """
+    row: dict[str, Any] = client.create_scientific_catalog(**payload)
+    for field in _IMPORT_METADATA_FIELDS:
+        if not _import_field_matches(payload, row, field):
+            raise ValueError(
+                f"{payload['name']} v{payload['version']} already exists in "
+                f"{payload['project_id']} as {row['catalog_id']} with a different {field}"
+            )
+    imported[payload["version"]] = row["catalog_id"]
+    if retired:
+        row = client.retire_scientific_catalog(row["catalog_id"])
+    return row
+
+
+_IMPORT_METADATA_FIELDS = (
+    *_MEMBER_FIELDS,
+    "description",
+    "ontology",
+    "contributors",
+    "licence",
+    "provenance",
+    "redaction_rules",
+    "change_note",
+)
+_IMPORT_LIST_FIELDS = frozenset((*_MEMBER_FIELDS, "contributors", "redaction_rules"))
+_EMBEDDING_PIN_FIELDS = frozenset(("id", "registry_resolved", "registry_unreachable"))
+
+
+def _import_field_matches(payload: dict[str, Any], row: dict[str, Any], field: str) -> bool:
+    # Some legacy clients return only the identity of a newly created row.
+    if field not in row:
+        return True
+    if field == "provenance":
+        return _import_provenance_matches(payload, row)
+    default = [] if field in _IMPORT_LIST_FIELDS else ""
+    return (row.get(field) or default) == (payload.get(field) or default)
+
+
+def _import_provenance_matches(payload: dict[str, Any], row: dict[str, Any]) -> bool:
+    """Compare exported provenance without ignoring exported registry results.
+
+    Pins are restored separately, and older exports may predate the server's
+    derived embedding-model pins. Only that destination-only, well-formed
+    derived value is ignored; an exported value is compared byte-for-byte.
+    """
+    expected = dict(payload.get("provenance") or {})
+    actual = dict(row.get("provenance") or {})
+    if "pins" not in expected:
+        actual.pop("pins", None)
+    if "embedding_models" not in expected and _is_derived_embedding_provenance(payload, actual):
+        actual.pop("embedding_models", None)
+    return actual == expected
+
+
+def _is_derived_embedding_provenance(payload: dict[str, Any], provenance: dict[str, Any]) -> bool:
+    model_ids = payload.get("embedding_model_ids") or []
+    models = provenance.get("embedding_models")
+    if not model_ids or not isinstance(models, list) or len(models) != len(model_ids):
+        return False
+    return all(
+        _is_derived_embedding_pin(model, model_id) for model, model_id in zip(models, model_ids)
+    )
+
+
+def _is_derived_embedding_pin(model: Any, model_id: Any) -> bool:
+    if not isinstance(model, dict) or model.get("id") != model_id:
+        return False
+    if not set(model) <= _EMBEDDING_PIN_FIELDS:
+        return False
+    return all(
+        isinstance(model[key], bool)
+        for key in ("registry_resolved", "registry_unreachable")
+        if key in model
+    )
+
+
+def _import_pins_and_access(client: Any, row: dict[str, Any], bundle: dict[str, Any]) -> None:
+    """Restore the selected version's pins (once, also on a repeated import) and access."""
+    present = (row.get("provenance") or {}).get("pins") or []
+    for pin in bundle.get("pins") or []:
+        wanted = {"kind": pin["kind"], "ref": pin["ref"], "note": pin.get("note", "")}
+        if wanted not in present:
+            client.add_catalog_pin(row["catalog_id"], **wanted)
+    client.set_catalog_access(row["catalog_id"], bundle.get("access") or [])
+
+
+def _exported_records(bundle: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every exported version, ascending; only the selected one if none are listed.
+
+    Pins of the selected version are restored through the pin route; the other
+    versions keep theirs inside their own provenance.
+    """
+    record = bundle["catalog"]
+    provenance = {k: v for k, v in (record.get("provenance") or {}).items() if k != "pins"}
+    records = {row["version"]: row for row in bundle.get("versions") or []}
+    records[record["version"]] = {**record, "provenance": provenance}
+    return [records[version] for version in sorted(records, key=_version_key)]
+
+
+def _version_lines(imported: dict[str, str]) -> str:
+    return "".join(f"\n  v{version} = {cid}" for version, cid in imported.items())
+
+
+def _import(client: Any, args: Namespace) -> int:
+    """Restore every exported version, then the selected version's pins and access."""
+    bundle = json.loads(Path(args.bundle).read_text(encoding="utf-8"))
+    _validate_import_envelope(bundle)
+    record = bundle["catalog"]
+    project_id = args.project or record["project_id"]
+    records = _exported_records(bundle)
+    payloads = [_import_payload(row, project_id, record["name"]) for row in records]
+    imported: dict[str, str] = {}
+    rows: dict[str, dict[str, Any]] = {}
+    try:
+        for source, payload in zip(records, payloads):
+            rows[source["version"]] = _import_version(
+                client, payload, retired=source.get("status") == "retired", imported=imported
+            )
+        selected = rows[record["version"]]
+        _import_pins_and_access(client, selected, bundle)
+    except Exception:
+        print(
+            f"Import of {record['name']} into {project_id} is incomplete. "
+            f"Versions already imported:{_version_lines(imported) or ' none'}",
+            file=sys.stderr,
+        )
+        raise
+    _emit(
+        {**selected, "imported_versions": imported},
+        args.as_json,
+        f"Catalog {selected['catalog_id']} ({record['name']} v{record['version']}) imported; "
+        f"versions restored:{_version_lines(imported)}",
+    )
+    return 0
+
+
+def _validate_import_envelope(bundle: dict[str, Any]) -> None:
+    """Accept legacy unmarked bundles, but never guess at a marked format."""
+    if "format" not in bundle and "format_version" not in bundle:
+        return
+    if bundle.get("format") != _CATALOG_BUNDLE_FORMAT:
+        raise ValueError(f"unsupported catalog bundle format: {bundle.get('format')!r}")
+    if bundle.get("format_version") != _CATALOG_BUNDLE_FORMAT_VERSION:
+        raise ValueError(
+            f"unsupported catalog bundle format_version: {bundle.get('format_version')!r}"
+        )
+
+
 def _pin(client, args) -> int:
     row = client.add_catalog_pin(args.catalog_id, kind=args.kind, ref=args.ref, note=args.note)
     pins = (row.get("provenance") or {}).get("pins", [])
@@ -316,7 +814,9 @@ def _pinned_by(client, args) -> int:
         )
         return 0
     human = "\n".join(
-        f"{p.get('catalog_id')}  kind={p.get('kind')}  note={p.get('note') or '—'}" for p in pins
+        f"{p.get('catalog_id')}  project={p.get('project_id') or '?'}  "
+        f"kind={p.get('kind')}  note={p.get('note') or '—'}"
+        for p in pins
     )
     _emit(data, args.as_json, human)
     return 0
@@ -330,18 +830,24 @@ def _access(client, args) -> int:
         row = client.get_catalog_access(args.catalog_id)
     scopes = row.get("access") or []
     owner = row.get("project_id") or "?"
-    print(f"{args.catalog_id}  owning project: {owner}")
-    print("  access: " + (", ".join(scopes) if scopes else "owning project only"))
+    data = {"catalog_id": args.catalog_id, "project_id": owner, "access": scopes}
+    human = f"{args.catalog_id}  owning project: {owner}\n  access: " + (
+        ", ".join(scopes) if scopes else "owning project only"
+    )
+    _emit(data, getattr(args, "as_json", False), human)
     return 0
 
 
 _VERBS = {
     "create": _create,
+    "from-iteration": _from_iteration,
     "list": _list,
     "show": _show,
     "patch": _patch,
     "retire": _retire,
     "versions": _versions,
+    "export": _export,
+    "import": _import,
     "pin": _pin,
     "pinned-by": _pinned_by,
     "access": _access,

@@ -82,6 +82,9 @@ class OpenTool:
     name: str
     primary_arg: str
     shown: bool
+    #: The arguments as display text (``args_text_of``); ``""`` when none
+    #: was announced.
+    args: str = ""
 
 
 @dataclass

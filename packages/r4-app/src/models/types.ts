@@ -28,7 +28,7 @@ export type ModelServiceEvidence =
   | "invalid";
 
 /** UMRS `ModelType`, deliberately excluding ASR (a roster role, not a ModelType). */
-export type UmrsModelType = "llm" | "vlm" | "vision" | "ocr" | "embedding" | "reranker";
+export type UmrsModelType = "llm" | "vlm" | "vision" | "ocr" | "embedding" | "reranker" | "science";
 export type UmrsModelScope = "system" | "project" | "user";
 export type UmrsModelStatus = "staging" | "available" | "deprecated";
 
@@ -54,6 +54,7 @@ export type ModelOperationContract =
 
 export type ModelOperationReason =
   | "not_served"
+  | "runs_as_job"
   | "not_conversational"
   | "not_agent_pickable"
   | "implicit_subagent_role"

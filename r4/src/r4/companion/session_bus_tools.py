@@ -27,7 +27,14 @@ from typing import Any, cast
 
 from r4.errors import R4Error
 
-from .session_bus import BusMessage, LiveSession, SessionBus, SessionBusError
+from .session_bus import (
+    BusMessage,
+    LiveSession,
+    SessionBus,
+    SessionBusAmbiguousError,
+    SessionBusError,
+    _one_match,
+)
 
 LIST_DESCRIPTION = (
     "List the user's other R4 sessions running on this machine (console tabs and "
@@ -81,11 +88,65 @@ class BusPresence:
         return sorted(merged.values(), key=lambda entry: (entry.started_at, entry.session_id))
 
     def resolve(self, target: str) -> LiveSession:
-        """Keep local-first behavior; consult remote only without a local match."""
+        """Resolve one recipient against the merged local and remote presence view."""
+        if self.remote is None:
+            return self._resolve_local(target)
+        if not self._can_merge_presence():
+            return self._resolve_local_first(target)
+        return self._resolve_merged(target)
+
+    def _resolve_local(self, target: str) -> LiveSession:
+        if self.bus is None:
+            raise SessionBusError(f"no live session matches {target!r}")
+        return self.bus.resolve(target, exclude=self.session_id)
+
+    def _can_merge_presence(self) -> bool:
+        local_supports_merge = self.bus is None or hasattr(self.bus, "live_sessions")
+        return local_supports_merge and hasattr(self.remote, "live_sessions")
+
+    def _exact_local(self, target: str) -> LiveSession | None:
+        if self.bus is None:
+            return None
+        return next(
+            (
+                row
+                for row in self.bus.live_sessions()
+                if row.session_id == target and row.session_id != self.session_id
+            ),
+            None,
+        )
+
+    def _resolve_merged(self, target: str) -> LiveSession:
+        target = str(target or "").strip()
+        exact = self._exact_local(target)
+        if exact is not None:
+            return exact
+        try:
+            live = [row for row in self.live_sessions() if row.session_id != self.session_id]
+        except (SessionBusError, OSError, R4Error) as remote_error:
+            return self._resolve_local_outage(target, remote_error)
+        merged_exact = [row for row in live if row.session_id == target]
+        return merged_exact[0] if merged_exact else _one_match(live, target)
+
+    def _resolve_local_outage(
+        self, target: str, remote_error: SessionBusError | OSError | R4Error
+    ) -> LiveSession:
+        """Use local presence during an outage, preserving the old miss error."""
+        try:
+            return self._resolve_local(target)
+        except SessionBusAmbiguousError:
+            raise
+        except SessionBusError:
+            raise remote_error from None
+
+    def _resolve_local_first(self, target: str) -> LiveSession:
+        """Compatibility path for bus-like adapters exposing only ``resolve``."""
         local_error: SessionBusError | None = None
         if self.bus is not None:
             try:
                 return self.bus.resolve(target, exclude=self.session_id)
+            except SessionBusAmbiguousError:
+                raise
             except SessionBusError as exc:
                 local_error = exc
         if self.remote is not None:
@@ -110,27 +171,64 @@ class BusPresence:
             raise SessionBusError("this venue has no local session bus")
         return self.bus.send(**kwargs)
 
-    def unread(self) -> list[BusMessage]:
+    def unread(self, *, remote_errors: list[str] | None = None) -> list[BusMessage]:
         local = self.bus.unread(self.session_id) if self.bus is not None else []
-        remote = self.remote.unread(self.session_id) if self.remote is not None else []
+        remote: list[BusMessage] = []
+        if self.remote is not None:
+            try:
+                remote = self.remote.unread(self.session_id)
+            except (SessionBusError, OSError, R4Error) as exc:
+                if remote_errors is None or self.bus is None:
+                    raise
+                remote_errors.append(str(exc) or type(exc).__name__)
         return sorted([*local, *remote], key=lambda message: (message.sent_at, message.message_id))
 
-    def take(self, *, limit: int) -> list[BusMessage]:
-        """Mark the same oldest IDs read on both transports; never over-read."""
-        unread = self.unread()
-        selected = unread[:limit]
-        local_ids = (
-            {m.message_id for m in selected if m in self.bus.unread(self.session_id)}
-            if self.bus is not None
-            else set()
-        )
-        remote_ids = {m.message_id for m in selected} - local_ids
+    def take(self, *, limit: int, remote_errors: list[str] | None = None) -> list[BusMessage]:
+        """Acknowledge the selected messages on their originating transports."""
+        selected = self._take_candidates(limit, remote_errors)
+        local_ids = {message.message_id for message, is_remote in selected if not is_remote}
+        remote_ids = {message.message_id for message, is_remote in selected if is_remote}
         taken: list[BusMessage] = []
         if self.bus is not None and local_ids:
             taken.extend(self.bus.take(self.session_id, limit=limit, message_ids=local_ids))
-        if self.remote is not None and remote_ids:
-            taken.extend(self.remote.take(self.session_id, message_ids=sorted(remote_ids)))
+        self._take_remote(remote_ids, taken, remote_errors)
         return sorted(taken, key=lambda message: (message.sent_at, message.message_id))
+
+    def _take_candidates(
+        self, limit: int, remote_errors: list[str] | None
+    ) -> list[tuple[BusMessage, bool]]:
+        local = self.bus.unread(self.session_id) if self.bus is not None else []
+        remote = self._unread_remote_for_take(remote_errors)
+        candidates = [(message, False) for message in local]
+        candidates.extend((message, True) for message in remote)
+        candidates.sort(key=lambda item: (item[0].sent_at, item[0].message_id))
+        return candidates[:limit]
+
+    def _unread_remote_for_take(self, remote_errors: list[str] | None) -> list[BusMessage]:
+        if self.remote is None:
+            return []
+        try:
+            return cast("list[BusMessage]", self.remote.unread(self.session_id))
+        except (SessionBusError, OSError, R4Error) as exc:
+            if self.bus is None or remote_errors is None:
+                raise
+            remote_errors.append(str(exc) or type(exc).__name__)
+            return []
+
+    def _take_remote(
+        self,
+        remote_ids: set[str],
+        taken: list[BusMessage],
+        remote_errors: list[str] | None,
+    ) -> None:
+        if self.remote is None or not remote_ids:
+            return
+        try:
+            taken.extend(self.remote.take(self.session_id, message_ids=sorted(remote_ids)))
+        except (SessionBusError, OSError, R4Error) as exc:
+            if not taken or remote_errors is None:
+                raise
+            remote_errors.append(str(exc) or type(exc).__name__)
 
     def heartbeat(self) -> None:
         if self.bus is not None:
@@ -158,24 +256,45 @@ def _row(entry: Any, unread: int) -> dict[str, Any]:
     return row
 
 
+def _list_remote_sessions(presence: BusPresence) -> tuple[list[LiveSession], str]:
+    """Return remote rows, or an explicit error while retaining local rows."""
+    if presence.remote is None:
+        return [], ""
+    try:
+        return cast("list[LiveSession]", presence.remote.live_sessions()), ""
+    except (SessionBusError, OSError, R4Error) as exc:
+        return [], str(exc) or type(exc).__name__
+
+
+def _list_rows(presence: BusPresence, live: list[LiveSession]) -> list[dict[str, Any]]:
+    others = [entry for entry in live if entry.session_id != presence.session_id]
+    return [
+        _row(
+            entry,
+            presence.bus.unread_count(entry.session_id) if presence.bus and not entry.remote else 0,
+        )
+        for entry in others
+    ]
+
+
 def _list_tool(session: Any) -> Callable[..., str]:
     def session_list() -> str:
         presence = presence_of(session)
         if presence is None:
             return _error(NOT_ON_BUS)
         try:
-            live = presence.live_sessions()
-            others = [e for e in live if e.session_id != presence.session_id]
-            rows = [
-                _row(
-                    e,
-                    presence.bus.unread_count(e.session_id) if presence.bus and not e.remote else 0,
-                )
-                for e in others
-            ]
+            local = presence.bus.live_sessions() if presence.bus is not None else []
+            remote, remote_error = _list_remote_sessions(presence)
+            merged = {entry.session_id: entry for entry in remote}
+            merged.update({entry.session_id: entry for entry in local})
+            live = sorted(merged.values(), key=lambda entry: (entry.started_at, entry.session_id))
+            rows = _list_rows(presence, live)
         except (SessionBusError, OSError, R4Error) as exc:
             return _error(exc)
-        return json.dumps({"this_session": presence.session_id, "sessions": rows}, indent=2)
+        result = {"this_session": presence.session_id, "sessions": rows}
+        if remote_error:
+            result["remote_error"] = remote_error
+        return json.dumps(result, indent=2)
 
     return session_list
 
@@ -196,7 +315,9 @@ def _resolve_recipient(presence: BusPresence, target: str) -> LiveSession:
     """Resolve live rows first; an exact id may name an offline durable inbox."""
     try:
         return presence.resolve(target)
-    except SessionBusError as original:
+    except SessionBusAmbiguousError:
+        raise
+    except (SessionBusError, OSError, R4Error) as original:
         if presence.remote is None:
             raise
         from .session_bus_remote import offline_address
@@ -209,6 +330,9 @@ def _resolve_recipient(presence: BusPresence, target: str) -> LiveSession:
 
 def _send_tool(session: Any) -> Callable[..., str]:
     def session_send(to: str, message: str, reply_to: str = "") -> str:
+        body = str(message or "")
+        if not body.strip():
+            return _error("the message is empty")
         presence = presence_of(session)
         if presence is None:
             return _error(NOT_ON_BUS)
@@ -225,7 +349,7 @@ def _send_tool(session: Any) -> Callable[..., str]:
     return session_send
 
 
-def render_inbox(messages: list[BusMessage]) -> str:
+def render_inbox(messages: list[BusMessage], *, remote_error: str = "") -> str:
     """The inbox as tool output, inside the T-213 tool-output boundary."""
     from r4.agent.untrusted_scanner import ContentSource, wrap_external_content
 
@@ -241,8 +365,18 @@ def render_inbox(messages: list[BusMessage]) -> str:
         }
         for m in messages
     ]
-    payload = json.dumps({"messages": rows}, indent=2, ensure_ascii=False)
+    result: dict[str, Any] = {"messages": rows}
+    if remote_error:
+        result["remote_error"] = remote_error
+    payload = json.dumps(result, indent=2, ensure_ascii=False)
     return wrap_external_content(payload, ContentSource.TOOL_OUTPUT, {"source": "session_inbox"})
+
+
+def _take_inbox_messages(presence: BusPresence, limit: int) -> tuple[list[BusMessage], str]:
+    """Take merged messages, retaining local ones when remote presence is unavailable."""
+    remote_errors: list[str] = []
+    messages = presence.take(limit=limit, remote_errors=remote_errors)
+    return messages, remote_errors[0] if remote_errors else ""
 
 
 def _inbox_tool(session: Any) -> Callable[..., str]:
@@ -251,13 +385,20 @@ def _inbox_tool(session: Any) -> Callable[..., str]:
         if presence is None:
             return _error(NOT_ON_BUS)
         try:
-            messages = presence.take(limit=max(1, min(int(limit), 50)))
-        except (SessionBusError, OSError, R4Error, ValueError) as exc:
+            bounded_limit = max(1, min(int(limit), 50))
+        except (TypeError, ValueError) as exc:
+            return _error(exc)
+        try:
+            messages, remote_error = _take_inbox_messages(presence, bounded_limit)
+        except (SessionBusError, OSError, R4Error, TypeError, ValueError) as exc:
             return _error(exc)
         if not messages:
-            return json.dumps({"messages": []})
+            result: dict[str, Any] = {"messages": []}
+            if remote_error:
+                result["remote_error"] = remote_error
+            return json.dumps(result)
         presence.note_received(messages)
-        return render_inbox(messages)
+        return render_inbox(messages, remote_error=remote_error)
 
     return session_inbox
 
@@ -324,8 +465,9 @@ def inbox_reminder(session: Any) -> str:
     presence = presence_of(session)
     if presence is None:
         return ""
+    remote_errors: list[str] = []
     try:
-        unread = presence.unread()
+        unread = presence.unread(remote_errors=remote_errors)
     except (SessionBusError, OSError, R4Error):
         return ""
     if not unread:

@@ -4,6 +4,8 @@ Commands:
 
     r4 bucket create PROJECT ALIAS    Create <you>.<project>.<alias> (+ -output)
     r4 bucket list                    Your buckets (personal + provisioned)
+    r4 bucket status BUCKET           Pipeline state and indexed-object count
+    r4 bucket ready BUCKET            Declare uploaded objects ready for ingest
 
 UMRS creates the buckets and performs every S3 call; you never get storage
 credentials. Move data with ``r4 files upload|list|download --bucket``; name
@@ -28,7 +30,10 @@ class BucketCommand(CommandHandler):
     """``r4 bucket`` — create and list your buckets."""
 
     name = "bucket"
-    help = "Create and list your personal buckets (data for workflows on HPC lanes)"
+    help = (
+        "Create and list your personal buckets "
+        "(model entries name their buckets; data for workflows on HPC lanes)"
+    )
 
     def register(self, subparsers) -> ArgumentParser:
         parser = subparsers.add_parser(
@@ -36,8 +41,9 @@ class BucketCommand(CommandHandler):
             help=self.help,
             description=(
                 "Personal buckets live on the site's object store, named "
-                "<user>.<project>.<alias>; the paired <...>-output bucket "
-                "receives workflow results. UMRS performs every S3 call."
+                "<user>.<project>.<alias>; model entries name their buckets. A workflow's "
+                "bucket param tells the HPC lane what to stage, and the paired <...>-output "
+                "bucket receives workflow results. UMRS performs every S3 call."
             ),
             epilog=(
                 "Examples:\n"
@@ -52,9 +58,46 @@ class BucketCommand(CommandHandler):
         )
         create.add_argument("project", help="Project / experiment name (letters, digits, '-')")
         create.add_argument("alias", help="Bucket alias, e.g. videos")
+        create.add_argument(
+            "--model",
+            metavar="MODEL",
+            help="Optional pipeline model identifier for this bucket",
+        )
         create.add_argument("--json", "-j", action="store_true", help="Emit JSON")
         ls = sub.add_parser("list", help="List your buckets")
         ls.add_argument("--json", "-j", action="store_true", help="Emit JSON")
+        status = sub.add_parser("status", help="Show pipeline status and indexed-object count")
+        status.add_argument("bucket", help="Bucket name")
+        status.add_argument(
+            "--json", "-j", action="store_true", help="Emit the native JSON response"
+        )
+        ready = sub.add_parser("ready", help="Declare uploaded objects ready for ingest")
+        ready.add_argument("bucket", help="Bucket name")
+        ready.add_argument(
+            "--key",
+            action="append",
+            required=True,
+            metavar="KEY",
+            help="Object key (repeat for multiple objects)",
+        )
+        ready.add_argument(
+            "--size",
+            action="append",
+            required=True,
+            type=int,
+            metavar="BYTES",
+            help="Object size in bytes (repeat for multiple objects)",
+        )
+        ready.add_argument(
+            "--sha256",
+            action="append",
+            required=True,
+            metavar="HEX",
+            help="Object SHA-256 digest (repeat for multiple objects)",
+        )
+        ready.add_argument(
+            "--json", "-j", action="store_true", help="Emit the native JSON response"
+        )
         access = sub.add_parser(
             "access", help="Show or set who may use a bucket (user/project/group/system)"
         )
@@ -79,14 +122,23 @@ class BucketCommand(CommandHandler):
             return self._create(args)
         if sub == "list":
             return self._list(args)
+        if sub == "status":
+            return self._status(args)
+        if sub == "ready":
+            return self._ready(args)
         if sub == "access":
             return self._access(args)
-        print("Usage: r4 bucket create|list|access (see --help)", file=sys.stderr)
+        print("Usage: r4 bucket create|list|status|ready|access (see --help)", file=sys.stderr)
         return 2
 
     def _create(self, args: Namespace) -> int:
         try:
-            info = FilesClient().create_bucket(args.project, args.alias)
+            client = FilesClient()
+            model = getattr(args, "model", None)
+            if model is None:
+                info = client.create_bucket(args.project, args.alias)
+            else:
+                info = client.create_bucket(args.project, args.alias, model=model)
         except Exception as exc:  # noqa: BLE001 - surface the gateway message
             print(f"✗ Create failed: {exc}", file=sys.stderr)
             return 1
@@ -113,6 +165,45 @@ class BucketCommand(CommandHandler):
             return 0
         for b in buckets:
             print(f"{b.get('bucket'):<50} {b.get('kind', ''):<12} output: {b.get('output_bucket')}")
+        return 0
+
+    def _status(self, args: Namespace) -> int:
+        try:
+            data = FilesClient().bucket_status(args.bucket)
+        except Exception as exc:  # noqa: BLE001 - surface the gateway message
+            print(f"✗ Status failed: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(data, indent=2))
+            return 0
+        print(f"Pipeline status: {data.get('status', 'not configured')}")
+        print(f"objects_indexed: {data.get('objects_indexed', 0)}")
+        return 0
+
+    def _ready(self, args: Namespace) -> int:
+        keys = args.key or []
+        sizes = args.size or []
+        digests = args.sha256 or []
+        if not keys or not (len(keys) == len(sizes) == len(digests)):
+            print(
+                "✗ Ready requires one --key, --size, and --sha256 per object",
+                file=sys.stderr,
+            )
+            return 2
+        objects = [
+            {"key": key, "size": size, "sha256": digest}
+            for key, size, digest in zip(keys, sizes, digests)
+        ]
+        try:
+            data = FilesClient().data_ready(args.bucket, objects)
+        except Exception as exc:  # noqa: BLE001 - surface the gateway message
+            print(f"✗ Ready failed: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(data, indent=2))
+            return 0
+        print(f"request_id: {data.get('request_id', '?')}")
+        print(f"job_id: {data.get('job_id', '?')}")
         return 0
 
     def _access(self, args: Namespace) -> int:

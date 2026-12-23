@@ -30,6 +30,7 @@ import { bindProjectJobEvents } from "../commands/project-job-events";
 import { handleSearchServerEvent } from "../commands/search-server-command";
 import { handleSessionInbox } from "../commands/session-inbox";
 import { handleWorktreeEvent } from "../commands/worktree-command";
+import { jobNotificationText } from "../lib/job-notification-text";
 import { actions, workspace } from "../stores";
 import {
   bridgeForTab,
@@ -48,6 +49,8 @@ export const TAB_WATCHED_CHANNELS = [
   "project_job_event",
   "team_event",
   "search_server_event",
+  // ADR-105 D-5: an idle watched job reached a terminal state.
+  "job_notification",
   // ADR-108 W1c: the tab's worktree changed (the user, the agent, or auto mode).
   "worktree_event",
   "session_title",
@@ -63,7 +66,28 @@ export const TAB_WATCHED_CHANNELS = [
   "turn_settled",
 ] as const;
 
+/** Out-of-turn pushes return true; chat-round channels fall through below. */
+function dispatchPushedEvent(channel: string, payload: unknown, tabId: string): boolean {
+  switch (channel) {
+    case "worktree_event":
+      handleWorktreeEvent(payload);
+      return true;
+    case "session_inbox":
+      handleSessionInbox(payload, tabId);
+      return true;
+    case "job_notification": {
+      // Display only: completion never submits a prompt or starts a turn.
+      const notice = jobNotificationText(payload);
+      if (notice) actions.sendSystemNotice(notice);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
 function dispatchChatEvent(channel: string, payload: unknown, tabId: string): void {
+  if (dispatchPushedEvent(channel, payload, tabId)) return;
   switch (channel) {
     case "event":
       onBridgeEvent(payload as Record<string, unknown>);
@@ -79,12 +103,6 @@ function dispatchChatEvent(channel: string, payload: unknown, tabId: string): vo
       return;
     case "ask_user":
       handleAskUserRequest(payload);
-      return;
-    case "worktree_event":
-      handleWorktreeEvent(payload);
-      return;
-    case "session_inbox":
-      handleSessionInbox(payload, tabId);
       return;
     case "init_state":
       handleInitState(payload);

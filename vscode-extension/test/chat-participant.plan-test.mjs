@@ -26,11 +26,6 @@ let bundle = readFileSync(bundlePath, "utf-8");
 bundle = bundle.replace(/__toESM\(require\("vscode"\)\)/g, "{}");
 // Patch __toCommonJS so module.exports works in non-VSCode runtime.
 bundle = bundle.replace(/var __toCommonJS = .+?;/, "var __toCommonJS = (m) => m;");
-// Add planModeSystemPrompt and planModeFooter to the __export call.
-bundle = bundle.replace(
-  "resolvePlanState\n});",
-  "resolvePlanState,\n  planModeSystemPrompt: () => planModeSystemPrompt,\n  planModeFooter: () => planModeFooter\n});",
-);
 writeFileSync(bundlePath, bundle);
 
 const require = createRequire(import.meta.url);

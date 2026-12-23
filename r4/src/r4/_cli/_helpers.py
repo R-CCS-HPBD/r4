@@ -680,14 +680,22 @@ def _pick_model_interactive(model_type=None):
 
 
 def _available_models_for_picker(model_type=None):
+    from ..models import ModelType
     from ..source import get_platform_sources
 
     # When multiple platform sources are registered, fetch from all of them
     # and tag each model with its source name so the picker can display it.
     sources = get_platform_sources()
     if len(sources) > 1:
-        return _available_models_all_sources(sources, model_type)
-    return _fetch_models_single_source(model_type)
+        models = _available_models_all_sources(sources, model_type)
+    else:
+        models = _fetch_models_single_source(model_type)
+    serveable_types = {member.value for member in ModelType if member is not ModelType.SCIENCE}
+    return [
+        model
+        for model in models
+        if getattr(model.model_type, "value", model.model_type) in serveable_types
+    ]
 
 
 def _fetch_models_single_source(model_type):
@@ -1043,6 +1051,18 @@ def _print_active_context(config=None, *, heading: str = "Active context") -> No
     print(f"  Auth: {'configured' if has_auth else '(not set)'}")
 
 
+def zmq_skip_note(exc: BaseException) -> str:
+    """Why no ZMQ session was set up at login, and what to do when the
+    cause is a missing ``pyzmq`` (2026-12-14: the bare "No module named
+    'zmq'" named no remedy, and ``umrs status`` then refused to connect)."""
+    if isinstance(exc, ImportError) and getattr(exc, "name", "") == "zmq":
+        return (
+            "ZMQ session not set up: pyzmq is not installed, so `umrs` commands and "
+            "ZMQ file transfer will not connect. Install it: pip install pyzmq"
+        )
+    return f"ZMQ session bootstrap skipped: {exc}"
+
+
 def _try_zmq_session_bootstrap(jwt_token: str, gateway_url: str | None = None) -> None:
     """Eagerly bootstrap a ZMQ session-CURVE credential after OIDC login.
 
@@ -1069,7 +1089,7 @@ def _try_zmq_session_bootstrap(jwt_token: str, gateway_url: str | None = None) -
         if session:
             print("✓ ZMQ session established")
     except Exception as exc:
-        print(f"⚠ ZMQ session bootstrap skipped: {exc}")
+        print(f"⚠ {zmq_skip_note(exc)}")
 
 
 def _configure_profile_auth(

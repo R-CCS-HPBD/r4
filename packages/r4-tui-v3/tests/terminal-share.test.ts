@@ -74,9 +74,9 @@ describe.skipIf(!POSIX)("/term share", () => {
 
   test("character cap truncates from the front, honestly flagged", async () => {
     termSession.ensure(100, 40);
-    // One huge line, longer than the char cap.
-    const big = "X".repeat(TERM_SHARE_MAX_CHARS + 500);
-    termSession.write(`printf '%s\\n' ${big}\n`);
+    // One huge line, longer than the char cap. The shell makes it: a line
+    // typed into a macOS terminal ends at 1024 characters.
+    termSession.write(`printf '%0${TERM_SHARE_MAX_CHARS + 500}d\\n' 0\n`);
     expect(await waitFor(() => (termSession.captureText(500)?.length ?? 0) > TERM_SHARE_MAX_CHARS)).toBe(true);
     const capture = captureTermShare(500);
     expect(capture.kind).toBe("ok");

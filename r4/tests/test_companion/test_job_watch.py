@@ -328,3 +328,27 @@ def test_several_pages_are_read_per_poll(watch, feed, clock):
     feed.add("job.succeeded", execution_id="wf-1")
     clock.now = 10
     assert len(watch.drain()) == 1
+
+
+def test_pending_poll_never_consumes_the_round_boundary_note(watch, feed, clock):
+    """The idle UI can see an event, but the agent still delivers it once."""
+    _submit(watch, feed)
+    feed.add("job.succeeded", execution_id="wf-1", secret_result="not for the UI")
+    clock.now = 10
+
+    first = watch.pending()
+    second = watch.pending()
+
+    assert len(first) == len(second) == 1
+    assert watch.watching() == set()
+    (note,) = watch.drain()
+    assert "wf-1" in note and "succeeded" in note
+    assert watch.pending() == watch.drain() == []
+
+
+def test_pending_does_not_poll_without_watched_handles(watch, feed, clock):
+    watch.prime()
+    reads = feed.reads
+    clock.now = 10
+    assert watch.pending() == []
+    assert feed.reads == reads

@@ -39,6 +39,12 @@ def _overview():
     }
 
 
+def test_dashboard_labels_umrs_platform(capsys):
+    _render_board(_overview())
+    out = capsys.readouterr().out
+    assert "UMRS platform — system ✓ healthy" in out
+
+
 def test_board_renders_all_sections(capsys):
     _render_board(_overview())
     out = capsys.readouterr().out

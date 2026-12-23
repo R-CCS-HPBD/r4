@@ -934,9 +934,7 @@ def _stored_active_platform_source() -> bool:
     from .source import get_source_store
 
     store = get_source_store()
-    name = store._load().get("active")
-    src = store.get(name) if name else None
-    return src is not None and src.kind == "platform"
+    return store.get_active_platform() is not None
 
 
 def _legacy_home_beside_env_gateway(stored: dict[str, object]) -> Optional[str]:
@@ -1071,26 +1069,31 @@ def _apply_active_source_overlay(config: "Config", stored: dict[str, object]) ->
     Fills gateway_url, the ZMQ data-plane endpoint (via
     _active_source_zmq_overrides), the credential (via
     _active_source_credential) and the source's own default model and
-    project (via _active_source_defaults). A login, project or user made for
+    project (via _active_source_defaults). While a public source is active
+    this is the platform in use beside it, and the model stays the profile's
+    (2026-12-22). A login, project or user made for
     another deployment never moves to the active source (onboarding plan
     S1). Returns the input config unchanged on any exception (missing source
-    registry, non-platform active source, import problems — Config.from_env
+    registry, no platform in use, import problems — Config.from_env
     must never fail on the presence-absence of the source system).
     """
     try:
-        from .source import resolve_active_source
+        from .source import resolve_active_platform_source, resolve_active_source
 
-        active_src = resolve_active_source()
-        if active_src is None or active_src.kind != "platform":
+        active_src = resolve_active_platform_source()
+        if active_src is None:
             return config
+        serves_models = resolve_active_source() == active_src
 
         from dataclasses import replace as _dc_replace
 
         overrides: dict[str, object] = {"gateway_url": active_src.url}
         overrides.update(_active_source_zmq_overrides(active_src, config, stored))
         overrides.update(_active_source_credential(active_src, config))
+        model = config.model
         config = _dc_replace(config, **overrides)
-        return _dc_replace(config, **_active_source_defaults(active_src, config))
+        config = _dc_replace(config, **_active_source_defaults(active_src, config))
+        return config if serves_models else _dc_replace(config, model=model)
     except Exception:
         return config  # Source system unavailable — use profile-only config
 

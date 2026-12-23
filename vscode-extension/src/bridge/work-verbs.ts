@@ -14,6 +14,7 @@ import type { WorkflowDefinitionDetail } from "../../../packages/r4-tui-v3/src/l
 import { planRowLabel, type TeamRunRow } from "../../../packages/r4-tui-v3/src/lib/plan-live";
 import { loopsListText } from "../../../packages/r4-tui-v3/src/lib/ops-text";
 import { teamListText } from "../../../packages/r4-tui-v3/src/lib/teamup-text";
+import { sparkline } from "../../../packages/r4-tui-v3/src/lib/sparkline";
 
 export type OutputLine = { kind: "info" | "error"; text: string };
 
@@ -93,7 +94,16 @@ export function readinessText(dashboard: Row): string {
   return [head, ...errors].join("\n");
 }
 
+/** The console's live-load sample: active jobs plus endpoints in transition. */
+function liveLoad(dashboard: Row): number {
+  const activeJobs = rows(dashboard.jobs).filter((job) => ["running", "queued", "pending"].includes(str(job.status))).length;
+  const busyEndpoints = rows(dashboard.endpoints).filter((endpoint) => !["ready", "stopped"].includes(str(endpoint.status))).length;
+  return activeJobs + busyEndpoints;
+}
+
 export class WorkVerbs {
+  private loadHistory: number[] = [];
+
   constructor(private readonly deps: WorkDeps) {}
 
   /** `/work [show|run <wf>]`; bare is the whole pane. */
@@ -169,7 +179,11 @@ export class WorkVerbs {
     try {
       const dashboard = (((await this.deps.request("get_backend_dashboard", {}, 30_000)) ?? {}) as Row).dashboard as Row | undefined;
       const d = dashboard ?? {};
-      this.deps.output("/infra", [{ kind: "info", text: [readinessText(d), endpointsText(d), jobsText(d)].join("\n\n") }]);
+      this.loadHistory = [...this.loadHistory, liveLoad(d)].slice(-24);
+      this.deps.output("/infra", [
+        { kind: "info", text: [readinessText(d), endpointsText(d), jobsText(d)].join("\n\n") },
+        { kind: "info", text: "load " + sparkline(this.loadHistory, 26) },
+      ]);
     } catch (error) {
       this.deps.output("/infra", [{ kind: "error", text: "infra: " + errText(error) }]);
     }

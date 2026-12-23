@@ -155,6 +155,12 @@ class IterationController:
             else:
                 self.state.no_improvement_count = 0
 
+        return self._decide_next_iteration(gaps, conflicts, confidence)
+
+    def _decide_next_iteration(
+        self, gaps: list[Gap], conflicts: int, confidence: float
+    ) -> IterationDecision:
+        """Apply the iteration decision precedence to the current assessment."""
         if self.state.no_improvement_count >= self.config.diminishing_returns_limit:
             return IterationDecision(
                 should_iterate=False,

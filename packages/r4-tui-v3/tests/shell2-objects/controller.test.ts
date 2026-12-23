@@ -17,12 +17,14 @@ import {
   activateObject,
   clearObjectState,
   discloseObject,
+  discloseRow,
   focusObject,
   initialObjectState,
   moveObjectFocus,
   objectAt,
   objectKey,
   objectMenu,
+  rowObjectId,
   resolveObjectAction,
   updateObjectSelection,
 } from "../../src/shell2/objects";
@@ -170,6 +172,32 @@ describe("semantic object selection and focus", () => {
     expect(after.focused?.id).not.toBe(removed);
     expect(after.focusedIndex).toBe(Math.min(oldIndex, after.objects.length - 1));
     expect(after.ui.focus).toBe(after.focused?.id);
+  });
+
+  test("a click on a row opens and closes its block without taking the focus (QA 2026-12-14)", () => {
+    const body = "one\ntwo";
+    const tool = { name: "shell_exec", primaryArg: "make", args: "make fit" };
+    const view = new Log().turn(0, "t1", "go").add(1, "t1/a", "tool", { tool, body }).close(2, "t1/a").done([3, 4], "t1/text", "text", { body: "answer" }).endTurn(5, "t1", "done").view();
+    let selection = selectionOf(view);
+    const rows = screenOf(view).thread;
+    const head = rows.findIndex((row) => row.id === "t1/a");
+    expect(rowObjectId(rows, head)).toBe("t1/a");
+    expect(selection.state.expand["t1/a"]).toBeUndefined();
+
+    selection = discloseRow(selection, rows, head);
+    expect(selection.state.expand["t1/a"]).toBe(1);
+    expect(selection.focused).toBeUndefined();
+
+    // A click on a detail row under the head closes the same block.
+    const open = screenOf(view, selection.ui).thread;
+    expect(rowObjectId(open, head + 1)).toBe("t1/a");
+    selection = discloseRow(rerender(selection, view), open, head + 1);
+    expect(selection.state.expand["t1/a"]).toBe(0);
+
+    // A text row has nothing to disclose; a row above every object has no owner.
+    const text = rows.findIndex((row) => row.id === "t1/text");
+    expect(discloseRow(selection, rows, text)).toBe(selection);
+    expect(rowObjectId([{}, { id: "x" }], 0)).toBeUndefined();
   });
 
   test("a row id such as __proto__ has safe own-key disclosure state", () => {

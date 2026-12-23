@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "r4"
-version = "0.3.2"
+version = "0.3.3"
 description = "R4 Platform Client SDK"
 readme = "README.md"
 license = "Apache-2.0"
@@ -27,15 +27,21 @@ classifiers = [
 ]
 dependencies = [
     "httpx>=0.25.0",
+    "packaging>=23.0",
     "r4-contracts>=0.1.0",
     # r4 reads the HPC gate bytes from this package (hpc_signing.gate_source,
     # ADR-117 D-2, U2.0b); the floor moves in lockstep with the release.
-    "umrs-protocol>=0.3.2",
+    "umrs-protocol>=0.3.3",
     "r4-teamengine-spi>=0.1.0",
     "r4-science>=0.1.0",
     # Imported at module level (r4.recipes, r4.sweep_templates); until
     # 2026-11-06 it only arrived through umrs[client] or an extra.
     "pyyaml>=6.0",
+    # A login to a deployment whose ZMQ auth is "session" needs it for the
+    # CURVE session, and the `umrs` CLI then refuses to connect without it.
+    # Until 2026-12-14 it was only in the `umrs` extra, which no installer
+    # asked for.
+    "pyzmq>=25.0",
 ]
 
 # Team Engine SPI adapters bundled with r4 (ADR-020; plan per ADR-092 D-2).
@@ -99,7 +105,8 @@ jupyter = [
     "ipython>=8.0",
 ]
 
-# UMRS ZeroMQ transport for efficient file transfers
+# UMRS ZeroMQ transport. pyzmq is a base dependency since 2026-12-14; the
+# extra stays so that `pip install r4[umrs]` keeps resolving.
 umrs = [
     "pyzmq>=25.0",
 ]

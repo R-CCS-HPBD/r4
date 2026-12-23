@@ -1,0 +1,76 @@
+# autodev configuration template (ADR-126).
+#
+# Copy it to the private operations repository and fill it in there: the real
+# file names a host's paths and logins (ADR-107). Nothing here is a secret and
+# no secret belongs in it: the tool uses the host's own `gh` login and the
+# host's own r4 configuration.
+
+checkout = "~/autodev/r4"                # a clone used by nothing else, on the base branch
+state_dir = "~/.local/state/autodev"     # lock, PAUSE file, task files, work trees, sessions
+queue = "OWNER/REPO"                     # the repository whose issues are the tasks
+source = "SOURCE"                        # the r4 source of the model endpoint (`r4 source list`)
+model = "kimi-k3.1-pro"                  # every seat, unless overridden below
+# review_model = ""                      # a different model reviews more independently
+# plan_model = ""
+trusted_authors = ["LOGIN"]              # only their issues are tasks; include the host's gh login
+r4_bin = "r4"
+sandbox = "on"                           # off only on a host with no sandbox backend, and say so
+planner = true                           # false: only hand-filed issues are worked on
+
+[repos.parent]
+path = "."
+slug = "OWNER/REPO"
+merge = "auto"                           # merged by the line when green and not held
+gate = "bash scripts/ci-lint-local.sh --files {files}"
+# prepare = "..."                        # run once in each new work tree, before the worker
+
+[repos.umrs]
+path = "umrs"
+slug = "UMRS-org/umrs"
+# The tool refuses merge = "auto" here unless base = "devel" (ADR-126 D-24):
+# the line works on that branch and the maintainer merges it into main.
+merge = "never"
+draft = true
+gate = ""                                # set the umrs checks to run on {files}
+# With base = "devel" and merge = "auto": also land sessions' ready (non-draft),
+# green pull requests into devel without a label (ADR-126 D-26). Off by default;
+# needs the checks that must have passed, as "WORKFLOW / CHECK" (a check run of
+# that workflow), and the paths whose change still needs the label: what the
+# repository's CI reads outside .github/ ("dir/", file, or fnmatch pattern).
+# Both keys are refused without land_ready = true.
+# land_ready = true
+# required_checks = ["UMRS CI / ci-success"]
+# label_paths = ["ratchets/", "tests/allowed_skips*.txt", "*conftest.py", "CODEOWNERS"]
+
+[limits]
+max_parallel = 2
+# Minutes between moves of the line's checkout to the base while it runs, so
+# new worker turns use the latest r4 (0: only when this tool's own code changes).
+runtime_refresh_min = 15
+max_attempts = 3
+max_open_prs = 6
+max_prs_per_day = 12
+max_merges_per_day = 8
+max_new_issues_per_day = 10
+max_tokens_per_day = 20000000
+max_diff_lines = 400
+max_diff_files = 15
+
+[medic]
+# The medic (ADR-133): `python -m tools.autodev medic`, one pass every 15 minutes
+# from a systemd user timer, outside the line's process. It reads fixed facts,
+# asks the planning seat for one read-only diagnosis when a symptom is there, and
+# takes only the actions listed here, each within its daily cap.
+enabled = true                           # false: the pass prints "switched off" and exits
+actions = ["resume", "restart", "refresh", "task"]   # any subset; "report" is always allowed
+resume_per_day = 6                       # remove the breaker's PAUSE file
+restart_per_day = 4                      # systemctl --user restart autodev
+restart_every_min = 120                  # at most one restart in this long
+refresh_per_day = 4                      # move the clean checkout to its base, update submodules
+task_per_day = 4                         # repair tasks filed with autodev:priority
+escalate_after = 2                       # acted on this often within ...
+escalate_within_hours = 6                # ... and still there: needs-maintainer, ...
+hold_hours = 12                          # ... and no action on that symptom for this long
+turns_per_day = 12                       # diagnosing turns; past it, no model
+diagnose_every_min = 60                  # the same symptoms are diagnosed again after this
+# service = "autodev"                    # the line's systemd user unit

@@ -167,7 +167,8 @@ Where the plan left a detail open or two parts of it disagree:
    plan says. Row marks (`›`, `⤷`, `▶`, `│`) and `·` stay.
 10. **Text of a block.** `context` prints `context: ` + `summary`; `plan`
     prints `plan ` + `summary`; a tool prints `tool.name`, `tool.primaryArg`,
-    `tool.resultSize`; a failed or blocked tool prints `— ` + `summary`; a
+    `tool.resultSize` (expanded: `tool.args`, the call, as code under the
+    bar, then `body`, the result, dim; 2026-12-14); a failed or blocked tool prints `— ` + `summary`; a
     task block prints the Task's `title` and `activity`, and `summary` after
     the clock (`3 tools — "…"`); an error prints `summary`, or a name by kind.
     Expanded detail is `body`.

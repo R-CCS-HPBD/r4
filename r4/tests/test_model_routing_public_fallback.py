@@ -17,6 +17,7 @@ from typing import Optional
 import pytest
 
 from r4 import model_routing
+from r4.errors import R4Error
 from r4.model_routing import resolve_model_route
 
 # ---------------------------------------------------------------------------
@@ -68,9 +69,74 @@ def _patch_probe(monkeypatch, served: dict[str, list[str]], counter: dict | None
     monkeypatch.setattr(model_routing, "probe_source_models", _probe)
 
 
+def test_bare_model_rejects_ambiguous_public_sources(_env, monkeypatch, tmp_path):
+    sources_file = tmp_path / "sources.json"
+    data = json.loads(sources_file.read_text())
+    data["sources"].append(
+        {
+            "name": "public-b",
+            "kind": "public",
+            "url": "https://public-b.example",
+        }
+    )
+    sources_file.write_text(json.dumps(data))
+    _patch_probe(
+        monkeypatch,
+        {"rikyu": ["kimi-k3"], "public-b": ["kimi-k3"]},
+    )
+
+    with pytest.raises(R4Error) as exc_info:
+        resolve_model_route(_FakeConfig(), "kimi-k3")
+
+    message = str(exc_info.value)
+    assert "ambiguous" in message.lower()
+    assert "kimi-k3" in message
+    assert "rikyu" in message
+    assert "public-b" in message
+    assert "model@source" in message
+    assert "kimi-k3@rikyu" in message or "kimi-k3@public-b" in message
+
+
 # ---------------------------------------------------------------------------
 # resolve_model_route — bare-model public fallback
 # ---------------------------------------------------------------------------
+
+
+class TestResolveModelRoutePublicFallback:
+    def test_discover_model_source_refuses_ambiguous_public_matches(
+        self, _env, monkeypatch, tmp_path
+    ):
+        sources_file = tmp_path / "sources.json"
+        data = json.loads(sources_file.read_text())
+        data["sources"].append(
+            {
+                "name": "public-b",
+                "kind": "public",
+                "url": "https://public-b.example",
+            }
+        )
+        sources_file.write_text(json.dumps(data))
+        _patch_probe(
+            monkeypatch,
+            {"rikyu": ["kimi-k3"], "public-b": ["kimi-k3"]},
+        )
+
+        with pytest.raises(R4Error) as exc_info:
+            model_routing.discover_model_source("kimi-k3")
+
+        message = str(exc_info.value)
+        assert "ambiguous" in message.lower()
+        assert "kimi-k3" in message
+        assert "rikyu" in message
+        assert "public-b" in message
+        assert "model@source" in message
+        assert "kimi-k3@rikyu" in message
+        assert "kimi-k3@public-b" in message
+
+    def test_discover_model_source_returns_single_public_match(self, _env, monkeypatch):
+        _patch_probe(monkeypatch, {"rikyu": ["kimi-k3"]})
+
+        assert model_routing.discover_model_source("kimi-k3") == "rikyu"
 
 
 class TestPublicFallback:

@@ -335,6 +335,50 @@ class TestHelpers:
         ]
         assert server._queue_meta() == ["plain", "from server"]
 
+    def test_queue_append_preserves_server_dict_rows(self, tmp_path, monkeypatch):
+        server, client, store, session = _server(tmp_path, monkeypatch)
+        rows = [
+            {"id": "q-1", "content": "first", "client_id": "tui-a"},
+            {"id": "q-2", "content": "second", "client_id": "tui-b"},
+        ]
+        session.metadata["chat_queue"] = list(rows)
+
+        result = server.session_queue_append({"content": "local"})
+
+        expected = [*rows, "local"]
+        assert (result, session.metadata["chat_queue"]) == (
+            {"ok": True, "queue": ["first", "second", "local"]},
+            expected,
+        )
+        persisted = store.load(session.session_id, client)
+        assert persisted is not None
+        assert persisted.metadata["chat_queue"] == expected
+        assert server.snapshot()["session"]["chat_queue"] == ["first", "second", "local"]
+        assert server.session_queue_append({"content": " "}) == {
+            "ok": False,
+            "queue": ["first", "second", "local"],
+        }
+        assert session.metadata["chat_queue"] == expected
+        assert server.session_queue_clear({}) == {"ok": True, "cleared": 3}
+        assert session.metadata["chat_queue"] == []
+
+    def test_queue_pop_preserves_remaining_server_dict_rows(self, tmp_path, monkeypatch):
+        server, client, store, session = _server(tmp_path, monkeypatch)
+        rows = [
+            {"id": "q-1", "content": "first", "client_id": "tui-a"},
+            {"id": "q-2", "content": "second", "client_id": "tui-b"},
+        ]
+        session.metadata["chat_queue"] = [dict(row) for row in rows]
+
+        result = server.session_queue_pop({})
+
+        assert result == {"content": "first", "remaining": 1}
+        assert session.metadata["chat_queue"] == [rows[1]]
+        persisted = store.load(session.session_id, client)
+        assert persisted is not None
+        assert persisted.metadata["chat_queue"] == [rows[1]]
+        assert server.snapshot()["session"]["chat_queue"] == ["second"]
+
     def test_venue_error_text_prefers_header_code(self):
         exc = APIError(
             "API error: 503 — not configured",

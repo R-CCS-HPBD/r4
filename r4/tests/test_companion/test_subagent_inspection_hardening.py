@@ -6,12 +6,14 @@ import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from bridge_rpc_harness import Harness, make_harness, run_verb
 
 from r4.companion.session_store import CompanionSessionStore
 from r4.companion.subagent_sessions import SubagentExecution, SubagentSessionRecorder
+from r4.companion.ui.subagent_bridge import inspect_subagent_record
 
 
 @pytest.fixture
@@ -42,6 +44,70 @@ def _inspect(h: Harness, execution: SubagentExecution, **params: Any) -> dict[st
         "inspect_subagent",
         lambda _h: {"session_id": execution.child_session_id, **params},
     )
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"session_id": ""},
+        {"session_id": None},
+        {"session_id": 123},
+        {"session_id": 1.5},
+        {"session_id": True},
+        {"session_id": ["child"]},
+        {"session_id": {"id": "child"}},
+        {"session_id": b"child"},
+    ],
+)
+def test_local_inspection_rejects_invalid_session_ids_before_reads(
+    params: dict[str, Any],
+) -> None:
+    store = MagicMock()
+    event_log = MagicMock()
+
+    with pytest.raises(ValueError, match="^subagent session_id is required$"):
+        inspect_subagent_record(store, event_log, params)
+
+    store.get_session_record.assert_not_called()
+    event_log.page.assert_not_called()
+
+
+@pytest.mark.parametrize("after_id", ["0", 1.0, 1.5, [], {}, b"0", object(), True, False, -1])
+def test_local_inspection_rejects_malformed_cursors(harness: Harness, after_id: Any) -> None:
+    execution = _child(harness)
+
+    with pytest.raises(ValueError, match="^after_id must be a non-negative integer$"):
+        _inspect(harness, execution, after_id=after_id)
+
+
+@pytest.mark.parametrize("limit", [True, False, "10", 1.0, 2.5, [], {}, None, b"10", object()])
+def test_local_inspection_rejects_non_integer_limits(harness: Harness, limit: Any) -> None:
+    execution = _child(harness)
+
+    with pytest.raises(ValueError, match="^limit must be an integer$"):
+        _inspect(harness, execution, limit=limit)
+
+
+def test_local_inspection_retains_default_projection(harness: Harness) -> None:
+    execution = _child(harness)
+
+    default = _inspect(harness, execution)
+
+    assert _inspect(harness, execution, after_id=0, limit=100) == default
+    assert default["limit"] == 100
+    assert default["read_only"] is True
+    assert default["resumable"] is False
+    assert default["source"] == "local"
+
+
+def test_local_inspection_clamps_integer_limits(harness: Harness) -> None:
+    execution = _child(harness)
+
+    assert _inspect(harness, execution, limit=0)["limit"] == 1
+    assert _inspect(harness, execution, limit=1)["limit"] == 1
+    assert _inspect(harness, execution, limit=200)["limit"] == 200
+    assert _inspect(harness, execution, limit=10_000)["limit"] == 200
 
 
 def test_inspection_is_non_resumable_and_inventory_has_exact_lifecycle_filters(

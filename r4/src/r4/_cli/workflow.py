@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
@@ -22,7 +23,8 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from r4_contracts.workflows import resolve_workflow_ref, workflow_ref_label
 
-from ..errors import R4Error
+from ..errors import APIError, R4Error
+from . import workflow_setup
 from ._serve_window import ENDPOINT_OVERRIDES_KEY, endpoint_overrides, parse_duration_sec
 from .base import CommandHandler
 from .commons_guard import (
@@ -130,6 +132,24 @@ class WorkflowCommand(CommandHandler):
             default=[],
             help="Input file ID or S3 key (repeatable)",
         )
+        selection = sub_trigger.add_mutually_exclusive_group()
+        selection.add_argument(
+            "--select",
+            action="append",
+            default=[],
+            metavar="S3_URI",
+            help="Selected object ref (repeatable); the workflow declaration chooses refs or stems",
+        )
+        selection.add_argument(
+            "--input-batch",
+            metavar="ID",
+            help="Durable input batch id for the workflow's declared selection parameter",
+        )
+        sub_trigger.add_argument(
+            "--selection-digest",
+            metavar="sha256:DIGEST",
+            help="Frozen selection digest (requires --select)",
+        )
         sub_trigger.add_argument("--project", dest="project_id")
         sub_trigger.add_argument("--wait", action="store_true", help="Block until run finishes")
         sub_trigger.add_argument(
@@ -141,6 +161,7 @@ class WorkflowCommand(CommandHandler):
         )
         sub_trigger.add_argument("--json", "-j", action="store_true", dest="as_json")
         _add_endpoint_override_flags(sub_trigger)
+        workflow_setup.add_setup_flags(sub_trigger)
         _register_gated_trigger(sub_trigger)
 
         sub_run = sub.add_parser(
@@ -173,10 +194,26 @@ class WorkflowCommand(CommandHandler):
             default=[],
             help="Input file ID or S3 key (repeatable)",
         )
+        sub_run.add_argument(
+            "--select",
+            action="append",
+            default=[],
+            metavar="S3REF",
+            help=(
+                "Selected s3://bucket/key object (repeatable); the workflow's selection "
+                "declaration chooses refs or stems and the parameter"
+            ),
+        )
+        sub_run.add_argument(
+            "--input-batch",
+            metavar="ID",
+            help="Server-side input batch id; mutually exclusive with --select",
+        )
         sub_run.add_argument("--project", dest="project_id")
         sub_run.add_argument("--wait", action="store_true", help="Block until run finishes")
         sub_run.add_argument("--json", "-j", action="store_true", dest="as_json")
         _add_endpoint_override_flags(sub_run)
+        workflow_setup.add_setup_flags(sub_run)
 
         sub_upload = sub.add_parser("upload", help="Upload a workflow ZIP bundle")
         sub_upload.add_argument("path", help="Path to workflow.zip or workflow dir")
@@ -218,6 +255,9 @@ class WorkflowCommand(CommandHandler):
         sub_status.add_argument("execution_id")
         sub_status.add_argument("--json", "-j", action="store_true", dest="as_json")
         sub_status.add_argument(
+            "--site", metavar="SITE", help="Read the execution at this registered site"
+        )
+        sub_status.add_argument(
             "--watch", "-w", action="store_true", help="Re-render until the run ends (as `watch`)"
         )
         sub_status.add_argument(
@@ -238,10 +278,45 @@ class WorkflowCommand(CommandHandler):
             help="Show an execution's per-step outputs (keys, extras) and where to download them",
         )
         sub_results.add_argument("execution_id")
+        sub_results.add_argument(
+            "--download",
+            metavar="DIR",
+            help="Also download the run's native manifest outputs into DIR",
+        )
         sub_results.add_argument("--json", "-j", action="store_true", dest="as_json")
+        sub_results.add_argument(
+            "--site", metavar="SITE", help="Read the execution at this registered site"
+        )
+
+        sub_outputs = sub.add_parser(
+            "outputs", help="Show an execution's server-built outputs manifest"
+        )
+        sub_outputs.add_argument("execution_id")
+        sub_outputs.add_argument("--json", "-j", action="store_true", dest="as_json")
+        sub_outputs.add_argument(
+            "--site", metavar="SITE", help="Read the outputs manifest at this registered site"
+        )
+
+        sub_manifest = sub.add_parser(
+            "manifest",
+            help="Show native-file result manifest details",
+        )
+        sub_manifest.add_argument("execution_id")
+        sub_manifest.add_argument("--json", "-j", action="store_true", dest="as_json")
+        sub_manifest.add_argument(
+            "--site", metavar="SITE", help="Read the result manifest at this registered site"
+        )
+        sub_manifest.add_argument(
+            "--download",
+            metavar="DIR",
+            help="Download every manifest output from its native bucket/key into DIR",
+        )
 
         sub_cancel = sub.add_parser("cancel", help="Cancel a running execution")
         sub_cancel.add_argument("execution_id")
+        sub_cancel.add_argument(
+            "--site", metavar="SITE", help="Cancel the execution at this registered site"
+        )
 
         sub_approve = sub.add_parser("approve", help="Approve a waiting manual-gate step (W5)")
         sub_approve.add_argument("execution_id")
@@ -433,16 +508,40 @@ class WorkflowCommand(CommandHandler):
 
         _preflight_check(action="workflow")
 
-        from ..client import Client
-
-        client = Client()
-        wf = client.workflows
-
         handler = _subcommands().get(sub)
         if handler is None:
             print(f"Unknown workflow subcommand: {sub}", file=sys.stderr)
             return 1
-        return handler(wf, args)
+        if sub in {"status", "results", "manifest", "outputs", "cancel"}:
+            client = _workflow_client(args)
+        else:
+            from ..client import Client
+
+            client = Client()
+        return handler(client.workflows, args)
+
+
+def _workflow_client(args: Namespace) -> Any:
+    """The default client, or one isolated client for ``--site``.
+
+    Execution IDs stay untouched here: companion ``id@site`` handles are
+    already split before they reach this client boundary.
+    """
+    from ..client import Client
+
+    site = getattr(args, "site", None)
+    if not site:
+        return Client()
+    from ..config import get_config
+    from ..sites import site_sources
+    from ..source_context import config_for_source
+
+    base = get_config()
+    source = next((source for source, _home in site_sources(base) if source.name == site), None)
+    if source is None:
+        print(f"Error: unknown site '{site}': choose a registered platform source", file=sys.stderr)
+        raise SystemExit(1)
+    return Client(config=config_for_source(source, base))
 
 
 def _subcommands() -> dict:
@@ -457,6 +556,8 @@ def _subcommands() -> dict:
         "delete": _cmd_delete,
         "status": _cmd_status,
         "results": _cmd_results,
+        "outputs": _cmd_outputs,
+        "manifest": _cmd_manifest,
         "cancel": _cmd_cancel,
         "approve": _cmd_approve,
         "reject": _cmd_reject,
@@ -1345,13 +1446,46 @@ def _cmd_trigger(wf, args: Namespace) -> int:
         return 2
     name, version = ref
 
-    mcp_tools = getattr(args, "mcp_tool", []) or []
-    if mcp_tools:
-        params["mcp_tools"] = mcp_tools
-    _apply_endpoint_overrides(args, params)
+    _apply_trigger_options(args, params)
+    if not _apply_selection(wf, args, params, name, version):
+        return 2
+    stop = _run_setup(
+        args, params, lambda: workflow_setup.registered_manifest(wf, name, version), name
+    )
+    if stop is not None:
+        return stop
 
     if getattr(args, "site", None):
         return _cmd_trigger_gated(wf, args, params, args.site)
+    return _trigger_registered(wf, args, params, name, version)
+
+
+def _apply_selection(
+    wf: Any, args: Namespace, params: dict, name: str, version: str | None
+) -> bool:
+    """Resolve the registered selection declaration only when its flags are used."""
+    if getattr(args, "selection_digest", None) is not None and not getattr(args, "select", None):
+        print("selection failed: --selection-digest requires --select", file=sys.stderr)
+        return False
+    if (
+        not getattr(args, "select", None)
+        and getattr(args, "input_batch", None) is None
+        and getattr(args, "selection_digest", None) is None
+    ):
+        return True
+    try:
+        manifest = workflow_setup.registered_manifest(wf, name, version)
+        files = getattr(getattr(wf, "_parent", None), "files", None)
+        workflow_setup.apply_selection(args, params, manifest, files=files)
+    except workflow_setup.SetupError as exc:
+        print(f"selection failed: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
+def _trigger_registered(
+    wf: Any, args: Namespace, params: dict, name: str, version: str | None
+) -> int:
     try:
         result = wf.trigger(
             workflow_id=name,
@@ -1359,7 +1493,7 @@ def _cmd_trigger(wf, args: Namespace) -> int:
             parameters=params,
             input_files=args.input_file or None,
             project_id=getattr(args, "project_id", None),
-            wait=bool(getattr(args, "wait", False)),
+            wait=_waits(args),
         )
     except Exception as exc:  # noqa: BLE001
         if _needs_signature(exc):
@@ -1367,7 +1501,64 @@ def _cmd_trigger(wf, args: Namespace) -> int:
             return _cmd_trigger_gated(wf, _confirm_at_terminal(args), params, None)
         _print_error(exc)
         return 1
-    return _print_trigger_summary(result, args, name, version)
+    return _finish_trigger(result, args, params, name, version)
+
+
+def _apply_trigger_options(args: Namespace, params: dict[str, Any]) -> None:
+    """``--mcp-tool`` and the endpoint overrides, as run parameters."""
+    mcp_tools = getattr(args, "mcp_tool", []) or []
+    if mcp_tools:
+        params["mcp_tools"] = mcp_tools
+    _apply_endpoint_overrides(args, params)
+
+
+def _run_setup(args: Namespace, params: dict[str, Any], manifest: Any, name: str) -> int | None:
+    """The one-command setup pass (``--data`` / ``--setup`` / ``--plan-setup``):
+    bucket, uploads and the missing-input check, from what the workflow
+    declares. ``None`` = go on and trigger; an int = stop with that code."""
+    if not workflow_setup.wanted(args):
+        return None
+    try:
+        report = workflow_setup.prepare(args, params, manifest(), name)
+    except workflow_setup.SetupError as exc:
+        print(f"setup failed : {exc}", file=sys.stderr)
+        return 2
+    return 0 if report is None else None
+
+
+def _waits(args: Namespace) -> bool:
+    """``--download`` needs the finished run, so it waits like ``--wait``."""
+    return bool(getattr(args, "wait", False) or getattr(args, "download", None))
+
+
+def _apply_run_selection(wf: Any, args: Namespace, params: dict[str, Any], manifest: Any) -> bool:
+    """Apply a declared selection from the local bundle before uploading it."""
+    if not (getattr(args, "select", None) or getattr(args, "input_batch", None) is not None):
+        return True
+    try:
+        files = getattr(getattr(wf, "_parent", None), "files", None)
+        workflow_setup.apply_selection(args, params, manifest, files=files)
+    except workflow_setup.SetupError as exc:
+        print(f"selection failed: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
+def _prepare_run(wf: Any, args: Namespace, params: dict[str, Any], manifest: Any) -> int | None:
+    """Run local preparation before upload; return a CLI stop code on failure."""
+    if not _apply_run_selection(wf, args, params, manifest):
+        return 2
+    return _run_setup(args, params, lambda: manifest, args.name or str(manifest.get("name") or ""))
+
+
+def _finish_trigger(
+    result: object, args: Namespace, params: dict[str, Any], name: str, version: str | None
+) -> int:
+    """The trigger summary, then the ``--download`` of a run that succeeded."""
+    code = _print_trigger_summary(result, args, name, version)
+    if code or not getattr(args, "download", None):
+        return code
+    return workflow_setup.download_outputs(args, params, _str_attr(result, "execution_id"))
 
 
 def _cmd_run(wf, args: Namespace) -> int:
@@ -1382,7 +1573,10 @@ def _cmd_run(wf, args: Namespace) -> int:
         print(f"Error: {err}", file=sys.stderr)
         return 2
     _apply_endpoint_overrides(args, params)
-
+    manifest = workflow_setup.local_manifest(args.path)
+    stop = _prepare_run(wf, args, params, manifest)
+    if stop is not None:
+        return stop
     ref, err = _run_upload(wf, args)
     if ref is None:
         print(f"upload failed : {err}", file=sys.stderr)
@@ -1399,13 +1593,13 @@ def _cmd_run(wf, args: Namespace) -> int:
             parameters=params,
             input_files=args.input_file or None,
             project_id=getattr(args, "project_id", None),
-            wait=bool(getattr(args, "wait", False)),
+            wait=_waits(args),
         )
     except Exception as exc:  # noqa: BLE001
         print(f"Error (trigger): {exc}", file=sys.stderr)
         return 1
 
-    return _print_trigger_summary(result, args, workflow_id, version)
+    return _finish_trigger(result, args, params, workflow_id, version)
 
 
 def _run_upload(wf, args: Namespace) -> tuple[tuple[str, str | None] | None, str | None]:
@@ -2032,11 +2226,160 @@ def _ownership_fields(w: object) -> dict[str, object]:
     }
 
 
+def _print_manifest_integrity(output: Mapping[str, Any]) -> None:
+    checksum = output.get("checksum") or {}
+    algorithm = checksum.get("algorithm")
+    if algorithm and checksum.get("value"):
+        print(f"    {algorithm}: {checksum['value']}")
+    if output.get("verification_state"):
+        print(f"    verification state: {output['verification_state']}")
+
+
+def _print_manifest_status(manifest: Mapping[str, Any]) -> None:
+    """Show the authoritative run state and any failure or partial-output detail."""
+    if manifest.get("status"):
+        print(f"Status: {manifest['status']}")
+    if manifest.get("error"):
+        print(f"Error: {manifest['error']}")
+    if manifest.get("partial"):
+        print("Partial output: yes")
+
+
+def _print_manifest_input(input_ref: Mapping[str, Any]) -> None:
+    """Print one input reference, omitting fields the manifest does not know."""
+    fields = [
+        f"{name}={input_ref[name]}"
+        for name in ("bucket", "key", "prefix", "parameter", "step")
+        if input_ref.get(name) is not None
+    ]
+    print(f"Input: {' '.join(fields)}")
+
+
+def _print_manifest_model(model: Mapping[str, Any]) -> None:
+    """Print a model ID and its version when the manifest records one."""
+    version = model.get("version")
+    suffix = f" (version: {version})" if version is not None else ""
+    print(f"Model: {model.get('id') or ''}{suffix}")
+
+
+def _print_manifest_run_identity(manifest: Mapping[str, Any]) -> None:
+    """Print project, script, and step-image identities when recorded."""
+    if manifest.get("project_id") is not None:
+        print(f"Project: {manifest['project_id']}")
+    source = manifest.get("source") or {}
+    for label, name in (
+        ("Script", "name"),
+        ("Script version", "version"),
+        ("Script sha256", "sha256"),
+    ):
+        if source.get(name) is not None:
+            print(f"{label}: {source[name]}")
+    for step in manifest.get("steps") or []:
+        if step.get("image") is not None:
+            suffix = f" (step: {step['name']})" if step.get("name") is not None else ""
+            print(f"Image: {step['image']}{suffix}")
+
+
+def _print_manifest_output_identity(output: Mapping[str, Any]) -> None:
+    """Print an output's role and immutable identity when recorded."""
+    for name in ("role", "version", "etag"):
+        if output.get(name) is not None:
+            print(f"    {name}: {output[name]}")
+
+
+def _print_manifest_identity_and_inputs(manifest: Mapping[str, Any]) -> None:
+    """Print attempt, model, and input identity carried by the manifest."""
+    for label, name in (("Job", "job_id"), ("Attempt", "attempt_id")):
+        if manifest.get(name) is not None:
+            print(f"{label}: {manifest[name]}")
+    if manifest.get("attempt_no") is not None:
+        print(f"Attempt number: {manifest['attempt_no']}")
+    for model in manifest.get("models") or []:
+        _print_manifest_model(model)
+    for input_ref in manifest.get("inputs") or []:
+        _print_manifest_input(input_ref)
+
+
+def _cmd_manifest(wf, args: Namespace) -> int:
+    """Native-file result manifest (GET /gw/workflows/executions/<id>/manifest)."""
+    manifest = wf.get_result_manifest(args.execution_id)
+    if getattr(args, "download", None):
+        if _manifest_outputs_error(manifest):
+            return 1
+        downloaded = wf.download_result_outputs(
+            args.execution_id, Path(args.download), manifest=manifest
+        )
+        if not getattr(args, "as_json", False):
+            return 0
+        manifest = {
+            **manifest,
+            "downloaded_files": [str(path) for path in downloaded],
+        }
+    if getattr(args, "as_json", False):
+        print(json.dumps(manifest, indent=2, default=str))
+        return 0
+    print(f"Execution: {manifest.get('execution_id', args.execution_id)}")
+    _print_manifest_run_identity(manifest)
+    _print_manifest_identity_and_inputs(manifest)
+    _print_manifest_status(manifest)
+    for output in manifest.get("outputs", []):
+        print(f"  {output.get('bucket', '')}/{output.get('key', '')}")
+        _print_manifest_output_identity(output)
+        if output.get("media_type"):
+            print(f"    media type: {output['media_type']}")
+        size = output.get("size_bytes", output.get("size"))
+        if size is not None:
+            print(f"    size: {size} bytes")
+        _print_manifest_integrity(output)
+    return 0
+
+
+def _manifest_outputs_error(manifest: Mapping[str, Any]) -> str | None:
+    """Reject malformed native output rows before the common client downloads."""
+    outputs = manifest.get("outputs", [])
+    if not isinstance(outputs, list):
+        print("Error: malformed workflow result manifest: outputs must be a list", file=sys.stderr)
+        return "outputs"
+    for output in outputs:
+        if not isinstance(output, Mapping):
+            print(
+                "Error: malformed workflow result manifest: output rows must be objects",
+                file=sys.stderr,
+            )
+            return "output"
+        for field in ("bucket", "key"):
+            value = output.get(field)
+            if not isinstance(value, str):
+                print(
+                    f"Error: malformed workflow result manifest: missing or non-string {field}",
+                    file=sys.stderr,
+                )
+                return field
+            if not value:
+                print(
+                    f"Error: malformed workflow result manifest: empty {field}",
+                    file=sys.stderr,
+                )
+                return field
+    return None
+
+
+def _optional_result_manifest(wf: WorkflowClient, execution_id: str) -> dict[str, Any] | None:
+    """Return the native manifest, or None when an older UMRS has no route."""
+    try:
+        return wf.get_result_manifest(execution_id)
+    except APIError as exc:
+        if exc.status_code != 404:
+            raise
+        return None
+
+
 def _cmd_results(wf, args: Namespace) -> int:
     """Per-step outputs of an execution (GET /gw/workflows/executions/<id>/results)."""
     result = wf.get_results(args.execution_id)
     execution_id, steps, artifacts = _results_view(result, args.execution_id)
     if args.as_json:
+        result_manifest = _optional_result_manifest(wf, args.execution_id)
         payload = {
             "execution_id": execution_id,
             "status": getattr(result, "status", None),
@@ -2046,7 +2389,17 @@ def _cmd_results(wf, args: Namespace) -> int:
             "error": getattr(result, "error", None),
             "steps": steps,
             "artifacts": artifacts,
+            "result_manifest": result_manifest,
         }
+        if getattr(args, "download", None):
+            downloaded = wf.download_result_outputs(
+                execution_id, Path(args.download), manifest=payload["result_manifest"]
+            )
+            downloaded_paths = [str(path) for path in downloaded]
+            payload["downloaded_files"] = downloaded_paths
+            payload["native_downloads"] = downloaded_paths
+            # The native manifest path has no separate legacy step downloads.
+            payload.setdefault("downloads", [])
         print(json.dumps(payload, indent=2, default=str))
         return 0
     print(f"execution_id : {execution_id}")
@@ -2056,7 +2409,18 @@ def _cmd_results(wf, args: Namespace) -> int:
         print(f"error        : {result.error}")
     for name, step in steps.items():
         _print_step_outputs(name, step if isinstance(step, dict) else {})
+    if getattr(args, "download", None):
+        return _download_results(wf, args, execution_id)
     _print_download_hint(execution_id, artifacts)
+    return 0
+
+
+def _download_results(wf: Any, args: Namespace, execution_id: str) -> int:
+    """Download the execution's native manifest outputs when requested."""
+    dest = getattr(args, "download", None)
+    if not dest:
+        return 0
+    wf.download_result_outputs(execution_id, Path(dest))
     return 0
 
 
@@ -2082,15 +2446,84 @@ def _print_step_outputs(name: str, step: dict) -> None:
         print(f"  extra: {text[:400]}{'…' if len(text) > 400 else ''}")
 
 
+def _cmd_outputs(wf: Any, args: Namespace) -> int:
+    """Print the execution's server-built outputs manifest (ADR-115 D-4)."""
+    manifest = wf.get_outputs(args.execution_id)
+    if not isinstance(manifest, Mapping):
+        print(
+            "Error: malformed workflow outputs manifest: expected an object",
+            file=sys.stderr,
+        )
+        return 1
+    outputs = manifest.get("outputs", [])
+    if not isinstance(outputs, list):
+        print(
+            "Error: malformed workflow outputs manifest: 'outputs' must be a list",
+            file=sys.stderr,
+        )
+        return 1
+    if any(not isinstance(output, Mapping) for output in outputs):
+        print(
+            "Error: malformed workflow outputs manifest: output rows must be objects",
+            file=sys.stderr,
+        )
+        return 1
+    playback_error = _playback_candidates_error(outputs)
+    if playback_error is not None:
+        print(
+            f"Error: malformed workflow outputs manifest: {playback_error}",
+            file=sys.stderr,
+        )
+        return 1
+    if args.as_json:
+        print(json.dumps(manifest, indent=2, default=str))
+        return 0
+    print(f"execution : {manifest.get('execution_id', args.execution_id)}")
+    print(f"status    : {manifest.get('execution_status', '')}")
+    print(f"source    : {manifest.get('outputs_source', '')}")
+    if not outputs:
+        print("No outputs.")
+        return 0
+    for output in outputs:
+        _print_execution_output(output)
+    return 0
+
+
+def _playback_candidates_error(outputs: list[Any]) -> str | None:
+    """Return a diagnostic for malformed nested playback candidates."""
+    for output in outputs:
+        candidates = output.get("playback_candidates", [])
+        if not isinstance(candidates, list):
+            return "'playback_candidates' must be a list"
+        if any(not isinstance(candidate, Mapping) for candidate in candidates):
+            return "playback candidates must be objects"
+    return None
+
+
+def _print_execution_output(output: Mapping[str, Any]) -> None:
+    """Print one manifest row without reconstructing any storage location."""
+    print(f"\n[{output.get('step', '')}] {output.get('key', '')}")
+    print(f"  bucket    : {output.get('bucket', '')}")
+    if "size" in output:
+        print(f"  size      : {output['size']}")
+    for field in sorted(set(output) - {"step", "bucket", "key", "size"}):
+        print(f"  {field}: {json.dumps(output[field], sort_keys=True, default=str)}")
+    for candidate in output.get("playback_candidates", []):
+        bucket = candidate.get("bucket")
+        key = candidate.get("key")
+        if isinstance(bucket, str) and bucket and isinstance(key, str) and key:
+            print(
+                "  review: r4 media playable "
+                f"--bucket {shlex.quote(bucket)} --key {shlex.quote(key)}"
+            )
+
+
 def _print_download_hint(execution_id: str, artifacts: list) -> None:
     if not artifacts:
         return
     bucket = str(artifacts[0]).split("/", 1)[0]
     print(f"\nfiles: {len(artifacts)} artifact(s) in {bucket}")
-    print(
-        f"  download all: r4 files download runs/{execution_id}/ --bucket {bucket} "
-        "--recursive -o results/"
-    )
+    print(f"  download all: r4 workflow results {execution_id} --download results/")
 
 
 def _status_to_dict(s) -> dict:

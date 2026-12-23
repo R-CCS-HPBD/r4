@@ -138,6 +138,8 @@ class TestTerminalProfile:
 
         if not hasattr(agent_module, "_profile_allowlisted"):
             pytest.skip("the agent-side allowlist hook lands with lane L2b")
+        # This pin is for the terminal allowlist, not lexical activation.
+        monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
         _, names, session = first_request(monkeypatch, tmp_path)
         assert set(names) <= agent_profile.tool_allowlist()
         assert {"shell_exec", "file_edit", "tool_result_fetch"} <= set(names)

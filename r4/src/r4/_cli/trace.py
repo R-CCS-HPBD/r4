@@ -83,6 +83,7 @@ def _trace_params(args: Namespace, request_id: str) -> dict[str, str | int | flo
         ("request_id", request_id),
         ("event", getattr(args, "event", None)),
         ("actor", getattr(args, "actor", None)),
+        ("project_id", getattr(args, "project", None)),
     ]
     for key, value in optional_fields:
         if value:
@@ -259,6 +260,7 @@ class TraceCommand(CommandHandler):
         p.add_argument("request_id", nargs="?", default="", help="Request/correlation ID to trace")
         p.add_argument("--event", "-e", help="Filter by event name substring")
         p.add_argument("--actor", "-a", help="Filter by actor/user")
+        p.add_argument("--project", help="Filter by project ID")
         p.add_argument(
             "--limit", "-n", type=int, default=50, help="Maximum events to return (default: 50)"
         )

@@ -53,6 +53,7 @@ import { RemoteAsks, remoteId } from "./remote-asks";
 import { ChatVerbs, type PromptRow } from "./chat-verbs";
 import { ConsoleTools } from "./console-tools";
 import { claimsMode, claimsModels, ModelMode, type ModelRow } from "./model-mode";
+import { bridgeMgmtCard, type CardQuery } from "./mgmt-cards";
 import { OpsVerbs } from "./ops-verbs";
 import { TeamLive, TeamupVerbs } from "./teamup-verbs";
 import { WorkVerbs } from "./work-verbs";
@@ -69,6 +70,8 @@ import {
 export interface HostBridge {
   readonly initResult: unknown;
   readonly turnInFlight: boolean;
+  /** The session a restarted process resumes ("" = a new one). */
+  resumeSession?: string;
   ensureStarted(): Promise<void>;
   reconnect(): Promise<void>;
   request(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -130,8 +133,16 @@ const LOCAL_SLASH: Record<string, { claims(args: string): boolean; run(host: Bri
   web: { claims: () => true, run: (host) => host.webCommand() },
   tab: { claims: () => true, run: (host, args) => host.tabCommand(args) },
   rewind: { claims: () => true, run: (host, args) => host.verbs.rewindCommand(args) },
+  undo: { claims: () => true, run: (host) => host.verbs.undo() },
   bg: { claims: () => true, run: async (host) => host.verbs.bg() },
   explain: { claims: () => true, run: (host, args) => host.verbs.explain(args) },
+  evidence: { claims: () => true, run: (host, args) => host.verbs.evidence(args) },
+  quota: { claims: () => true, run: (host) => host.verbs.quota() },
+  usage: { claims: () => true, run: (host) => host.verbs.usage() },
+  grants: { claims: () => true, run: (host) => host.verbs.grants() },
+  catalog: { claims: () => true, run: (host, args) => host.verbs.catalog(args) },
+  acquisition: { claims: () => true, run: (host, args) => host.verbs.acquisition(args) },
+  files: { claims: () => true, run: (host, args) => host.verbs.files(args) },
   palette: { claims: () => true, run: (host) => host.verbs.palette() },
   help: { claims: () => true, run: async (host, args) => host.tools.help(args) },
   "search-server": { claims: () => true, run: (host, args) => host.tools.searchServer(args) },
@@ -143,6 +154,9 @@ const LOCAL_SLASH: Record<string, { claims(args: string): boolean; run(host: Bri
   traces: { claims: () => true, run: (host, args) => host.ops.traces(args) },
   provenance: { claims: () => true, run: (host, args) => host.ops.provenance(args) },
   sweep: { claims: () => true, run: (host, args) => host.ops.sweep(args) },
+  logs: { claims: () => true, run: (host) => host.verbs.logs("/logs") },
+  log: { claims: () => true, run: (host) => host.verbs.logs("/log") },
+  tasks: { claims: () => true, run: (host) => host.verbs.tasks() },
   teamup: { claims: () => true, run: (host, args) => host.teamup.command(args) },
   team: { claims: () => true, run: (host, args) => host.teamup.command(args) },
   teams: { claims: () => true, run: (host, args) => host.teamup.command(args) },
@@ -323,6 +337,17 @@ export class BridgeAgentHost {
   private inboxWokenFor = "";
   /** True from a turn's request until its end-of-turn work is done. */
   private turnActive = false;
+  /** The picker's model, the same as the snapshot last named it, and one
+   * picked during a turn (set when the turn ends). */
+  private viewModel = "";
+  private snapshotModel = "";
+  private wantedModel = "";
+  /** The project this bridge works in, once the user picked one here. */
+  private projectId = "";
+  /** The bridge answered `initialize`, and has not exited since. */
+  private ready = false;
+  /** Start-up, New chat and Restart choose the session themselves. */
+  private choosing = false;
   private readonly queue: QueuedTurn[] = [];
   private changeContents = new Map<string, ChangeContent>();
   /** Full tool results by call id (the bridge's tool_result lines), for a
@@ -405,6 +430,7 @@ export class BridgeAgentHost {
       sessionId: () => this.sessionId,
       output: (command, lines) => this.postOutput(command, lines),
       isRemote: () => this.venue?.isRemote ?? false,
+      adoptState: (state) => this.followSession(this.sessionId, record(record(state).session)),
       pickPrompt: this.hooks.pickPrompt,
       openPalette: this.hooks.openPalette,
       now: () => this.clock.now(),
@@ -461,6 +487,8 @@ export class BridgeAgentHost {
     this.bridge.on("control_event", (line: Record<string, unknown>) => this.onControl(line));
     this.bridge.on("approval", (request: Record<string, unknown>) => this.onApproval(request));
     this.bridge.on("ask_user", (request: Record<string, unknown>) => this.onAskUser(request));
+    this.bridge.on("init_state", (state: unknown) => this.onRestarted(record(state)));
+    this.bridge.on("exit", (error: unknown) => this.onExit(error));
     this.bridge.on("session_title", () => void this.refreshSessions().catch(() => undefined));
     this.bridge.on("search_server_event", (event: Record<string, unknown>) => this.tools.onSearchServerEvent(event));
     this.bridge.on("team_event", (event: unknown) => this.teamLive.ingest(event));
@@ -494,7 +522,7 @@ export class BridgeAgentHost {
     this.post({ type: "status", status: "connecting" });
     this.post({ type: "backendInfo", backend: "bridge" });
     this.wire();
-    await this.bridge.ensureStarted();
+    await this.choose(() => this.bridge.ensureStarted());
     if (this.sessionId && !this.bridge.turnInFlight) {
       // A reloaded webview: repaint the session on screen, not the first one.
       await this.loadInto(this.sessionId);
@@ -506,8 +534,99 @@ export class BridgeAgentHost {
     await this.tools.refreshCatalog();
   }
 
+  /** Run a (re)start whose session the caller selects. */
+  private async choose(start: () => Promise<void>): Promise<void> {
+    this.choosing = true;
+    try {
+      await start();
+      this.ready = true;
+    } finally {
+      this.choosing = false;
+    }
+  }
+
+  /** The process died: its asks are gone with it. The next request starts a
+   * new one, which resumes the session on screen. */
+  private onExit(error: unknown): void {
+    this.clearPending(this.sessionId);
+    const wasReady = this.ready;
+    this.ready = false;
+    if (!wasReady || this.turnActive) return; // the failing start or turn reports it
+    this.post({
+      type: "error",
+      sessionId: this.sessionId,
+      message: `${errorText(error)}\nThe next message starts R4 again in this session.`,
+    });
+  }
+
+  /** A process that started again by itself (after a crash) is in the session
+   * on screen, or says that it could not open it. */
+  private onRestarted(state: Record<string, unknown>): void {
+    this.ready = true;
+    if (this.projectId) void this.sendProject().catch((error) => this.postProjectError(error));
+    if (this.choosing || !this.sessionId) return;
+    const session = record(state.session);
+    if (str(session.id) === this.sessionId) {
+      this.adoptPolicy(session, false);
+      this.followSession(this.sessionId, session);
+      return;
+    }
+    const lost = this.sessionId.slice(0, 8);
+    this.selectFromSnapshot(session, [], true);
+    this.post({ type: "notice", sessionId: this.sessionId, text: `R4 started again but could not open session ${lost}; this is a new session.` });
+  }
+
+  /** Restart: a new process in the session on screen. It also works while a
+   * turn runs (the way out of a stuck one); queued text comes back. */
+  async restart(): Promise<void> {
+    this.post({ type: "status", status: "connecting" });
+    const sessionId = this.sessionId;
+    const queued = this.takeQueue();
+    this.clearPending(sessionId);
+    this.wire();
+    await this.choose(() => this.bridge.reconnect());
+    const session = record(record(this.bridge.initResult).session);
+    if (sessionId && str(session.id) === sessionId) await this.loadInto(sessionId);
+    else this.selectFromSnapshot(session, [], true);
+    if (queued) await queueOp(this.bridge, "clear");
+    await this.refreshSessions();
+    this.post({ type: "status", status: "ready" });
+  }
+
+  /** The project picker: this bridge's project, as the console's tab has its
+   * own. False = refused (a turn is running). */
+  async switchProject(projectId: string): Promise<boolean> {
+    if (this.refuseWhileTurn()) return false;
+    const before = this.projectId;
+    this.projectId = projectId;
+    try {
+      await this.sendProject();
+    } catch (error) {
+      this.projectId = before;
+      throw error;
+    }
+    this.post({ type: "notice", sessionId: this.sessionId, text: `project: ${projectId}` });
+    return true;
+  }
+
+  private sendProject(): Promise<unknown> {
+    return this.bridge.request("project_switch", { project_id: this.projectId }, 30_000);
+  }
+
+  private postProjectError(error: unknown): void {
+    this.post({ type: "error", sessionId: this.sessionId, message: `could not select project ${this.projectId} again: ${errorText(error)}` });
+  }
+
+  /** `/workflow list`, `/loop status <id>`, …: the console's cards. */
+  async mgmtCard(query: CardQuery): Promise<void> {
+    this.post(await bridgeMgmtCard((method, params, timeoutMs) => this.bridge.request(method, params, timeoutMs), query));
+  }
+
   private selectFromSnapshot(session: Record<string, unknown>, messages: unknown[], fresh: boolean): void {
     this.sessionId = str(session.id);
+    this.bridge.resumeSession = this.sessionId;
+    this.viewModel = this.snapshotModel = str(session.model);
+    this.wantedModel = "";
     this.verbs.reset();
     if (!this.sessionId) return;
     this.post({
@@ -699,7 +818,15 @@ export class BridgeAgentHost {
     const venue = await this.pickVenue();
     if (venue === "frontend") return this.venue.startNew(() => this.pickNewRemoteWeb(), (web) => this.createServerSession(web));
     if (!venue) return;
-    await this.bridge.reconnect();
+    this.clearPending(this.sessionId);
+    const left = this.sessionId;
+    this.bridge.resumeSession = "";
+    try {
+      await this.choose(() => this.bridge.reconnect());
+    } catch (error) {
+      this.bridge.resumeSession = left;
+      throw error;
+    }
     this.selectFromSnapshot(record(record(this.bridge.initResult).session), [], true);
     await this.refreshSessions();
   }
@@ -828,10 +955,53 @@ export class BridgeAgentHost {
     }
   }
 
+  /** The picker. During a turn the choice waits for its end: the bridge
+   * would hold the request, and everything after it, until then. */
   async setModel(model: string | undefined): Promise<void> {
     if (!model) return;
-    await this.bridge.request("set_model", { model }, 60_000);
+    if (!this.busy) return this.applyModel(model);
+    this.wantedModel = model;
     this.post({ type: "modelChanged", sessionId: this.sessionId, model });
+    this.post({ type: "notice", sessionId: this.sessionId, text: `${model} from the next message on` });
+  }
+
+  private async applyModel(model: string): Promise<void> {
+    const state = record(await this.bridge.request("set_model", { model }, 60_000));
+    this.snapshotModel = str(record(state.session).model) || model;
+    this.viewModel = model;
+    this.wantedModel = "";
+    this.post({ type: "modelChanged", sessionId: this.sessionId, model });
+  }
+
+  /** Before a turn: the picked model is the session's. False = it could not
+   * be set; nothing is sent and the text goes back to the composer. */
+  private async modelReady(model: string, line: string): Promise<boolean> {
+    if (!model || model === this.viewModel) {
+      this.wantedModel = "";
+      return true;
+    }
+    try {
+      await this.applyModel(model);
+      return true;
+    } catch (error) {
+      this.wantedModel = "";
+      this.post({ type: "error", sessionId: this.sessionId, message: `could not use ${model}: ${errorText(error)}` });
+      this.post({ type: "modelChanged", sessionId: this.sessionId, model: this.viewModel });
+      if (line) this.post({ type: "restoreDraft", sessionId: this.sessionId, text: line });
+      return false;
+    }
+  }
+
+  /** The process runs (again), so the session on screen is the bridge's. */
+  private async started(line: string): Promise<boolean> {
+    try {
+      await this.bridge.ensureStarted();
+      return true;
+    } catch (error) {
+      this.post({ type: "error", sessionId: this.sessionId, message: errorText(error) });
+      this.post({ type: "restoreDraft", sessionId: this.sessionId, text: line });
+      return false;
+    }
   }
 
   async setMode(mode: string): Promise<void> {
@@ -844,21 +1014,31 @@ export class BridgeAgentHost {
 
   /** Enter in the composer: a slash line goes to the bridge's slash
    * dispatcher (every console registry verb), anything else is a turn. */
-  async send(text: string): Promise<void> {
+  async send(text: string, model = ""): Promise<void> {
     const line = text.trim();
-    if (!line) return;
+    if (!line || !(await this.started(line))) return;
     // /btw is a side question: it works while a turn runs (not in the history).
     if (/^\/btw(\s|$)/i.test(line)) return this.verbs.btw(line.slice(4));
     if (this.fireArmedTeam(line)) return;
-    if (line.startsWith("/") && this.busy) {
-      this.post({ type: "error", sessionId: this.sessionId, message: "A turn is running: wait for it, or stop it, before a slash command." });
-      return;
-    }
+    if (this.refuseSlashWhileTurn(line)) return;
     this.hooks.onPrompt?.(line);
-    if (line.startsWith("!")) await this.runShell(line.slice(1).trim());
-    else if (this.busy) await this.enqueue({ text: line, echo: line });
-    else if (line.startsWith("/")) await this.runSlashLine(line);
-    else if ((await this.webChoiceReady(line)) && (await this.verbs.cutBeforeSend(line))) await this.runTurn("send_message", { text: line }, line);
+    if (line.startsWith("!")) return this.runShell(line.slice(1).trim());
+    if (this.busy) return this.enqueue({ text: line, echo: line });
+    await this.sendNow(line, model);
+  }
+
+  private refuseSlashWhileTurn(line: string): boolean {
+    if (!line.startsWith("/") || !this.busy) return false;
+    this.post({ type: "error", sessionId: this.sessionId, message: "A turn is running: wait for it, or stop it, before a slash command." });
+    return true;
+  }
+
+  /** The bridge is free: a slash line, or a turn once its questions are answered. */
+  private async sendNow(line: string, model: string): Promise<void> {
+    if (!(await this.modelReady(model || this.wantedModel, line))) return;
+    if (line.startsWith("/")) return this.runSlashLine(line);
+    if (!(await this.webChoiceReady(line)) || !(await this.verbs.cutBeforeSend(line))) return;
+    await this.runTurn("send_message", { text: line }, line);
   }
 
   /** `/teamup on` armed the next message: it becomes the team's goal instead
@@ -936,17 +1116,20 @@ export class BridgeAgentHost {
   /** A message typed while a turn runs waits on the session's queue (the
    * console's rail: server lane first, then the session-local verbs). Only a
    * definite refusal gives the text back; an unanswered append may have
-   * landed, so it stays queued and says so (TUI_REFERENCE §12). */
+   * landed, so it stays queued and says so (TUI_REFERENCE §12). The row
+   * shows at once: the bridge may answer the append only after the turn. */
   private async enqueue(item: QueuedTurn): Promise<void> {
+    this.queue.push(item);
+    this.postQueue();
     const outcome = await queueOp(this.bridge, "append", { content: item.text });
-    if (outcome.applied || outcome.unconfirmed) {
-      this.queue.push(item);
-      this.postQueue();
-      if (outcome.unconfirmed) {
-        this.post({ type: "error", sessionId: this.sessionId, message: "queue append unconfirmed — check the transcript before resending" });
-      }
+    const at = this.queue.indexOf(item);
+    if (outcome.applied || at < 0) return; // at < 0: sent or given back meanwhile
+    if (outcome.unconfirmed) {
+      this.post({ type: "error", sessionId: this.sessionId, message: "queue append unconfirmed — check the transcript before resending" });
       return;
     }
+    this.queue.splice(at, 1);
+    this.postQueue();
     this.post({ type: "error", sessionId: this.sessionId, message: `queue append failed: ${errorText(outcome.error)}` });
     if (item.echo) this.post({ type: "restoreDraft", sessionId: this.sessionId, text: item.echo });
   }
@@ -966,12 +1149,17 @@ export class BridgeAgentHost {
 
   /** A stop gives the queued text back to the composer and clears the queue. */
   private async returnQueue(): Promise<void> {
-    if (this.queue.length === 0) return;
+    if (this.takeQueue()) await queueOp(this.bridge, "clear");
+  }
+
+  /** The queued text back in the composer; false when nothing was queued. */
+  private takeQueue(): boolean {
+    if (this.queue.length === 0) return false;
     const typed = this.queue.map((q) => q.echo).filter((t): t is string => Boolean(t));
     this.queue.length = 0;
     this.postQueue();
-    await queueOp(this.bridge, "clear");
     if (typed.length) this.post({ type: "restoreDraft", sessionId: this.sessionId, text: typed.join("\n") });
+    return true;
   }
 
   /** `!cmd`: the user's shell runs it in the workspace; the output shows as
@@ -1005,10 +1193,8 @@ export class BridgeAgentHost {
     try {
       const result = record(await this.bridge.request("dispatch_slash_command", { command: line }, Number.POSITIVE_INFINITY));
       if (result.cleared) this.selectFromSnapshot(record(record(result.state).session), [], true);
-      else this.followMode(sessionId, record(record(result.state).session));
-      const lines = Array.isArray(result.output)
-        ? result.output.map((o) => ({ kind: str(record(o).kind) || "info", text: str(record(o).text) })).filter((l) => l.text)
-        : [];
+      else this.followSession(sessionId, record(record(result.state).session));
+      const lines = slashLines(result.output);
       // /retry cuts its turn from the session: drop the same rows (the console does).
       const dropped = Array.isArray(result.dropped_turn_ids) ? result.dropped_turn_ids.map(str).filter(Boolean) : [];
       if (dropped.length) this.post({ type: "dropTurns", sessionId: this.sessionId, turnIds: dropped });
@@ -1047,11 +1233,11 @@ export class BridgeAgentHost {
       this.failTurn(sessionId, error, echo);
     } finally {
       this.bridge.off("event", onEvent);
-      this.clearPending(sessionId);
     }
     await this.afterTurn();
     this.turnActive = false;
-    await this.drainQueue();
+    if (await this.modelReady(this.wantedModel, "")) await this.drainQueue();
+    else await this.returnQueue();
   }
 
   /** A server session queued the turn: watch it until the journal has the
@@ -1177,6 +1363,7 @@ export class BridgeAgentHost {
 
   private finishTurn(sessionId: string, result: Record<string, unknown>): void {
     if (result.cancelled) {
+      this.clearPending(sessionId);
       this.post({ type: "cancelled", sessionId });
     } else {
       this.post({ type: "assistantComplete", sessionId, text: str(result.response) });
@@ -1185,8 +1372,18 @@ export class BridgeAgentHost {
     if (citations.length) this.post({ type: "citations", sessionId, turnId: str(result.turn_id), citations });
     this.post({ type: "sessionState", sessionId, state: "idle" });
     const session = record(record(result.state).session);
-    this.followMode(sessionId, session);
+    this.followSession(sessionId, session);
     if (session.plan_awaiting_confirmation) this.post({ type: "planConfirm", sessionId, request: str(session.plan_pending_request) });
+  }
+
+  /** What a turn or a verb changed: the mode, and the model (`/model x`;
+   * a picker left behind would set the old one back on the next send). */
+  private followSession(sessionId: string, session: Record<string, unknown>): void {
+    this.followMode(sessionId, session);
+    const model = str(session.model);
+    if (!model || model === this.snapshotModel) return;
+    this.snapshotModel = this.viewModel = model;
+    if (!this.wantedModel) this.post({ type: "modelChanged", sessionId, model });
   }
 
   /** A turn or a verb can change the session's mode on the server (a plan
@@ -1213,6 +1410,7 @@ export class BridgeAgentHost {
     this.hooks.shell?.stop();
     this.remoteWatch?.stop();
     this.bridge.cancelTurn();
+    this.clearPending(this.sessionId);
     void this.returnQueue().catch(() => undefined);
   }
 
@@ -1277,13 +1475,21 @@ export class BridgeAgentHost {
     this.post({ type: "askUserResolved", sessionId: this.sessionId, id });
   }
 
-  /** A turn that ended leaves no card open (the bridge stopped waiting). */
+  /** Cards nobody waits on any more: a Stop answers every open ask "no", and
+   * a dead process has none. A turn that ends by itself closes nothing: what
+   * is still open then belongs to background work (a team's plan, an agent). */
   private clearPending(sessionId: string): void {
     for (const id of this.pendingApprovals.values()) this.post({ type: "approvalResolved", sessionId, id, decision: "expired" });
     for (const id of this.pendingQuestions.values()) this.post({ type: "askUserResolved", sessionId, id });
     this.pendingApprovals.clear();
     this.pendingQuestions.clear();
   }
+}
+
+/** What a slash command printed, without empty lines. */
+function slashLines(output: unknown): { kind: string; text: string }[] {
+  const rows = Array.isArray(output) ? output.map(record) : [];
+  return rows.map((o) => ({ kind: str(o.kind) || "info", text: str(o.text) })).filter((line) => line.text);
 }
 
 /** A finished `!cmd` as the background list names it. */

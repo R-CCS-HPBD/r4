@@ -880,7 +880,7 @@ def test_manifest_json_lists_signed_and_chained_objects(world: World) -> None:
 
 def test_hello_reports_the_site_profile_sha_and_verbs(world: World) -> None:
     out = ok(world.run("hello"))
-    assert out["gate_version"] == "4" and out["site_profile_sha256"] == world.profile_sha
+    assert out["gate_version"] == "5" and out["site_profile_sha256"] == world.profile_sha
     assert out["verbs"] == list(g.VERBS)
     (world.root / "site.json").write_bytes(b"not json")
     assert ok(world.run("hello"))["site_profile_sha256"] == _sha(b"not json")
@@ -2308,7 +2308,8 @@ def test_shared_vector_with_the_staged_lane_constants() -> None:
 def test_shared_vector_with_the_staged_lane_script(world: World) -> None:
     sse = pytest.importorskip("umrs.server.slurm_step_executor")
     _body, script = _script(world)
-    wanted = [*sse._POD_POSTURE, *(f"-e {e}" for e in sse._POD_BASE_ENV)]
+    posture = [flag for flag in sse._POD_POSTURE if flag != "--init"]
+    wanted = ['"${_step_init[@]}"', *posture, *(f"-e {e}" for e in sse._POD_BASE_ENV)]
     assert _missing(_pod_line(script), wanted) == []
 
 
@@ -2447,6 +2448,37 @@ def test_the_job_runs_the_step_in_a_private_venue(world: World, node: Node) -> N
     assert modes == [0o700, 0o700]
     conf = (node.xdg / "rivault-umrs-gated-4242" / "containers" / "storage.conf").read_text()
     assert f'graphroot = "{world.tmp}/venue/storage"' in conf
+
+
+def _node_init(node: Node, monkeypatch: pytest.MonkeyPatch, present: bool) -> None:
+    """Point the script at a podman helper dir with or without ``catatonit``."""
+    helpers = node.bin / "libexec"
+    monkeypatch.setattr(g, "_INIT_DIRS", (str(helpers),))
+    if present:
+        helpers.mkdir()
+        (helpers / "catatonit").write_text("#!/bin/sh\n")
+        (helpers / "catatonit").chmod(0o755)
+    elif shutil.which("catatonit", path="/usr/bin:/bin"):
+        pytest.skip("this host has catatonit on PATH")
+
+
+def _container_runs(node: Node) -> list[list[str]]:
+    return [call for call in node.podman_calls() if "run" in call[:2]]
+
+
+@pytest.mark.parametrize("has_init", [True, False])
+def test_the_job_uses_podman_init_only_where_the_node_has_one(
+    world: World, node: Node, monkeypatch: pytest.MonkeyPatch, has_init: bool
+) -> None:
+    """RIKYU's podman ships no catatonit: ``--init`` failed every run there
+    before the step started. Every container of the job agrees."""
+    _node_init(node, monkeypatch, has_init)
+    proc = _run_script(world, node)
+    assert proc.returncode == 0, proc.stderr.decode()
+    runs = _container_runs(node)
+    assert {"--init" in call for call in runs} == {has_init}
+    assert {"--read-only" in call and "--cap-drop=all" in call for call in runs} == {True}
+    assert (b"runs without --init" in proc.stderr) is not has_init
 
 
 def test_a_swapped_archive_is_refused_by_the_job(world: World, node: Node) -> None:

@@ -131,6 +131,25 @@ The following commands were renamed. The old forms have been **removed**:
 
 Do not document the old names in new user-facing material except when explaining migrations.
 
+## Workflow Result Manifests
+
+`r4 workflow manifest` is the canonical command for reading and downloading a run's native-file results:
+
+```bash
+r4 workflow manifest EXECUTION_ID [--json] [--download DIR]
+```
+
+Without `--download`, the command reads the server-built result manifest for `EXECUTION_ID` and displays it as JSON. The manifest describes outputs where the server recorded them, including each output's `bucket` and `key`; it does not copy them into a common run folder. JSON is the default output; `--json` (`-j`) is also accepted.
+
+With `--download DIR`, the command downloads each output in the returned manifest from that output's own bucket and key. It writes the file beneath `DIR` at the key's path (`DIR/key`), rather than mirroring an assumed `runs/EXECUTION_ID/` prefix.
+
+The older commands remain available for compatibility:
+
+- `r4 workflow results EXECUTION_ID [--json] [--download DIR]` shows per-step output keys and extras. Its `--download` retains the legacy run-prefix mirror behavior.
+- `r4 workflow outputs EXECUTION_ID` shows the server-built per-source outputs manifest and playback candidates.
+
+Use `r4 workflow manifest` for the canonical native-file result path, especially when a run's outputs span buckets or keys outside one run prefix.
+
 ## Useful Smoke Sequence
 
 ```bash

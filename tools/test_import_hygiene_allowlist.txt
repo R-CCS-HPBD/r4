@@ -52,3 +52,8 @@ r4-contracts/tests/test_hpc_gate_grants.py  # loads the gate as a script; alias 
 # a `scripts` namespace would collide with the repo-root scripts/ package.
 umrs/tests/test_benchmark_scripts.py          # umrs/src/scripts/benchmarks/{populate,...}.py
 umrs/tests/test_process_objects_prefilter.py  # umrs/src/scripts/benchmarks/parse_server_log.py
+umrs/tests/test_validate_standalone_tool.py   # umrs/tools/validate_standalone.py — umrs/tools/ shadows repo-root tools/ package (UMRS-org/umrs#223, 2026-12-18)
+
+# --- Worktree-local test bootstrap (task 1622): direct pytest must import
+# this checkout's r4 sources before test modules, not an installed package.
+r4/tests/conftest.py

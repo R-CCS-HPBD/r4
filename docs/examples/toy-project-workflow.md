@@ -1,6 +1,6 @@
 # Toy Example: Full Project Knowledge Workflow
 
-A complete end-to-end walkthrough of the R4 knowledge platform, using the **active project** pattern so you never need to specify `<project_id>` after `r4 project switch`.
+A complete end-to-end walkthrough of R4's client workflow over the UMRS knowledge service, using the **active project** pattern so you never need to specify `<project_id>` after `r4 project switch`. R4 is the client; the UMRS knowledge service provides the server-side knowledge capability for project and knowledge operations.
 
 ## Prerequisites
 

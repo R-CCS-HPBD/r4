@@ -84,7 +84,7 @@ def test_workflow_lifecycle_tool_chain_returns_artifacts(workflow_client):
         )
     )
     wait = json.loads(tools["workflow_wait"](execution_id=run["execution_id"]))
-    results = json.loads(tools["workflow_results"](execution_id=run["execution_id"]))
+    results = json.loads(tools["workflow_results"](execution_id=run["execution_id"], native=False))
 
     assert describe["parameter_schema"]["required"] == ["bucket"]
     assert run["execution_id"] == "exec-42"

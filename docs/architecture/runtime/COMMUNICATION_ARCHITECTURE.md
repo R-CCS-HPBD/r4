@@ -56,8 +56,8 @@ The platform has three principal communication layers.
                  │
                  ▼
 ┌────────────────────────────┐
-│   Mini-RiVault             │
-│   (vLLM + LiteLLM + RAG    │
+│   mini-RiVault             │
+│   (vLLM + LiteLLM          │
 │    + MCP Servers)          │
 │   Provisioned on compute   │
 │   nodes via Slurm/K8s      │
@@ -211,7 +211,7 @@ Client                              UMRS Server
 ```
 ┌──────────┐      ┌──────────┐      ┌──────────┐      ┌──────────────┐
 │ User A   │──┐   │          │      │          │      │              │
-│ (Proj X) │  │   │ Platform │  HTTP│   UMRS   │      │ Mini-RiVault │
+│ (Proj X) │  │   │ Platform │  HTTP│   UMRS   │      │ mini-RiVault │
 │          │  ├──►│ Gateway  ├─────►│ Sidecar  ├─────►│  Cluster     │
 │ User B   │  │   │ (8080)   │      │ (8082)   │      │  (K8s/Swarm) │
 │ (Proj Y) │──┘   │          │      │          │      │              │
@@ -256,7 +256,7 @@ reverse proxy. The client still authenticates via Gateway for the upload ticket.
 ```
 ┌──────────┐      ┌──────────────┐      ┌──────────────┐
 │ Login    │ ZMQ  │              │      │              │
-│ Node     ├─────►│  UMRS Server │─────►│ Mini-RiVault │
+│ Node     ├─────►│  UMRS Server │─────►│ mini-RiVault │
 │ (r4)     │      │  (ZMQ: ctrl) │      │ on compute   │
 │          │      │  (HTTP: 8082)│      | node via     │
 │          │      │              │      │ Slurm        │
@@ -293,7 +293,7 @@ is either absent or bypassed. HTTP sidecar available as a fallback.
 | Capability | Why It Still Matters |
 |------------|---------------------|
 | Audit logging | Research reproducibility — knowing which model was queried, when, and with what parameters. Solved by UMRS-side logging, not Gateway. |
-| Service discovery | Knowing which compute node hosts the active Mini-RiVault. UMRS endpoint registry handles this. |
+| Service discovery | Knowing which compute node hosts the active mini-RiVault. UMRS endpoint registry handles this. |
 | Retry / circuit-breaker | Slurm jobs can fail. UMRS durable job tracking replaces Gateway retry logic. |
 
 **Rationale for direct ZMQ:**
@@ -373,11 +373,11 @@ They involve:
 - Token-level billing and audit
 - Streaming SSE responses that need HTTP/1.1 chunked transfer encoding
 
-The Gateway discovers the active Mini-RiVault endpoint through UMRS, enforces
-model access policy, then proxies the OpenAI-compatible request to LiteLLM.
-ZeroMQ cannot replace this because: (a) it has no auth, (b) the client should
-never know the Mini-RiVault node IP directly, and (c) the streaming protocol
-is SSE-over-HTTP, not ZeroMQ frames.
+The Gateway discovers the active endpoint in the mini-RiVault model sandbox
+through UMRS, enforces model access policy, then proxies the OpenAI-compatible
+request to LiteLLM. ZeroMQ cannot replace this because: (a) it has no auth, (b)
+the client should never know the model-sandbox node IP directly, and (c) the
+streaming protocol is SSE-over-HTTP, not ZeroMQ frames.
 
 ### 4.2 RAG Operations
 
@@ -387,7 +387,7 @@ is SSE-over-HTTP, not ZeroMQ frames.
 |-----------|-------|
 | **Operation** | `rag_query` |
 | **SDK method** | `client.rag.query(...)` |
-| **Gateway route** | `POST /gw/rag/query` → UMRS sidecar → Mini-RiVault |
+| **Gateway route** | `POST /gw/rag/query` → UMRS sidecar → UMRS knowledge service |
 | **ZMQ eligible** | **No** — Always HTTP |
 | **Transport in all modes** | HTTP Gateway |
 
@@ -395,10 +395,11 @@ is SSE-over-HTTP, not ZeroMQ frames.
 
 A RAG query involves two steps: (1) retrieve relevant chunks from the vector
 store, and (2) feed those chunks plus the user query to the LLM for answer
-generation. RAG runs inside the Mini-RiVault container, so the Gateway proxies
-to the UMRS sidecar which discovers the active Mini-RiVault endpoint and
-forwards the request internally. The UMRS ZeroMQ server does not implement
-a RAG query handler, so this operation is HTTP-only in all deployment modes.
+generation. The UMRS knowledge service retrieves relevant chunks and composes
+the answer; model inference remains in the mini-RiVault model sandbox. The
+Gateway proxies the request to the UMRS sidecar, which forwards it to the
+knowledge service. The UMRS ZeroMQ server does not implement a RAG query
+handler, so this operation is HTTP-only in all deployment modes.
 
 #### 4.2.2 RAG Indexing
 
@@ -412,10 +413,11 @@ a RAG query handler, so this operation is HTTP-only in all deployment modes.
 
 **Explanation:**
 
-Indexing triggers an embedding pipeline on uploaded files. The files are
-referenced by S3 keys, and UMRS generates presigned URLs for the embedding
-worker inside Mini-RiVault. This presigned URL workflow requires the HTTP
-sidecar, so ZeroMQ cannot replace it.
+The UMRS knowledge service owns indexing and embedding, and runs the embedding
+pipeline on uploaded files. The files are referenced by S3 keys, and UMRS
+generates presigned URLs for that pipeline. The mini-RiVault model-serving
+sandbox remains limited to model inference. This presigned URL workflow
+requires the HTTP sidecar, so ZeroMQ cannot replace it.
 
 #### 4.2.3 RAG Document Management (List / Delete)
 
@@ -704,15 +706,30 @@ binary content. HTTP requires multipart encoding.
 | Attribute | Value |
 |-----------|-------|
 | **Operations** | `mcp_list_tools`, `mcp_call_tool`, `mcp_register_server` |
-| **SDK methods** | `client.mcp.list_tools()`, `client.mcp.call_tool(...)` |
-| **Gateway routes** | `GET /gw/mcp/tools`, `POST /gw/mcp/invoke` |
+| **SDK methods** | `client.mcp.list_tools()`, `client.mcp.call_tool(...)`, `client.mcp.register_server(...)` |
+| **Gateway routes** | `GET /gw/mcp/tools`, `POST /gw/mcp/call`, `POST /gw/mcp/servers` |
 | **ZMQ eligible** | **No** — Always HTTP Gateway |
 | **Transport in all modes** | HTTP Gateway |
 
 **Explanation:**
 
+The client-to-UMRS transport does not determine where an MCP server executes.
+Execution venues are deployment-specific:
+
+- **Model-mounted servers**: mini-RiVault is the **model-serving sandbox**, not
+  a general MCP execution container. Only MCP servers explicitly mounted into
+  that model sandbox share its boundary.
+- **Platform or external servers**: platform-managed MCP servers execute at
+  their registered placement, such as the front end, a cluster or CPU host, or
+  a trusted host. External MCP servers execute at their own remote endpoints.
+  UMRS proxies invocations to the selected server; registration does not place
+  these servers in mini-RiVault.
+
+Workflow jobs and agent sessions use their own execution environments, not
+mini-RiVault.
+
 MCP tool calls can trigger external network requests, file system access, and
-arbitrary code execution inside the Mini-RiVault container. They are the
+arbitrary code execution in the selected server's venue. They are the
 highest-risk operation in the platform. The Gateway ensures:
 
 - **Tool allowlisting**: Only approved tools are callable

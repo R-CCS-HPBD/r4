@@ -80,6 +80,18 @@ def test_platform_guide_rejects_unknown_topic():
         raise AssertionError("expected ValueError")
 
 
+def test_platform_guide_explains_sandbox_refusal_recovery():
+    text = " ".join(platform_guide("all").split())
+    for fragment in (
+        "sandbox.refused",
+        "intentional fail-closed result",
+        "Surface the refusal reason verbatim",
+        "adjust the requested paths, network access, or action within the declared policy",
+        "ask the user when the policy itself must change",
+    ):
+        assert fragment in text
+
+
 def test_workflow_tool_help_covers_operations():
     assert WORKFLOW_TOOL_HELP.keys() == set(WORKFLOW_OPERATIONS)
 

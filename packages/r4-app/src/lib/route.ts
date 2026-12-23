@@ -1,6 +1,7 @@
 /**
- * Deep links: `<base>`, chat sessions/tasks, Model Services and Workflow
- * Workbench (including one execution). Pure: no `window`, no history.
+ * Deep links: `<base>`, chat sessions/tasks, Model Services, Workflow
+ * Workbench (including one execution), and the media Inputs pane. Pure: no
+ * `window`, no history.
  *
  * `base` is where the app is served: `/app/next/` on the gateway until the
  * flip, `/app/` under `r4 web` (vite.config.ts; `import.meta.env.BASE_URL`
@@ -61,8 +62,11 @@ function taskRoute(parts: string[]): Route | undefined {
 }
 
 function serviceRoute(parts: string[]): Route | undefined {
-  if (parts.length === 1 && parts[0] === "models") return { page: "models" };
-  if (parts.length === 1 && parts[0] === "workflows") return { page: "workflows" };
+  if (parts.length === 1) {
+    if (parts[0] === "models") return { page: "models" };
+    if (parts[0] === "media") return { page: "media" };
+    if (parts[0] === "workflows") return { page: "workflows" };
+  }
   if (parts.length === 2 && parts[0] === "workflows" && validId(parts[1])) {
     return { page: "workflow", executionId: parts[1] };
   }
@@ -85,6 +89,7 @@ function routeFromParts(parts: string[]): Route | undefined {
  *     []                     → home
  *     ["s", sid]             → session
  *     ["s", sid, "t", tid]   → task
+ *     ["media"]              → media
  *     anything else          → missing (`path: pathname`)
  * - A part that does not decode (a lone `%`, `%E0%A4%A`) → missing.
  * - A decoded id that is empty after trim or holds a character below
@@ -104,10 +109,12 @@ export function parseRoute(pathname: string, base: string): Route {
  *   home      → base
  *   session   → `${base}s/${enc(sid)}`
  *   task      → `${base}s/${enc(sid)}/t/${enc(taskId)}`
+ *   media     → `${base}media`
  *   missing   → base
  *
  * `enc` is `encodeURIComponent`. `parseRoute(routePath(r, base), base)`
- * gives `r` back for every home, session and task route.
+ * gives `r` back for every home, session, task, models, workflows, workflow
+ * and media route.
  */
 export function routePath(route: Route, base: string): string {
   if (route.page === "session") return `${base}s/${encodeURIComponent(route.sid)}`;
@@ -115,6 +122,7 @@ export function routePath(route: Route, base: string): string {
     return `${base}s/${encodeURIComponent(route.sid)}/t/${encodeURIComponent(route.taskId)}`;
   }
   if (route.page === "models") return `${base}models`;
+  if (route.page === "media") return `${base}media`;
   if (route.page === "workflows") return `${base}workflows`;
   if (route.page === "workflow") return `${base}workflows/${encodeURIComponent(route.executionId)}`;
   return base;

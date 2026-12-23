@@ -69,4 +69,5 @@ class TestNeverAutoApprove:
         mgr, prompts = _mgr(PermissionMode.AUTO_SAFE)
         assert mgr.check("knowledge_graph_list", {}) is True
         assert mgr.check("knowledge_query", {"query": "x"}) is True
+        assert mgr.check("kg_search", {"query": "x"}) is True
         assert prompts == []

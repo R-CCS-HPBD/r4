@@ -158,7 +158,7 @@ def test_filter_noop_when_all_live(monkeypatch) -> None:
     assert bucket is None
 
 
-def test_selection_record_and_rollup_disclose_unavailable() -> None:
+def test_selection_record_and_rollup_disclose_unavailable(monkeypatch) -> None:
     """send() must remove unservable tools from the offered set and record
     them — the roll-up line appends '· N unavailable filtered'."""
     from r4.companion.agent import ResearchCompanion
@@ -167,6 +167,9 @@ def test_selection_record_and_rollup_disclose_unavailable() -> None:
     from r4.companion.skills import SkillRegistry
     from r4.companion.tool_selection import selection_summary_line
 
+    # Isolate availability from the default family filter: this test pins
+    # disclosure of tools the session cannot serve, not lexical activation.
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
     mock_client = MagicMock()
     mock_client._config.model = "test-model"
     mock_client._stream_request_collect.side_effect = lambda payload, acc, **kw: iter(
@@ -252,6 +255,8 @@ class TestPlatformGate:
             "pool_up",
             "rag_query",
             "search_docs",
+            "kg_search",
+            "kg_schema",
             "lab_file_read",
             "model_list_registry",
             "model_stage",

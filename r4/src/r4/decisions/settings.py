@@ -142,7 +142,7 @@ AVAILABILITY_TTL_SEC = 300.0
 
 
 def decision_model_available(client: Any, model: str) -> bool:
-    """False only when the platform answered and does not list ``model``.
+    """False only when the responsible source answered without ``model``.
 
     The decision model is on by default for every user (2026-10-03), so on
     a site that does not serve it the harness must not spend a failing call
@@ -170,21 +170,37 @@ def decision_model_available(client: Any, model: str) -> bool:
 
 
 def _served(client: Any, model: str) -> bool | None:
-    """A role alias resolved from the live role map is served by definition
-    (connect-info lists a role only while it has a ready replica); any other
-    model is looked up bare, without its ``@source`` (the listing never
-    carries the suffix, which used to switch ``name@source`` off)."""
+    """Role aliases are served by definition; an explicit public source is
+    probed for the bare model, while other references use the gateway."""
+    from r4.model_routing import parse_model_ref
     from r4.service_roles import is_role_alias
 
     if is_role_alias(model):
         return True
-    return gateway_serves(client, _bare_name(model), timeout=5)
+    ref = parse_model_ref(model)
+    if ref.source:
+        from r4.source import get_source_store
+
+        try:
+            source = get_source_store().get(ref.source)
+        except Exception:  # noqa: BLE001 - availability is advisory
+            return None
+        if source is not None and source.kind == "public":
+            return _public_source_serves(source, ref.model, timeout=5)
+    return gateway_serves(client, ref.model, timeout=5)
 
 
-def _bare_name(model: str) -> str:
-    from r4.model_routing import parse_model_ref
+def _public_source_serves(source: Any, model: str, *, timeout: float = 5) -> bool | None:
+    """Whether a public source lists ``model`` (None = could not tell)."""
+    from r4.model_routing import probe_source_models
 
-    return parse_model_ref(model).model
+    try:
+        models, error = probe_source_models(source, timeout=timeout)
+    except Exception:  # noqa: BLE001 - availability is advisory
+        return None
+    if error is not None:
+        return None
+    return model in models
 
 
 def gateway_serves(client: Any, model: str, *, timeout: float = 10) -> bool | None:

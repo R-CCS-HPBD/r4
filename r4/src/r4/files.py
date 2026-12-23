@@ -9,12 +9,107 @@ callers share one implementation with the audit/auth/rate-limit layer.
 
 from __future__ import annotations
 
+import hashlib
 import mimetypes
-from pathlib import Path
-from typing import Any
+import re
+from collections.abc import Mapping
+from pathlib import Path, PureWindowsPath
+from typing import Any, cast
 
 from ._http import HTTPCore, probe_api_prefix, raise_for_status, raise_if_web_login
 from .config import Config, get_config
+from .errors import R4Error
+
+_SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}\Z")
+
+
+def _validate_lookup_path(path: Any) -> str:
+    """Require a non-empty relative path without parent traversal."""
+    if not isinstance(path, str) or not path:
+        raise ValueError("upload lookup entry path must be a non-empty string")
+    relative = Path(path)
+    windows_relative = PureWindowsPath(path)
+    if any((relative.is_absolute(), relative.drive, windows_relative.drive, windows_relative.root)):
+        raise ValueError("upload lookup entry path must be relative")
+    if ".." in relative.parts or ".." in windows_relative.parts:
+        raise ValueError("upload lookup entry path must not contain parent traversal")
+    return path
+
+
+def _validate_lookup_entry(entry: Any) -> dict[str, Any]:
+    """Validate and convert one local inventory entry for the lookup route."""
+    if not isinstance(entry, Mapping):
+        raise ValueError("upload lookup entry must be an object")
+    path = _validate_lookup_path(entry.get("path"))
+    size = entry.get("size")
+    if type(size) is not int or size < 0:
+        raise ValueError("upload lookup entry size must be a non-negative integer")
+    sha256 = entry.get("sha256")
+    if not isinstance(sha256, str) or _SHA256_HEX_RE.fullmatch(sha256) is None:
+        raise ValueError("upload lookup entry sha256 must be 64 lowercase hex characters")
+    return {"rel_path": path, "size": size, "sha256": sha256}
+
+
+def _lookup_items(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Validate the complete inventory while preserving its original order."""
+    items: list[dict[str, Any]] = []
+    paths: set[str] = set()
+    for entry in files:
+        item = _validate_lookup_entry(entry)
+        path = item["rel_path"]
+        if path in paths:
+            raise ValueError("upload lookup contains a duplicate path")
+        paths.add(path)
+        items.append(item)
+    return items
+
+
+def _update_download_hash(hasher: Any, chunk: bytes) -> None:
+    """Add a received chunk to an optional download digest."""
+    if hasher is not None:
+        hasher.update(chunk)
+
+
+def _verify_download_hash(
+    hasher: Any, expected: str | None, key: str, partial: Path | None = None
+) -> None:
+    """Raise on a digest mismatch, removing a streamed partial destination."""
+    if hasher is None or expected is None:
+        return
+    if hasher.hexdigest() == expected.lower():
+        return
+    if partial is not None:
+        partial.unlink(missing_ok=True)
+    raise R4Error(f"sha256 mismatch for {key}")
+
+
+def _validate_tree_object_provenance(obj: Mapping[str, Any], index: int) -> None:
+    """Require supplied object provenance to be a mapping or null."""
+    provenance = obj.get("provenance")
+    if provenance is not None and not isinstance(provenance, Mapping):
+        raise ValueError(
+            f"malformed file listing: objects[{index}].provenance must be an object or null"
+        )
+
+
+def _validate_tree_level(level: Mapping[str, Any]) -> None:
+    """Reject listing entries that the tree renderers cannot safely consume."""
+    if not isinstance(level, Mapping):
+        raise ValueError("malformed file listing: level must be an object")
+    for field, expected_type, description in (
+        ("prefixes", str, "a string"),
+        ("objects", Mapping, "an object"),
+    ):
+        entries = level.get(field)
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            raise ValueError(f"malformed file listing: {field} must be an array")
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, expected_type):
+                raise ValueError(f"malformed file listing: {field}[{index}] must be {description}")
+            if field == "objects" and isinstance(entry, Mapping):
+                _validate_tree_object_provenance(entry, index)
 
 
 class FilesClient:
@@ -106,19 +201,26 @@ class FilesClient:
         dest: str | Path | None = None,
         bucket: str | None = None,
         timeout: float | None = None,
+        expected_sha256: str | None = None,
     ) -> bytes | None:
         """Stream one object back through the return lane.
 
         ``bucket`` selects the S3 bucket (e.g. ``r4-data-output``); default is
         the upload bucket from server config. If ``dest`` is given, bytes are
         written there and ``None`` is returned; otherwise bytes are returned.
+        ``expected_sha256`` verifies the received bytes before replacing
+        ``dest`` and raises :class:`R4Error` on a mismatch.
         """
+        from urllib.parse import quote
+
         import httpx
 
         from ._http import map_httpx_error
 
-        url = self._url(f"/gw/files/download/{key}")
+        raw = quote(key.lstrip("/"), safe="/")
+        url = self._url(f"/gw/files/download/{raw}")
         params = {"bucket": bucket} if bucket else None
+        hasher = hashlib.sha256() if expected_sha256 is not None else None
         headers = self._http.build_headers()
         # JSON listed too: an expired credential then gets the gateway's JSON
         # 401 instead of a 302 to the HTML login page saved as the file.
@@ -130,6 +232,8 @@ class FilesClient:
                     response = client.get(url, params=params, headers=headers)
                     raise_for_status(response)
                     raise_if_web_login(response)
+                    _update_download_hash(hasher, response.content)
+                    _verify_download_hash(hasher, expected_sha256, key)
                     return response.content
                 # Stream to disk: result files can be larger than memory.
                 target = Path(dest)
@@ -142,7 +246,9 @@ class FilesClient:
                     raise_if_web_login(response)
                     with partial.open("wb") as handle:
                         for chunk in response.iter_bytes(chunk_size=8 * 1024 * 1024):
+                            _update_download_hash(hasher, chunk)
                             handle.write(chunk)
+                _verify_download_hash(hasher, expected_sha256, key, partial)
                 partial.replace(target)
                 return None
         except httpx.RequestError as exc:
@@ -169,14 +275,171 @@ class FilesClient:
         except httpx.RequestError as exc:
             raise map_httpx_error(exc, gateway_url=self._config.gateway_url) from exc
 
-    def create_bucket(self, project: str, alias: str) -> dict[str, Any]:
+    def create_bucket(self, project: str, alias: str, model: str | None = None) -> dict[str, Any]:
         """Create (or re-confirm) your ``<user>.<project>.<alias>`` bucket and
         its ``-output`` pair (``POST /gw/buckets``)."""
-        return self._json("POST", "/gw/buckets", body={"project": project, "alias": alias})
+        body: dict[str, str] = {"project": project, "alias": alias}
+        if model is not None:
+            body["model"] = model
+        return self._json("POST", "/gw/buckets", body=body)
 
     def list_buckets(self) -> list[dict[str, Any]]:
         """Your personal and provisioned buckets (``GET /gw/buckets``)."""
         return list(self._json("GET", "/gw/buckets").get("buckets") or [])
+
+    def bucket_status(self, bucket: str) -> dict[str, Any]:
+        """The native object-pipeline status of ``bucket`` over HTTPS."""
+        from urllib.parse import quote
+
+        return cast(
+            dict[str, Any],
+            self._json("GET", f"/gw/buckets/{quote(bucket, safe='')}/status"),
+        )
+
+    def data_ready(self, bucket: str, objects: list[dict[str, Any]]) -> dict[str, Any]:
+        """Submit uploaded object references to UMRS data-ready (ADR-128 A4).
+
+        The response is returned unchanged so callers retain its request and
+        linked job identities.
+        """
+        from urllib.parse import quote
+
+        path = f"{self._api_prefix}/buckets/{quote(bucket, safe='')}/ready"
+        body = {"objects": objects}
+        return cast(dict[str, Any], self._json("POST", path, body=body))
+
+    def lookup_uploads(
+        self,
+        bucket: str,
+        files: list[dict[str, Any]],
+        *,
+        root_label: str = "root",
+        batch_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Return server-verified states for local ``path/size/sha256`` entries.
+
+        ADR-115 S5 exposes the UMRS lookup through the gateway. This is a
+        read-only presence check: it neither uploads files nor creates a batch.
+        """
+        if not isinstance(root_label, str) or not root_label or len(root_label) > 64:
+            raise ValueError("root_label must be a non-empty string of at most 64 characters")
+        if not 1 <= len(files) <= 1000:
+            raise ValueError("upload lookup requires between 1 and 1000 files")
+        items = _lookup_items(files)
+        # Keep the route on the existing mode-aware URL builder. The server
+        # route is intentionally supplied by the ADR-115 server slice.
+        path = "/gw/" + "uploads/lookup"
+        return dict(
+            self._json(
+                "POST",
+                path,
+                body={
+                    "bucket": bucket,
+                    "root_label": root_label,
+                    "batch_id": batch_id,
+                    "items": items,
+                },
+            )
+        )
+
+    def create_multipart_upload(self, metadata: Mapping[str, Any]) -> dict[str, Any]:
+        """Create a resumable intake upload from its declared metadata.
+
+        The server response contains the upload identifier used by the part
+        and resume operations. The metadata is sent unchanged as JSON; the
+        server remains responsible for validating and persisting it.
+        """
+        # The ADR-115 server slice owns this route; the edge location lands
+        # with that slice. Keep the client on the existing mode-aware builder.
+        path = "/gw/" + "uploads/manifests"
+        return dict(self._json("POST", path, body=dict(metadata)))
+
+    def list_upload_manifests(
+        self,
+        bucket: str,
+        *,
+        prefix: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        """List the caller's intake manifests, optionally filtered for resume."""
+        params = {"bucket": bucket}
+        if prefix is not None:
+            params["prefix"] = prefix
+        if status is not None:
+            params["status"] = status
+        path = "/gw/" + "uploads/manifests"
+        return dict(self._json("GET", path, params=params))
+
+    def get_upload_state(self, upload_id: str) -> dict[str, Any]:
+        """Return the server state for an intake upload, including resume data."""
+        from urllib.parse import quote
+
+        path = "/gw/" + f"uploads/manifests/{quote(upload_id, safe='')}"
+        return dict(self._json("GET", path))
+
+    def complete_multipart_upload(self, upload_id: str) -> dict[str, Any]:
+        """Complete the native multipart upload and queue checksum verification.
+
+        UMRS answers ``verifying``; the durable record later becomes
+        ``verified`` or ``mismatch``/``failed``.  This method does not wait
+        for that asynchronous verdict.
+        """
+        from urllib.parse import quote
+
+        path = "/gw/" + f"uploads/manifests/{quote(upload_id, safe='')}/complete"
+        return dict(self._json("POST", path))
+
+    def abort_multipart_upload(self, upload_id: str) -> dict[str, Any]:
+        """Abandon an intake upload and discard its received parts."""
+        from urllib.parse import quote
+
+        path = "/gw/" + f"uploads/manifests/{quote(upload_id, safe='')}"
+        return dict(self._json("DELETE", path))
+
+    def get_received_parts(self, upload_id: str) -> list[Any]:
+        """Return the server's received-part list for an intake upload."""
+        state = self.get_upload_state(upload_id)
+        manifest = state.get("manifest", state)
+        return list(manifest.get("received_parts") or [])
+
+    def upload_part(
+        self,
+        upload_id: str,
+        part_number: int,
+        body: Any,
+        *,
+        sha256: str,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Stream one numbered part through the gateway with its SHA-256.
+
+        ``body`` is passed directly to httpx as streaming content. In
+        particular, a file handle or byte iterator is not read into a
+        temporary bytes object by this client.
+        """
+        from urllib.parse import quote
+
+        import httpx
+
+        from ._http import map_httpx_error
+
+        if isinstance(part_number, bool) or not isinstance(part_number, int) or part_number < 1:
+            raise ValueError("part_number must be a positive integer")
+        if not isinstance(sha256, str) or not _SHA256_HEX_RE.fullmatch(sha256):
+            raise ValueError("sha256 must be 64 lowercase hex characters")
+
+        headers = self._http.build_headers()
+        headers["Content-Type"] = "application/octet-stream"
+        headers["X-Part-SHA256"] = sha256
+        path = "/gw/" + f"uploads/manifests/{quote(upload_id, safe='')}/parts/{part_number}"
+        try:
+            with self._http._client(timeout) as client:  # noqa: SLF001
+                response = client.put(self._url(path), content=body, headers=headers)
+                raise_for_status(response)
+                raise_if_web_login(response)
+                return dict(response.json())
+        except httpx.RequestError as exc:
+            raise map_httpx_error(exc, gateway_url=self._config.gateway_url) from exc
 
     def list_objects(self, bucket: str, prefix: str = "") -> list[dict[str, Any]]:
         """Every object under *prefix* in a bucket you own (all pages)."""
@@ -205,6 +468,7 @@ class FilesClient:
             params["fields"] = "provenance"
         while True:
             page = self._json("GET", "/gw/files/list", params=params)
+            _validate_tree_level(page)
             level["prefixes"].extend(page.get("prefixes") or [])
             level["objects"].extend(page.get("objects") or [])
             token = page.get("next_token")

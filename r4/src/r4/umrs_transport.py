@@ -513,10 +513,10 @@ class UMRSTransport:
     def _active_session_profile() -> str:
         """The auth profile of the ACTIVE platform source (round-5 T3), else ``default``."""
         try:
-            from .source import resolve_active_source
+            from .source import resolve_active_platform_source
 
-            active_src = resolve_active_source()
-            if active_src is not None and getattr(active_src, "kind", None) == "platform":
+            active_src = resolve_active_platform_source()
+            if active_src is not None:
                 return active_src.name
         except Exception:
             pass

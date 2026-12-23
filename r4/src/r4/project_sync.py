@@ -71,19 +71,31 @@ def _circle_project_ids(client: Any) -> list[str]:
     ]
 
 
-def collect_server_project_ids(client: Any) -> tuple[list[str], dict[str, str]]:
-    """Owned ∪ member ∪ circle-derived ids in first-seen order, plus owned-row names."""
+def _collect_server_project_details(
+    client: Any,
+) -> tuple[list[str], dict[str, str], dict[str, Any]]:
+    """Collect synced ids, owned-row names and present server data classes."""
     ids: list[str] = []
     names: dict[str, str] = {}
+    data_classes: dict[str, Any] = {}
     listing = _platform_listing(client)
     for row in _owned_rows(listing):
         pid = str(row.get("project_id") or "").strip()
         if pid and pid not in ids:
             ids.append(pid)
             names[pid] = str(row.get("name") or "")
+            data_class = row.get("data_class")
+            if data_class is not None:
+                data_classes[pid] = data_class
     for pid in _membership_ids(listing) + _circle_project_ids(client):
         if pid not in ids:
             ids.append(pid)
+    return ids, names, data_classes
+
+
+def collect_server_project_ids(client: Any) -> tuple[list[str], dict[str, str]]:
+    """Owned ∪ member ∪ circle-derived ids in first-seen order, plus owned-row names."""
+    ids, names, _ = _collect_server_project_details(client)
     return ids, names
 
 
@@ -93,7 +105,7 @@ def sync_server_projects(client: Any, pm: Any, *, project_config_cls: Any) -> di
     Existing entries stay untouched (this machine's customizations win) and
     the current selection is never moved.
     """
-    ids, names = collect_server_project_ids(client)
+    ids, names, data_classes = _collect_server_project_details(client)
     gateway = getattr(getattr(client, "_config", None), "gateway_url", None) or None
     adopted: list[str] = []
     for pid in ids:
@@ -104,6 +116,7 @@ def sync_server_projects(client: Any, pm: Any, *, project_config_cls: Any) -> di
                 project_id=pid,
                 name=names.get(pid) or None,
                 gateway_url=gateway,
+                metadata=({"data_class": data_classes[pid]} if pid in data_classes else {}),
             )
         )
         adopted.append(pid)

@@ -31,6 +31,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Callable
 
+from ..mcp_results import normalize_mcp_result
+
 if TYPE_CHECKING:
     from r4.client import Client
 
@@ -84,15 +86,16 @@ def _validate_args(schema: dict[str, Any], args: dict[str, Any]) -> str | None:
 def mcp_result_text(result: Any) -> str:
     """The model-facing text of ``client.mcp.invoke``'s ``MCPToolResult``.
 
-    A success goes through ``MCPToolResult.to_message`` — the T-214
-    injection scan and the T-213 boundary wrap ``MCPClient.chat`` applies to
-    the same output; a failure names the tool's error. (Until 2026-10-30
-    this read ``is_error`` / ``content``, fields of the ``/gw/mcp/call``
-    shape the result does not have, so every call errored.)
+    A success goes through the shared T-214 injection scan and the T-213
+    boundary wrap ``MCPClient.chat`` applies to the same output; a failure
+    names the tool's error. (Until 2026-10-30 this read ``is_error`` /
+    ``content``, fields of the ``/gw/mcp/call`` shape the result does not
+    have, so every call errored.)
     """
-    if not result.success:
-        return f"Tool error: {result.error or 'the MCP tool reported a failure'}"
-    return str(result.to_message()["content"])
+    normalized = normalize_mcp_result(result, wrap_content=True)
+    if normalized.error is not None:
+        return f"Tool error: {normalized.error}"
+    return normalized.text
 
 
 def bare_mcp_tool_name(name: str) -> str:

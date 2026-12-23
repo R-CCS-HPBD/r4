@@ -435,6 +435,10 @@ class EgressProxy:
         logger.info("sandbox proxy %s %s:%d", "deny" if refusal else "allow", host, port)
         if refusal:
             raise ProxyRefused(403, refusal)
+        if not connect and any(k.lower() == "transfer-encoding" for k, _ in request.headers):
+            raise ProxyRefused(
+                400, "the sandbox proxy does not support Transfer-Encoding on plain HTTP"
+            )
         address = vet_addresses(await self._resolve(host, port), host)
         try:
             up_reader, up_writer = await asyncio.wait_for(

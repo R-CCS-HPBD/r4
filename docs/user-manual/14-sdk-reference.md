@@ -4,9 +4,14 @@ Complete Python API reference for the `r4` SDK.
 
 ## Installation
 
-```bash
-pip install r4
-```
+Install the R4 SDK with the canonical installer in the
+[quick start](02-quickstart.md#step-1-install-the-client). The `r4` name on
+PyPI belongs to an unrelated package; do not use `pip install r4`.
+
+Use the shared UMRS Python client for model, data, and workflow operations.
+See the [shared UMRS Python client documentation](../../umrs/doc/python_client.md).
+R4 is the optional agent layer, and its SDK remains available during the
+compatibility migration. The existing R4 API reference is retained below.
 
 ## Quick Start
 

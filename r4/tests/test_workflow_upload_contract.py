@@ -17,6 +17,7 @@ import pytest
 
 from r4.errors import R4Error
 from r4.workflow_lint import format_diagnostics, lint_json_file
+from r4.workflow_selection import validate_selection
 from r4.workflows import WorkflowClient
 
 _GOOD = {
@@ -49,6 +50,16 @@ def _bundle(tmp_path: Path, manifest: dict, name: str = "seg") -> Path:
     (bundle / "workflow.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (bundle / "steps.py").write_text("class Segment: pass\nclass Measure: pass\n", encoding="utf-8")
     return bundle
+
+
+def _upload_path(tmp_path: Path, manifest: dict, kind: str) -> Path:
+    if kind == "directory":
+        return _bundle(tmp_path, manifest)
+    archive = tmp_path / "seg.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("seg/workflow.json", json.dumps(manifest))
+        zf.writestr("seg/steps.py", "class Segment: pass\nclass Measure: pass\n")
+    return archive
 
 
 def _client():
@@ -197,3 +208,102 @@ def test_an_upload_with_a_two_part_version_is_refused_before_anything_is_sent(tm
         client.upload(str(_bundle(tmp_path, wf)))
     assert "ADR-113" in str(exc.value) and '"1.0.0"' in str(exc.value)
     transport.request_workflow_upload.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [0, -1, True, False, 1.5, "2"],
+    ids=["zero", "negative", "true", "false", "non-integer", "string"],
+)
+def test_invalid_max_concurrent_children_is_refused_before_upload(value):
+    selection = {"param": "videos", "form": "refs", "max_concurrent_children": value}
+
+    with pytest.raises(ValueError, match=r"selection\.max_concurrent_children"):
+        validate_selection(selection)
+
+
+@pytest.mark.parametrize("kind", ["directory", "zip"])
+@pytest.mark.parametrize(
+    ("controls", "problem"),
+    [
+        ({"mode": "sometimes"}, "selection.mode"),
+        ({"chunk_items": 0}, "selection.chunk_items"),
+        ({"mode": "one_run", "chunk_items": 2}, "selection.chunk_items"),
+        ({"chunk_items": 2}, "selection.chunk_items"),
+        ({"param": None}, "selection.param"),
+        ({"param": ""}, "selection.param"),
+        ({"param": "   "}, "selection.param"),
+        ({"param": 7}, "selection.param"),
+        ({"form": None}, "selection.form"),
+        ({"form": "files"}, "selection.form"),
+        ({"form": []}, "selection.form"),
+        ({"accept": ".mp4"}, "selection.accept"),
+        ({"accept": None}, "selection.accept"),
+        ({"accept": ["mp4"]}, "selection.accept"),
+        ({"accept": [""]}, "selection.accept"),
+        ({"accept": ["."]}, "selection.accept"),
+        ({"accept": [1]}, "selection.accept"),
+        ({"max_items": 0}, "selection.max_items"),
+        ({"max_items": -1}, "selection.max_items"),
+        ({"max_items": True}, "selection.max_items"),
+        ({"max_items": 1.5}, "selection.max_items"),
+        ({"max_items": "2"}, "selection.max_items"),
+        ({"max_bytes": 0}, "selection.max_bytes"),
+        ({"max_bytes": -1}, "selection.max_bytes"),
+        ({"max_bytes": False}, "selection.max_bytes"),
+        ({"max_bytes": 1.5}, "selection.max_bytes"),
+        ({"max_bytes": "2"}, "selection.max_bytes"),
+        ({"max_total_bytes": 0}, "selection.max_total_bytes"),
+        ({"max_bytes": 2, "max_total_bytes": 2}, "selection.max_bytes"),
+    ],
+)
+def test_invalid_selection_declarations_are_refused_before_upload(
+    tmp_path, kind, controls, problem
+):
+    client, transport = _client()
+    manifest = json.loads(json.dumps(_GOOD))
+    manifest["selection"] = {"param": "videos", "form": "refs", **controls}
+
+    with pytest.raises(R4Error) as exc:
+        client.upload(str(_upload_path(tmp_path, manifest, kind)))
+
+    message = str(exc.value)
+    assert "does not meet the upload contract" in message
+    assert problem in message
+    transport.request_workflow_upload.assert_not_called()
+
+
+def test_upload_rejects_non_object_selection(tmp_path):
+    client, transport = _client()
+    manifest = json.loads(json.dumps(_GOOD))
+    manifest["selection"] = ["videos"]
+
+    with pytest.raises(R4Error, match=r"selection.*must be an object"):
+        client.upload(str(_bundle(tmp_path, manifest)))
+
+    transport.request_workflow_upload.assert_not_called()
+
+
+@pytest.mark.parametrize("kind", ["directory", "zip"])
+@pytest.mark.parametrize(
+    "selection",
+    [
+        None,
+        {"mode": "one_run"},
+        {"mode": "chunked", "chunk_items": 2},
+        {"accept": [".MP4", ".mov"], "max_items": 2, "max_bytes": 1024},
+        {"form": "stems", "max_total_bytes": 1024},
+    ],
+    ids=["without-selection", "one-run", "chunked", "limits", "legacy-byte-limit"],
+)
+def test_valid_selection_declarations_still_upload(tmp_path, kind, selection):
+    client, transport = _client()
+    client._parent.router.execute.side_effect = lambda operation, http_fn, zmq_fn: zmq_fn()
+    manifest = json.loads(json.dumps(_GOOD))
+    if selection is not None:
+        manifest["selection"] = {"param": "videos", "form": "refs", **selection}
+
+    result = client.upload(str(_upload_path(tmp_path, manifest, kind)))
+
+    assert result.accepted is True
+    transport.request_workflow_upload.assert_called_once()

@@ -1,7 +1,8 @@
 """
 R4 Client SDK.
 
-User-facing Python SDK for interacting with the RiVault R4 Platform.
+R4 is the optional agent client for UMRS. UMRS is the server backbone.
+mini-RiVault is the model sandbox.
 
 Usage:
     from r4 import Client
@@ -22,14 +23,14 @@ Usage:
     client.rag.upload("notes.pdf", project_id="my-project")
     response = client.rag.query("What does the simulation show?", project_id="my-project")
 
-    # Workflows (n8n pipelines)
+    # Workflows (UMRS workflows)
     result = client.workflows.trigger("ct-analysis", input_files=["scan.tif"])
 
 The SDK provides:
 - OpenAI-compatible chat API
 - Data transfer (client.data) - UMRS ZeroMQ file upload/download
 - RAG (client.rag) - Embedding and semantic search
-- Workflows (client.workflows) - n8n pipeline triggers
+- Workflows (client.workflows) - UMRS workflow triggers
 - Environment auto-configuration
 - HPC-aware defaults (Slurm job awareness)
 """
@@ -38,7 +39,7 @@ The SDK provides:
 # All public symbols are resolved on first access via __getattr__.
 from __future__ import annotations
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"
 
 # Map every public symbol to its origin module (relative to this package).
 _LAZY_IMPORTS: dict[str, str] = {
@@ -171,7 +172,7 @@ __all__ = [
     "IndexResult",
     # Vision
     "VisionClient",
-    # Workflows (n8n pipelines)
+    # Workflows (UMRS workflows)
     "WorkflowClient",
     "WorkflowStatus",
     "WorkflowResult",

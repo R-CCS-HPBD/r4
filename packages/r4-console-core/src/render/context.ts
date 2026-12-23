@@ -70,6 +70,9 @@ export interface ThreadUi extends GlyphOptions {
   /** No backend (`R4_TUI_BACKEND=offline`, `--demo`): the idle welcome
    * says so, and that chat is off. */
   offline?: boolean;
+  /** The account the console is signed in as: the header says
+   * `account@project`. Absent or "": the project alone. */
+  account?: string;
   /** The user's `/statusline` output: a footer segment after the model,
    * cut to what the footer leaves. */
   statusline?: string;
@@ -77,8 +80,6 @@ export interface ThreadUi extends GlyphOptions {
 
 /** The gutter and the indent of thread content (plan section 2.5). */
 export const INDENT = 3;
-/** Prose is capped at 100 columns. */
-export const PROSE_MAX = 100;
 const MIN_CONTENT = 16;
 
 export interface RenderCtx {
@@ -86,7 +87,9 @@ export interface RenderCtx {
   width: number;
   now: number;
   ui: ThreadUi;
-  /** Columns for a thread row: the prose cap, or what the width leaves. */
+  /** Columns for a thread row: what the width leaves. Until 2026-12-14
+   * prose stopped at 100 columns (`PROSE_MAX`); QA on a wide terminal:
+   * "need to use full width". Content nested under a row is narrower. */
   avail: number;
   /** Columns code and tables may use. */
   full: number;
@@ -113,7 +116,7 @@ export function lastActivity(view: SessionView): number {
 export function makeCtx(view: SessionView, width: number, ui: ThreadUi = {}): RenderCtx {
   const full = Math.max(MIN_CONTENT, width - INDENT - 1);
   const now = ui.now ?? lastActivity(view);
-  return { view: safeData(view), width, ui: safeData(ui), now, avail: Math.min(full, PROSE_MAX), full };
+  return { view: safeData(view), width, ui: safeData(ui), now, avail: full, full };
 }
 
 /** The same render `by` columns narrower: content nested under a row. */

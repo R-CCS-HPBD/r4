@@ -1571,6 +1571,26 @@ def _merge_back_lines(summary: dict[str, Any]) -> list[str]:
     ]
 
 
+def _workflow_lines(summary: dict[str, Any]) -> list[str]:
+    """The deterministic calls this plan covers, from its summary contract."""
+    rows = summary.get("workflows") or []
+    if not rows:
+        return []
+    lines = ["Workflow calls (each still requires its signed-plan job_commit approval):"]
+    for row in rows:
+        parameters = json.dumps(row.get("parameters") or {}, sort_keys=True, default=str)
+        input_files = json.dumps(row.get("input_files") or [], default=str)
+        lines.append(
+            _one_line(
+                f"  {row.get('step')}: workflow {row.get('workflow')} "
+                f"version={row.get('version') or 'latest'} parameters={parameters} "
+                f"input_files={input_files}"
+            )
+        )
+    lines.append("  Approving this plan does not commit any workflow job.")
+    return lines
+
+
 def _warning_lines(summary: dict[str, Any]) -> list[str]:
     return [_one_line(f"  warning: {text}") for text in summary.get("warnings") or []]
 
@@ -1589,6 +1609,7 @@ def _run_card(call: _PlanCall) -> str:
         *_phase_lines(summary.get("phases")),
         *_indented(agent_lines(program, default_model)),
         *_gate_lines(summary),
+        *_workflow_lines(summary),
         *_merge_back_lines(summary),
         *_warning_lines(summary),
         *_grant_lines(program),
@@ -1640,6 +1661,7 @@ def _resume_card(call: _PlanCall, session_model: str | None) -> str:
         *_phase_lines(summary.get("phases")),
         *_indented(agent_lines(program, default_model)),
         *_gate_lines(summary),
+        *_workflow_lines(summary),
         *_merge_back_lines(summary),
         *_warning_lines(summary),
         *_grant_lines(program),

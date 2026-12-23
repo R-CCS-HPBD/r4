@@ -1,6 +1,6 @@
 # HPC Multi-Node Deployment Guide
 
-This guide covers deploying RiVault to HPC clusters with multiple login nodes and compute nodes using Ansible automation.
+This guide covers deploying UMRS to HPC clusters with multiple login nodes and compute nodes using Ansible automation.
 
 > **Not in the public tree (2026-11-07).** The Ansible playbooks this page
 > describes (`deploy/ansible`), and the Ansible deployment of the R-CCS sites,
@@ -55,7 +55,7 @@ This page documents the generic multi-node Ansible path. In that flow, compute n
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Diagram note: the compute-node boxes above show the generic Singularity runtime. On Slurm + Podman sites, compute-side Mini-RiVault jobs are launched through the site-owned Slurm/Podman wrapper instead.
+Diagram note: the compute-node boxes above show the generic Singularity runtime. On Slurm + Podman sites, compute-side mini-RiVault jobs are launched through the site-owned Slurm/Podman wrapper instead.
 
 ## Prerequisites
 
@@ -135,7 +135,8 @@ chmod +x bootstrap.sh
 
 These playbooks provision the login and compute-node prerequisites around the
 platform. UMRS remains the owner of endpoint lifecycle, readiness polling,
-retry semantics, and endpoint registry state once the stack is running.
+retry semantics, endpoint registry state, and the mini-RiVault model sandbox
+once the stack is running.
 
 ## Deployment Options
 
@@ -433,7 +434,7 @@ podman logs umrs
 
 ## Teardown
 
-Remove RiVault from the cluster:
+Remove the UMRS deployment from the cluster:
 
 ```bash
 # Standard teardown (keeps data)

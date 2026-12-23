@@ -11,6 +11,8 @@ else ``$XDG_CONFIG_HOME/r4``, else ``~/.config/r4``; resolved per call). Before
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -249,6 +251,8 @@ class LoopBudget:
     @property
     def budget_remaining_pct(self) -> float:
         """Percentage of least-remaining budget dimension."""
+        if self.max_iterations == 0 or self.max_compute_cost_tokens == 0:
+            return 0.0
         iter_pct = 1.0 - (self.iterations_completed / self.max_iterations)
         wall_pct = (
             1.0
@@ -402,8 +406,15 @@ class ResearchLoopState:
         self.updated_at = datetime.now(timezone.utc).isoformat()
         d = self._state_dir()
         d.mkdir(parents=True, exist_ok=True)
-        with open(self._state_path(), "w") as f:
-            json.dump(self.to_dict(), f, indent=2, default=str)
+        state_path = self._state_path()
+        descriptor, temporary_name = tempfile.mkstemp(dir=d, prefix=".state.json-", suffix=".tmp")
+        temporary_path = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as f:
+                json.dump(self.to_dict(), f, indent=2, default=str)
+            os.replace(temporary_path, state_path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
 
     @classmethod
     def load(cls, loop_id: str) -> "ResearchLoopState":

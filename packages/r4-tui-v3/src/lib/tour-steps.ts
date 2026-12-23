@@ -79,8 +79,8 @@ const START_STEPS: TourStep[] = [
     chapter: "start",
     title: "Welcome to R4",
     body: [
-      "R4 is your terminal client for the research platform: chat with models,",
-      "keep projects and data, run workflows on HPC, and build project knowledge.",
+      "R4 is an optional agent client for UMRS. It builds project knowledge and",
+      "guides research. UMRS owns models, workflows, durable jobs and scheduling.",
       "This tour shows each part. Nothing runs by itself: Enter puts a command",
       "in the composer, and you press Enter again to run it.",
     ],

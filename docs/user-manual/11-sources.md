@@ -321,6 +321,25 @@ r4 source use my-hpc
 r4 source use
 ```
 
+**The platform and the models are two choices (2026-12-22).** r4 keeps the
+UMRS platform in use (projects, jobs, files) beside the source that serves
+models:
+
+| Command | Platform in use | Models from |
+|---|---|---|
+| `r4 source use <platform>` | that platform | that platform |
+| `r4 source use <public source>` | unchanged | that public source |
+| `r4 login` to a platform | that platform | unchanged if a public source is selected, else that platform |
+| `r4 source use` (no name) | profile default | profile default |
+
+`r4 source list` shows both when they differ. Before, a login replaced a
+selected public source, and selecting a public source sent platform commands
+to the profile's default gateway.
+
+The project on the platform in use also decides whether a public source is
+allowed: a `sensitive` project refuses it however it was selected (see
+[Public sources and sensitive projects](#public-sources-and-sensitive-projects-2026-10-16)).
+
 ### Remove a Source
 
 ```bash

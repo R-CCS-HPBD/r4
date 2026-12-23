@@ -270,6 +270,70 @@ def test_validate_plan_refuses_an_unexpanded_pattern() -> None:
     assert _has(validate_plan(program), "unexpanded_pattern", "phases[0].steps[0]")
 
 
+def test_workflow_step_validates_workflow_and_parameters() -> None:
+    """ADR-105 D-9 admits only a named workflow and an object of parameters."""
+    step = {
+        "id": "compute",
+        "kind": "workflow",
+        "workflow": "relax",
+        "parameters": {"structure": "Si", "options": {"degree": 2}},
+        "label": "Relax",
+        "log": "Starting relaxation",
+    }
+    program, problems = prepare_plan(_plan(step))
+    assert problems == []
+    summary = plan_summary(program)
+    assert summary["phases"][0]["steps"] == ["compute"]
+    assert summary["workflows"] == [
+        {
+            "step": "compute",
+            "workflow": "relax",
+            "version": None,
+            "parameters": {"structure": "Si", "options": {"degree": 2}},
+            "input_files": [],
+        }
+    ]
+    assert static_agent_bound(program) == 0
+
+    path = "phases[0].steps[0]"
+    _assert_workflow_field_rejections(step, path)
+    _assert_workflow_reference_rejections(step, path)
+
+    mapped = _map(
+        "m",
+        "steps.a.output",
+        {"kind": "workflow", "workflow": "relax", "parameters": {}},
+    )
+    problems = _prepare(_plan(_agent("a"), mapped))
+    assert _has(problems, "bad_kind", "phases[0].steps[1].stages[0].kind")
+
+
+def _assert_workflow_field_rejections(step: dict[str, Any], path: str) -> None:
+    for workflow in ("", "   ", None, 7, [], {}):
+        problems = _prepare(_plan({**step, "workflow": workflow}))
+        assert _has(problems, "required", f"{path}.workflow"), workflow
+    for parameters in (None, [], "input", 7, True):
+        problems = _prepare(_plan({**step, "parameters": parameters}))
+        assert _has(problems, "not_object", f"{path}.parameters"), parameters
+
+    for field in ("agent", "use", "prompt", "tools", "isolation", "merge_back", "unknown"):
+        problems = _prepare(_plan({**step, field: "not allowed"}))
+        assert _has(problems, "unknown_key", f"{path}.{field}"), field
+
+
+def _assert_workflow_reference_rejections(step: dict[str, Any], path: str) -> None:
+    for field, reference in (
+        ("label", "{{steps.missing.output}}"),
+        ("log", "{{params.missing}}"),
+    ):
+        problems = _prepare(_plan({**step, field: reference}))
+        assert _has(problems, "bad_ref", f"{path}.{field}"), field
+    problems = _prepare(
+        _plan({**step, "parameters": {"options": {"source": "{{steps.missing.output}}"}}})
+    )
+    assert _has(problems, "bad_ref", f"{path}.parameters.options.source")
+
+
 def test_phase_ids_are_unique() -> None:
     raw = _plan(
         phases=[

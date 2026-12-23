@@ -8,6 +8,7 @@ workflow gates) now exposed to the Companion agent through
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -27,6 +28,9 @@ def _exec(tools, tool_name, **kwargs):
 class TestSourceTools:
     def test_roundtrip(self, tmp_path, monkeypatch):
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        # The autouse fixture clears R4_SOURCE because it intentionally
+        # outranks the temporary store's persisted active source at runtime.
+        assert "R4_SOURCE" not in os.environ
         tools = build_source_tools()
         assert "No sources" in _exec(tools, "source_list")
         out = _exec(tools, "source_add", name="t1", url="http://gw:8000/", kind="platform")

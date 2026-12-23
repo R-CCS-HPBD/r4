@@ -1,12 +1,12 @@
 """
-R4 RAG Client.
+R4 client for the UMRS knowledge service.
 
 Retrieval-Augmented Generation interface for the R4 SDK.
 
 Separation of concerns:
 - DataClient: File upload/download (UMRS ZeroMQ)
 - RAGClient: Embedding and semantic search (HTTP)
-- WorkflowClient: n8n pipeline triggers (HTTP)
+- WorkflowClient: UMRS workflow triggers (HTTP)
 """
 
 from __future__ import annotations
@@ -712,7 +712,8 @@ class RAGClient:
         response = client.rag.query("What does the data show?", project_id="my-proj")
 
     Supports two backends:
-    - **Platform** (default): queries the Gateway → UMRS RAG service
+    - **Platform** (default): queries the Gateway → UMRS knowledge service
+      for RAG indexing and retrieval
     - **Local bundle**: loads a ``.kb`` knowledge bundle and searches locally
 
     Switch backends with :meth:`load_bundle` / :meth:`unload_bundle`.
@@ -829,18 +830,22 @@ class RAGClient:
     def local_bundle_summary(self) -> Dict[str, Any]:
         """What the loaded bundle offers offline: version and project, chunk
         count, where chunk text came from (``node``/``artifact``/``excerpt``,
-        ``none`` for a chunk without text), and the chunk vectors' space."""
+        ``none`` for a chunk without text), the chunk vectors' space, and the
+        original version when a legacy bundle was accepted through upgrade."""
         search = self._local_vector_search
         text_sources = Counter(
             str(chunk.get("text_source", "node") or "none") for chunk in self._bundle_chunks
         )
+        version = str(self._bundle_manifest.get("version") or "")
+        upgraded_from = str(self._bundle_manifest.get("upgraded_from") or "")
         return {
-            "version": str(self._bundle_manifest.get("version") or ""),
+            "version": version,
             "project_id": str(self._bundle_manifest.get("project_id") or ""),
             "chunks": len(self._bundle_chunks),
             "text_sources": dict(text_sources),
             "vectors": search.size if search is not None else 0,
             "space": self._bundle_space,
+            "upgraded_from": upgraded_from,
         }
 
     def retrieve(
@@ -1236,7 +1241,7 @@ class RAGClient:
 
         This is intentionally distinct from :class:`DataClient`: RAG uploads
         are sent to ``/gw/rag/upload`` so UMRS can route them to the active
-        mini-RiVault RAG service for indexing.
+        UMRS knowledge service for indexing.
 
         The knowledge layer's actor and session headers ride along (review of
         K1 part A, 2026-10-24): UMRS hands the upload to the central

@@ -1,13 +1,14 @@
 /**
  * The body of the citation viewer (lane UX-S6b, task ux-s6b-05): the
  * passage a citation names (`citation.open`), its source, and the text as
- * prose capped at `PROSE_MAX` columns (plan section 2.2, "Text width").
+ * prose at the viewer's width (until 2026-12-14 capped at 100 columns,
+ * plan section 2.2 "Text width"; QA: "need to use full width").
  * Pure. The fields are already clean (`clean.ts`).
  */
 
 import { wrapProseLine } from "../../../../r4-console-core/src/lib/markdown-wrap";
 import { type Line, SEP, span, truncateSpans } from "../../../../r4-console-core/src/render/index";
-import { type CitationView, PROSE_MAX } from "./types";
+import type { CitationView } from "./types";
 
 /** The body of a citation with no text. */
 export const NO_PASSAGE = "the source returned no text";
@@ -24,7 +25,7 @@ export const NO_PASSAGE = "the source returned no text";
  * 4. The text: `citation.text` with one trailing `"\n"` dropped, split on
  *    `"\n"`; each source line that is `""` after `trim()` is one empty line
  *    `{ spans: [] }`; any other is cut with
- *    `wrapProseLine(source, Math.min(w, PROSE_MAX))` and each piece is
+ *    `wrapProseLine(source, w)` and each piece is
  *    `{ spans: [span(piece)] }`. When `citation.text.trim() === ""` the
  *    text is the one line `{ spans: [span(NO_PASSAGE, "dim")] }`.
  */
@@ -34,7 +35,7 @@ export function citationLines(citation: CitationView, width: number): Line[] {
     { spans: truncateSpans([span(citation.title, "bold")], w) },
     { spans: truncateSpans([span(sourceLine(citation), "dim")], w) },
     { spans: [] },
-    ...passageLines(citation.text, Math.min(w, PROSE_MAX)),
+    ...passageLines(citation.text, w),
   ];
 }
 

@@ -250,6 +250,20 @@ def test_session_llm_call_limit_prevents_send(store, mock_client):
     assert session.usage_summary.llm_calls == 0
 
 
+def test_session_token_limit_prevents_send(store, mock_client):
+    session = CompanionSession(
+        session_id="token-cap-test",
+        name="Token Cap Test",
+        client=mock_client,
+        max_tokens_per_session=0,
+    )
+
+    response = session.send("Hello")
+
+    assert response == "Budget limit reached: per-session token budget reached (0)"
+    assert session.usage_summary.llm_calls == 0
+
+
 def test_send_fits_full_payload_before_agent_call(store, mock_client):
     session = store.create_session(mock_client, name="Payload Fit")
     session.context.max_context_tokens = 1_200

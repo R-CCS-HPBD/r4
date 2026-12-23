@@ -184,6 +184,20 @@ def test_a_known_task_is_not_announced_again() -> None:
     assert p.tasks["a1"] == TaskTrack(block_id="t1:task:a1", started_at=T)
 
 
+@pytest.mark.parametrize(
+    ("status", "state"),
+    [("completed", "done"), ("failed", "failed"), ("cancelled", "stopped")],
+)
+def test_a_later_terminal_page_settles_a_known_task(status: str, state: str) -> None:
+    p = _p()
+    subagent.subagent_log(p, T, _page(status="running"), HANDLERS)
+    _ops(p)
+    subagent.subagent_log(p, T + 1000, _page(status=status), HANDLERS)
+    assert _ops(p) == [
+        {"op": "task.upsert", "at": T + 1000, "task": {"id": "a1", "state": state}},
+    ]
+
+
 def test_the_ids_fall_back_to_the_session_record_and_the_spawn() -> None:
     p = _p()
     p.task_of_child["kid-9"] = "a9"
@@ -259,14 +273,36 @@ def test_rows_are_taken_once_by_their_log_id() -> None:
     assert p.children["kid-1"].last_event_id == 3
 
 
-def test_a_page_is_filtered_by_the_log_id_it_started_with() -> None:
+def test_out_of_order_rows_at_or_below_the_current_cursor_are_skipped() -> None:
     p = _known()
     page = _page(
-        _row(5, "session_start"), _row(2, "response_chunk", "late"), _row("x", "session_end")
+        _row(5, "session_start"),
+        _row(2, "response_chunk", "late"),
+        _row(6, "response_chunk", "new"),
+        _row(5, "response_chunk", "at cursor"),
+        _row("x", "session_end"),
     )
     subagent.subagent_log(p, T, page, HANDLERS)
-    assert [op["op"] for op in _ops(p)] == ["turn.open", "block.add"]
-    assert p.children["kid-1"].last_event_id == 5
+    ops = _ops(p)
+    assert [op["op"] for op in ops] == ["turn.open", "block.add"]
+    assert ops[1]["block"]["body"] == "new"
+    assert CALLS == [("response_chunk", "kid-1:t", T, {}, "new")]
+    assert p.children["kid-1"].last_event_id == 6
+
+
+def test_duplicate_ids_in_a_page_are_projected_only_once() -> None:
+    p = _known()
+    page = _page(
+        _row(1, "session_start"),
+        _row(2, "response_chunk", "first"),
+        _row(3, "response_chunk", "newer"),
+        _row(2, "response_chunk", "duplicate"),
+        _row(3, "response_chunk", "duplicate newer"),
+        _row(4, "response_chunk", "latest"),
+    )
+    subagent.subagent_log(p, T, page, HANDLERS)
+    assert [call[-1] for call in CALLS] == ["first", "newer", "latest"]
+    assert p.children["kid-1"].last_event_id == 4
 
 
 def test_rows_that_are_not_objects_and_events_that_are_not_a_list_are_skipped() -> None:

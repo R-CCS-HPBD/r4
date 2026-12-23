@@ -345,6 +345,57 @@ else
     pass "complexity (no changed .py files)"
 fi
 
+# ── type check (CI job "Type Check"): new mypy errors in changed r4 files ─────
+# 2026-12-16: the gate did not run it, so a change with a new type error passed
+# here and failed in CI, where the failing job cancels the whole run (pull
+# request 1211: one `list` without its element type cost a second attempt).
+# CI's shape: mypy over r4/src/r4, compared with tools/mypy_baseline_r4.txt.
+# The error text depends on mypy and the typed dependencies, so this runs only
+# with the mypy version tools/mypy_constraints.txt pins (MYPY_PY names the
+# interpreter of a venv built like CI's; default: the gate's Python), and only
+# errors in the CHANGED files fail: a new error elsewhere is this environment
+# differing from CI's, not the change.
+TYPED_FILES=()
+if [ ${#CHANGED_PY[@]} -gt 0 ]; then
+    for f in "${CHANGED_PY[@]}"; do
+        case "$f" in r4/src/r4/*.py) [ -f "$f" ] && TYPED_FILES+=("$f") ;; esac
+    done
+fi
+if [ ${#TYPED_FILES[@]} -gt 0 ]; then
+    MYPY_PY="${MYPY_PY:-$PYTHON}"
+    MYPY_WANT="$(sed -n 's/^mypy==//p' tools/mypy_constraints.txt 2>/dev/null || true)"
+    MYPY_HAVE="$("$MYPY_PY" -m mypy --version 2>/dev/null | awk '{print $2}' || true)"
+    if [ -n "$MYPY_WANT" ] && [ "$MYPY_HAVE" = "$MYPY_WANT" ]; then
+        echo "  Running mypy on r4 (new errors in changed files fail)..."
+        MYPY_OUT="$(mktemp)"; MYPY_NEW="$(mktemp)"; MYPY_STATUS=0
+        (cd r4 && "$MYPY_PY" -m mypy src/r4 --ignore-missing-imports --no-error-summary) > "$MYPY_OUT" 2>&1 || MYPY_STATUS=$?
+        MYPY_CHECK=0
+        "$MYPY_PY" tools/mypy_baseline.py check --baseline tools/mypy_baseline_r4.txt \
+            --prefix r4/ --status "$MYPY_STATUS" "$MYPY_OUT" > "$MYPY_NEW" 2>&1 || MYPY_CHECK=$?
+        if [ "$MYPY_CHECK" -eq 2 ]; then
+            cat "$MYPY_NEW"
+            fail "mypy did not finish (output above)"
+        else
+            # The lines after "new mypy errors", one per error: "  file:code:message".
+            MYPY_KEYS="$(mktemp)"
+            printf '  %s:\n' "${TYPED_FILES[@]}" > "$MYPY_KEYS"
+            MYPY_MINE="$(awk '/new mypy errors/ {on=1; next} on && /^  / {print}' "$MYPY_NEW" | grep -F -f "$MYPY_KEYS" || true)"
+            rm -f "$MYPY_KEYS"
+            if [ -n "$MYPY_MINE" ]; then
+                echo "$MYPY_MINE"
+                fail "mypy: new errors in changed files (above; CI's Type Check fails on them)"
+            elif [ "$MYPY_CHECK" -ne 0 ]; then
+                warn "mypy: new errors only in files this change does not touch (this environment differs from CI's; not counted)"
+            else
+                pass "mypy (${#TYPED_FILES[@]} changed r4 files, no new errors)"
+            fi
+        fi
+        rm -f "$MYPY_OUT" "$MYPY_NEW"
+    else
+        warn "mypy ${MYPY_WANT:-?} not available (found: ${MYPY_HAVE:-none}) — ${#TYPED_FILES[@]} changed r4 files NOT type-checked locally (CI WILL; set MYPY_PY to a venv built with -c tools/mypy_constraints.txt)"
+    fi
+fi
+
 # ── polyglot complexity (CI: lizard -C 9 on py/js/ts/rs/go/c/cpp) ────────────
 if [ ${#CHANGED_POLY[@]} -gt 0 ]; then
     LIZARD="$(dirname "$PYTHON")/lizard"
@@ -456,6 +507,9 @@ while IFS= read -r _doc_file; do
     DOC_SANITY_ARGS+=("$_doc_file")
 done < <(find docs/adr docs/development -type f -name "*.md" 2>/dev/null)
 run_validator "doc_sanity_gate"             tools/doc_sanity_gate.py ${DOC_SANITY_ARGS[@]+"${DOC_SANITY_ARGS[@]}"}
+# As in CI's Lint job (2026-12-18: a page with a wrong #anchor passed here,
+# and its pull request failed there twice).
+run_validator "md_link_check"               tools/md_link_check.py --baseline tools/md_link_check_baseline.txt
 ci_stage_elapsed "3 Boundary Check"
 
 # ═══════════════════════════════════════════════════════════════════════════════

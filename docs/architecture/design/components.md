@@ -103,14 +103,17 @@ vs design**. Package-level import rules are in
 - **Boundary:** one `execution_authority` per job (ADR-004).
 - **Status:** D-07 implemented; Singularity path still present (D-12).
 
-### mini-RiVault runtime (compute sandbox)
+### mini-RiVault runtime (model-serving sandbox)
 
 - **Key modules:** `mini-rivault-llm/` — `serve-model.slurm`, `serve-model.yaml` (compose profiles `harness`, `vllm`, `vision-bentoml`, `vision`, `rag`, `egress`, `custom-mcp`, `sts-renewal`, `litellm-db`), `venue.sh` (ADR-045), `assert-offline.sh`, `attempt_budget.sh` (ADR-048), `mini-rivault-job.sh`, `userdata-access.yaml`, `sts_renewal.py`, `litellm_fs/`, `nginx_fs/`, `coredns_fs/`, `sts_fs/`.
-- **Status:** compute sandbox exists; not universal and no named profile contract (D-12, D-13).
+- **Status:** model-serving sandbox exists; universal isolation is not implemented, and no named profile contract exists (D-12, D-13).
 
 ### Venues and the inference proxy (remote agent sessions)
 
-- **Key modules:** `hosts/` (`runtime.py`, `inline.py`: ADR-098 host runtime, pod + egress; 2026-11-24, SH-H0); extension `umrs_r4/venues/` (`frontend_service.py`, `frontend_podman.py` = r4 worker spec, `frontend_config.py`, `egress_nft.py`, `venue_sessions.py`); `infer_proxy/` (`app.py`, `leases.py`, `policies.py`); `security/` (`seal.py`, `sealed_sources.py`, `provider_url.py`, `scanner.py`, `rotation.py`, `retention.py`); `api/companion_venue.py` (start / status / stop, worker rail; `RAIL_GW_FAMILIES = {"workflows", "jobs"}`).
+The optional server extension is the R4 session add-on (package `umrs-r4`).
+It hosts remote R4 agent sessions on the server; UMRS runs models, workflows and jobs without it.
+
+- **Key modules:** `hosts/` (`runtime.py`, `inline.py`: ADR-098 host runtime, pod + egress; 2026-11-24, SH-H0); R4 session add-on `umrs_r4/venues/` (`frontend_service.py`, `frontend_podman.py` = r4 worker spec, `frontend_config.py`, `egress_nft.py`, `venue_sessions.py`); `infer_proxy/` (`app.py`, `leases.py`, `policies.py`); `security/` (`seal.py`, `sealed_sources.py`, `provider_url.py`, `scanner.py`, `rotation.py`, `retention.py`); `api/companion_venue.py` (start / status / stop, worker rail; `RAIL_GW_FAMILIES = {"workflows", "jobs"}`).
 - **Status:** landed repo-side 2026-09-21 (ADR-046 Amendment 2); rail cannot reach knowledge yet (D-42); no CPU-only venue (D-48).
 
 ### Models and inference

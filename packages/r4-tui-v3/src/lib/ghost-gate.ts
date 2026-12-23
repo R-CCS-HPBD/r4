@@ -35,6 +35,8 @@ const STATE_CHANGE_TOOLS = new Set([
   "knowledge_graph_decide", "project_ensure", "compile_code", "run_code",
   "test_code", "start_language_servers", "source_add", "source_use",
   "source_remove", "pool_up", "pool_down", "demo_prepare", "endpoint_upgrade",
+  // D-37/XS-4 (#3728) added hpc_use to RISKY_TOOLS: it switches the HPC site.
+  "hpc_use",
   "endpoint_provision", "endpoint_stop", "mcp_register_server",
   "mcp_unregister_server", "apply_patch",
   // ADR-108 W1c: leaving a worktree may remove it.

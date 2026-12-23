@@ -460,9 +460,9 @@ docs commit, not in `0dbfef490`.
   - language servers start in the first write root and are not restarted
     by `/sandbox on`;
   - the self-test briefly writes a sentinel in the real R4 config directory;
-  - wrapped MCP children keep `stderr=DEVNULL`, so a launcher refusal shows
-    only as a failed MCP call; a server that relies on a relative `cwd`
-    fails when wrapped (`cwd="/"`).
+  - wrapped MCP children retain only a bounded stderr tail, surfaced on
+    timeouts and MCP errors, so older diagnostics are discarded; a server
+    that relies on a relative `cwd` fails when wrapped (`cwd="/"`).
 - Residual risks, stated:
   - `R4_GATEWAY_TOKEN` stays in the child env (hatch);
   - the macOS profile is allow-default, so the IPC surface is open; macOS
@@ -502,7 +502,9 @@ docs commit, not in `0dbfef490`.
     next restart;
   - the bwrap tests skip on hosts without unprivileged user namespaces
     (possibly the CI runner); `--remount-ro` was checked on bwrap 0.12 only;
-    Python 3.10 compatibility rests on ruff's `py310` target.
+    the `test-r4-python310` job covers Python 3.10 compatibility by
+    running `r4/tests/test_sandbox_*.py` (on the repository's own runners
+    since 2026-12-16, in an environment of its own).
 - NOT in scope: a podman local venue (D-64, ADR-090/091); seccomp; an
   `allow_private_hosts` knob; chaining a corporate upstream proxy; Windows;
   auto-approval under sandbox; lifting ADR-092 D-6/D-11.
@@ -536,15 +538,15 @@ never picks its must-fail write target in a directory the backend itself
 leaves writable (`extra_write_roots`). Rerun on the same Mac on the fix
 branch, 2026-10-31: 3 passed in 0.40 s (writes and credential reads
 confined, self-test passes, network denied with web access off). **The
-macOS live leg is done**; a Python 3.10 run is the remaining open item for
-D-65.
+macOS live leg is done**. A Python 3.10 run was still open at that date;
+its landed CI coverage is recorded below.
 
 ## Rollout-status (2026-10-30, accepted)
 
 Accepted by the maintainer on 2026-10-30 ("yes I accept ADR-101. merge it
 please") and merged with PR #645. The default stays off (D-1). Gap row D-65
-stays **Partial** until the macOS live leg and a Python 3.10 run pass; the
-open list in the block below is unchanged.
+stays **Partial**; the open list in the block below retains the
+non-verification follow-ups.
 
 ## Rollout-status (2026-10-30)
 
@@ -559,18 +561,44 @@ is **Partial**.
 | Docs: this revision, the D-13 amendments, D-65, user docs | same wave (docs lane) |
 | Final-review fixes: hardened host-side git, per-run context pinning (ACP, background subagents, team plans), legacy `r4 agent` steps, project hooks, session directories kept to close/exit, uncached probe failures, `/sandbox` refused mid-turn, default rollback, `r4 config sandbox on` checked, CLI notice, doctor text line, plan-step cwd inside the workspace, legacy r4-mcp start, hermetic MCP tests | same wave (fix lane) |
 
+Completed (2026-12-15): sandbox-refusal playbook guidance is implemented in
+`r4-contracts/src/r4_contracts/agent_tool_playbook.py` (the
+`UMRS_OPS_AGENT_GUIDANCE` section), with regression coverage in
+`r4-contracts/tests/test_agent_tool_playbook.py::test_platform_guide_explains_sandbox_refusal_recovery`.
+The ADR planning identifiers for this completed guidance are
+`SANDBOX_REFUSAL_GUIDANCE` and
+`test_sandbox_refusal_guidance_fail_closed_recovery`; those names do not
+denote additional constants or tests in this tree. Wrapped stdio MCP children
+also drain stderr into a bounded tail in
+`mcp-servers/src/r4_mcp/runners/remote_proxy.py`, with regression coverage in
+`mcp-servers/tests/test_remote_proxy.py::test_wrapped_stderr_is_drained_without_stdout_and_bounded`.
+
+Completed (2026-12-16): the `test-r4-python310` job in
+`.github/workflows/ci.yaml` sets up Python 3.10 and runs
+`python -m pytest r4/tests/test_sandbox_*.py -q -p no:cacheprovider`, covering
+the client-floor compatibility item. D-65 remains **Partial** for the
+follow-ups below.
+
+Completed (2026-12-17): detached-shell spill files for wrapped sandbox
+spawns already go in the per-session sandbox temporary directory.
+`shell_detach._new_spill_paths` in
+`r4/src/r4/companion/shell_detach.py` selects a wrapped `SpawnSpec`'s
+`TMPDIR`, which `SandboxContext.child_env` sets from
+`SandboxContext.session_dirs().tmp`; off and inherited specs retain the
+process-private system spill directory. Regression coverage:
+- `r4/tests/test_sandbox_review_fixes.py::test_wrapped_bwrap_spills_into_the_session_tmp`
+  pins the wrapped private view and session-temporary paths;
+- `r4/tests/test_sandbox_review_fixes.py::test_other_spawns_keep_the_host_spill_directory`
+  pins the host spill directory for off and inherited specs;
+- `r4/tests/test_sandbox_review_fixes.py::test_an_inherited_spec_is_never_a_private_view`
+  pins the inherited view as non-private.
+
 Open:
-- the macOS live leg, on a Mac (the Seatbelt tests skip on Linux);
-- a run under Python 3.10 (the r4 client floor);
-- agent playbook text on sandbox refusals (edit
-  `r4-contracts/src/r4_contracts/agent_tool_playbook.py`, then regenerate
-  with `r4 guide`);
 - removing a session directory before exit once none of its sandboxed
   processes remains (today it stays until `close()` or exit, D-12);
 - a thread started outside `pin_sandbox` that is not a background subagent
   or a team plan (none known) still reads the process-global context;
-- smaller follow-ups: wrapped MCP stderr, detached-shell spill files in the
-  session temp directory, a scoped token for a nested `r4`.
+- a scoped token for a nested `r4`.
 
 ## Related
 

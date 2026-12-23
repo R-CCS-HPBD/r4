@@ -61,7 +61,7 @@ Client
       UMRS (:8000)
          │
          ▼
-    Mini-RiVault
+    mini-RiVault
 ```
 
 ---

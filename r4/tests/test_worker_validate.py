@@ -428,6 +428,10 @@ def test_the_schemas_name_every_issue_code_and_status() -> None:
     ) + workers.issues_for(
         {"status": "timeout", "measure_error": "git failed", "refs_changed": ["refs/heads/x"]}
     )
+    codes += workers.issues_for({"status": "exhausted"})
+    codes += workers.issues_for({"status": "stopped"})
+    for why in ("time", "handoff"):
+        codes += workers.issues_for({"status": "exhausted", "unfinished": why})
 
     assert set(properties["issues"]["items"]["enum"]) == set(codes)
     assert tuple(properties["status"]["enum"]) == workers.STATUSES

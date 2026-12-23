@@ -6,9 +6,9 @@ JSON), list and show what is registered, retire a version, and bind a graph
 to one. Registration and retirement are human acts: the server refuses an
 agent caller (``x-r4-actor: agent``).
 
-Coordinates are written ``ID@VERSION``. Without ``@VERSION``, ``show`` reads
-the newest live version and ``graph-bind`` / ``graph-create --ontology`` let
-the server pin the newest live version.
+Coordinates are written ``ID@VERSION``. Without ``@VERSION``, ``show`` and
+``schema`` read the newest live version and ``graph-bind`` /
+``graph-create --ontology`` let the server pin the newest live version.
 """
 
 from __future__ import annotations
@@ -20,12 +20,17 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+KG_SCHEMA_CAP_BYTES = 2_500
+_KG_SCHEMA_TRUNCATION_MARKER = "#kg_schema [truncated]"
+_KG_SCHEMA_ESCAPES = {"\t": r"\t", "\n": r"\n", "\r": r"\r"}
+
 _ONTOLOGY_HELP = """\
-Register, list, show and retire ontologies (LinkML YAML or JSON).
+Register, list, show, inspect schemas and retire ontologies (LinkML YAML or JSON).
 
   r4 knowledge ontology register FILE [--format linkml|json] [--global]
   r4 knowledge ontology list [--all] [--json]
   r4 knowledge ontology show ID[@VERSION] [--json]
+  r4 knowledge ontology schema ID[@VERSION] [--format kgl|json]
   r4 knowledge ontology retire ID@VERSION [--yes]
 
 Bind a graph to one:
@@ -215,6 +220,25 @@ def register_ontology(sub: Any) -> None:
     show = actions.add_parser("show", help="Show one ontology's classes and relations")
     show.add_argument("coordinate", metavar="ID[@VERSION]", help="Default: newest live version")
     _add_project_json(show)
+    schema = actions.add_parser(
+        "schema",
+        help="Show an ontology schema as bounded KGL or complete JSON",
+        description=(
+            "Read the registered ontology as KGL (default, at most 2500 UTF-8 bytes) "
+            "or complete JSON. Without @VERSION the newest live version is used."
+        ),
+    )
+    schema.add_argument("coordinate", metavar="ID[@VERSION]", help="Default: newest live version")
+    schema.add_argument(
+        "--project-id", "--project", "-p", dest="project", default=None, help=_PROJECT_HELP
+    )
+    schema.add_argument(
+        "--format",
+        "-f",
+        choices=("kgl", "json"),
+        default="kgl",
+        help="KGL (default, bounded) or the complete JSON payload",
+    )
     retire = actions.add_parser("retire", help="Retire one ontology version")
     retire.add_argument("coordinate", metavar="ID@VERSION", help="The version is required")
     retire.add_argument("--yes", "-y", action="store_true", help="Do not ask to confirm")
@@ -367,6 +391,66 @@ def _print_show(payload: dict[str, Any]) -> None:
     _print_relations(ontology)
 
 
+def _schema_cell(value: Any) -> str:
+    """Make one KGL cell single-line and safe for tab-separated output."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        value = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+    escaped: list[str] = []
+    for char in value:
+        codepoint = ord(char)
+        if char in _KG_SCHEMA_ESCAPES:
+            escaped.append(_KG_SCHEMA_ESCAPES[char])
+        elif codepoint < 32 or 127 <= codepoint <= 159 or codepoint in (0x2028, 0x2029):
+            escape = f"\\x{codepoint:02x}" if codepoint < 0x100 else f"\\u{codepoint:04x}"
+            escaped.append(escape)
+        else:
+            escaped.append(char)
+    return "".join(escaped)
+
+
+def _schema_rows(ontology: dict[str, Any]) -> list[str]:
+    rows = [f"class\t{_schema_cell(name)}" for name in sorted(ontology.get("entity_types") or [])]
+    rows.extend(
+        f"relation\t{_schema_cell(name)}" for name in sorted(ontology.get("relation_types") or [])
+    )
+    return rows
+
+
+def _fit_schema_bytes(text: str, limit: int = KG_SCHEMA_CAP_BYTES) -> str:
+    """Clip text to a UTF-8 byte limit without splitting a code point."""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= limit:
+        return text
+    return encoded[: max(0, limit)].decode("utf-8", errors="ignore")
+
+
+def _schema_kgl(ontology: dict[str, Any]) -> str:
+    """Return bounded KGL; only this representation, never JSON, is clipped."""
+    coordinate = f"{ontology.get('ontology_id', '?')}@{ontology.get('version', '?')}"
+    header = f"#kg_schema ontology={_schema_cell(coordinate)}"
+    rows = _schema_rows(ontology)
+    complete = "\n".join([header, *rows])
+    if len(complete.encode("utf-8")) + 1 <= KG_SCHEMA_CAP_BYTES:
+        return complete
+
+    kept: list[str] = []
+    for row in rows:
+        candidate = "\n".join([header, *kept, row, _KG_SCHEMA_TRUNCATION_MARKER])
+        if len(candidate.encode("utf-8")) + 1 > KG_SCHEMA_CAP_BYTES:
+            break
+        kept.append(row)
+    header_and_marker_bytes = len(header.encode("utf-8")) + len(_KG_SCHEMA_TRUNCATION_MARKER) + 2
+    if kept or header_and_marker_bytes <= KG_SCHEMA_CAP_BYTES:
+        return "\n".join([header, *kept, _KG_SCHEMA_TRUNCATION_MARKER])
+
+    # An oversized header must not consume the explicit truncation marker.
+    suffix = "\n" + _KG_SCHEMA_TRUNCATION_MARKER
+    header_budget = KG_SCHEMA_CAP_BYTES - len(suffix.encode("utf-8")) - 1
+    return _fit_schema_bytes(header, header_budget) + suffix
+
+
 # ── handlers ────────────────────────────────────────────────────────────────
 
 
@@ -472,6 +556,23 @@ def _do_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def _do_schema(args: argparse.Namespace) -> int:
+    ontology_id, version = parse_coordinate(args.coordinate)
+    knowledge = _knowledge()
+    if version is None:
+        version = newest_live_version(knowledge.ontology_list(project_id=args.project), ontology_id)
+    if version is None:
+        raise OntologyUsageError(
+            f"no live ontology named {ontology_id!r} (r4 knowledge ontology list --all)"
+        )
+    payload = knowledge.ontology_show(ontology_id, version, project_id=args.project)
+    if args.format == "json":
+        _print_json(payload)
+    else:
+        print(_schema_kgl(payload.get("ontology") or {}))
+    return 0
+
+
 def _do_retire(args: argparse.Namespace) -> int:
     ontology_id, version = parse_coordinate(args.coordinate, need_version=True)
     coordinate = f"{ontology_id}@{version}"
@@ -494,6 +595,7 @@ _ACTIONS: dict[str, Callable[[argparse.Namespace], int]] = {
     "register": _do_register,
     "list": _do_list,
     "show": _do_show,
+    "schema": _do_schema,
     "retire": _do_retire,
 }
 

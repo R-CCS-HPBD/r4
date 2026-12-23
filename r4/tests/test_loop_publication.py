@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import time
+from copy import deepcopy
 from datetime import datetime
 from typing import Any, Dict
 
@@ -37,7 +38,10 @@ from test_loop_plan_executor import (
 from r4.research_loop.publish import NO_EVIDENCE_REASON
 from r4.research_loop.round_claims import MAX_CLAIM_TEXT, evidence_linked, round_claims
 from r4.research_loop.round_evidence import EVIDENCE_REVIEW_SCORE, claim_evidence
-from r4.research_loop.round_publication import build_round_publication
+from r4.research_loop.round_publication import (
+    build_round_publication,
+    render_round_publication_markdown,
+)
 from r4.runtime import plan_executor as pe
 
 
@@ -156,6 +160,17 @@ def test_claims_copy_the_evidence():
     (claim,) = round_claims(loop_id="L", iteration=1, winner=DESIGN, evidence=evidence)
     claim["evidence"][0]["score"] = 0.0
     assert evidence == [_item()] and claim["evidence"] is not evidence
+
+
+def test_round_claims_snapshot_nested_evidence_provenance():
+    evidence = [_item()]
+    evidence[0]["provenance"] = {"review": {"scores": [8.5]}}
+
+    (claim,) = round_claims(loop_id="L", iteration=1, winner=DESIGN, evidence=evidence)
+    evidence[0]["provenance"]["review"]["scores"].append(0.0)
+    evidence[0]["provenance"]["review"]["verdict"] = "changed"
+
+    assert claim["evidence"][0]["provenance"] == {"review": {"scores": [8.5]}}
 
 
 @pytest.mark.parametrize(
@@ -297,12 +312,208 @@ def test_publication_refuses_a_malformed_claim_with_the_named_error(claims):
         _build(claims=claims)
 
 
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (42, "evidence entry must be a mapping"),
+        ({"kind": "review_score", "score": 0.9}, "evidence entry must have a non-empty ref"),
+        (
+            {"ref": "   ", "kind": "review_score", "score": 0.9},
+            "evidence entry must have a non-empty ref",
+        ),
+    ],
+)
+def test_publication_refuses_malformed_evidence_entries(entry, message):
+    claims = [_claim(evidence=[entry])]
+    original = deepcopy(claims)
+
+    with pytest.raises(ValueError, match=message):
+        _build(claims=claims)
+
+    assert claims == original
+
+
 def test_publication_copies_the_claims():
     claims = [_claim()]
     pub = _build(claims=claims)
     pub["claims"][0]["evidence"][0]["score"] = 0.0
     pub["claims"][0]["statement"] = "changed"
     assert claims == [_claim()]
+
+
+def test_round_publication_snapshots_nested_claim_provenance():
+    claims = [_claim()]
+    claims[0]["provenance"] = {"review": {"ranking": ["design-1"]}}
+    claims[0]["evidence"][0]["provenance"] = {"review": {"scores": [8.5]}}
+
+    pub = _build(claims=claims)
+    claims[0]["provenance"]["review"]["ranking"].append("design-2")
+    claims[0]["provenance"]["review"]["verdict"] = "changed"
+    claims[0]["evidence"][0]["provenance"]["review"]["scores"].append(0.0)
+    claims[0]["evidence"][0]["provenance"]["review"]["verdict"] = "changed"
+
+    snapshot = pub["claims"][0]
+    assert snapshot["provenance"] == {"review": {"ranking": ["design-1"]}}
+    assert snapshot["evidence"][0]["provenance"] == {"review": {"scores": [8.5]}}
+
+
+def test_publication_markdown_renders_the_complete_draft():
+    pub = _build()
+
+    body = render_round_publication_markdown(pub)
+
+    assert body == (
+        "# capture CO2 with MOF-5\n"
+        "\n"
+        "## Abstract\n"
+        "\n"
+        "Research loop L, iteration 2: the reviewers picked a design for the goal "
+        "'capture CO2 with MOF-5'. Automated draft; every claim links to its "
+        "evidence; a person reviews it.\n"
+        "\n"
+        "## Claims\n"
+        "\n"
+        "### Claim 1\n"
+        "\n"
+        f"{DESIGN['hypothesis']}\n"
+        "\n"
+        "#### Evidence\n"
+        "\n"
+        "- [team_run:run-7#review/design-1](team_run:run-7#review/design-1) "
+        "— score: 8.5\n"
+        "\n"
+        "## Provenance\n"
+        "\n"
+        "- [team plan run](team_run:run-7) — derived_from\n"
+        "- [claim](claim-L-it2-1) — cites\n"
+        "- [pending knowledge proposal](knowledge_proposal:prop-1) — proposed_in\n"
+    )
+    assert render_round_publication_markdown(pub) == body
+
+
+def test_publication_markdown_escapes_provenance_relation():
+    pub = _build()
+    pub["provenance"]["nodes"][0]["relation"] = (
+        "derived_from\n## Forged section\n[forged](https://attacker.invalid)"
+    )
+    original = deepcopy(pub)
+
+    body = render_round_publication_markdown(pub)
+
+    assert (
+        "- [team plan run](team_run:run-7) — derived_from ## Forged section "
+        "\\[forged\\]\\(https://attacker.invalid\\)"
+    ) in body
+    assert "\n## Forged section" not in body
+    assert "[forged](https://attacker.invalid)" not in body
+    assert pub == original
+
+
+def test_round_publication_markdown_escapes_abstract_text():
+    pub = _build(loop_id="L\r\n## Forged section\n[forged](https://attacker.invalid)")
+    original = deepcopy(pub)
+
+    body = render_round_publication_markdown(pub)
+
+    assert (
+        "Research loop L \\#\\# Forged section "
+        "\\[forged\\]\\(https://attacker.invalid\\), iteration 2:"
+    ) in body
+    assert "\n## Forged section" not in body
+    assert "[forged](https://attacker.invalid)" not in body
+    assert pub == original
+
+
+def test_publication_markdown_escapes_multiline_untrusted_statements():
+    pub = _build()
+    pub["claims"][0]["statement"] = (
+        "Result\r\n## Forged section\n[forged](https://attacker.invalid)"
+    )
+
+    body = render_round_publication_markdown(pub)
+
+    assert ("Result \\#\\# Forged section \\[forged\\]\\(https://attacker.invalid\\)") in body
+    assert "\n## Forged section" not in body
+    assert "[forged](https://attacker.invalid)" not in body
+
+
+def test_publication_markdown_escapes_untrusted_link_fields():
+    pub = _build()
+    pub["claims"][0]["evidence"][0]["ref"] = "artifact](https://attacker.invalid)\n[forged"
+    node = pub["provenance"]["nodes"][0]
+    node["label"] = "run](https://attacker.invalid)"
+    node["primitive_id"] = "team_run:run-7)\n[forged](https://attacker.invalid)"
+
+    body = render_round_publication_markdown(pub)
+
+    assert (
+        "- [artifact\\]\\(https://attacker.invalid\\) \\[forged]"
+        "(artifact\\]\\(https://attacker.invalid\\) \\[forged) — score: 8.5"
+    ) in body
+    assert (
+        "- [run\\]\\(https://attacker.invalid\\)]"
+        "(team_run:run-7\\) \\[forged\\]\\(https://attacker.invalid\\)) — derived_from"
+    ) in body
+    assert "[forged](https://attacker.invalid)" not in body
+
+
+def test_publication_markdown_escapes_title_without_changing_publication():
+    pub = _build()
+    pub["title"] = "[linked](https://attacker.invalid) *emphasis* _result_"
+    original = deepcopy(pub)
+
+    body = render_round_publication_markdown(pub)
+
+    assert body.startswith(
+        "# \\[linked\\]\\(https://attacker.invalid\\) \\*emphasis\\* \\_result\\_\n"
+    )
+    assert pub == original
+
+
+def test_publication_markdown_renders_every_claim_and_evidence_item():
+    claims = [
+        {
+            **_claim(
+                "c1",
+                evidence=[_item(score=1.25, design=1), _item(score=2.5, design=2)],
+            ),
+            "statement": "First statement",
+        },
+        {
+            **_claim("c2", evidence=[_item(score=3.75, design=3)]),
+            "statement": "Second statement",
+        },
+    ]
+    pub = _build(claims=claims)
+
+    body = render_round_publication_markdown(pub)
+
+    assert body.count("### Claim ") == 2
+    assert body.count("#### Evidence") == 2
+    for text in (
+        "First statement",
+        "team_run:run-7#review/design-1",
+        "score: 1.25",
+        "team_run:run-7#review/design-2",
+        "score: 2.5",
+        "Second statement",
+        "team_run:run-7#review/design-3",
+        "score: 3.75",
+    ):
+        assert text in body
+    assert body.index("First statement") < body.index("Second statement")
+    assert body.index("design-1") < body.index("design-2") < body.index("design-3")
+
+
+def test_publication_markdown_has_no_invented_proposal_link():
+    pub = _build(finding={"status": "not_proposed", "reason": "x"})
+
+    body = render_round_publication_markdown(pub)
+
+    assert "[team plan run](team_run:run-7) — derived_from" in body
+    assert "[claim](claim-L-it2-1) — cites" in body
+    assert "pending knowledge proposal" not in body
+    assert "knowledge_proposal:" not in body
 
 
 # ── the loop on LocalRuntime: publish builds a Publication ──────────────────
@@ -329,6 +540,61 @@ def test_loop_a_published_round_stores_a_publication_with_evidence(world):
         "evidence": (f"team_run:{run_id}#review/design-0", 9.0),
         "linked": "knowledge_proposal:prop-1",
     }
+
+
+def test_loop_publication_stores_body_and_content_uri(world):
+    state, _executor = _start(world, mode="auto")
+    assert _terminal(world, state.loop_id).status == "completed"
+    summary = _summary(world, state.loop_id)
+    pub = summary["publication"]
+    client = world["client"]
+    expected_body = render_round_publication_markdown(pub)
+
+    assert client.uploads == [
+        (
+            f"publication-{pub['id']}.md",
+            expected_body.encode("utf-8"),
+            "text/markdown",
+            "publications",
+        )
+    ]
+    assert client.artifacts.registrations == [
+        (
+            "result",
+            f"publication draft {pub['id']}",
+            "round-owner",
+            "memory://round-body",
+            {"project_id": "proj", "metadata": {"publication_id": pub["id"], "kind": "draft"}},
+        )
+    ]
+    assert pub["content_uri"] == "memory://round-body"
+    assert pub["artifact_id"] == "artifact-round-body"
+    assert pub["claims"][0]["statement"] == DESIGN["hypothesis"]
+    assert pub["provenance"]["nodes"][0]["primitive_id"] == f"team_run:{summary['plan']['run_id']}"
+
+
+def test_loop_publication_joins_catalogs_that_pinned_the_run(world):
+    world["client"].catalog_pins = [
+        {"catalog_id": "catalog-b", "kind": "team_run", "ref": "team_run:run-1"},
+        {"catalog_id": "catalog-a", "kind": "team_run", "ref": "team_run:run-1"},
+        {"catalog_id": "catalog-a", "kind": "team_run", "ref": "team_run:run-1"},
+    ]
+    state, _executor = _start(world, mode="auto", max_iterations=1)
+
+    _terminal(world, state.loop_id)
+    summary = _summary(world, state.loop_id)
+    publication = summary["publication"]
+    run_id = summary["plan"]["run_id"]
+
+    assert world["client"].catalog_pin_lookups == [(f"team_run:{run_id}", "proj")]
+    assert publication["catalog_ids"] == ["catalog-a", "catalog-b"]
+    catalog_nodes = [
+        node for node in publication["provenance"]["nodes"] if node["primitive_kind"] == "catalog"
+    ]
+    assert [(node["primitive_id"], node["relation"], node["label"]) for node in catalog_nodes] == [
+        ("catalog-a", "cataloged_in", "scientific catalog"),
+        ("catalog-b", "cataloged_in", "scientific catalog"),
+    ]
 
 
 def _zero_evidence_drive(monkeypatch) -> None:

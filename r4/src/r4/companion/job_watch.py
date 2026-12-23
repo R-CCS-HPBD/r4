@@ -140,12 +140,17 @@ class JobWatch:
         self._lock = threading.Lock()  # watch set, pending, delivered
         self._poll_lock = threading.Lock()  # one feed read at a time
         self._watched: set[str] = set()
+        # A console may switch top-level sessions while reusing one client.
+        # Keep submission ownership for the idle UI's session-scoped view;
+        # the agent's aggregate drain/wait behavior is unchanged.
+        self._watch_sessions: dict[str, set[str]] = {}
         self._pending: list[dict[str, Any]] = []
         self._delivered: set[str] = set()
         self._cursor: int | None = None
         self._last_read = float("-inf")
         self._failures = 0
         self._quiet_until = float("-inf")
+        self._last_read_ok = True
         self.cancel: Any = None  # the running turn's TurnCancellation
 
     # -- observation --------------------------------------------------------
@@ -163,8 +168,10 @@ class JobWatch:
         ids = extract_ids(result) - self._delivered
         if not ids:
             return
+        session_id = self._session_id()
         with self._lock:
             self._watched |= ids
+            self._watch_sessions.setdefault(session_id, set()).update(ids)
         with self._poll_lock:
             started_late = self._cursor is None
             self._ensure_cursor()
@@ -174,6 +181,91 @@ class JobWatch:
     def watching(self) -> set[str]:
         with self._lock:
             return set(self._watched)
+
+    def pending_watching(self, session_id: str | None = None) -> set[str]:
+        """Return watched ids plus ids already queued for the next drain.
+
+        A terminal event is removed from ``_watched`` when it is queued, but
+        it remains relevant to the idle UI until the agent consumes it.
+        Session-scoped callers must not promote every visible pending event
+        to a watch: the feed also queues session-stamped events for ``drain``.
+        """
+        with self._lock:
+            watched = self._session_watched_locked(session_id)
+            if session_id is not None:
+                owned = self._session_owned_locked(session_id)
+                for event in self._pending:
+                    if self._event_visible_locked(event, session_id):
+                        watched |= event_ids(event) & owned
+                return watched
+            for event in self._pending:
+                if self._event_visible_locked(event, session_id):
+                    watched |= event_ids(event)
+            return watched
+
+    def _session_owned_locked(self, session_id: str) -> set[str]:
+        """Return ids submitted by a session, including queued events."""
+        owned = set(self._watch_sessions.get(session_id, set()))
+        # A watch created before session binding is legacy/unscoped.  It is
+        # safe to expose only when no session-scoped submissions exist.
+        if not self._watch_sessions.keys() - {""}:
+            owned |= self._watch_sessions.get("", set())
+        return owned
+
+    def _session_watched_locked(self, session_id: str | None) -> set[str]:
+        """Return currently watched ids owned by one session (or all)."""
+        if session_id is None:
+            return set(self._watched)
+        return self._session_owned_locked(session_id) & self._watched
+
+    def _event_visible_locked(self, event: dict[str, Any], session_id: str | None) -> bool:
+        """Whether an event belongs in one session's non-consuming view."""
+        if session_id is None:
+            return True
+        event_session = str(_detail(event).get("session_id") or "")
+        if event_session:
+            return event_session == session_id
+        ids = event_ids(event)
+        if ids & self._session_watched_locked(session_id):
+            return True
+        # Pending events have already left _watched.  Their submission owner
+        # remains in _watch_sessions, so check that set as well.
+        owned = self._session_owned_locked(session_id)
+        if ids & owned:
+            return True
+        # Compatibility for events queued by older callers without observe().
+        return not self._watch_sessions and self._session_id() == session_id
+
+    def snapshot(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        """Return pending events without consuming them or touching the feed.
+
+        The UI bridge uses this read-only view while the session is idle.  In
+        particular, it must not call :meth:`drain`: the agent still owns the
+        one consuming read and will render the same event at its next round.
+        """
+        with self._lock:
+            return [
+                event for event in self._pending if self._event_visible_locked(event, session_id)
+            ]
+
+    def pending(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        """Poll when due, then return a non-consuming pending-event snapshot.
+
+        This is the idle-UI counterpart of :meth:`drain`.  It shares the
+        feed's cursor and backoff, but never removes ``_pending`` or marks an
+        event delivered.  With no watched handles it only snapshots already
+        queued events; no feed request is made.
+        """
+        now = self._clock()
+        with self._lock:
+            watched = self._session_watched_locked(session_id)
+        due = now - self._last_read >= self._min_interval
+        if due and watched:
+            self._last_read = now
+            self._poll()
+            if not self._last_read_ok:
+                raise RuntimeError("job event feed unavailable")
+        return self.snapshot(session_id)
 
     # -- the feed -----------------------------------------------------------
 
@@ -193,6 +285,7 @@ class JobWatch:
         try:
             page = self._client.jobs.events(after=after, limit=_PAGE, tail=tail)
         except Exception as exc:  # older UMRS, transport error: back off
+            self._last_read_ok = False
             self._failures += 1
             if self._failures >= _MAX_FAILURES:
                 self._quiet_until = self._clock() + _BACKOFF_SEC
@@ -200,6 +293,7 @@ class JobWatch:
             logger.debug("job events read failed: %s", exc)
             return None
         self._failures = 0
+        self._last_read_ok = isinstance(page, dict)
         return page if isinstance(page, dict) else None
 
     def _session_id(self) -> str:

@@ -63,14 +63,14 @@ class CourseCommand(CommandHandler):
     """``r4 course`` — scaffold a university course kit."""
 
     name = "course"
-    help = "Scaffold a university course kit on the R4 platform"
+    help = "Scaffold a university course kit in an R4 workspace"
 
     def register(self, subparsers) -> ArgumentParser:
         p = subparsers.add_parser(self.name, help=self.help)
         sub = p.add_subparsers(dest="course_action", metavar="<action>")
         sub.required = False
 
-        create = sub.add_parser("create", help="Scaffold a course directory")
+        create = sub.add_parser("create", help="Scaffold a course directory", description=self.help)
         create.add_argument(
             "directory",
             help="Target course directory (created if missing)",

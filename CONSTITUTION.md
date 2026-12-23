@@ -34,6 +34,22 @@ still differ, the difference is a numbered row in
 
 ---
 
+> **Amendment 2026-12-17 — approved direction, rollout pending:**
+> [ADR-128](docs/adr/128-umrs-client-and-r4-separation.md) narrows the rules
+> below in four places. R4 may consume the shared UMRS client API, never
+> server internals; UMRS remains independent of R4. Authorized direct uploads
+> may use short-lived, object-scoped HTTPS presigned URLs without disclosing
+> storage keys, with UMRS retaining authorization, quotas and provenance.
+> *(2026-12-18, D-2 revised)* Each site's policy chooses relay through UMRS,
+> direct transfer, or both, for uploads and downloads; direct capabilities
+> are issued only where the site's policy allows them.
+> The single research-loop implementation moves to an optional R4 add-on;
+> UMRS retains durable jobs and scheduling. *(2026-12-18, D-6)* UMRS may
+> generate the one-step workflow of a registered script model; all other
+> workflow authoring stays with R4. Existing enforcement remains
+> until each migration and its tests land; this is not a general import,
+> storage-access or authentication exception.
+
 ## 1. Architecture Invariants
 
 These rules are HARD boundaries. Violation means the code is architecturally
@@ -108,7 +124,7 @@ exploitable vulnerabilities.
 | Rule | Rationale |
 |------|-----------|
 | NEVER add network/egress access to inference containers | `TRANSFORMERS_OFFLINE=1`, `HF_HUB_OFFLINE=1` must always be set; `assert-offline.sh` runs at boot (ADR-006) |
-| Only `MODEL_DOWNLOAD` and `KNOWLEDGE_INGEST` jobs have egress, through EgressGuard allowlists | ADR-015. *Amendment 2026-11-13 ([ADR-115](docs/adr/115-project-media-browser.md) D-9, accepted; text only, in force when ADR-115 S7 ships, until then the rule reads as written):* `SOURCE_IMPORT` jobs and source listing, run only by the `umrs-transfer` worker, join this egress class: read-only WebDAV (`PROPFIND`, `GET`), hosts in `UMRS_SOURCE_ALLOWED_HOSTS` that pass the ADR-099 web policy and `denied_networks` (an exact-host or /32 exception, never a widened range), under EgressGuard with pinned global-unicast sockets and per-redirect re-checks |
+| Only `MODEL_DOWNLOAD` and `KNOWLEDGE_INGEST` jobs have egress, through EgressGuard allowlists | ADR-015. *Amendment 2026-11-13 ([ADR-115](docs/adr/115-project-media-browser.md) D-9, accepted; text only, in force when ADR-115 S7 ships, until then the rule reads as written):* `SOURCE_IMPORT` jobs and source listing, run only by the `umrs-transfer` worker, join this egress class: read-only WebDAV (`PROPFIND`, `GET`), hosts in `UMRS_SOURCE_ALLOWED_HOSTS` that pass the ADR-099 web policy and `denied_networks` (an exact-host or /32 exception, never a widened range), under EgressGuard with pinned global-unicast sockets and per-redirect re-checks. *Restated 2026-12-20 ([ADR-131](docs/adr/131-external-data-sources.md) D-5; text only, in force when its wave S-5 ships):* read-only source connectors of the kinds and exact hosts a site lists in `site.yaml` `sources:`, read-only methods per kind, same worker, policy and guard |
 | NEVER expose presigned S3 URLs to external clients | Presigned URLs exist so compute nodes can read S3 without credentials |
 | NEVER add a new path that hands storage credentials to a client | The design says storage is written only through UMRS; the existing per-user `s3cfg` delivery is gap D-16 and is being removed, not extended |
 | NEVER remove NGINX `auth_request` from edge routes; the edge validates the JWT on every request | All traffic must be authenticated (until D-02 moves authentication into UMRS) |
@@ -340,6 +356,20 @@ maintainer reviews and merges. Unattended cron loops (the 2026-06 model) are
 retired: no loop has run since 2026-06-17; their documents under
 `docs/loop-engineering/` are history.
 
+*(2026-12-15, [ADR-126](docs/adr/126-unattended-development-line.md), Proposed:
+one unattended line is added beside the waves. It is a standing wave whose
+objective and authority the maintainer keeps in
+`docs/development/autodev-objectives.md`; it runs tasks through `r4 worker`,
+keeps its state in GitHub, and merges its own pull requests in this
+repository when CI is green and nothing holds them. It never merges a `umrs`
+pull request, and §8.9 binds it unchanged. The 2026-06 cron loops stay
+retired. This note takes effect when ADR-126 is Accepted.)*
+*(2026-12-15, later: ADR-126 is Accepted; the note is in effect.)*
+*(2026-12-18: amended by ADR-126 D-24 and D-26, maintainer: the line merges
+`umrs` pull requests into `devel`, never `main`: its own, and the ready ones
+of trusted authors when green. A session keeps its `umrs` pull request a
+draft while it is reviewed.)*
+
 ### 9.2 The Wave Contract
 
 ```
@@ -392,6 +422,8 @@ Maintainer reviews:  merges, live/host actions, anything an agent escalated
 
 ## Changelog
 
+- 2026-12-15, later: ADR-126 Accepted; the §9.1 note of the same day is in effect.
+- 2026-12-15: §9.1 dated note for the unattended development line (ADR-126, Proposed). No other rule edited.
 - 2026-10-18: erratum block under the header (stale facts named, rules unchanged; corrected text proposed in ADR-094). No rule edited.
 - 2026-09-22: design reset — §1.3 ownership re-derived from the design; §1.5 edge rule scoped to D-01/D-02; §1.6 one loop / one team engine; §2 rows for storage credentials, ZeroMQ fail-closed, decision-gated knowledge mutation, remote-session credentials, MCP trust hosts; §2.1 sandbox rule; §4.3 doc set; §5.3 ADR triggers for design moves; §6 new forbidden patterns; §7 scorecard re-run (A:24, 390 tests); §9 ledger moved to `docs/development/wave-ledger.md`.
 - 2026-09-14: §1.2 jobs boundary + api/__init__ rule; §4.1 gate scope; §7 host-edit + dormant-router patterns; §8 scorecard + umrs gates; §10 Loop → Wave Engineering; §11 links (structure-hardening-plan-2026-09-14, ADR-052/053/054).

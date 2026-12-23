@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -78,6 +79,18 @@ def _write_graph_and_catalog(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("version", "upgraded_from"),
+    [("1.2", "1.2"), ("1.2", "1.3"), ("1.3", "1.3")],
+)
+def test_manifest_rejects_upgrade_provenance_from_a_newer_schema(
+    version: str,
+    upgraded_from: str,
+) -> None:
+    with pytest.raises(ValueError, match="upgraded_from.*older"):
+        KnowledgeBundleManifest.from_dict({"version": version, "upgraded_from": upgraded_from})
+
+
 class TestKnowledgeBundleManifest:
     def test_default_values(self) -> None:
         manifest = KnowledgeBundleManifest()
@@ -121,6 +134,353 @@ class TestKnowledgeBundleManifest:
         manifest = KnowledgeBundleManifest.from_dict(data)
         assert manifest.project_id == "my-project"
         assert manifest.chunk_count == 50
+        assert manifest.skills == []
+        assert manifest.mcp_configs == []
+        assert manifest.tables == {}
+
+    @pytest.mark.parametrize("value", [[], "scalar", None], ids=["array", "scalar", "null"])
+    def test_from_dict_rejects_non_object_root(self, value: object) -> None:
+        with pytest.raises(ValueError, match="Manifest root must be a JSON object"):
+            KnowledgeBundleManifest.from_dict(value)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("value", [[], "scalar", None], ids=["array", "scalar", "null"])
+    def test_from_file_rejects_non_object_root(self, tmp_path: Path, value: object) -> None:
+        manifest_path = tmp_path / "manifest.json"
+        manifest_path.write_text(json.dumps(value), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="Manifest root must be a JSON object"):
+            KnowledgeBundleManifest.from_file(manifest_path)
+
+    @pytest.mark.parametrize(
+        "field",
+        ["document_count", "chunk_count", "entity_count", "relation_count", "catalog_object_count"],
+    )
+    @pytest.mark.parametrize("value", ["many", None, [], {}, 1.5, True, False])
+    def test_from_dict_rejects_non_integer_counts(self, field: str, value: object) -> None:
+        with pytest.raises(ValueError, match=rf"Manifest field '{field}' must be an integer"):
+            KnowledgeBundleManifest.from_dict({field: value})
+
+    @pytest.mark.parametrize(
+        "field",
+        ["document_count", "chunk_count", "entity_count", "relation_count", "catalog_object_count"],
+    )
+    @pytest.mark.parametrize("value", [0, 1, 42])
+    def test_from_dict_accepts_integer_counts(self, field: str, value: int) -> None:
+        manifest = KnowledgeBundleManifest.from_dict({field: value})
+
+        assert getattr(manifest, field) == value
+
+    def test_from_dict_defaults_omitted_counts_to_zero(self) -> None:
+        manifest = KnowledgeBundleManifest.from_dict({"version": "1.0"})
+
+        assert (
+            manifest.document_count,
+            manifest.chunk_count,
+            manifest.entity_count,
+            manifest.relation_count,
+            manifest.catalog_object_count,
+        ) == (0, 0, 0, 0, 0)
+
+    def test_upgrade_provenance_roundtrip(self) -> None:
+        manifest = KnowledgeBundleManifest.from_dict({"version": "1.2", "upgraded_from": "1.0"})
+
+        assert manifest.upgraded_from == "1.0"
+        assert manifest.to_dict()["upgraded_from"] == "1.0"
+        assert KnowledgeBundleManifest.from_dict(manifest.to_dict()).upgraded_from == "1.0"
+
+    @pytest.mark.parametrize("version", ["1.0", "1.1"])
+    def test_legacy_version_records_upgrade_provenance(self, version: str) -> None:
+        manifest = KnowledgeBundleManifest.from_dict({"version": version})
+
+        assert manifest.upgraded_from == version
+        assert manifest.to_dict()["upgraded_from"] == version
+
+    def test_current_version_has_no_upgrade_provenance(self) -> None:
+        manifest = KnowledgeBundleManifest.from_dict({"version": BUNDLE_VERSION})
+
+        assert manifest.upgraded_from == ""
+        assert manifest.to_dict()["upgraded_from"] == ""
+
+    @pytest.mark.parametrize("field", ["skills", "mcp_configs", "tables"])
+    def test_from_dict_rejects_null_collections(self, field: str) -> None:
+        with pytest.raises(ValueError, match=rf"Manifest field '{field}' must not be null"):
+            KnowledgeBundleManifest.from_dict({field: None})
+
+    @pytest.mark.parametrize(
+        "entry", [[], "nodes.jsonl", 1, None], ids=["array", "string", "integer", "null"]
+    )
+    def test_from_dict_rejects_non_object_table_entries(self, entry: object) -> None:
+        with pytest.raises(ValueError, match="Manifest table 'nodes' must be an object"):
+            KnowledgeBundleManifest.from_dict({"tables": {"nodes": entry}})
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            {"count": 1},
+            {"file": None},
+            {"file": ""},
+            {"file": "."},
+            {"file": ".."},
+            {"file": "../nodes.jsonl"},
+            {"file": "nested/nodes.jsonl"},
+            {"file": "/nodes.jsonl"},
+            {"file": 7},
+        ],
+        ids=[
+            "missing",
+            "null",
+            "empty",
+            "dot",
+            "dotdot",
+            "parent",
+            "nested",
+            "absolute",
+            "integer",
+        ],
+    )
+    def test_from_dict_rejects_missing_or_unsafe_table_file_names(self, entry: dict) -> None:
+        with pytest.raises(
+            ValueError, match="Manifest table 'nodes' file must be a plain file name"
+        ):
+            KnowledgeBundleManifest.from_dict({"tables": {"nodes": entry}})
+
+    @pytest.mark.parametrize(
+        "digest",
+        [None, 7, "", "0" * 63, "0" * 65, "g" * 64, "A" * 64, "0" * 64 + "\n"],
+        ids=[
+            "null",
+            "integer",
+            "empty",
+            "short",
+            "long",
+            "non-hex",
+            "uppercase",
+            "trailing-newline",
+        ],
+    )
+    def test_from_dict_rejects_malformed_table_digests(self, digest: object) -> None:
+        entry = {"file": "nodes.jsonl", "sha256": digest}
+        with pytest.raises(
+            ValueError, match="Manifest table 'nodes' sha256 must be 64 lowercase hex"
+        ):
+            KnowledgeBundleManifest.from_dict({"tables": {"nodes": entry}})
+
+    @pytest.mark.parametrize(
+        "count",
+        [None, -1, 1.5, "1", True, False],
+        ids=["null", "negative", "float", "string", "true", "false"],
+    )
+    def test_from_dict_rejects_invalid_table_counts(self, count: object) -> None:
+        entry = {"file": "nodes.jsonl", "count": count}
+        with pytest.raises(
+            ValueError, match="Manifest table 'nodes' count must be a nonnegative integer"
+        ):
+            KnowledgeBundleManifest.from_dict({"tables": {"nodes": entry}})
+
+    def test_from_dict_accepts_pinned_and_legacy_table_entries(self) -> None:
+        tables = {
+            "nodes": {"file": "nodes.jsonl", "sha256": "0" * 64, "count": 0},
+            "edges": {"file": "edges.jsonl"},
+        }
+
+        manifest = KnowledgeBundleManifest.from_dict({"tables": tables})
+
+        assert manifest.tables == tables
+
+    @pytest.mark.parametrize("version", ["0.9", "2.0", " 1.2", "1.2 ", "1.2\n"])
+    def test_from_dict_rejects_unknown_upgrade_provenance(self, version: str) -> None:
+        with pytest.raises(ValueError, match="upgraded_from.*accepted bundle version"):
+            KnowledgeBundleManifest.from_dict({"upgraded_from": version})
+
+    @pytest.mark.parametrize("version", ["1.0", "1.1", "1.2"])
+    def test_from_dict_accepts_known_upgrade_provenance(self, version: str) -> None:
+        manifest = KnowledgeBundleManifest.from_dict({"version": "1.3", "upgraded_from": version})
+
+        assert manifest.upgraded_from == version
+
+    def test_from_dict_accepts_empty_upgrade_provenance(self) -> None:
+        manifest = KnowledgeBundleManifest.from_dict({"upgraded_from": ""})
+
+        assert manifest.upgraded_from == ""
+
+    @pytest.mark.parametrize("field", ["skills", "mcp_configs"])
+    @pytest.mark.parametrize("value", ["skill", 1, True, {}])
+    def test_from_dict_rejects_non_array_collections(self, field: str, value: object) -> None:
+        with pytest.raises(ValueError, match=rf"Manifest field '{field}'"):
+            KnowledgeBundleManifest.from_dict({field: value})
+
+    @pytest.mark.parametrize("field", ["embedding", "tables", "catalog", "ownership", "identity"])
+    @pytest.mark.parametrize("value", ["bad", [], 1, True, None])
+    def test_from_dict_rejects_non_object_fields(self, field: str, value: object) -> None:
+        with pytest.raises(ValueError, match=rf"Manifest field '{field}'"):
+            KnowledgeBundleManifest.from_dict({field: value})
+
+    @pytest.mark.parametrize("field", ["unsigned", "chunk_text"])
+    @pytest.mark.parametrize("value", ["false", 0, 1, None, [], {}])
+    def test_from_dict_rejects_non_boolean_fields(self, field: str, value: object) -> None:
+        with pytest.raises(ValueError, match=rf"Manifest field '{field}'"):
+            KnowledgeBundleManifest.from_dict({field: value})
+
+    @pytest.mark.parametrize(
+        "field",
+        [
+            "format",
+            "version",
+            "project_id",
+            "project_name",
+            "generator",
+            "generator_version",
+            "exported_at",
+            "embedding_model",
+            "upgraded_from",
+            "signature",
+        ],
+    )
+    @pytest.mark.parametrize("value", [None, 1, True, [], {}])
+    def test_from_dict_rejects_non_string_scalar_fields(self, field: str, value: object) -> None:
+        with pytest.raises(ValueError, match=rf"Manifest field '{field}' must be a string"):
+            KnowledgeBundleManifest.from_dict({field: value})
+
+    @pytest.mark.parametrize("value", [123, 1.5, True, False, None, [], {}])
+    def test_from_dict_rejects_non_string_created_at(self, value: object) -> None:
+        with pytest.raises(ValueError, match="Manifest field 'created_at' must be a string"):
+            KnowledgeBundleManifest.from_dict({"created_at": value})
+
+        valid = KnowledgeBundleManifest.from_dict({"created_at": "2026-12-18T00:00:00+00:00"})
+        assert valid.created_at == "2026-12-18T00:00:00+00:00"
+
+    @pytest.mark.parametrize("value", [None, 1, True, [], {}])
+    def test_from_dict_rejects_non_string_embedding_model(self, value: object) -> None:
+        with pytest.raises(ValueError, match="Manifest field 'embedding.model' must be a string"):
+            KnowledgeBundleManifest.from_dict({"embedding": {"model": value}})
+
+    @pytest.mark.parametrize("value", ["768", None, [], {}, 1.5, True, False])
+    def test_from_dict_rejects_non_integer_embedding_dimensions(self, value: object) -> None:
+        with pytest.raises(
+            ValueError, match="Manifest field 'embedding.dimensions' must be an integer"
+        ):
+            KnowledgeBundleManifest.from_dict({"embedding": {"dimensions": value}})
+
+    @pytest.mark.parametrize("value", ["768", None, [], {}, 1.5, True, False])
+    def test_from_dict_rejects_non_integer_legacy_embedding_dimension(self, value: object) -> None:
+        with pytest.raises(
+            ValueError, match="Manifest field 'embedding_dimension' must be an integer"
+        ):
+            KnowledgeBundleManifest.from_dict({"embedding_dimension": value})
+
+    @pytest.mark.parametrize("dimensions", [0, -1])
+    def test_from_dict_rejects_non_positive_non_pending_embedding_dimensions(
+        self, dimensions: int
+    ) -> None:
+        with pytest.raises(
+            ValueError,
+            match="Manifest field 'embedding.dimensions' must be greater than zero",
+        ):
+            KnowledgeBundleManifest.from_dict(
+                {
+                    "embedding": {
+                        "model": "e5-base-v2",
+                        "dimensions": dimensions,
+                        "pending": False,
+                    }
+                }
+            )
+
+    @pytest.mark.parametrize(
+        ("dimensions", "pending"),
+        [(0, True), (1, False), (1, True)],
+    )
+    def test_from_dict_accepts_valid_embedding_dimensions(
+        self, dimensions: int, pending: bool
+    ) -> None:
+        manifest = KnowledgeBundleManifest.from_dict(
+            {
+                "embedding": {
+                    "model": "e5-base-v2",
+                    "dimensions": dimensions,
+                    "pending": pending,
+                }
+            }
+        )
+
+        assert manifest.embedding["dimensions"] == dimensions
+        assert manifest.embedding["pending"] is pending
+
+    @pytest.mark.parametrize("value", ["false", 0, 1, None, [], {}])
+    def test_from_dict_rejects_non_boolean_embedding_pending(self, value: object) -> None:
+        with pytest.raises(
+            ValueError, match="Manifest field 'embedding.pending' must be a boolean"
+        ):
+            KnowledgeBundleManifest.from_dict({"embedding": {"pending": value}})
+
+    def test_from_dict_preserves_valid_embedding_pin_and_roundtrip(self) -> None:
+        data = {
+            "embedding_model": "legacy-model",
+            "embedding_dimension": 123,
+            "embedding": {"model": "intfloat/e5-base-v2", "dimensions": 768, "pending": False},
+        }
+
+        manifest = KnowledgeBundleManifest.from_dict(data)
+
+        assert manifest.embedding == data["embedding"]
+        assert manifest.embedding_model == "intfloat/e5-base-v2"
+        assert manifest.embedding_dimension == 768
+        assert KnowledgeBundleManifest.from_dict(manifest.to_dict()).to_dict() == manifest.to_dict()
+
+    def test_from_dict_without_embedding_pin_retains_legacy_values(self) -> None:
+        data = {"embedding_model": "legacy-model", "embedding_dimension": 123}
+
+        manifest = KnowledgeBundleManifest.from_dict(data)
+
+        assert manifest.embedding == {}
+        assert manifest.embedding_model == "legacy-model"
+        assert manifest.embedding_dimension == 123
+        assert KnowledgeBundleManifest.from_dict(manifest.to_dict()).to_dict() == manifest.to_dict()
+
+    @pytest.mark.parametrize("version", sorted(BUNDLE_ACCEPTED_VERSIONS))
+    def test_from_dict_accepts_valid_optional_scalar_fields(self, version: str) -> None:
+        data = {
+            "version": version,
+            "generator_version": "1.2.3",
+            "exported_at": "2026-09-06T00:00:00+00:00",
+            "embedding_model": "legacy-model",
+            "embedding_dimension": 123,
+        }
+
+        manifest = KnowledgeBundleManifest.from_dict(data)
+
+        assert manifest.generator_version == "1.2.3"
+        assert manifest.exported_at == "2026-09-06T00:00:00+00:00"
+        assert manifest.embedding_model == "legacy-model"
+        assert manifest.embedding_dimension == 123
+
+    @pytest.mark.parametrize("version", sorted(BUNDLE_ACCEPTED_VERSIONS))
+    def test_from_dict_omitted_optional_scalar_fields_keep_defaults(self, version: str) -> None:
+        defaults = KnowledgeBundleManifest(version=version)
+
+        manifest = KnowledgeBundleManifest.from_dict({"version": version})
+
+        assert manifest.generator_version == defaults.generator_version
+        assert manifest.exported_at == defaults.exported_at
+        assert manifest.embedding_model == defaults.embedding_model
+        assert manifest.embedding_dimension == defaults.embedding_dimension
+
+    @pytest.mark.parametrize("version", sorted(BUNDLE_ACCEPTED_VERSIONS))
+    def test_from_dict_roundtrips_accepted_versions(self, version: str) -> None:
+        original = KnowledgeBundleManifest(
+            version=version,
+            project_id="test-project",
+            unsigned=True,
+            skills=[{"ref": "skill", "version_pin": "1"}],
+            mcp_configs=[{"ref": "mcp", "version_pin": "1"}],
+            embedding={"model": "intfloat/e5-base-v2", "dimensions": 768, "pending": False},
+            tables={"nodes": {"count": 1, "file": "nodes.jsonl"}},
+            chunk_text=version == "1.3",
+        )
+
+        restored = KnowledgeBundleManifest.from_dict(original.to_dict())
+
+        assert restored.to_dict() == original.to_dict()
 
     def test_roundtrip(self) -> None:
         manifest = KnowledgeBundleManifest(
@@ -136,6 +496,358 @@ class TestKnowledgeBundleManifest:
         assert restored.chunk_count == 42
         assert restored.entity_count == 10
         assert restored.relation_count == 15
+
+    def test_schema_final_manifest_fields_round_trip(self) -> None:
+        metadata = {
+            "raw": {"included": True, "count": 1, "bytes": 12, "skipped": {}},
+            "catalog": {
+                "catalog_id": "catalog-1",
+                "name": "Example catalog",
+                "provenance": {"source": "test"},
+            },
+            "ownership": {
+                "contributors": [{"name": "Example contributor"}],
+                "licence": "CC-BY-4.0",
+            },
+            "identity": {"contract": "contract-1", "normalizations": {"text-v1": 2}},
+        }
+
+        manifest = KnowledgeBundleManifest.from_dict(metadata)
+        serialized = manifest.to_dict()
+
+        for name, value in metadata.items():
+            assert serialized[name] == value
+
+        restored = KnowledgeBundleManifest.from_dict(serialized)
+        for name, value in metadata.items():
+            assert getattr(restored, name) == value
+        assert restored.to_dict() == serialized
+
+    def test_nested_metadata_object_entries_round_trip(self) -> None:
+        metadata = {
+            "ownership": {"contributors": [{"name": "Example contributor"}]},
+            "catalog": {
+                "provenance": {"source": "test"},
+                "redaction_rules": [{"pattern": "example", "replacement": "redacted"}],
+                "change_notes": [{"note": "Example change"}],
+                "members": {
+                    "graphs": [{"ref": "graph-1"}],
+                    "skills": [{"ref": "skill-1"}],
+                    "mcp_servers": [{"ref": "mcp-1"}],
+                    "embedding_models": [{"model": "example-model"}],
+                },
+            },
+        }
+
+        manifest = KnowledgeBundleManifest.from_dict(metadata)
+        serialized = manifest.to_dict()
+
+        assert serialized["ownership"] == metadata["ownership"]
+        assert serialized["catalog"] == metadata["catalog"]
+        assert KnowledgeBundleManifest.from_dict(serialized).to_dict() == serialized
+
+    def test_d41_schema_final_nested_metadata_types(self) -> None:
+        metadata = {
+            "catalog": {
+                "catalog_id": "catalog-1",
+                "origin_fingerprint": "installation-1",
+                "name": "Example catalog",
+                "version": "1.0.0",
+                "description": "Example description",
+                "ontology": "Example ontology",
+                "licence": "CC-BY-4.0",
+                "contributors": [{"name": "Example contributor"}],
+                "provenance": {"source": "test"},
+                "redaction_rules": [{"target": "raw"}],
+                "change_notes": [{"version": "1.0.0", "change_note": "initial"}],
+                "members": {
+                    "graphs": [],
+                    "skills": [],
+                    "mcp_servers": [],
+                    "embedding_models": [],
+                    "unresolved": 0,
+                    "extension": {"preserved": True},
+                },
+                "extension": {"preserved": True},
+            },
+            "ownership": {
+                "generator_site": "site-1",
+                "owner_id": "owner-1",
+                "contributors": [{"name": "Example contributor"}],
+                "licence": "CC-BY-4.0",
+                "extension": "preserved",
+            },
+            "identity": {
+                "contract": "cid-1",
+                "normalizations": {"text-v1": 2},
+                "extension": ["preserved"],
+            },
+        }
+        empty_collections = {
+            "catalog": {
+                "contributors": [],
+                "provenance": {},
+                "redaction_rules": [],
+                "change_notes": [],
+                "members": {},
+            },
+            "ownership": {"contributors": []},
+            "identity": {"normalizations": {}},
+        }
+
+        for payload in (metadata, empty_collections):
+            serialized = KnowledgeBundleManifest.from_dict(payload).to_dict()
+            for name, block in payload.items():
+                assert json.dumps(serialized[name], sort_keys=True) == json.dumps(
+                    block, sort_keys=True
+                )
+            restored = KnowledgeBundleManifest.from_dict(serialized)
+            assert json.dumps(restored.to_dict(), sort_keys=True) == json.dumps(
+                serialized, sort_keys=True
+            )
+
+        invalid_cases = [
+            (("catalog", "catalog_id"), 1, "a string"),
+            (("catalog", "origin_fingerprint"), 1, "a string"),
+            (("catalog", "name"), 1, "a string"),
+            (("catalog", "version"), 1, "a string"),
+            (("catalog", "description"), 1, "a string"),
+            (("catalog", "ontology"), 1, "a string"),
+            (("catalog", "licence"), [], "a string"),
+            (("catalog", "contributors"), {}, "an array"),
+            (("catalog", "provenance"), [], "an object"),
+            (("catalog", "redaction_rules"), {}, "an array"),
+            (("catalog", "change_notes"), {}, "an array"),
+            (("catalog", "members"), [], "an object"),
+            (("catalog", "members", "graphs"), None, "an array"),
+            (("catalog", "members", "graphs"), 1, "an array"),
+            (("catalog", "members", "graphs"), {}, "an array"),
+            (("catalog", "members", "graphs"), "graphs", "an array"),
+            (("catalog", "members", "skills"), None, "an array"),
+            (("catalog", "members", "skills"), 1, "an array"),
+            (("catalog", "members", "skills"), {}, "an array"),
+            (("catalog", "members", "skills"), "skills", "an array"),
+            (("catalog", "members", "mcp_servers"), None, "an array"),
+            (("catalog", "members", "mcp_servers"), 1, "an array"),
+            (("catalog", "members", "mcp_servers"), {}, "an array"),
+            (("catalog", "members", "mcp_servers"), "mcp_servers", "an array"),
+            (("catalog", "members", "embedding_models"), None, "an array"),
+            (("catalog", "members", "embedding_models"), 1, "an array"),
+            (("catalog", "members", "embedding_models"), {}, "an array"),
+            (("catalog", "members", "embedding_models"), "embedding_models", "an array"),
+            (("catalog", "members", "unresolved"), -1, "a nonnegative integer"),
+            (("catalog", "members", "unresolved"), True, "a nonnegative integer"),
+            (("catalog", "members", "unresolved"), 1.5, "a nonnegative integer"),
+            (("catalog", "members", "unresolved"), "0", "a nonnegative integer"),
+            (("catalog", "members", "unresolved"), None, "a nonnegative integer"),
+            (("ownership", "generator_site"), 1, "a string"),
+            (("ownership", "owner_id"), 1, "a string"),
+            (("ownership", "contributors"), {}, "an array"),
+            (("ownership", "licence"), [], "a string"),
+            (("identity", "contract"), 1, "a string"),
+            (("identity", "normalizations"), [], "an object"),
+            (("identity", "normalizations", "text-v1"), -1, "a nonnegative integer"),
+            (("identity", "normalizations", "text-v1"), True, "a nonnegative integer"),
+            (("identity", "normalizations", "text-v1"), 1.5, "a nonnegative integer"),
+            (("identity", "normalizations", "text-v1"), "2", "a nonnegative integer"),
+            (("identity", "normalizations", "text-v1"), None, "a nonnegative integer"),
+        ]
+        for path, value, requirement in invalid_cases:
+            invalid = copy.deepcopy(metadata)
+            target = invalid
+            for part in path[:-1]:
+                target = target[part]
+            target[path[-1]] = value
+            field_path = ".".join(path)
+
+            with pytest.raises(ValueError) as exc_info:
+                KnowledgeBundleManifest.from_dict(invalid)
+
+            assert str(exc_info.value) == f"Manifest field '{field_path}' must be {requirement}"
+
+    def test_d41_catalog_contributor_entries_must_be_objects(self) -> None:
+        for entry in ("contributor-1", 7, [], None):
+            with pytest.raises(ValueError) as exc_info:
+                KnowledgeBundleManifest.from_dict(
+                    {
+                        "catalog": {
+                            "contributors": [{"name": "Example contributor"}, entry],
+                        }
+                    }
+                )
+
+            assert str(exc_info.value) == (
+                "Manifest catalog.contributors entry 1 must be an object"
+            )
+
+        contributors = [
+            {"name": "Example contributor"},
+            {"name": "Extension contributor", "extension": {"preserved": True}},
+        ]
+        serialized = KnowledgeBundleManifest.from_dict(
+            {"catalog": {"contributors": contributors}}
+        ).to_dict()
+
+        assert serialized["catalog"]["contributors"] == contributors
+        assert KnowledgeBundleManifest.from_dict(serialized).to_dict() == serialized
+
+
+def test_validate_manifest_rejects_non_object_ownership_contributors() -> None:
+    for entry in ("contributor-1", 7, [], None):
+        with pytest.raises(ValueError) as exc_info:
+            KnowledgeBundleManifest.from_dict(
+                {
+                    "ownership": {
+                        "contributors": [{"name": "Example contributor"}, entry],
+                    }
+                }
+            )
+
+        assert str(exc_info.value) == ("Manifest ownership.contributors entry 1 must be an object")
+
+    contributors = [
+        {"name": "Example contributor"},
+        {"name": "Extension contributor", "extension": {"preserved": True}},
+    ]
+    serialized = KnowledgeBundleManifest.from_dict(
+        {"ownership": {"contributors": contributors}}
+    ).to_dict()
+
+    assert serialized["ownership"]["contributors"] == contributors
+    assert KnowledgeBundleManifest.from_dict(serialized).to_dict() == serialized
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["document_count", "chunk_count", "entity_count", "relation_count", "catalog_object_count"],
+)
+def test_validate_manifest_rejects_negative_counts(field: str) -> None:
+    with pytest.raises(
+        ValueError, match=rf"Manifest field '{field}' must be a nonnegative integer"
+    ):
+        KnowledgeBundleManifest.from_dict({field: -1})
+
+
+def test_validate_manifest_rejects_non_string_skill_reference() -> None:
+    with pytest.raises(
+        ValueError, match=r"Manifest skills entry 0 field 'ref' must be a non-empty string"
+    ):
+        KnowledgeBundleManifest.from_dict({"skills": [{"ref": 7, "version_pin": "1"}]})
+
+
+@pytest.mark.parametrize("collection", ["skills", "mcp_configs"])
+@pytest.mark.parametrize(
+    "entry", [None, "skill", 1, []], ids=["null", "string", "integer", "array"]
+)
+def test_validate_manifest_rejects_non_object_reference_entries(
+    collection: str, entry: object
+) -> None:
+    with pytest.raises(ValueError, match=rf"Manifest {collection} entry 0 must be an object"):
+        KnowledgeBundleManifest.from_dict({collection: [entry]})
+
+
+@pytest.mark.parametrize(
+    "collection",
+    [
+        "ownership.contributors",
+        "catalog.redaction_rules",
+        "catalog.change_notes",
+        "catalog.members.graphs",
+        "catalog.members.skills",
+        "catalog.members.mcp_servers",
+        "catalog.members.embedding_models",
+    ],
+)
+@pytest.mark.parametrize(
+    "entry", [None, "entry", 1, []], ids=["null", "string", "integer", "array"]
+)
+def test_validate_manifest_rejects_non_object_nested_metadata_entries(
+    collection: str, entry: object
+) -> None:
+    parts = collection.split(".")
+    manifest = {parts[0]: {}}
+    target = manifest[parts[0]]
+    for part in parts[1:-1]:
+        target[part] = {}
+        target = target[part]
+    target[parts[-1]] = [entry]
+
+    with pytest.raises(ValueError, match=rf"Manifest {collection} entry 0 must be an object"):
+        KnowledgeBundleManifest.from_dict(manifest)
+
+
+@pytest.mark.parametrize("collection", ["skills", "mcp_configs"])
+@pytest.mark.parametrize("field", ["ref", "version_pin"])
+@pytest.mark.parametrize("value", [None, "", 1], ids=["missing", "empty", "non-string"])
+def test_validate_manifest_rejects_invalid_reference_fields(
+    collection: str, field: str, value: object
+) -> None:
+    reference = {"ref": "skill", "version_pin": "1"}
+    if value is None:
+        reference.pop(field)
+    else:
+        reference[field] = value
+
+    with pytest.raises(
+        ValueError,
+        match=rf"Manifest {collection} entry 0 field '{field}' must be a non-empty string",
+    ):
+        KnowledgeBundleManifest.from_dict({collection: [reference]})
+
+
+@pytest.mark.parametrize("collection", ["skills", "mcp_configs"])
+@pytest.mark.parametrize(
+    ("field", "value", "requirement"),
+    [
+        ("scope", "", "a non-empty string"),
+        ("scope", None, "a non-empty string"),
+        ("scope", 1, "a non-empty string"),
+        ("scope", [], "a non-empty string"),
+        ("scope", {}, "a non-empty string"),
+        ("enabled", None, "a boolean"),
+        ("enabled", 0, "a boolean"),
+        ("enabled", 1, "a boolean"),
+        ("enabled", "true", "a boolean"),
+        ("enabled", [], "a boolean"),
+        ("enabled", {}, "a boolean"),
+    ],
+    ids=[
+        "scope-empty",
+        "scope-null",
+        "scope-integer",
+        "scope-array",
+        "scope-object",
+        "enabled-null",
+        "enabled-zero",
+        "enabled-one",
+        "enabled-string",
+        "enabled-array",
+        "enabled-object",
+    ],
+)
+def test_validate_manifest_rejects_invalid_reference_metadata(
+    collection: str, field: str, value: object, requirement: str
+) -> None:
+    reference = {"ref": "skill", "version_pin": "1", field: value}
+    with pytest.raises(
+        ValueError, match=rf"Manifest {collection} entry 0 field '{field}' must be {requirement}"
+    ):
+        KnowledgeBundleManifest.from_dict({collection: [reference]})
+
+
+def test_validate_manifest_reference_metadata_roundtrip() -> None:
+    references = {
+        "skills": [{"ref": "skill", "version_pin": "1", "scope": "project", "enabled": True}],
+        "mcp_configs": [
+            {"ref": "mcp", "version_pin": "1", "scope": "user", "options": {"offline": True}}
+        ],
+    }
+
+    manifest = KnowledgeBundleManifest.from_dict(references)
+    restored = KnowledgeBundleManifest.from_dict(manifest.to_dict())
+
+    assert restored.skills == references["skills"]
+    assert restored.mcp_configs == references["mcp_configs"]
 
 
 # ---------------------------------------------------------------------------
@@ -312,6 +1024,40 @@ class TestKnowledgeBundleWriterReader:
 
         reader.cleanup()
 
+    @pytest.mark.parametrize(
+        ("member_name", "mode", "message"),
+        [
+            ("/absolute.txt", 0o100644, "unsafe path"),
+            ("../escape.txt", 0o100644, "unsafe path"),
+            ("link", 0o120777, "unsupported member"),
+        ],
+    )
+    def test_zip_rejects_unsafe_members_before_extraction(
+        self,
+        tmp_path: Path,
+        monkeypatch,
+        member_name: str,
+        mode: int,
+        message: str,
+    ) -> None:
+        import zipfile
+
+        archive = tmp_path / "hostile.kb"
+        with zipfile.ZipFile(archive, "w") as zf:
+            manifest = KnowledgeBundleManifest(project_id="test-project")
+            zf.writestr("manifest.json", manifest.to_json())
+            info = zipfile.ZipInfo(member_name)
+            info.create_system = 3
+            info.external_attr = mode << 16
+            zf.writestr(info, b"member")
+
+        def fail_extractall(*args, **kwargs):
+            raise AssertionError("ZIP members must be validated before extraction")
+
+        monkeypatch.setattr(zipfile.ZipFile, "extractall", fail_extractall)
+        with pytest.raises(ValueError, match=message):
+            KnowledgeBundleReader(archive)
+
     def test_validate_bundle(
         self,
         tmp_bundle_dir: Path,
@@ -332,6 +1078,38 @@ class TestKnowledgeBundleWriterReader:
         validated_manifest = validate_bundle(tmp_bundle_dir)
         assert validated_manifest.project_id == "test-project"
         assert validated_manifest.format == BUNDLE_FORMAT
+
+    def test_validate_bundle_rejects_non_integer_declared_count(self, tmp_path: Path) -> None:
+        bundle = _write_flat_bundle(tmp_path / "kb")
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["document_count"] = "many"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="Manifest field 'document_count' must be an integer"):
+            validate_bundle(bundle)
+
+    def test_validate_archive_cleans_up_after_validation_failure(self, tmp_path: Path) -> None:
+        import zipfile
+
+        source = _write_flat_bundle(
+            tmp_path / "invalid",
+            manifest=KnowledgeBundleManifest(version="0.9"),
+        )
+        archive = tmp_path / "invalid.kb"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            for file in sorted(source.rglob("*")):
+                if file.is_file():
+                    zf.write(file, file.relative_to(source))
+        extracted = tmp_path / ".invalid.extracted"
+
+        for _ in range(2):
+            with pytest.raises(ValueError, match="Unsupported bundle schema version"):
+                validate_bundle(archive)
+            assert not extracted.exists()
+
+        assert archive.is_file()
+        assert source.is_dir()
 
     def test_reader_nonexistent_bundle(self, tmp_path: Path) -> None:
         with pytest.raises(FileNotFoundError):
@@ -588,6 +1366,26 @@ def _write_umrs_bundle(
     return root
 
 
+def _pin_table(bundle: Path, table: str = "nodes", *, count: int | None = None) -> None:
+    """Pin one manifest table to the bytes currently on disk."""
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    entry = manifest["tables"][table]
+    entry["sha256"] = hashlib.sha256((bundle / entry["file"]).read_bytes()).hexdigest()
+    if count is not None:
+        entry["count"] = count
+    manifest_path.write_text(json.dumps(manifest, sort_keys=True, indent=2), "utf-8")
+
+
+def _rewrite_raw_row(bundle: Path, **changes: object) -> dict:
+    """Replace the single raw-object row in a test bundle."""
+    path = bundle / "raw_objects.jsonl"
+    row = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+    row.update(changes)
+    _write_rows(path, [row])
+    return row
+
+
 def _write_raw(root: Path, artifacts: list[dict], raw: dict[str, bytes]) -> dict:
     """``bundle_raw.write_raw``: raw/<sha256> objects + raw_objects.jsonl."""
     (root / "raw").mkdir()
@@ -611,6 +1409,165 @@ def _write_raw(root: Path, artifacts: list[dict], raw: dict[str, bytes]) -> dict
         "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows), "utf-8"
     )
     return {"included": True, "count": len(rows), "bytes": 0, "skipped": {}}
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param([], id="empty-array"),
+        pytest.param("not-an-object", id="string"),
+        pytest.param(1, id="number"),
+        pytest.param(True, id="boolean"),
+        pytest.param(None, id="null"),
+    ],
+)
+def test_validate_bundle_rejects_non_object_raw_manifest(tmp_path: Path, raw: object) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb")
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    manifest["raw"] = raw
+    manifest_path.write_text(json.dumps(manifest), "utf-8")
+
+    with pytest.raises(ValueError, match="Manifest field 'raw' must be an object"):
+        validate_bundle(bundle)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "requirement"),
+    [
+        ("included", None, "a boolean"),
+        ("included", 1, "a boolean"),
+        ("included", "true", "a boolean"),
+        ("included", [], "a boolean"),
+        ("included", {}, "a boolean"),
+        ("count", True, "a nonnegative integer"),
+        ("count", False, "a nonnegative integer"),
+        ("count", -1, "a nonnegative integer"),
+        ("count", 1.5, "a nonnegative integer"),
+        ("count", "1", "a nonnegative integer"),
+        ("count", None, "a nonnegative integer"),
+        ("count", [], "a nonnegative integer"),
+        ("count", {}, "a nonnegative integer"),
+    ],
+    ids=[
+        "included-null",
+        "included-integer",
+        "included-string",
+        "included-array",
+        "included-object",
+        "count-true",
+        "count-false",
+        "count-negative",
+        "count-float",
+        "count-string",
+        "count-null",
+        "count-array",
+        "count-object",
+    ],
+)
+def test_validate_bundle_rejects_invalid_raw_manifest_scalars(
+    tmp_path: Path, field: str, value: object, requirement: str
+) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb")
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["raw"][field] = value
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=rf"Manifest field 'raw.{field}' must be {requirement}"):
+        validate_bundle(bundle)
+
+
+def test_validate_bundle_accepts_object_or_omitted_raw_manifest(tmp_path: Path) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb")
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    manifest["raw"] = {"included": False}
+    manifest_path.write_text(json.dumps(manifest), "utf-8")
+
+    assert isinstance(validate_bundle(bundle), KnowledgeBundleManifest)
+
+    del manifest["raw"]
+    manifest_path.write_text(json.dumps(manifest), "utf-8")
+    assert isinstance(validate_bundle(bundle), KnowledgeBundleManifest)
+
+
+def test_validate_bundle_rejects_unlisted_raw_object(tmp_path: Path) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+    validate_bundle(bundle)
+
+    payload = b"unlisted raw payload\n"
+    content_hash = hashlib.sha256(payload).hexdigest()
+    (bundle / "raw" / content_hash).write_bytes(payload)
+
+    with pytest.raises(ValueError, match=f"unlisted raw object: raw/{content_hash}"):
+        validate_bundle(bundle)
+
+
+def test_validate_bundle_rejects_unlisted_broken_raw_symlink(tmp_path: Path) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+    validate_bundle(bundle)
+
+    broken_link = bundle / "raw" / "unlisted-broken"
+    broken_link.symlink_to("missing-target")
+
+    with pytest.raises(ValueError, match="raw object is a symlink: raw/unlisted-broken"):
+        validate_bundle(bundle)
+
+
+def test_validate_bundle_rejects_raw_directory_symlink(tmp_path: Path) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+    validate_bundle(bundle)
+
+    raw_dir = bundle / "raw"
+    outside_raw = tmp_path / "outside-raw"
+    raw_dir.rename(outside_raw)
+    raw_dir.symlink_to(outside_raw, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="raw directory is a symlink"):
+        validate_bundle(bundle)
+
+
+def test_validate_bundle_rejects_duplicate_raw_object_rows(tmp_path: Path) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+    validate_bundle(bundle)
+
+    raw_table = bundle / "raw_objects.jsonl"
+    row = raw_table.read_text(encoding="utf-8")
+    raw_table.write_text(row + row, encoding="utf-8")
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["raw"]["count"] = 2
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="duplicate raw object row"):
+        validate_bundle(bundle)
+
+
+def test_validate_bundle_rejects_raw_count_mismatch(tmp_path: Path) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+    validate_bundle(bundle)
+
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["raw"]["count"] += 1
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="raw object count mismatch: manifest declares 2, found 1"):
+        validate_bundle(bundle)
+
+
+def test_validate_bundle_rejects_missing_raw_table_when_raw_is_included(
+    tmp_path: Path,
+) -> None:
+    bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+    validate_bundle(bundle)
+    (bundle / "raw_objects.jsonl").unlink()
+
+    with pytest.raises(
+        ValueError, match="raw objects are included but raw_objects.jsonl is missing"
+    ):
+        validate_bundle(bundle)
 
 
 def _node_vector(node_id: str, vector: list[float], model: str = _E5_PATH) -> dict:
@@ -813,6 +1770,313 @@ class TestFlatLayoutEmbeddings:
 
 
 class TestFlatLayoutValidation:
+    @pytest.mark.parametrize(
+        "table",
+        [
+            "artifacts",
+            "documents",
+            "nodes",
+            "edges",
+            "embeddings",
+            "node_embeddings",
+            "catalog",
+            "raw_objects",
+            "a2l_links",
+            "a2l_refs",
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("row", "diagnostic"),
+        [
+            ("{not json", "invalid JSON"),
+            ("[]", "expected a JSON object"),
+        ],
+    )
+    def test_validate_rejects_invalid_json_rows(
+        self, tmp_path: Path, table: str, row: str, diagnostic: str
+    ) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        if table == "raw_objects":
+            manifest_path = bundle / "manifest.json"
+            manifest = json.loads(manifest_path.read_text("utf-8"))
+            manifest["tables"][table] = {"count": 1, "file": "raw_objects.jsonl"}
+            manifest_path.write_text(json.dumps(manifest), "utf-8")
+        (bundle / f"{table}.jsonl").write_text(f'{{"valid": true}}\n\n{row}\n', encoding="utf-8")
+
+        with pytest.raises(ValueError, match=rf"Bundle table '{table}' line 3: {diagnostic}"):
+            validate_bundle(bundle)
+
+    @pytest.mark.parametrize(
+        ("row", "diagnostic"),
+        [("{not json", "invalid JSON"), ("[]", "expected a JSON object")],
+        ids=["invalid-json", "non-object"],
+    )
+    def test_validate_rejects_non_object_rows_in_pinned_tables(
+        self, tmp_path: Path, row: str, diagnostic: str
+    ) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        (bundle / "documents.jsonl").write_text(f'{{"id": "valid"}}\n\n{row}\n', encoding="utf-8")
+        _pin_table(bundle, "documents", count=2)
+
+        with pytest.raises(ValueError, match=rf"Bundle table 'documents' line 3: {diagnostic}"):
+            validate_bundle(bundle)
+
+    @pytest.mark.parametrize("row", ['"text"', "1", "true", "null"])
+    def test_validate_rejects_non_object_json_scalars(self, tmp_path: Path, row: str) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        (bundle / "documents.jsonl").write_text(f"{row}\n", encoding="utf-8")
+
+        with pytest.raises(
+            ValueError, match="Bundle table 'documents' line 1: expected a JSON object"
+        ):
+            validate_bundle(bundle)
+
+    def test_validate_accepts_objects_and_blank_lines_in_all_tables(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        manifest = KnowledgeBundleManifest.from_file(bundle / "manifest.json")
+        for entry in manifest.tables.values():
+            path = bundle / entry["file"]
+            path.write_text("\n  \n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+
+        validated = validate_bundle(bundle)
+
+        assert isinstance(validated, KnowledgeBundleManifest)
+        assert validated.tables == manifest.tables
+
+    def test_validate_accepts_a_matching_table_digest(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        _pin_table(bundle)
+
+        manifest = validate_bundle(bundle)
+
+        assert len(manifest.tables["nodes"]["sha256"]) == 64
+
+    def test_validate_accepts_a_matching_pinned_table_count(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        table = bundle / "nodes.jsonl"
+        table.write_text("\n  \n" + table.read_text(encoding="utf-8"), encoding="utf-8")
+        actual = sum(1 for line in table.read_text(encoding="utf-8").splitlines() if line.strip())
+        _pin_table(bundle, count=actual)
+
+        manifest = validate_bundle(bundle)
+
+        assert manifest.tables["nodes"]["count"] == actual
+
+    def test_validate_rejects_a_pinned_table_count_mismatch(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        table = bundle / "nodes.jsonl"
+        actual = sum(1 for line in table.read_text(encoding="utf-8").splitlines() if line.strip())
+        declared = actual + 1
+        _pin_table(bundle, count=declared)
+
+        with pytest.raises(
+            ValueError,
+            match=rf"table 'nodes' count mismatch: manifest declares {declared}, found {actual}",
+        ):
+            validate_bundle(bundle)
+
+    @pytest.mark.parametrize("delta", [-1, 1], ids=["overlong", "truncated"])
+    def test_validate_rejects_an_unsigned_table_count_mismatch(
+        self, tmp_path: Path, delta: int
+    ) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        table = bundle / "nodes.jsonl"
+        actual = sum(1 for line in table.read_text(encoding="utf-8").splitlines() if line.strip())
+        declared = actual + delta
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text("utf-8"))
+        assert "sha256" not in manifest["tables"]["nodes"]
+        manifest["tables"]["nodes"]["count"] = declared
+        manifest_path.write_text(json.dumps(manifest, sort_keys=True, indent=2), "utf-8")
+
+        with pytest.raises(
+            ValueError,
+            match=rf"table 'nodes' count mismatch: manifest declares {declared}, found {actual}",
+        ):
+            validate_bundle(bundle)
+
+    def test_validate_accepts_an_unsigned_table_with_matching_count_and_blank_lines(
+        self, tmp_path: Path
+    ) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        table = bundle / "nodes.jsonl"
+        rows = table.read_text(encoding="utf-8")
+        declared = sum(1 for line in rows.splitlines() if line.strip())
+        table.write_text(f"\n{rows}  \n", encoding="utf-8")
+
+        manifest = validate_bundle(bundle)
+
+        assert manifest.tables["nodes"]["count"] == declared
+        assert "sha256" not in manifest.tables["nodes"]
+
+    def test_validate_checks_pinned_digest_before_its_count(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        _pin_table(bundle, count=0)
+        table = bundle / "nodes.jsonl"
+        table.write_text(table.read_text(encoding="utf-8") + "{}\n", encoding="utf-8")
+
+        with pytest.raises(ValueError, match="digest mismatch.*nodes.jsonl"):
+            validate_bundle(bundle)
+
+    def test_validate_legacy_top_level_count_mismatch_only_warns(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        manifest = KnowledgeBundleManifest(version="1.1", project_id="test-project", chunk_count=2)
+        bundle = _write_flat_bundle(
+            tmp_path / "kb", manifest=manifest, chunks=[{"chunk_id": "chunk-1"}]
+        )
+
+        with caplog.at_level("WARNING", logger="r4.knowledge_bundle"):
+            validated = validate_bundle(bundle)
+
+        assert validated.chunk_count == 2
+        assert "manifest reports 2 chunks, found 1" in caplog.text
+
+    def test_validate_rejects_a_modified_pinned_table(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        _pin_table(bundle)
+        _write_rows(bundle / "nodes.jsonl", [])
+
+        with pytest.raises(ValueError, match="digest mismatch.*nodes.jsonl"):
+            validate_bundle(bundle)
+
+    @pytest.mark.parametrize("pinned", [False, True], ids=["unpinned", "digest-pinned"])
+    def test_validate_accepts_raw_object_payloads(self, tmp_path: Path, pinned: bool) -> None:
+        raw = {"art-a": _DOC_A.encode(), "art-b": _DOC_B.encode()}
+        bundle = _write_umrs_bundle(tmp_path / "kb", raw=raw)
+        if pinned:
+            manifest_path = bundle / "manifest.json"
+            manifest = json.loads(manifest_path.read_text("utf-8"))
+            manifest["tables"]["raw_objects"] = {
+                "count": len(raw),
+                "file": "raw_objects.jsonl",
+            }
+            manifest_path.write_text(json.dumps(manifest, sort_keys=True, indent=2), "utf-8")
+            _pin_table(bundle, "raw_objects")
+
+        validated = validate_bundle(bundle)
+
+        assert isinstance(validated, KnowledgeBundleManifest)
+
+    def test_validate_rejects_unlisted_raw_object_in_subdirectory(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+        validate_bundle(bundle)
+
+        unlisted = bundle / "raw" / "nested" / "payload"
+        unlisted.parent.mkdir()
+        unlisted.write_bytes(b"unlisted raw payload\n")
+
+        with pytest.raises(ValueError, match="unlisted raw object: raw/nested/payload"):
+            validate_bundle(bundle)
+
+    def test_validate_rejects_a_missing_raw_object(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+        row = json.loads((bundle / "raw_objects.jsonl").read_text(encoding="utf-8"))
+        (bundle / row["file"]).unlink()
+
+        with pytest.raises(ValueError, match="raw object missing.*raw/"):
+            validate_bundle(bundle)
+
+    def test_validate_rejects_symlinked_raw_object(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+        row = json.loads((bundle / "raw_objects.jsonl").read_text(encoding="utf-8"))
+        raw_path = bundle / row["file"]
+        target = tmp_path / "raw-payload"
+        raw_path.rename(target)
+        raw_path.symlink_to(target)
+
+        with pytest.raises(ValueError, match=f"raw object is a symlink: raw/{row['content_hash']}"):
+            validate_bundle(bundle)
+
+    def test_validate_rejects_symlinked_digest_pinned_table(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        _pin_table(bundle)
+        validate_bundle(bundle)
+
+        table_path = bundle / "nodes.jsonl"
+        external_target = tmp_path / "external-nodes.jsonl"
+        table_path.rename(external_target)
+        table_path.symlink_to(external_target)
+
+        with pytest.raises(ValueError, match="table 'nodes'.*symlink"):
+            validate_bundle(bundle)
+
+    def test_validate_rejects_a_raw_object_size_mismatch(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+        row = _rewrite_raw_row(bundle, size_bytes=len(_DOC_A.encode()) + 1)
+
+        with pytest.raises(ValueError, match="raw object size mismatch.*raw/") as caught:
+            validate_bundle(bundle)
+
+        assert row["content_hash"] in str(caught.value)
+
+    def test_validate_rejects_same_size_raw_object_corruption(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+        row = json.loads((bundle / "raw_objects.jsonl").read_text(encoding="utf-8"))
+        path = bundle / row["file"]
+        original = path.read_bytes()
+        path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+
+        with pytest.raises(ValueError, match="raw object hash mismatch.*raw/") as caught:
+            validate_bundle(bundle)
+
+        assert row["content_hash"] in str(caught.value)
+
+    @pytest.mark.parametrize(
+        "file_name",
+        ["../outside", f"raw/{'0' * 64}"],
+        ids=["escapes-raw-directory", "disagrees-with-content-hash"],
+    )
+    def test_validate_rejects_a_raw_object_file_mismatch(
+        self, tmp_path: Path, file_name: str
+    ) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb", raw={"art-a": _DOC_A.encode()})
+        _rewrite_raw_row(bundle, file=file_name)
+
+        with pytest.raises(ValueError, match="raw object.*file must be") as caught:
+            validate_bundle(bundle)
+
+        assert file_name in str(caught.value)
+
+    def test_validate_rejects_a_missing_pinned_table(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        _pin_table(bundle)
+        (bundle / "nodes.jsonl").unlink()
+
+        with pytest.raises(ValueError, match="missing or not a regular file.*nodes.jsonl"):
+            validate_bundle(bundle)
+
+    def test_validate_rejects_an_unsafe_pinned_table_path(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        _pin_table(bundle)
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text("utf-8"))
+        manifest["tables"]["nodes"]["file"] = "../nodes.jsonl"
+        manifest_path.write_text(json.dumps(manifest), "utf-8")
+
+        with pytest.raises(ValueError, match="plain file name"):
+            validate_bundle(bundle)
+
+    def test_validate_rejects_a_non_object_table_before_reading_content(
+        self, tmp_path: Path
+    ) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text("utf-8"))
+        manifest["tables"]["nodes"] = []
+        manifest_path.write_text(json.dumps(manifest), "utf-8")
+        (bundle / "nodes.jsonl").write_text("not JSONL\n", "utf-8")
+
+        with pytest.raises(ValueError, match="table 'nodes' must be an object"):
+            validate_bundle(bundle)
+
+    def test_validate_accepts_a_legacy_table_without_a_digest(self, tmp_path: Path) -> None:
+        bundle = _write_umrs_bundle(tmp_path / "kb")
+
+        manifest = validate_bundle(bundle)
+
+        assert "sha256" not in manifest.tables["nodes"]
+
     def test_validate_accepts_v1_3(self, tmp_path: Path) -> None:
         bundle = _write_umrs_bundle(tmp_path / "kb", version="1.3")
         manifest = validate_bundle(bundle)

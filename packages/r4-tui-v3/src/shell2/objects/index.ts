@@ -3,10 +3,12 @@ export { OBJECT_KEY_BINDINGS, objectKey, type ObjectKeyBinding } from "./keys";
 export {
   clearObjectState,
   discloseObject,
+  discloseRow,
   focusObject,
   initialObjectState,
   moveObjectFocus,
   objectAt,
+  rowObjectId,
   threadObjects,
   updateObjectSelection,
 } from "./model";

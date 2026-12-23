@@ -608,9 +608,6 @@
     "vscode-extension/src/bridge/model-mode.ts": {
       "rikyu": 1
     },
-    "vscode-extension/src/chat-participant.ts": {
-      "rccs": 1
-    },
     "vscode-extension/src/extension.ts": {
       "rccs": 1,
       "ai4s": 1

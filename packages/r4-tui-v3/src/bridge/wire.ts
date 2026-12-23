@@ -100,6 +100,7 @@ export type BridgeChannel =
   | "project_job_event"
   | "team_event"
   | "search_server_event"
+  | "job_notification"
   | "worktree_event"
   | "session_title"
   | "session_inbox"
@@ -121,6 +122,7 @@ const OBJECT_CHANNELS: ReadonlyArray<[string, BridgeChannel]> = [
   ["project_job_event", "project_job_event"],
   ["team_event", "team_event"],
   ["search_server_event", "search_server_event"],
+  ["job_notification", "job_notification"],
   ["worktree_event", "worktree_event"],
   ["session_title", "session_title"],
   // ADR-114 D-6: messages from another R4 session reached this tab's inbox.

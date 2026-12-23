@@ -6,6 +6,7 @@ import type {
   DeclaredOutputs,
   JsonRecord,
   OutputProvenance,
+  PlaybackCandidate,
   WorkflowCommit,
   WorkflowDefinition,
   WorkflowExecution,
@@ -468,6 +469,26 @@ function parseProvenance(value: unknown, output: { bucket: string; key: string; 
   return provenance;
 }
 
+function playbackCandidateText(row: JsonRecord, key: "bucket" | "key" | "kind"): string | null | undefined {
+  const value = row[key];
+  if (value === undefined || value === null) return value;
+  if (typeof value !== "string") invalid(`playback candidate ${key} must be a string or null`);
+  return value;
+}
+
+function parsePlaybackCandidates(value: unknown): readonly PlaybackCandidate[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) invalid("playback_candidates must be an array");
+  return value.map((item) => {
+    const candidate = record(item, "playback candidate");
+    const parsed: PlaybackCandidate = {};
+    for (const key of ["bucket", "key", "kind"] as const) {
+      if (candidate[key] !== undefined) parsed[key] = playbackCandidateText(candidate, key);
+    }
+    return parsed;
+  });
+}
+
 export function parseDeclaredOutputs(body: unknown, expectedId: string): DeclaredOutputs {
   const row = record(body, "declared outputs response");
   if (text(row, "execution_id") !== expectedId) invalid("Outputs response id differs from the requested id");
@@ -480,7 +501,11 @@ export function parseDeclaredOutputs(body: unknown, expectedId: string): Declare
       bucket: text(output, "bucket"),
       key: validateObjectKey(text(output, "key")),
     };
-    return { ...base, provenance: parseProvenance(output.provenance, base) };
+    return {
+      ...base,
+      provenance: parseProvenance(output.provenance, base),
+      playbackCandidates: parsePlaybackCandidates(output.playback_candidates),
+    };
   });
   return {
     executionId: expectedId,

@@ -93,11 +93,22 @@ def _summary_message(summary: str) -> dict[str, Any]:
     return {"role": "system", "content": f"[Conversation summary]\n{summary}"}
 
 
-def _last_user_index(history: list[dict[str, Any]]) -> int | None:
-    """Index of the last ``user`` message in ``history`` (None: no user message)."""
-    for index in range(len(history) - 1, -1, -1):
-        if history[index].get("role") == "user":
-            return index
+def opens_with(message: dict[str, Any], head: str) -> bool:
+    """True for the user message whose text starts with ``head``."""
+    return message.get("role") == "user" and str(message.get("content") or "").startswith(head)
+
+
+def _last_user_index(history: list[dict[str, Any]], head: str = "") -> int | None:
+    """Index of the message that started the turn: the last ``user`` message
+    starting with ``head``, else the last ``user`` message (None: there is none).
+
+    A notice that arrives during the turn (a finished job, a nudge, a worker's
+    time limit) is a user message too; taken for the anchor it let the task
+    itself be trimmed away (2026-12-22)."""
+    for wanted in (head, "") if head else ("",):
+        for index in range(len(history) - 1, -1, -1):
+            if opens_with(history[index], wanted):
+                return index
     return None
 
 
@@ -465,11 +476,13 @@ class ContextManager:
         user_message: str,
         tools: list[dict[str, Any]] | None = None,
         keep_last_user: bool = False,
+        turn_head: str = "",
     ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], BudgetBreakdown]:
         """Trim oversized prompt components to fit within the hard context budget.
 
         ``keep_last_user``: the turn's own user message sits in ``history`` (an
         in-flight round); history trimming keeps it (``_trim_history_to_budget``).
+        ``turn_head``: how that message starts, when notices may follow it.
         """
         fitted_tools = list(tools or [])
         breakdown = self.estimate_payload_budget(
@@ -520,7 +533,10 @@ class ContextManager:
             )
         if breakdown.history_tokens > breakdown.available_history_tokens:
             history = self._trim_history_to_budget(
-                history, breakdown.available_history_tokens, keep_last_user=keep_last_user
+                history,
+                breakdown.available_history_tokens,
+                keep_last_user=keep_last_user,
+                turn_head=turn_head,
             )
             breakdown = self.estimate_payload_budget(
                 system_prompt=system_prompt,
@@ -826,6 +842,7 @@ class ContextManager:
         max_history_tokens: int,
         *,
         keep_last_user: bool = False,
+        turn_head: str = "",
     ) -> list[dict[str, Any]]:
         """Keep the newest contiguous run of messages that fits the budget.
 
@@ -838,7 +855,7 @@ class ContextManager:
         """
         if max_history_tokens <= 0:
             return []
-        anchor = _last_user_index(history) if keep_last_user else None
+        anchor = _last_user_index(history, turn_head) if keep_last_user else None
         kept = self._history_suffix(history, max_history_tokens)
         if anchor is None or len(kept) >= len(history) - anchor:
             return kept

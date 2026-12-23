@@ -308,6 +308,17 @@ Existing installations must install the v4 bytes and matching profile together a
 
 **Exception (2026-12-04, maintainer, UMRS #190 / parent #1086):** the one named project `demo-commons` runs unlinked user work under the site's platform identity, so the system demo account works on AI4S. Every other AI4S project stays personal-only, and an active personal link always wins. Both changes are in UMRS `97a5d086` and were deployed in ledger 464; from the O-3 cutover the rule lives in the private r4-ops AI4S profile. The parent PR that first recorded the decision (#1080) was closed without merging on 2026-12-05, because its pin was older than main's; this note replaces it.
 
+## Rollout-status (2026-12-22, RIKYU gated runs)
+
+**Personal registration works on AI4S/RIKYU; gated runs there did not.** A second UMRS account registered live (`r4 hpc add`, `link`, `status --live`, `revoke`). Runs were blocked by: no step image on any front since the 2026-12-08 rollout (a pin behind main's tip switched the login-node sync off); an image directory only one project can read; a 200 GiB free-space floor against a 50 GB home; and `podman run --init` on nodes without `catatonit`.
+
+- **Gate v5** (UMRS) drops `--init` only where the node has no init binary; the rest of the posture is unchanged. Client and server must ship the same gate, so v5 needs a new r4 release and `r4 hpc add` again.
+- **Deployment:** login nodes are pinned to the deployed commit; `umrs_front_<cluster>_gated_image_archive_dir` holds the image for other logins; the r4-ops site profile sets the floor and the caps.
+- **Evidence:** on RIKYU, with the r4-ops profile, a scratch home and a throwaway key, gate v4 failed (job 629946, `lookup init binary`) and v5 passed mkwd to collect-out with a CUDA compile and a GPU run (jobs 629905, 629931). Not through the UMRS server. D-68 stays Partial.
+
+**2026-12-22, when the registration is asked for.** [ADR-135](135-one-login-sites-and-model-sources.md) D-4 offers this same
+registration at the first run that needs it. The procedure, the keys, the gate and the rule that only the person runs it do not change.
+
 ## Related
 
 - [ADR-069](069-identity-mapping-per-target.md): its Slurm decision is replaced by D-1 and D-2. Its S3 and k8s sections stand.
@@ -315,3 +326,13 @@ Existing installations must install the v4 bytes and matching profile together a
 - [ADR-110](110-self-service-step-images.md): D-8 there is met per site by a gated lane receipt.
 - [ADR-060](060-topology-one-umrs-hub.md), [ADR-097](097-live-project-membership.md), [ADR-104](104-one-mode-one-permission-decision.md)
 - Investigation, survey and plan (linked above). User manual chapter 31.
+
+## Amendment (2026-12-23): user work on hosted sites uses user accounts only
+
+**Authority:** maintainer, 2026-12-23, on ending shared-account use: "yes". Record: ADR-137 D-13 to D-18.
+
+- On a hosted site `modes_allowed` becomes `[user_account]` and `allowed_projects` becomes empty, for ordinary users, administrators and demos. This ends the 2026-12-02 wildcard admission.
+- Platform lanes keep the site's platform login (D-2 is unchanged).
+- `hpc_script` and cluster-hosted loops have no gated form and end on hosted sites.
+- The switch is made site by site, after a signed run through the server and enrolment there. Until then the list is narrowed.
+- The `service_account` mode stays in the code for a stand-alone installation.

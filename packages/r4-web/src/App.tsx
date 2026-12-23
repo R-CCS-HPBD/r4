@@ -12,6 +12,9 @@ import { Models } from "./views/Models";
 import { Jobs } from "./views/Jobs";
 import { Endpoints } from "./views/Endpoints";
 import { Assets } from "./views/Assets";
+import { Media } from "./views/Media";
+import { MediaReview } from "./views/MediaReview";
+import { LocalInput } from "./views/LocalInput";
 
 /**
  * Placeholder for the four mock-only views when the demo projection is off
@@ -55,6 +58,9 @@ function App() {
         <Route path="/jobs" element={<Jobs />} />
         <Route path="/endpoints" element={<Endpoints />} />
         <Route path="/assets" element={<Assets />} />
+        <Route path="/media" element={<Media />} />
+        <Route path="/media/review" element={<MediaReview />} />
+        <Route path="/local-input" element={<LocalInput />} />
         <Route path="/timeline" element={DEMO_MODE ? <Timeline /> : <HiddenUntilLive view="Timeline" />} />
       </Routes>
     </Layout>

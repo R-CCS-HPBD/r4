@@ -38,6 +38,7 @@ def _run_doctor(args: Namespace) -> int:
     local_checks = _run_local_checks(config)
     checks["local"] = local_checks
     checks["install_source"] = check_install_source()
+    checks["s3cfg"] = _check_s3cfg_leftovers()
 
     sovereignty_checks = _run_sovereignty_checks(config)
     checks["sovereignty"] = sovereignty_checks
@@ -47,7 +48,29 @@ def _run_doctor(args: Namespace) -> int:
         return diagnostics_exit_code({"sovereignty": sovereignty_checks})
 
     emit_full_diagnostics(checks, as_json=as_json, title="R4 Doctor", verbose=verbose)
+    if not as_json and checks["s3cfg"].get("leftovers"):
+        print(f"  Remedy: {checks['s3cfg']['hint']}")
     return diagnostics_exit_code(checks)
+
+
+def _check_s3cfg_leftovers() -> dict[str, object]:
+    """Report legacy s3cfg paths without reading their contents."""
+    from ..source import _resolve_umrs_cfg_dir
+
+    try:
+        leftovers = sorted(
+            str(path) for path in _resolve_umrs_cfg_dir().glob("s3cfg_*") if path.is_file()
+        )
+    except OSError as exc:
+        return {"ok": None, "message": f"could not check for leftover s3cfg files ({exc})"}
+    if not leftovers:
+        return {"ok": True, "leftovers": []}
+    return {
+        "ok": False,
+        "leftovers": leftovers,
+        "error": "leftover s3cfg files: " + ", ".join(leftovers),
+        "hint": "run 'r4 login' to remove the logging-in user's file, or use 'rm -- <path>'",
+    }
 
 
 def _print_sovereignty_banner(checks: dict[str, object], *, as_json: bool) -> None:
@@ -58,7 +81,7 @@ def _print_sovereignty_banner(checks: dict[str, object], *, as_json: bool) -> No
         print_json({"sovereignty": checks})
         return
 
-    print("Data Sovereignty Report (R4 Platform)\n")
+    print("Data Sovereignty Report (R4 Client + UMRS Platform)\n")
     ok = _bool(checks.get("ok"))
     print(f"  {symbol(ok)} overall verdict: {'SOVEREIGN' if ok else 'NEEDS ATTENTION'}\n")
     for name, detail in checks.get("checks", {}).items():
@@ -160,7 +183,16 @@ def _check_gateway_auth_middleware() -> dict[str, object]:
             text = conf.read_text(encoding="utf-8")
             if "auth_request" in text:
                 evidence.append("gateway/nginx/conf.d/server.conf:text=auth_request")
-            for route in ("/gw/llm/", "/gw/mcp/", "/gw/rag/", "/gw/jobs/"):
+            for route in (
+                "/gw/llm/",
+                "/gw/mcp/",
+                "/gw/rag/",
+                "/gw/chat/",
+                "/gw/infer/",
+                "/gw/companion/",
+                "/gw/skills/",
+                "/gw/jobs/",
+            ):
                 if route in text:
                     evidence.append(f"route:{route}")
         except OSError:
@@ -175,19 +207,30 @@ def _check_gateway_auth_middleware() -> dict[str, object]:
 
 
 def _check_audit_trail_presence() -> dict[str, object]:
-    """Confirm audit DB + egress audit sink are wired."""
+    """Confirm the parent gateway's structured audit log is wired."""
     from pathlib import Path
 
     repo_root = Path(__file__).resolve().parents[4]
-    candidates = [
-        repo_root / "umrs/src/umrs/api/egress_audit.py",
-        repo_root / "umrs/src/umrs/migrations/0005_egress_audit.sql",
-    ]
-    found = [str(c.relative_to(repo_root)) for c in candidates if c.exists()]
+    conf = repo_root / "gateway/nginx/nginx.conf"
+    evidence: list[str] = []
+    if conf.exists():
+        try:
+            text = conf.read_text(encoding="utf-8")
+            if "log_format audit_json" in text:
+                evidence.append("gateway/nginx/nginx.conf:text=log_format=audit_json")
+            if any(
+                line.strip().startswith("access_log ") and "audit_json" in line
+                for line in text.splitlines()
+            ):
+                evidence.append("gateway/nginx/nginx.conf:text=access_log=audit_json")
+        except OSError:
+            pass
+
+    component_count = len(evidence)
     return {
-        "strict_ok": len(found) == len(candidates),
-        "evidence": found,
-        "message": f"egress audit sink wired ({len(found)}/{len(candidates)} components)",
+        "strict_ok": component_count == 2,
+        "evidence": evidence,
+        "message": f"gateway audit sink wired ({component_count}/2 components)",
     }
 
 

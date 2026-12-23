@@ -23,7 +23,7 @@ authoritative, and does not require R4 or any upper-layer client to function.
 | **Reconciliation** | Boot-time crash recovery, stale-attempt marking, requeue | UMRS instance_id-based ownership |
 | **Scheduling** | Job claim, backend dispatch, attempt creation, backoff | Single scheduler per UMRS instance |
 | **Monitoring** | Active attempt polling, status transitions, readiness checks | Timeout-guarded per-attempt checks |
-| **Endpoint Provisioning** | Mini-RiVault lifecycle, container launch, readiness polling | UMRS submits, manages, and tears down |
+| **Endpoint Provisioning** | mini-RiVault model sandbox lifecycle, container launch, readiness polling | UMRS submits, manages, and tears down |
 | **Model Registry** | Model metadata, ACL, download jobs, scope policies | Models are UMRS-managed assets |
 | **Context Storage** | Conversations, messages, summaries, memory vectors | Durable context for LLM interactions |
 | **Metrics** | Runtime metrics emission (scheduler, monitor, transport, bridge) | UMRS-internal observability |
@@ -180,7 +180,7 @@ targeted for replacement, retirement, or simplification proposals.
 | Single `execution_authority` per job | JobStore constraint |
 | Offline inference containers (`TRANSFORMERS_OFFLINE=1`) | Slurm script + boot assertion |
 | Model download = only egress-enabled job type | EgressGuard policy |
-| No internet in Mini-RiVault inference | Container network isolation |
+| No internet in mini-RiVault inference | Container network isolation |
 | Pre-staged model paths only | `VLLM_MODEL_PATH` validation |
 | Advisory locks prevent concurrent attempts | Postgres advisory lock |
 | Attempt-scoped writes (`s3://…/jobs/<id>/attempt_<n>/…`) | Convention (enforced by backends) |

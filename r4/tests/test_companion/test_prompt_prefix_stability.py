@@ -174,7 +174,10 @@ def test_volatile_state_rides_the_turn_message(recorded):
     assert "[Tool limit]" in lasts[2]
 
 
-def test_plan_mode_refuses_a_write_at_execution(recorded):
+def test_plan_mode_refuses_a_write_at_execution(recorded, monkeypatch):
+    # The plan-mode execution guard must see file_write even when its family
+    # is not lexically activated by the request.
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
     session, recorder = recorded
     session.send("hello")
     session.metadata["interaction_mode"] = "plan"

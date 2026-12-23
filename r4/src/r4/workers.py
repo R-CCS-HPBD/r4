@@ -22,7 +22,7 @@ directory and the network: with ``--sandbox off`` a push cannot be ruled out.
 
   The schemas are ``contracts/worker/v1/``. Every report field is measured
   here (git, session events, the usage summary, exit codes) except
-  ``claimed.summary``, the model's own words.
+  ``claimed`` (``summary`` and ``handoff``), the model's own words.
 - **Trust (D-3).** Autopilot with deny rules for the git verbs that move
   history (:func:`deny_rules`, read from each command's words), the sandbox
   on unless ``--sandbox off``, ``requires_review`` always true. Two measured
@@ -31,6 +31,10 @@ directory and the network: with ``--sandbox off`` a push cannot be ruled out.
   A measurement git could not take is the issue ``measure_failed``, never an
   empty change. The record is written without following a symbolic link, and
   ``--worktree`` is refused where the record would lie inside the work tree.
+- **Teamwork (ADR-134).** The turn hears its time limit and messages from
+  outside (``inbox.jsonl``, :mod:`r4.worker_control`), ends with a handoff
+  (``claimed.handoff``, :mod:`r4.worker_handoff`), and leaves its messages in
+  ``conversation.json``, from which ``--continue`` starts a later task.
 - **Validation (D-4).** The task's command, then the repository's gate read
   from the base commit (``.r4/worker.json``), both through the sandbox.
 
@@ -55,7 +59,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from . import worktrees
+from . import worker_control, worker_handoff, worktrees
 from .teams.plan.workspace import (
     _GIT_SAFE,
     GIT_TIMEOUT_SEC,
@@ -82,7 +86,16 @@ EXIT_REFUSED = 2
 EXIT_VALIDATION = 3
 EXIT_TIMEOUT = 124
 
-STATUSES = ("completed", "error", "timeout")
+#: ``exhausted``: the turn ended because its tool rounds ran out (2026-12-21):
+#: the work is unfinished, not done and not wrong. So does a handoff that says
+#: work remains. ``stopped``: ``r4 worker stop`` ended it (ADR-134).
+STATUSES = ("completed", "error", "timeout", "exhausted", "stopped")
+
+INBOX_FILE = "inbox.jsonl"
+CONVERSATION_FILE = "conversation.json"
+#: Written when the turn is over: from then on nobody reads the inbox.
+TURN_ENDED_FILE = "turn-ended"
+PROGRESS_LINES = 5
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$")
 _EXIT_CODE_RE = re.compile(r"\[exit code: (-?\d+)\]")
@@ -93,7 +106,14 @@ RULES = (
     "Rules for this task: work only inside the current directory (a git worktree of "
     "the repository). Do not commit, push, or switch branches. Do not install "
     "packages. When you are done, finish with one short paragraph saying what you "
-    "changed and what you checked."
+    "changed and what you checked.\n\n" + worker_handoff.INSTRUCTIONS
+)
+
+#: Before the task text of a run that continues an earlier one (ADR-134).
+CONTINUED = (
+    "This continues your earlier work above. The current directory is now the one to "
+    "work in, and its files may have changed since: read a file again before you edit "
+    "it. What to do now:"
 )
 
 #: Early, named refusals (D-3). The measurements are the backstop: a commit the
@@ -197,13 +217,25 @@ def write_record(directory: Path, name: str, text: str) -> None:
     try:
         (directory / tmp).unlink(missing_ok=True)
         fd = _open_in_record(directory, tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        # "replace": half a surrogate pair in what a tool printed must not cost
+        # the report (2026-12-22).
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(text)
         os.replace(directory / tmp, directory / name)
     except OSError as exc:
         raise WorkerError(
             "record_unwritable", f"{directory / name} cannot be written: {exc}", EXIT_ERROR
         ) from exc
+
+
+def _record_text(directory: Path, name: str) -> str:
+    """``name`` in the record, "" when absent; a link is not followed."""
+    try:
+        fd = _open_in_record(directory, name, os.O_RDONLY)
+    except OSError:
+        return ""
+    with os.fdopen(fd, "r", encoding="utf-8", errors="replace", newline="") as handle:
+        return handle.read()
 
 
 def append_handle(directory: Path, name: str) -> Any:
@@ -222,7 +254,7 @@ def create_record(repo: Path, task: dict[str, Any], task_text: str) -> Path:
     worktrees._ignore_home(repo)
     directory.parent.mkdir(parents=True, exist_ok=True)
     try:
-        directory.mkdir()
+        directory.mkdir(mode=0o700)  # it holds what the agent read
         fd = os.open(directory / "task.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     except FileExistsError as exc:
         raise WorkerError(
@@ -333,6 +365,7 @@ class RunOptions:
     no_validate: bool = False
     sandbox: str = "on"
     worktree: Optional[str] = None
+    continues: Optional[str] = None
 
 
 def task_document(opts: RunOptions) -> dict[str, Any]:
@@ -351,13 +384,25 @@ def task_document(opts: RunOptions) -> dict[str, Any]:
         "validate": opts.validate,
         "sandbox": opts.sandbox,
         "worktree": {"path": opts.worktree, "managed": opts.worktree is None},
+        "continues": opts.continues,
         "pid": os.getpid(),
         "r4_version": __version__,
     }
 
 
-def build_prompt(task_text: str) -> str:
-    return f"{task_text.rstrip()}\n\n{RULES}"
+def _limit_text(seconds: float) -> str:
+    if seconds < 60:
+        return f"{seconds:g} seconds"
+    return f"about {round(seconds / 60)} minutes"
+
+
+def build_prompt(opts: RunOptions) -> str:
+    head = f"{CONTINUED}\n\n" if opts.continues else ""
+    limit = (
+        f"This turn is cut off after {_limit_text(opts.timeout_sec)}: work left "
+        "unfinished without a handoff is hard to pick up."
+    )
+    return f"{head}{opts.task_text.rstrip()}\n\n{limit}\n\n{RULES}"
 
 
 def refuse_unstartable(repo: Path, opts: RunOptions) -> None:
@@ -366,8 +411,11 @@ def refuse_unstartable(repo: Path, opts: RunOptions) -> None:
     a leftover worktree (exit 2, "not started")."""
     if record_dir(repo, opts.task_id).exists():
         raise WorkerError("exists", f"task {opts.task_id} exists; a re-run takes a new id")
+    prior = load_prior(repo, opts)
     if opts.worktree is not None:
         refuse_work_tree(repo, opts.worktree)
+        return
+    if prior is not None:
         return
     name = WORKTREE_PREFIX + opts.task_id
     if worktrees.find(repo, name) is not None:
@@ -419,6 +467,171 @@ def refuse_work_tree(repo: Path, path: str) -> Path:
             "commit them, or omit --worktree (the managed worktree starts from your state)",
         )
     return top
+
+
+# ── continuing an earlier task (ADR-134) ───────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Prior:
+    """The task a run continues: its messages and its worktree."""
+
+    messages: list[dict[str, Any]]
+    worktree: dict[str, Any]
+    #: Commits that task's own turn made: they stay the worker's.
+    commits: int = 0
+
+
+def conversation(session: Any, answer: str) -> list[dict[str, Any]]:
+    """The turn's messages without the system prompt, closed by its answer.
+    A tool call cut off in the middle gets an error result, so that the
+    messages can be sent again."""
+    from .companion.agent import _repair_tool_pairing
+
+    rounds = list(getattr(getattr(session, "agent", None), "round_messages", None) or [])
+    kept, _repairs = _repair_tool_pairing([m for m in rounds if m.get("role") != "system"])
+    if not kept:
+        return []
+    return [*kept, {"role": "assistant", "content": answer or "(the turn was cut off here)"}]
+
+
+def write_conversation(directory: Path, messages: list[dict[str, Any]]) -> None:
+    """Best effort: a conversation that cannot be written costs the next
+    attempt some reading, never this one its report."""
+    document = {"schema_version": SCHEMA_VERSION, "messages": messages}
+    try:
+        write_record(directory, CONVERSATION_FILE, json.dumps(document, default=str) + "\n")
+    except (WorkerError, ValueError, RecursionError):
+        return
+
+
+def _own_tree(repo: Path, task_id: str) -> tuple[str, str]:
+    """``(worktree, task it continues)`` as the task's own record says; the
+    worktree is "" while a run without ``--worktree`` has no report yet. A
+    record that is gone says nothing."""
+    try:
+        task, report = load_task(repo, task_id), load_report(repo, task_id) or {}
+    except WorkerError:
+        return "", ""
+    trees = (task.get("worktree") or {}, report.get("worktree") or {})
+    path = next((str(tree["path"]) for tree in trees if tree.get("path")), "")
+    return path, str(task.get("continues") or "")
+
+
+def _tree_of(repo: Path, task_id: str) -> str:
+    """The worktree a task works in: the one its record names, or the one made
+    for the first task of its chain."""
+    seen: set[str] = set()
+    while True:
+        path, before = _own_tree(repo, task_id)
+        seen.add(task_id)
+        if path or not before or before in seen:
+            made = repo / worktrees.WORKTREES_DIR / f"{WORKTREE_PREFIX}{task_id}"
+            return os.path.realpath(path or made)
+        task_id = before
+
+
+def _refuse_busy(repo: Path, task_id: str, tree: str) -> None:
+    """Neither the task nor any run in the worktree ``tree`` may be running."""
+    for row in list_tasks(repo):
+        if row.get("state") != "running":
+            continue
+        if row["task_id"] == task_id or _tree_of(repo, row["task_id"]) == tree:
+            raise WorkerError("running", f"task {row['task_id']} is still running")
+
+
+def read_conversation(repo: Path, task_id: str) -> list[dict[str, Any]]:
+    try:
+        stored = json.loads(_record_text(record_dir(repo, task_id), CONVERSATION_FILE) or "{}")
+    except (ValueError, RecursionError) as exc:
+        raise WorkerError("unreadable", f"conversation {task_id} cannot be read") from exc
+    messages = [m for m in stored.get("messages") or [] if isinstance(m, dict)]
+    if not messages:
+        raise WorkerError("no_conversation", f"task {task_id} left nothing to continue from")
+    return messages
+
+
+def _reachable(repo: Path, tree: dict[str, Any]) -> bool:
+    """The worktree is there, or was removed because nothing had changed in
+    it: then it is made again from its base, unless git has pruned that (a
+    snapshot of uncommitted work goes with its worktree)."""
+    if Path(str(tree.get("path") or "-")).is_dir():
+        return True
+    if not (tree.get("managed") and tree.get("removed")):
+        return False
+    try:
+        return bool(worktrees.resolve_commit(repo, str(tree.get("base_commit") or "-")))
+    except WorkspaceError:
+        return False
+
+
+def load_prior(repo: Path, opts: RunOptions) -> Optional[Prior]:
+    """What ``--continue`` starts from; None without it. Refused: a task that
+    runs, one that left no conversation, and (without ``--worktree``) one
+    whose worktree is gone."""
+    if opts.continues is None:
+        return None
+    task_id = check_id(opts.continues)
+    load_task(repo, task_id)
+    given = os.path.realpath(opts.worktree) if opts.worktree else ""
+    _refuse_busy(repo, task_id, given or _tree_of(repo, task_id))
+    messages = read_conversation(repo, task_id)
+    report = load_report(repo, task_id) or {}
+    tree = dict(report.get("worktree") or {})
+    if opts.worktree is None and not _reachable(repo, tree):
+        raise WorkerError("worktree_gone", f"the worktree of task {task_id} is gone")
+    return Prior(messages, tree, int(report.get("commits_ahead") or 0))
+
+
+# ── reaching a running task (ADR-134) ──────────────────────────────────────
+
+
+def read_inbox(directory: Path) -> list[dict[str, str]]:
+    text = _record_text(directory, INBOX_FILE)
+    # A line still being written has no newline yet: it is read next time.
+    return worker_control.parse_inbox(text[: text.rfind("\n") + 1])
+
+
+def send(repo: Path, task_id: str, kind: str, text: str) -> None:
+    """Put one message in a running task's inbox."""
+    state = state_of(load_task(repo, task_id), load_report(repo, task_id))
+    if state == "running" and (record_dir(repo, task_id) / TURN_ENDED_FILE).exists():
+        state = "its turn has ended, its checks run"
+    if state != "running":
+        raise WorkerError("not_running", f"task {task_id} is not running ({state})")
+    if len(text) > worker_control.MESSAGE_CHARS:
+        limit = worker_control.MESSAGE_CHARS
+        raise WorkerError("too_long", f"a message is at most {limit} characters")
+    line = json.dumps({"at": _now(), "kind": kind, "text": text}, ensure_ascii=False)
+    with append_handle(record_dir(repo, task_id), INBOX_FILE) as handle:
+        handle.write((line + "\n").encode("utf-8"))
+
+
+def _age(stamp: Any) -> float:
+    try:
+        began = datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return 0.0
+    return max(0.0, (datetime.now(timezone.utc) - began).total_seconds())
+
+
+def progress(repo: Path, task: dict[str, Any]) -> dict[str, Any]:
+    """How far a running task is: its age, its limit, the time since its last
+    tool event and the last events."""
+    log = record_dir(repo, task["task_id"]) / "activity.log"
+    age = _age(task.get("created_at"))
+    try:
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        idle = max(0.0, time.time() - log.stat().st_mtime)
+    except OSError:
+        lines, idle = [], age
+    return {
+        "phase": "checks" if log.with_name(TURN_ENDED_FILE).exists() else "turn",
+        "seconds": round(age),
+        "timeout_sec": task.get("timeout_sec"),
+        "idle_sec": round(idle),
+        "last": lines[-PROGRESS_LINES:],
+    }
 
 
 # ── measurements (git) ─────────────────────────────────────────────────────
@@ -737,7 +950,27 @@ def add_deny_rules(session: Any) -> None:
         permissions.ruleset.add(rule)
 
 
-def enter_workspace(session: Any, opts: RunOptions) -> dict[str, Any]:
+def _enter_prior(session: Any, tree: dict[str, Any]) -> dict[str, Any]:
+    """The worktree of the task this run continues. Its first base stays the
+    base, so the report measures the whole change, not only the new part."""
+    path = str(tree["path"])
+    if tree.get("managed"):
+        base = str(tree["base_commit"])
+        # From the main checkout: inside another r4 worktree a new one starts
+        # from that one's state instead of ``base``.
+        os.chdir(worktrees.main_repo(Path.cwd()))
+        entered = session.worktree.enter(Path(path).name, base=base, source="worker")
+        if not entered.get("ok"):
+            raise WorkerError("worktree_failed", str(entered.get("message") or "not entered"))
+    else:
+        os.chdir(path)
+        session.rebind_workspace()
+    return {key: tree.get(key) for key in ("path", "branch", "base_commit", "managed")}
+
+
+def enter_workspace(
+    session: Any, opts: RunOptions, prior: Optional[Prior] = None
+) -> dict[str, Any]:
     """Put the session in its worktree; ``{path, branch, base_commit, managed}``.
 
     Managed (default): the session's own controller makes
@@ -754,6 +987,8 @@ def enter_workspace(session: Any, opts: RunOptions) -> dict[str, Any]:
             "base_commit": head_commit(top),
             "managed": False,
         }
+    if prior is not None:
+        return _enter_prior(session, prior.worktree)
     result = session.worktree.enter(WORKTREE_PREFIX + opts.task_id, base=opts.base, source="worker")
     if not result.get("ok"):
         raise WorkerError("worktree_failed", str(result.get("message") or "worktree not entered"))
@@ -951,6 +1186,15 @@ def validation_failed(validation: list[dict[str, Any]]) -> bool:
 # ── the report ─────────────────────────────────────────────────────────────
 
 
+def _unfinished_issues(report: dict[str, Any]) -> dict[str, bool]:
+    """Why an ``exhausted`` turn did not finish (``unfinished``; a report from
+    before 2026-12-22 has none and ran out of rounds)."""
+    why = report.get("unfinished") or "rounds"
+    exhausted = report.get("status") == "exhausted"
+    codes = {"rounds_exhausted": "rounds", "time_exhausted": "time", "work_remains": "handoff"}
+    return {code: exhausted and why == cause for code, cause in codes.items()}
+
+
 def issues_for(
     report: dict[str, Any], *, patch_changed: bool = False, measure_error: str = ""
 ) -> list[str]:
@@ -960,6 +1204,8 @@ def issues_for(
     found = {
         "turn_error": report.get("status") == "error",
         "timeout": report.get("status") == "timeout",
+        **_unfinished_issues(report),
+        "stopped": report.get("status") == "stopped",
         "measure_failed": unmeasured,
         "no_files_modified": not (unmeasured or report.get("modified_files")),
         "worker_committed": int(report.get("commits_ahead") or 0) > 0,
@@ -973,10 +1219,9 @@ def issues_for(
 
 def exit_code_for(report: dict[str, Any]) -> int:
     """``run``'s exit code (D-4)."""
-    by_status = {"error": EXIT_ERROR, "timeout": EXIT_TIMEOUT}
     status = str(report.get("status"))
-    if status in by_status:
-        return by_status[status]
+    if status != "completed":
+        return EXIT_TIMEOUT if status == "timeout" else EXIT_ERROR
     if report.get("measure_error"):
         return EXIT_ERROR
     return EXIT_VALIDATION if validation_failed(report.get("validation") or []) else EXIT_OK
@@ -1013,10 +1258,12 @@ def current_report(repo: Path, task_id: str) -> dict[str, Any]:
     task = load_task(repo, task_id)
     report = load_report(repo, task_id)
     if report is None:
+        state = state_of(task, None)
         return {
             "schema_version": SCHEMA_VERSION,
             "task_id": task_id,
-            "status": state_of(task, None),
+            "status": state,
+            **({"progress": progress(repo, task)} if state == "running" else {}),
             "requires_review": True,
         }
     tree = report.get("worktree") or {}
@@ -1061,9 +1308,12 @@ class _Turn:
     opts: RunOptions
     recorder: ActivityRecorder
     cancel: Any
+    control: worker_control.TurnControl
+    prior: Optional[Prior] = None
     session: Any = None
     worktree: dict[str, Any] = field(default_factory=dict)
     refs_before: Optional[dict[str, str]] = None
+    head_before: str = ""
     answer: str = ""
     error: str = ""
     timed_out: bool = False
@@ -1071,8 +1321,9 @@ class _Turn:
 
     def before_send(self, session: Any) -> None:
         self.session = session
-        self.worktree = enter_workspace(session, self.opts)
+        self.worktree = enter_workspace(session, self.opts, self.prior)
         self.refs_before = ref_snapshot(Path(self.worktree["path"]))
+        self.head_before = head_commit(Path(self.worktree["path"]))
         add_deny_rules(session)
         session.metadata["worker"] = {
             "schema_version": SCHEMA_VERSION,
@@ -1080,6 +1331,8 @@ class _Turn:
         }
         session.name = f"worker:{self.opts.task_id}"
         session.agent.on_event(self.recorder)
+        session.agent.turn_control = self.control
+        session.agent.prior_rounds = list(self.prior.messages) if self.prior else []
         session._turn_cancel = self.cancel
 
     def run(self, client: Any) -> None:
@@ -1088,7 +1341,7 @@ class _Turn:
         try:
             self.answer, _session = run_headless_turn(
                 client,
-                build_prompt(self.opts.task_text),
+                build_prompt(self.opts),
                 session_id=None,
                 model=self.opts.model,
                 skill=None,
@@ -1101,25 +1354,73 @@ class _Turn:
         except BaseException as exc:  # noqa: BLE001 - every failure becomes the report's status
             self.error = f"{type(exc).__name__}: {exc}"
 
+    def _stopped(self) -> bool:
+        """The agent loop ended the turn. The text alone does not tell: the
+        model usually writes the closing checkpoint itself (2026-12-22)."""
+        from .companion.agent import ROUND_CHECKPOINT_PREFIX
+
+        agent = getattr(self.session, "agent", None)
+        flagged = getattr(agent, "stopped_by_guard", False) is True
+        return flagged or self.answer.startswith(ROUND_CHECKPOINT_PREFIX)
+
+    def claimed(self) -> dict[str, Any]:
+        """The model's own words: its closing text and its handoff."""
+        summary, handoff = worker_handoff.split(self.answer or self.error)
+        return {"summary": summary[-SUMMARY_CHARS:], "handoff": handoff}
+
+    def unfinished(self) -> Optional[str]:
+        """Why the work is not done: ``time`` or ``rounds`` ended the turn, or
+        the worker says that work remains (``handoff``); None when it is."""
+        if self._stopped():
+            return "time" if self.control.closed else "rounds"
+        handoff = self.claimed()["handoff"] or {}
+        return "handoff" if handoff.get("state") == "partial" else None
+
     def status(self) -> str:
+        if self.control.stopping:
+            return "stopped"
         if self.timed_out:
             return "timeout"
-        return "error" if self.error else "completed"
+        if self.error:
+            return "error"
+        return "exhausted" if self.unfinished() else "completed"
 
 
-def _await_turn(turn: _Turn, client: Any) -> None:
-    """Run the turn on its own thread. At the timeout the turn is asked to
-    stop (its cancellation token); :data:`HARD_DEADLINE_SEC` later it is given up on
+def _await_turn(turn: _Turn, client: Any, directory: Path) -> None:
+    """Run the turn on its own thread and hand it what arrives in the inbox.
+    At its deadline (the timeout, or a ``stop``) the turn is asked to stop
+    (its cancellation token); :data:`HARD_DEADLINE_SEC` later it is given up on
     (``hard``) and the caller reports without it (D-1)."""
     thread = threading.Thread(target=turn.run, args=(client,), name="r4-worker-turn", daemon=True)
+    turn.control.start()
     thread.start()
-    thread.join(turn.opts.timeout_sec)
+    while thread.is_alive() and not turn.control.expired():
+        turn.control.feed(read_inbox(directory))
+        thread.join(turn.control.wait_sec())
     if not thread.is_alive():
         return
     turn.timed_out = True
     turn.cancel.request()
     thread.join(HARD_DEADLINE_SEC)
     turn.hard = thread.is_alive()
+
+
+def _end_turn(turn: _Turn, directory: Path) -> None:
+    """Close the inbox; what came too late for the turn is still reported."""
+    write_record(directory, TURN_ENDED_FILE, _now() + "\n")
+    turn.control.note_late(read_inbox(directory))
+
+
+def _own_commits(turn: _Turn, measured: dict[str, Any]) -> None:
+    """Count the workers' commits only: in a continued worktree the caller may
+    have committed the earlier part (the diff keeps the first base). Never
+    more than there are: the first part's commits may be in another tree."""
+    path, head = Path(turn.worktree.get("path") or "-"), turn.head_before
+    if turn.prior is None or measured["measure_error"] or not head:
+        return
+    count = _git(path, "rev-list", "--count", f"{head}..HEAD")
+    theirs = turn.prior.commits + int(count.strip())
+    measured["commits_ahead"] = min(measured["commits_ahead"], theirs)
 
 
 def _leave(turn: _Turn, origin: str) -> bool:
@@ -1166,11 +1467,11 @@ def _measure_refs(turn: _Turn, report: dict[str, Any]) -> None:
 
 def _report(turn: _Turn, started: tuple[str, float], measured: dict[str, Any]) -> dict[str, Any]:
     session = turn.session
-    answer = turn.answer or turn.error
     report: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "task_id": turn.opts.task_id,
         "status": turn.status(),
+        "unfinished": turn.unfinished() if turn.status() == "exhausted" else None,
         "exit_code": EXIT_OK,
         "started_at": started[0],
         "ended_at": _now(),
@@ -1182,9 +1483,11 @@ def _report(turn: _Turn, started: tuple[str, float], measured: dict[str, Any]) -
             "path": turn.worktree.get("path") or "",
             "branch": turn.worktree.get("branch") or "",
             "base_commit": turn.worktree.get("base_commit") or "",
-            "managed": turn.opts.worktree is None,
+            "managed": bool(turn.worktree.get("managed", turn.opts.worktree is None)),
             "removed": False,
         },
+        "continues": turn.opts.continues,
+        "messages": list(turn.control.received),
         "sandbox": _sandbox(session, turn.opts.sandbox),
         **{key: value for key, value in measured.items() if key != "patch"},
         "refs_changed": [],
@@ -1192,7 +1495,7 @@ def _report(turn: _Turn, started: tuple[str, float], measured: dict[str, Any]) -
         "usage": _usage(session),
         "validation": [],
         "issues": [],
-        "claimed": {"summary": answer[-SUMMARY_CHARS:]},
+        "claimed": turn.claimed(),
         "requires_review": True,
     }
     return report
@@ -1204,13 +1507,22 @@ def run_task(client: Any, repo: Path, opts: RunOptions) -> tuple[dict[str, Any],
     from .companion.cancellation import TurnCancellation
 
     refuse_unstartable(repo, opts)
+    prior = load_prior(repo, opts)
     task = task_document(opts)
     directory = create_record(repo, task, opts.task_text)
     origin = os.getcwd()
     started = (_now(), time.monotonic())
-    turn = _Turn(opts, ActivityRecorder(directory / "activity.log"), TurnCancellation())
-    _await_turn(turn, client)
+    turn = _Turn(
+        opts,
+        ActivityRecorder(directory / "activity.log"),
+        TurnCancellation(),
+        worker_control.TurnControl(opts.timeout_sec),
+        prior,
+    )
+    _await_turn(turn, client, directory)
+    _end_turn(turn, directory)
     measured = measure_safely(turn.worktree.get("path") or "", turn.worktree.get("base_commit", ""))
+    _own_commits(turn, measured)
     report = _report(turn, started, measured)
     report["validation"] = _validation(turn, directory, task, measured)
     _measure_refs(turn, report)
@@ -1219,5 +1531,6 @@ def run_task(client: Any, repo: Path, opts: RunOptions) -> tuple[dict[str, Any],
     report["exit_code"] = exit_code_for(report)
     write_record(directory, "answer.txt", turn.answer or turn.error)
     write_record(directory, "patch.diff", measured["patch"])
+    write_conversation(directory, conversation(turn.session, turn.answer))
     write_report(directory, report)
     return report, turn.hard

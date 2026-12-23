@@ -1,7 +1,7 @@
 # 19. Kubernetes Deployment
 
 Kubernetes assets exist for separate parts of the platform. There is **no
-validated, chart-driven full-stack R4 deployment recipe in this checkout**.
+validated, chart-driven full-stack R4 + UMRS deployment recipe in this checkout**.
 
 > **Historical notice (2026-12-03):** the previous version of this chapter
 > described `helm/r4-platform`, `helm/gateway`, and `helm/umrs` as if they could
@@ -14,7 +14,7 @@ validated, chart-driven full-stack R4 deployment recipe in this checkout**.
 
 | Asset | Actual scope | Important boundary |
 |-------|--------------|--------------------|
-| [`helm/rivault/`](../../helm/rivault/README.md) | RiVault **inference plane**: vLLM, LiteLLM, and supporting storage/network objects | This is the only scoped Helm chart named here; it does not install the complete Gateway + UMRS platform |
+| [`helm/rivault/`](../../helm/rivault/README.md) | mini-RiVault **inference plane**: vLLM, LiteLLM, and supporting storage/network objects | This is the only scoped Helm chart named here; it does not install the complete Gateway + UMRS platform |
 | [`gateway/k8s/`](../../gateway/k8s/README.md) | Separate Gateway Kubernetes manifests | Requires an already deployed, reachable UMRS and reviewed secrets/network policy; not an umbrella chart |
 | [`umrs/docker/k8s/`](../../umrs/docker/k8s/) | Separate UMRS-side Kubernetes objects | Assemble and validate with site-owned configuration; do not infer a supported full stack from file presence |
 | [`umrs/docker/k8s/seaweedfs.yaml`](../../umrs/docker/k8s/seaweedfs.yaml) | SeaweedFS service and StatefulSet for the S3 object store | Current object-store example; credentials, persistence, exposure, and backup policy remain site responsibilities |

@@ -6,12 +6,14 @@ import { describe, it, expect, beforeEach } from "bun:test";
 import { actions, resetWorkspace, workspace } from "../src/stores";
 import {
   filterSlashCommands,
+  keybindingsNotice,
   parseSlashLine,
   dispatchSlashCommand,
   needsArgPrompt,
   resetSlashCatalogCache,
   type SlashCommandEntry,
 } from "../src/commands/slash";
+import { setTourShell } from "../src/lib/tour-shell";
 import { formatSlashSuggestionLine, resolveSlashBarLine, shouldOpenSlashBarFromChatInput } from "../src/components/slash-bar";
 
 const SAMPLE: SlashCommandEntry[] = [
@@ -63,6 +65,35 @@ describe("slash command parsing", () => {
 describe("slash command filtering", () => {
   it("returns the full catalog for an empty query", () => {
     expect(filterSlashCommands(SAMPLE, "").length).toBe(3);
+  });
+
+  it("lists the command named by what was typed first (QA 2026-12-14: /contex put /compact on top)", () => {
+    // The server catalog's rows: /compact and /clear carry the category "context".
+    const catalog: SlashCommandEntry[] = [
+      { name: "compact", help: "Compress conversation history", category: "context", takesArgs: false },
+      { name: "clear", help: "Clear the conversation", category: "context", takesArgs: false },
+      { name: "context", help: "Context-window usage", category: "session", takesArgs: false },
+      { name: "status", help: "Session status", category: "session", takesArgs: false, aliases: ["ctx"] },
+    ];
+    for (const typed of ["conte", "contex", "context", "/context"]) {
+      expect([typed, filterSlashCommands(catalog, typed)[0]?.name]).toEqual([typed, "context"]);
+    }
+    // The category matches stay in the list, after the name.
+    expect(filterSlashCommands(catalog, "context").map((entry) => entry.name).sort()).toEqual(["clear", "compact", "context"]);
+    // A name that starts with the word comes before an alias that does.
+    const named = [...catalog, { name: "ctxdump", help: "Dump", category: "session", takesArgs: false }];
+    expect(filterSlashCommands(named, "ctx").slice(0, 2).map((entry) => entry.name)).toEqual(["ctxdump", "status"]);
+  });
+
+  it("/keybindings names the help key of the shell it runs in (QA 2026-12-14)", () => {
+    expect(keybindingsNotice()).toContain("F12 lists every live binding");
+    setTourShell("next");
+    try {
+      expect(keybindingsNotice()).toContain("? or F1 lists every live binding");
+      expect(keybindingsNotice()).not.toContain("F12");
+    } finally {
+      setTourShell("classic");
+    }
   });
 
   it("filters by partial name (seed-style query)", () => {

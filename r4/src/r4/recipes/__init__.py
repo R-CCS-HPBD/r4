@@ -40,6 +40,7 @@ prompt: |
 from __future__ import annotations
 
 import logging
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -54,6 +55,30 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
+def _is_string(value: Any) -> bool:
+    return isinstance(value, str)
+
+
+def _is_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_float(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_boolean(value: Any) -> bool:
+    return isinstance(value, bool)
+
+
+_TYPE_PREDICATES = {
+    "string": _is_string,
+    "integer": _is_integer,
+    "float": _is_float,
+    "boolean": _is_boolean,
+}
+
+
 @dataclass
 class RecipeParameter:
     """A single parameter in a recipe."""
@@ -66,25 +91,18 @@ class RecipeParameter:
 
     def validate_value(self, value: Any) -> List[str]:
         """Validate a value against this parameter's type. Returns list of errors."""
-        errors: List[str] = []
-        expected = self.input_type
-        if expected == "string":
-            if not isinstance(value, str):
-                errors.append(f"Parameter '{self.key}' expected string, got {type(value).__name__}")
-        elif expected == "integer":
-            if not isinstance(value, int) or isinstance(value, bool):
-                errors.append(
-                    f"Parameter '{self.key}' expected integer, got {type(value).__name__}"
-                )
-        elif expected == "float":
-            if not isinstance(value, (int, float)) or isinstance(value, bool):
-                errors.append(f"Parameter '{self.key}' expected float, got {type(value).__name__}")
-        elif expected == "boolean":
-            if not isinstance(value, bool):
-                errors.append(
-                    f"Parameter '{self.key}' expected boolean, got {type(value).__name__}"
-                )
-        return errors
+        predicate = _TYPE_PREDICATES.get(self.input_type)
+        if (
+            self.input_type in ("integer", "float")
+            and isinstance(value, float)
+            and not math.isfinite(value)
+        ):
+            return [f"Parameter '{self.key}' expected finite {self.input_type}, got {value}"]
+        if predicate is not None and not predicate(value):
+            return [
+                f"Parameter '{self.key}' expected {self.input_type}, got {type(value).__name__}"
+            ]
+        return []
 
 
 @dataclass
@@ -105,11 +123,13 @@ class RecipeDefinition:
     source_path: Optional[Path] = None  # where this was loaded from
 
     def resolve_prompt(self, param_values: Dict[str, Any]) -> str:
-        """Substitute ``{{ key }}`` placeholders in the prompt template."""
+        """Substitute declared placeholders, allowing optional surrounding whitespace."""
         result = self.prompt
         for param in self.parameters:
             value = param_values.get(param.key, param.default)
-            result = result.replace(f"{{{{ {param.key} }}}}", str(value))
+            placeholder = re.compile(r"\{\{\s*" + re.escape(param.key) + r"\s*\}\}")
+            replacement = str(value)
+            result = placeholder.sub(lambda _: replacement, result)
         return result
 
     def validate_params(self, param_values: Dict[str, Any]) -> List[str]:
@@ -118,18 +138,22 @@ class RecipeDefinition:
 
         for param in self.parameters:
             if param.key not in param_values:
-                if param.requirement == "required":
+                if param.requirement == "required" and param.default is None:
                     errors.append(f"Missing required parameter: '{param.key}'")
                 continue
             errors.extend(param.validate_value(param_values[param.key]))
+
+        declared_keys = {param.key for param in self.parameters}
+        for key in sorted(set(param_values) - declared_keys):
+            errors.append(f"Unknown parameter: '{key}'")
 
         return errors
 
     def validate_references(self) -> List[str]:
         """Validate that referenced tools exist. Returns list of warnings."""
-        from r4.agent.tools import get_builtin_registry
+        from r4.companion.tools import get_builtin_tools
 
-        known = set(t.name for t in get_builtin_registry().definitions())
+        known = {tool["name"] for tool in get_builtin_tools(web_access=lambda: False)}
         return [f"Unknown tool: '{t}'" for t in self.tools if t not in known]
 
 
@@ -251,6 +275,62 @@ def discover_recipes(search_paths: List[Path]) -> Dict[str, RecipeDefinition]:
 # ---------------------------------------------------------------------------
 
 
+def _validate_parameter_declaration(parameter: RecipeParameter, *, has_default: bool) -> None:
+    """Validate metadata and an explicitly declared default for one parameter."""
+    if parameter.input_type not in _TYPE_PREDICATES:
+        raise ValueError(
+            f"Invalid input_type '{parameter.input_type}' for parameter '{parameter.key}'"
+        )
+    if parameter.requirement not in {"required", "optional"}:
+        raise ValueError(
+            f"Invalid requirement '{parameter.requirement}' for parameter '{parameter.key}'"
+        )
+    if has_default:
+        errors = parameter.validate_value(parameter.default)
+        if errors:
+            raise ValueError(f"Invalid default for parameter '{parameter.key}': {errors[0]}")
+
+
+def _parse_tools(raw: Any) -> List[str]:
+    """Validate and copy the recipe's tool-name collection."""
+    if not isinstance(raw, list):
+        raise ValueError(f"Recipe 'tools' must be a list of names, got {type(raw).__name__}")
+    for index, tool in enumerate(raw):
+        if not isinstance(tool, str):
+            raise ValueError(
+                f"Recipe 'tools' entry {index} must be a name (string), got {type(tool).__name__}"
+            )
+    return list(raw)
+
+
+def _parse_max_iterations(raw: Dict[str, Any]) -> int:
+    """Validate the optional positive iteration limit."""
+    value = raw.get("max_iterations", 20)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"Recipe 'max_iterations' must be an integer, got {type(value).__name__}")
+    if value <= 0:
+        raise ValueError(f"Recipe 'max_iterations' must be a positive integer, got {value}")
+    return value
+
+
+def _parse_min_r4_version(raw: Dict[str, Any]) -> Optional[str]:
+    """Validate the optional minimum R4 version without coercing its type."""
+    if "min_r4_version" not in raw:
+        return None
+    value = raw["min_r4_version"]
+    if not isinstance(value, str):
+        raise ValueError(f"Recipe 'min_r4_version' must be a string, got {type(value).__name__}")
+    return value
+
+
+def _parse_yolo_mode(raw: Dict[str, Any]) -> bool:
+    """Validate the optional yolo-mode flag without truthiness coercion."""
+    value = raw.get("yolo_mode", False)
+    if not isinstance(value, bool):
+        raise ValueError(f"Recipe 'yolo_mode' must be a boolean, got {type(value).__name__}")
+    return value
+
+
 def _parse_recipe(raw: Dict[str, Any], *, source_path: Optional[Path]) -> RecipeDefinition:
     """Parse a raw YAML dict into a RecipeDefinition."""
     version = str(raw.get("version", "1.0.0"))
@@ -258,17 +338,32 @@ def _parse_recipe(raw: Dict[str, Any], *, source_path: Optional[Path]) -> Recipe
     if not title:
         raise ValueError("Recipe must have a 'title' field")
 
-    params = []
-    for p in raw.get("parameters", []) or []:
-        params.append(
-            RecipeParameter(
-                key=str(p.get("key", "")),
-                input_type=str(p.get("input_type", "string")),
-                requirement=str(p.get("requirement", "optional")),
-                default=p.get("default"),
-                description=str(p.get("description", "")),
-            )
+    raw_parameters = raw.get("parameters", [])
+    if not isinstance(raw_parameters, list):
+        raise ValueError(
+            f"Recipe 'parameters' must be a list of objects, got {type(raw_parameters).__name__}"
         )
+
+    params = []
+    seen_keys = set()
+    for index, p in enumerate(raw_parameters):
+        if not isinstance(p, dict):
+            raise ValueError(
+                f"Recipe 'parameters' entry {index} must be an object, got {type(p).__name__}"
+            )
+        key = str(p.get("key", ""))
+        if key in seen_keys:
+            raise ValueError(f"Duplicate parameter key: '{key}'")
+        seen_keys.add(key)
+        parameter = RecipeParameter(
+            key=key,
+            input_type=str(p.get("input_type", "string")),
+            requirement=str(p.get("requirement", "optional")),
+            default=p.get("default"),
+            description=str(p.get("description", "")),
+        )
+        _validate_parameter_declaration(parameter, has_default="default" in p)
+        params.append(parameter)
 
     return RecipeDefinition(
         version=version,
@@ -277,10 +372,10 @@ def _parse_recipe(raw: Dict[str, Any], *, source_path: Optional[Path]) -> Recipe
         instructions=str(raw.get("instructions", "")),
         model=str(raw.get("model", "rivault-gpt-oss-static")),
         parameters=params,
-        tools=[str(t) for t in (raw.get("tools", []) or [])],
+        tools=_parse_tools(raw.get("tools", [])),
         prompt=str(raw.get("prompt", "")),
-        min_r4_version=raw.get("min_r4_version"),
-        max_iterations=int(raw.get("max_iterations", 20)),
-        yolo_mode=bool(raw.get("yolo_mode", False)),
+        min_r4_version=_parse_min_r4_version(raw),
+        max_iterations=_parse_max_iterations(raw),
+        yolo_mode=_parse_yolo_mode(raw),
         source_path=source_path,
     )

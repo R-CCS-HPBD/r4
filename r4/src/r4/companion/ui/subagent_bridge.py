@@ -14,7 +14,12 @@ from ..transcript import _TEXT_CAP, _clip
 
 
 def _param_text(params: dict[str, Any], key: str) -> str:
-    return str(params.get(key) or "")
+    if key not in params:
+        return ""
+    value = params[key]
+    if not isinstance(value, str):
+        raise ValueError(f"{key} must be a string")
+    return value
 
 
 def _metadata_text(metadata: dict[str, Any], key: str) -> str:
@@ -102,6 +107,7 @@ def _inspection_result(
     source: str,
 ) -> dict[str, Any]:
     """Project either transport through the same bounded S3 response contract."""
+    window = dict(window)
     events = [_clip(row) for row in window.pop("events")]
     return {
         "session": _session_projection(record, metadata),
@@ -118,6 +124,18 @@ def _inspection_result(
     }
 
 
+def _local_replay_params(params: dict[str, Any]) -> tuple[int | None, int]:
+    after_id = params.get("after_id")
+    if after_id is not None and (
+        not isinstance(after_id, int) or isinstance(after_id, bool) or after_id < 0
+    ):
+        raise ValueError("after_id must be a non-negative integer")
+    limit = params.get("limit", 100)
+    if not isinstance(limit, int) or isinstance(limit, bool):
+        raise ValueError("limit must be an integer")
+    return after_id, limit
+
+
 def inspect_subagent_record(
     store: Any,
     event_log: Any,
@@ -130,9 +148,10 @@ def inspect_subagent_record(
         from ..subagent_remote import inspect_remote_subagent
 
         return inspect_remote_subagent(remote_client, params)
-    session_id = str(params.get("session_id") or "")
+    session_id = params.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        raise ValueError("subagent session_id is required")
+    after_id, limit = _local_replay_params(params)
     record, metadata = _child_record(store, session_id)
-    window = event_log.page(
-        session_id, after_id=params.get("after_id"), limit=params.get("limit", 100)
-    )
+    window = event_log.page(session_id, after_id=after_id, limit=limit)
     return _inspection_result(record, metadata, window, source="local")

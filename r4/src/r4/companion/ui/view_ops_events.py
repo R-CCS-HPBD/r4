@@ -62,8 +62,12 @@ def _skills_part(data: Rec) -> str:
 def _tool_selection(p: Projection, thread: Thread, at: int, data: Rec, message: str) -> None:
     """One record per model call; the context line changes only when the
     numbers do."""
-    callable_tools = count(data.get("callable_tools")) or count(data.get("candidate_tools"))
-    wire_tools = count(data.get("wire_tools")) or count(data.get("available_tools"))
+    callable_value = data.get("callable_tools")
+    wire_value = data.get("wire_tools")
+    callable_tools = (
+        count(callable_value) if callable_value is not None else count(data.get("candidate_tools"))
+    )
+    wire_tools = count(wire_value) if wire_value is not None else count(data.get("available_tools"))
     parts = {"skills": _skills_part(data), "tools": f"{callable_tools}/{wire_tools} tools"}
     set_context(p, thread, at, parts, message)
 
@@ -102,7 +106,9 @@ def _reasoning_done(p: Projection, thread: Thread, at: int, _data: Rec, _message
 
 def _tool_call(p: Projection, thread: Thread, at: int, data: Rec, _message: str) -> None:
     primary = tools.primary_arg_of(data.get("arguments"))
-    tools.tool_start(p, thread, at, text(data.get("tool_call_id")), text(data.get("name")), primary)
+    args = tools.args_text_of(data.get("arguments"))
+    call_id = text(data.get("tool_call_id"))
+    tools.tool_start(p, thread, at, call_id, text(data.get("name")), primary, args)
 
 
 def _tool_result(p: Projection, thread: Thread, at: int, data: Rec, message: str) -> None:

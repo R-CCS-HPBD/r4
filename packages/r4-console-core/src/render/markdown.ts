@@ -13,7 +13,8 @@ import { parseInline, plainInline, wrapSpans, wrapUnder } from "./inline";
 import { type Line, type Span, span, truncateSpans } from "./spans";
 
 export interface MarkdownWidths {
-  /** Columns for prose (the plan caps it at 100). */
+  /** Columns for prose (the Thread's width since 2026-12-14; the plan
+   * capped it at 100). */
   prose: number;
   /** Columns for code and tables. */
   full: number;

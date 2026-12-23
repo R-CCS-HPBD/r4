@@ -1,8 +1,16 @@
 # 20. User & Access Management
 
+> **Need the short version?** See the [user management overview](user-management-overview.md) for the administrator and user steps.
+
 This chapter covers user enrollment, token management, Slurm account binding, and project membership.
 
 > **New to user onboarding?** See [Chapter 0 — Account Creation & Onboarding](00-onboarding.md) for the step-by-step walkthrough that combines admin and user instructions in one place.
+
+## UMRS and R4 ownership
+
+UMRS owns user management, projects, authorization, quotas, and storage. The `umrs-server admin` operations below manage those UMRS-owned resources directly; R4 remains the optional agent client.
+
+R4 already provides the assisted submission path for sites whose HPC access mode is `user_account`. For a signed run intent, `r4 workflow trigger` with `--site SITE` prepares and verifies the intent, shows its summary, and asks for terminal confirmation before signing and submitting through your own HPC account. A plain R4 trigger that receives `hpcaccess.signature_required` enters the same flow and always asks for terminal confirmation. See [Triggering a Workflow](09-workflows-jobs.md#triggering-a-workflow) and [Run work](31-own-hpc-accounts.md#317-run-work) for the existing workflow and HPC-account instructions. The separate standalone-UMRS limitation remains: standalone `umrs workflow run` is not this R4-assisted signed submission path and does not yet submit through a person's own HPC account.
 
 ## Admin CLI
 

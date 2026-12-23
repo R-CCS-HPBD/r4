@@ -10,14 +10,14 @@ These are non-negotiable rules enforced at all times:
 | **Download initiation** | Model downloads are always initiated via UMRS jobs, never automatically during inference provisioning. |
 | **Gateway file fetch** | Gateway performs presigned URL fetches to centralize auditing, size enforcement, and PII control. |
 | **Execution authority** | Every job has exactly one `execution_authority` (slurm\|k8s\|compose), chosen once, never changes. |
-| **RAG inside mini-RiVault** | All RAG indexing and retrieval runs inside mini-RiVault containers. |
-| **MCP inside mini-RiVault** | All MCP servers run inside mini-RiVault containers. |
-| **Presigned URLs** | Never exposed to external clients — they exist solely for compute-node S3 access. |
+| **RAG execution boundary** | mini-RiVault is the model sandbox, not the blanket execution boundary for server-side RAG indexing or embedding. UMRS's knowledge adapters own the indexing and embedding paths; for the text lane, embedding compute runs in the UMRS process by default, or in the site's opt-in `embedding-job` sandbox. Retrieve-verb ranking—dense and lexical search, fusion, optional reranking, and the adaptive cut—runs in the UMRS retrieval core, not inside mini-RiVault. |
+| **MCP execution boundary** | MCP servers mounted into mini-RiVault run inside its containers. Local agent processes and local stdio MCP servers run on the workstation, not inside mini-RiVault; local tools remain unconfined unless the announced opt-in local sandbox wrapper is enabled. |
+| **Presigned URLs** | Relay through UMRS remains the default upload path, with upload bytes passing through UMRS. Direct uploads use short-lived, authorized object-scoped HTTPS URLs only where site policy enables them. In direct transfer, the client sends bytes to the object store using that object-scoped capability; UMRS never hands out object-store credentials. |
 | **HPC account custody** *(added 2026-11-08, ADR-112)* | UMRS holds nothing that can act in a user's own HPC account without that user's signature: the restricted key UMRS holds reaches only the gate in the user's HPC home. No lane ever retries under another identity. Platform lanes run only under the site's platform login. See [HPC account custody](#hpc-account-custody-adr-112). |
 
 ## EgressGuard
 
-EgressGuard is a mandatory proxy layer for any mini-RiVault instance requiring network access.
+EgressGuard is a mandatory proxy layer for any endpoint in the mini-RiVault model sandbox requiring network access.
 
 ### Architecture
 
@@ -61,23 +61,24 @@ MCP Server (inside mini-RV) ──▶ EgressGuard Proxy ──▶ Allowlisted In
 
 ## Container Isolation
 
-Each Mini-RiVault instance is a self-contained security boundary:
+Each endpoint in the mini-RiVault model sandbox is a self-contained security boundary:
 
 | Mount | Path | Access |
 |-------|------|--------|
 | Models | `/models/` | Read-only |
 | Project data | `/project/` | Read-only |
 | MCP servers | `/mcp-servers/` | Read-only |
-| RAG index | `/rag-index/` | Read-only |
 | Scratch | `/scratch/` | Read-write (ephemeral) |
+
+Knowledge indexes belong to the UMRS knowledge service, which owns knowledge-index access; they are not default mounts of every mini-RiVault model endpoint.
 
 ## Local tool sandbox (on your workstation)
 
-*Added 2026-10-30.* Mini-RiVault covers what UMRS runs. A **local** agent session runs on
+*Added 2026-10-30.* The mini-RiVault model sandbox covers model endpoints and their mounted MCP servers, not every service UMRS runs. A **local** agent session runs on
 your own machine, and the processes its agent starts (shell commands,
 Python, compile/run/test tools, language servers) and your local stdio MCP
 servers run with your full permissions unless you turn on the local tool
-sandbox. It is not a Mini-RiVault: it is r4's own wrapper, using
+sandbox. It is not a mini-RiVault: it is r4's own wrapper, using
 bubblewrap on Linux and Seatbelt (`sandbox-exec`) on macOS.
 
 **Off by default, always announced.** Each local session says so in one line

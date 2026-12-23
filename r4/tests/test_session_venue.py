@@ -234,6 +234,81 @@ def _ns(**over: Any) -> Namespace:
     return Namespace(**base)
 
 
+class TestCliShow:
+    def _wire(self, monkeypatch, tmp_path, client):
+        monkeypatch.setattr("r4.companion.session.DB_PATH", tmp_path / "sessions.db")
+        store = _store(tmp_path, monkeypatch)
+        monkeypatch.setattr("r4.client.Client", lambda: client)
+        return store
+
+    def test_remote_only_show_materializes(self, tmp_path, monkeypatch, capsys):
+        session_id = "remote-show"
+        payload = {
+            "id": session_id,
+            "name": "remote-only",
+            "created_at": "2026-09-09T09:00:00Z",
+            "updated_at": "2026-09-09T09:00:00Z",
+            "messages": [{"role": "user", "content": "remote hello"}],
+            "active_skills": [],
+            "memory": {},
+            "metadata": {"config": {"project_id": "proj-x"}},
+            "model": "test-model",
+        }
+        client = _FakeClient(
+            get_map={
+                f"/umrs/companion/sessions/{session_id}": {
+                    "session_id": session_id,
+                    "name": "remote-only",
+                    "payload": json.dumps(payload),
+                    "updated_at": "2026-09-09T09:00:00Z",
+                    "venue": "frontend",
+                    "state": "stopped",
+                    "archived_at": "",
+                }
+            }
+        )
+        store = self._wire(monkeypatch, tmp_path, client)
+
+        from r4._cli.sessions import SessionsCommand
+
+        rc = SessionsCommand().handle(_ns(session_subcommand="show", session_id=session_id))
+
+        assert rc == 0
+        assert store.get_session_record(session_id) is not None
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        assert f"ID: {session_id}" in captured.out
+        assert "Name: remote-only" in captured.out
+        assert "remote hello" in captured.out
+
+    def test_unknown_show_keeps_not_found_error(self, tmp_path, monkeypatch, capsys):
+        self._wire(monkeypatch, tmp_path, _FakeClient())
+
+        from r4._cli.sessions import SessionsCommand
+
+        rc = SessionsCommand().handle(_ns(session_subcommand="show", session_id="missing-show"))
+
+        assert rc == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err == "Session not found: missing-show\n"
+
+    def test_local_show_does_not_construct_venue_client(self, tmp_path, monkeypatch, capsys):
+        store = self._wire(monkeypatch, tmp_path, _FakeClient())
+        session = store.create_session(_FakeClient(), name="local-show", venue="local")
+
+        def _unexpected_client():
+            raise AssertionError("local show must not construct a venue client")
+
+        monkeypatch.setattr("r4.client.Client", _unexpected_client)
+        from r4._cli.sessions import SessionsCommand
+
+        rc = SessionsCommand().handle(_ns(session_subcommand="show", session_id=session.session_id))
+
+        assert rc == 0
+        assert "Name: local-show" in capsys.readouterr().out
+
+
 class TestJournalPrefix:
     def test_gateway_prefix_used_for_mirror(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

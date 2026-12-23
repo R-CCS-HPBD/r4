@@ -262,7 +262,7 @@ the `%%r4`, `%r4` and `%rag` magics.
 Models live in the UMRS model registry with scopes `system` (visible to all,
 read-only), `project` (project members) and `user` (owner only). Endpoints
 are self-deployed model servers that UMRS launches on demand inside a
-mini-RiVault sandbox on a GPU node (vLLM + LiteLLM; offline at boot).
+mini-RiVault model-serving sandbox on a GPU node (vLLM + LiteLLM; offline at boot).
 
 ```bash
 # Models
@@ -409,7 +409,7 @@ group: save once, replay exactly).
 ## Vision endpoints
 
 Vision models (SAM3, MAE, HMAE) are served by a BentoML service inside the
-same mini-RiVault sandbox class; you provision them with `r4 endpoint up` and
+same mini-RiVault model-serving sandbox class; you provision them with `r4 endpoint up` and
 submit tasks with `r4 vision`.
 
 ```bash

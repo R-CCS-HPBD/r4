@@ -12,12 +12,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import stat
 import threading
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -103,6 +104,79 @@ def test_runtime_without_token_stays_open_on_loopback():
 def _bridge(tmp_path):
     client = SimpleNamespace(mcp=MagicMock(), config=SimpleNamespace(verify_ssl=False))
     return hatchling.HatchlingBridge(client, packages_dir=tmp_path / "packages"), client
+
+
+def _saved_runtime_package(tmp_path, monkeypatch):
+    bridge, client = _bridge(tmp_path)
+    package_dir = bridge.packages_dir / "demo"
+    package_dir.mkdir(parents=True)
+    (package_dir / "hatch.json").write_text(json.dumps({"name": "demo"}))
+    (package_dir / "server.py").write_text("")
+    state = {
+        "pid": 4242,
+        "url": "http://h:1",
+        "probe_url": "http://h:2",
+        "token": "tok-saved",
+        "server_name": "hatch-demo",
+        "tools": [{"name": "saved_tool"}],
+    }
+    bridge._save_runtime_state("demo", state)
+    monkeypatch.setattr(bridge, "_is_process_alive", lambda pid: pid == state["pid"])
+    bridge._load_installed_packages()
+    return bridge, client, state
+
+
+def test_connect_restarts_a_live_but_unhealthy_runtime(tmp_path, monkeypatch):
+    bridge, client, state = _saved_runtime_package(tmp_path, monkeypatch)
+    health = AsyncMock(return_value=False)
+    replacement = {
+        "pid": 4243,
+        "url": "http://h:3",
+        "probe_url": "http://h:4",
+        "token": "tok-replacement",
+        "server_name": "hatch-demo",
+        "tools": [{"name": "replacement_tool"}],
+    }
+    launch = AsyncMock(return_value=replacement)
+    terminated = []
+
+    def fake_kill(pid, sig):
+        terminated.append((pid, sig))
+
+    # The old bridge had no probe; let this test reach its behavioral assertions.
+    monkeypatch.setattr(bridge, "_runtime_health", health, raising=False)
+    monkeypatch.setattr(bridge, "_launch_runtime", launch)
+    monkeypatch.setattr(bridge, "_is_process_alive", lambda pid: not terminated)
+    monkeypatch.setattr(hatchling.os, "kill", fake_kill)
+
+    assert asyncio.run(bridge.connect_package("demo")) is True
+
+    health.assert_awaited_once_with(state)
+    assert terminated == [(state["pid"], signal.SIGTERM)]
+    launch.assert_awaited_once()
+    assert launch.await_args.args[0] == "demo"
+    client.mcp.unregister_server.assert_called_once_with("hatch-demo")
+    client.mcp.register_server.assert_called_once()
+    assert client.mcp.register_server.call_args.kwargs["auth_config"] == {
+        "token": "tok-replacement"
+    }
+    assert bridge._load_runtime_state("demo") == replacement
+
+
+def test_connect_reuses_a_healthy_recorded_runtime(tmp_path, monkeypatch):
+    bridge, client, state = _saved_runtime_package(tmp_path, monkeypatch)
+    health = AsyncMock(return_value=True)
+    launch = AsyncMock()
+    monkeypatch.setattr(bridge, "_runtime_health", health, raising=False)
+    monkeypatch.setattr(bridge, "_launch_runtime", launch)
+
+    assert asyncio.run(bridge.connect_package("demo")) is True
+
+    health.assert_awaited_once_with(state)
+    launch.assert_not_awaited()
+    client.mcp.unregister_server.assert_not_called()
+    client.mcp.register_server.assert_called_once()
+    assert bridge._load_runtime_state("demo") == state
 
 
 def test_registration_carries_the_token(tmp_path):

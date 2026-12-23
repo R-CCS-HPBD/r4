@@ -1,4 +1,4 @@
-"""Token cost estimation for the R4 platform.
+"""Token cost estimation for the R4 client.
 
 Provides per-turn cost calculations by combining token counts from
 :class:`UsageRecord` with cost-per-1k data from the provider layer.

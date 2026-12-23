@@ -61,6 +61,8 @@ allow-list of side-effect-bounded templates (`LLMStep`, `VisionStep`,
 (`source.type == "uploaded"`, or a module under the workflow state
 directory), plus `ShellStep` and `VideoStep` wherever they come from
 (caller-chosen commands and binaries).
+*(2026-12-18: [ADR-128](128-umrs-client-and-r4-separation.md) D-6 adds one class, the
+template that runs the script of a registered model. Not built yet.)*
 
 **D-2 Uploaded code never runs in the server process.** No import for
 validation (the entrypoint is checked syntactically; resolution happens in

@@ -32,6 +32,7 @@ EXIT_INVALID = 2
 
 _GOOD = frozenset({"success", "partial"})
 _CLIENT_DEFAULT_MODEL = "the client's default model"  # no --model, no profile model
+_WORKFLOW_LINE_LIMIT = 400
 _FAIL_CLOSED = (
     "The CLI has no host permission manager, so plan agents run fail-closed: safe "
     "tools run; risky tools are refused and named in the result (ADR-092 D-6). Run a "
@@ -430,6 +431,7 @@ def _print_dry_run(spec: Any, resolution: Any) -> None:
     print("agents:")
     for line in agents:
         print(f"  {line}")
+    _print_workflows(summary)
     print(f"budget:   {_budget_text(summary['budget'])}")
     for text in summary.get("warnings") or []:
         print(f"warning:  {_printable(text)}")
@@ -970,6 +972,23 @@ def _budget_text(budget: Any) -> str:
     if not isinstance(budget, dict) or not budget:
         return "none declared"
     return ", ".join(f"{key}={value}" for key, value in budget.items())
+
+
+def _print_workflows(summary: dict[str, Any]) -> None:
+    for row in summary.get("workflows") or []:
+        print(_workflow_line(row))
+
+
+def _workflow_line(row: dict[str, Any]) -> str:
+    """One bounded, terminal-safe line for a deterministic workflow call."""
+    version = row.get("version")
+    text = (
+        f"workflow: step={row.get('step')} workflow={row.get('workflow')} "
+        f"version={version if version is not None else '(latest)'} "
+        f"parameters={json.dumps(row.get('parameters', {}), ensure_ascii=False)} "
+        f"input_files={json.dumps(row.get('input_files', []), ensure_ascii=False)}"
+    )
+    return _printable(text)[:_WORKFLOW_LINE_LIMIT]
 
 
 def _first_sentence(text: str) -> str:

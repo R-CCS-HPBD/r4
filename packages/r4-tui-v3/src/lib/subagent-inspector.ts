@@ -2,8 +2,8 @@
  * D-70 S4 read-only child-session inspector.
  *
  * One bounded EventLog page is resident at a time. Polls are sequential and
- * only run while the owning tab still has this inspector open on a live local
- * child. There is deliberately no load_session or CompanionSession path here.
+ * only run while the owning tab still has this inspector open on a live child.
+ * There is deliberately no load_session or CompanionSession path here.
  */
 
 import { getCompanionBridge } from "../bridge/jsonl-client";
@@ -49,6 +49,8 @@ interface InspectorOptions {
 export const SUBAGENT_EVENT_PAGE_LIMIT = 100;
 const REQUEST_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_MS = 1_500;
+// Four sequential 1.5 s drains bound the record/event visibility race to 6 s.
+const TERMINAL_GRACE_POLLS = 4;
 const MAX_PAGE_HISTORY = 32;
 const DETAIL_CHAR_CAP = 12_000;
 const TERMINAL_STATES = new Set(["completed", "failed", "cancelled"]);
@@ -59,6 +61,18 @@ export function subagentTerminal(status: string): boolean {
 
 export function remoteSubagentVenue(venue: string): boolean {
   return venue !== "" && venue !== "local";
+}
+
+function terminalEventMatches(result: InspectSubagentResult, expectedStatus: string): boolean {
+  return result.events.some((event) => {
+    const status = event.data?.status;
+    if (typeof status !== "string" || !TERMINAL_STATES.has(status)) return false;
+    if (expectedStatus && status !== expectedStatus) return false;
+    const eventTurn = event.data?.subagent_turn;
+    if (typeof eventTurn === "number" && eventTurn < result.session.follow_up_count) return false;
+    const kind = status === "completed" ? "session_end" : "error";
+    return event.event_type === kind;
+  });
 }
 
 function productionSchedule(fn: () => void | Promise<void>, ms: number): unknown {
@@ -83,6 +97,8 @@ export function createSubagentInspector(options: InspectorOptions): SubagentInsp
   let pollHandle: unknown;
   let generation = 0;
   let stopped = false;
+  let terminalStatus = "";
+  let terminalGracePolls = 0;
 
   const state = (): InspectorState => ({
     snapshot,
@@ -106,20 +122,36 @@ export function createSubagentInspector(options: InspectorOptions): SubagentInsp
     emit();
   };
   const schedulePoll = (): void => {
-    if (!active() || (snapshot && subagentTerminal(snapshot.session.status))) return;
+    if (!active()) return;
+    let nextCursor = afterId;
+    if (snapshot) {
+      const eventSettled = terminalEventMatches(snapshot, terminalStatus);
+      if (snapshot.session.event_log_error && (terminalStatus || eventSettled)) {
+        error = `terminal event recording failed: ${snapshot.session.event_log_error}`;
+        emit();
+        return;
+      }
+      if (eventSettled) return;
+      if (terminalStatus) {
+        if (terminalGracePolls >= TERMINAL_GRACE_POLLS) {
+          error = `terminal event not observed after ${TERMINAL_GRACE_POLLS} additional polls; event log unresolved/truncated`;
+          emit();
+          return;
+        }
+        terminalGracePolls += 1;
+        // Drain later pages instead of treating one empty page as proof that
+        // the terminal event was never recorded.
+        nextCursor = snapshot.next_after_id;
+      }
+    }
     pollHandle = schedule(() => {
       pollHandle = undefined;
       if (!active()) {
         stop();
         return;
       }
-      return load(afterId);
+      return load(nextCursor);
     }, pollMs);
-  };
-  const unavailable = (venue: string): void => {
-    error = `local-only inspector unavailable for remote child venue '${venue}'; S5 remote inspection is not implemented`;
-    loading = false;
-    emit();
   };
   const currentRequest = (requestGeneration: number): boolean => requestGeneration === generation && !stopped;
   const finishRequest = (requestGeneration: number): void => {
@@ -139,6 +171,8 @@ export function createSubagentInspector(options: InspectorOptions): SubagentInsp
       assertInspectionLineage(options.target, result);
       snapshot = result;
       afterId = cursor;
+      terminalStatus = subagentTerminal(result.session.status) ? result.session.status : "";
+      if (!terminalStatus) terminalGracePolls = 0;
     } catch (cause) {
       if (currentRequest(requestGeneration)) error = errorText(cause);
     } finally {
@@ -151,10 +185,6 @@ export function createSubagentInspector(options: InspectorOptions): SubagentInsp
       return;
     }
     cancelPoll();
-    if (remoteSubagentVenue(options.target.venue)) {
-      unavailable(options.target.venue);
-      return;
-    }
     await readPage(cursor);
   };
   const nextPage = async (): Promise<void> => {
@@ -184,22 +214,33 @@ async function requestPage(target: InspectorTarget, rail: RpcRail | undefined, a
     session_id: target.sessionId,
     after_id: afterId,
     limit: SUBAGENT_EVENT_PAGE_LIMIT,
+    ...(remoteSubagentVenue(target.venue) ? { remote: true } : {}),
   }, REQUEST_TIMEOUT_MS);
 }
 
+function optionalMetadataMatches<T>(value: T | undefined, expected: T): boolean {
+  return value === undefined || value === expected;
+}
+
 function assertInspectionLineage(target: InspectorTarget, result: InspectSubagentResult): void {
-  if (result.read_only !== true) throw new Error("inspector refused a non-read-only bridge response");
+  // Older/minimal bridge responses may omit redundant envelope metadata. An
+  // explicit non-read-only response is never usable by this inspector.
+  if (!optionalMetadataMatches(result.read_only, true)) {
+    throw new Error("inspector refused a non-read-only bridge response");
+  }
   const child = result.session;
-  if (result.session_id !== target.sessionId || child.id !== target.sessionId) {
+  if (!optionalMetadataMatches(result.session_id, target.sessionId) || child.id !== target.sessionId) {
     throw new Error("subagent lineage mismatch: bridge returned another session");
   }
   const expected = [target.agentId, target.parentSessionId, target.parentAgentId];
   const actual = [child.agent_id, child.parent_session_id, child.parent_agent_id];
-  if (child.session_kind !== "subagent" || expected.some((value, index) => value !== actual[index])) {
+  if (!optionalMetadataMatches(child.session_kind, "subagent") || expected.some((value, index) => value !== actual[index])) {
     throw new Error("subagent lineage mismatch: agent or immediate parent differs");
   }
-  if (remoteSubagentVenue(child.venue)) {
-    throw new Error(`local-only inspector unavailable for remote child venue '${child.venue}'; S5 remote inspection is not implemented`);
+  const expectedVenue = target.venue || "local";
+  const actualVenue = child.venue || "local";
+  if (actualVenue !== expectedVenue) {
+    throw new Error(`subagent venue mismatch: expected '${expectedVenue}', received '${actualVenue}'`);
   }
 }
 

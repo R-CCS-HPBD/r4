@@ -11,6 +11,7 @@ import json
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any, TextIO
 
 import pytest
 
@@ -127,6 +128,47 @@ class TestResearchLoopState:
             assert len(loaded.experiments) == 1
             assert len(loaded.evidence_pool) == 1
             assert loaded.hypotheses["H-001"].confidence == 0.7
+
+    def test_save_dump_failure_preserves_existing_state(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("R4_CONFIG_HOME", str(tmp_path))
+        state = ResearchLoopState(loop_id="test-dump-failure")
+        state.save()
+        path = state._state_path()
+        original = path.read_bytes()
+
+        def fail_dump(_data: dict[str, Any], stream: TextIO, **_kwargs: Any) -> None:
+            stream.write('{"partial":')
+            raise TypeError("simulated serialization failure")
+
+        monkeypatch.setattr("r4.research_loop.state.json.dump", fail_dump)
+
+        with pytest.raises(TypeError, match="simulated serialization failure"):
+            state.save()
+
+        assert path.read_bytes() == original
+        assert not list(path.parent.glob(".*.tmp"))
+
+    def test_save_replace_failure_preserves_existing_state(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("R4_CONFIG_HOME", str(tmp_path))
+        state = ResearchLoopState(loop_id="test-replace-failure")
+        state.save()
+        path = state._state_path()
+        original = path.read_bytes()
+
+        def fail_replace(_source: Path, _destination: Path) -> None:
+            raise OSError("simulated replacement failure")
+
+        monkeypatch.setattr("r4.research_loop.state.os.replace", fail_replace)
+
+        with pytest.raises(OSError, match="simulated replacement failure"):
+            state.save()
+
+        assert path.read_bytes() == original
+        assert not list(path.parent.glob(".*.tmp"))
 
     def test_list_loops(self) -> None:
         state = ResearchLoopState(
@@ -284,6 +326,24 @@ class TestLoopBudget:
         for _ in range(5):
             b.record_iteration()
         assert b.budget_remaining_pct == pytest.approx(50.0)
+
+    @pytest.mark.parametrize(
+        "budget",
+        [
+            pytest.param(LoopBudget(max_iterations=0), id="zero-iterations"),
+            pytest.param(
+                LoopBudget(max_iterations=0, iterations_completed=3),
+                id="zero-iterations-with-consumed-work",
+            ),
+            pytest.param(LoopBudget(max_compute_cost_tokens=0), id="zero-tokens"),
+            pytest.param(
+                LoopBudget(max_compute_cost_tokens=0, tokens_consumed=500),
+                id="zero-tokens-with-consumed-work",
+            ),
+        ],
+    )
+    def test_zero_budget_remaining_pct(self, budget: LoopBudget) -> None:
+        assert budget.budget_remaining_pct == 0.0
 
 
 # -- Agent Roles -----------------------------------------------------------

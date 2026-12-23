@@ -15,7 +15,16 @@ export PATH="$HOME/.local/bin:$PATH"
 
 That installs the local `r4` package into a user-local virtual environment and writes a wrapper command to `~/.local/bin/r4`.
 
-The client install includes the small `r4-contracts` dependency used for local validation of recipes, schedules, skills, and other public data shapes. Users do not install or run UMRS, Gateway, or RiVault when connecting to a shared deployment.
+The client install includes the small `r4-contracts` dependency used for local validation of recipes, schedules, skills, and other public data shapes. Users do not install or run UMRS, Gateway, or mini-RiVault, the model sandbox provisioned by UMRS, when connecting to a shared deployment.
+
+**UMRS works without R4.** R4 is the optional user-facing agent layer, and its
+session support is an **optional R4 session add-on**; installing the R4 client
+is not required for UMRS model execution. UMRS retains model execution and
+platform services in the shared deployment. This documents the approved
+[ADR-128 D-1](../adr/128-umrs-client-and-r4-separation.md) boundary, not a
+completed session-add-on extraction. See
+[When you need the full R4](when-you-need-full-r4.md) to decide whether you
+need these optional session capabilities.
 
 ## 2. Authenticate & Configure A Profile
 
@@ -254,6 +263,6 @@ echo "$R4_OIDC_CLIENT_ID"
 ## Next Steps
 
 - Use [index.md](index.md) for the current R4 doc index
-- Use [../LIBRARY_GROUP_STRUCTURE.md](../LIBRARY_GROUP_STRUCTURE.md) to understand how `r4`, `r4-contracts`, Gateway, UMRS, and RiVault fit together
+- Use [../LIBRARY_GROUP_STRUCTURE.md](../LIBRARY_GROUP_STRUCTURE.md) to understand how `r4`, `r4-contracts`, Gateway, UMRS, and mini-RiVault fit together
 - Use [../../demos/README.md](../../demos/README.md) for the canonical demo order
 - Use [admin-guide/README.md](admin-guide/README.md) if you are operating the shared deployment

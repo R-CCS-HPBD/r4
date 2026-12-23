@@ -10,8 +10,9 @@ import json
 import sys
 from argparse import ArgumentParser, Namespace, RawDescriptionHelpFormatter
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from ..project_classes import DEFAULT_DATA_CLASS, VALID_CLASSES
 from ._helpers import _print_active_context
 from .base import CommandHandler
 from .project_data_class import add_data_class_parser, project_data_class
@@ -40,6 +41,21 @@ from .project_storage import add_storage_parser, project_storage
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..project import ProjectConfig, ProjectManager
 from .registry import command
+
+
+def _project_subparser_class(base: type[ArgumentParser]) -> type[ArgumentParser]:
+    """Keep start-only loop options off the other flat loop actions."""
+
+    def parse_known_args(self: ArgumentParser, args: Any = None, namespace: Any = None) -> Any:
+        parsed, extras = base.parse_known_args(self, args, namespace)
+        if (
+            getattr(parsed, "grants", None) is not None
+            and getattr(parsed, "loop_action", None) != "start"
+        ):
+            self.error("--grant is only valid with 'loop start'")
+        return parsed, extras
+
+    return type("ProjectSubparser", (base,), {"parse_known_args": parse_known_args})
 
 
 def _deprecated_handler(name: str, new_name: str, handler):
@@ -89,6 +105,7 @@ class ProjectCommand(CommandHandler):
             dest="project_command",
             title="subcommands",
             metavar="<project-command>",
+            parser_class=_project_subparser_class(type(p)),
         )
         sub.required = True
 
@@ -121,11 +138,25 @@ class ProjectCommand(CommandHandler):
         )
         project_register.add_argument("project_id", help="Project ID")
         project_register.add_argument("--name", "-n", default="", help="Project name")
+        project_register.add_argument(
+            "--data-class",
+            choices=VALID_CLASSES,
+            default=DEFAULT_DATA_CLASS,
+            help="Initial data class (default: sensitive)",
+        )
 
         project_switch = sub.add_parser("switch", help="Switch to project")
         project_switch.add_argument("project_id", help="Project ID")
 
         sub.add_parser("current", help="Show current project")
+
+        sources_parser = sub.add_parser(
+            "sources", help="Allow and list model sources for the current project"
+        )
+        sources_sub = sources_parser.add_subparsers(dest="sources_command", required=True)
+        sources_allow = sources_sub.add_parser("allow", help="Allow a registered model source")
+        sources_allow.add_argument("name", help="Registered model source name")
+        sources_sub.add_parser("list", help="List allowed and active model sources")
 
         project_delete = sub.add_parser(
             "delete",
@@ -522,6 +553,17 @@ class ProjectCommand(CommandHandler):
             help="Certify readiness approval is in place before start",
         )
         loop_parser.add_argument(
+            "--grant",
+            action="append",
+            dest="grants",
+            default=None,
+            metavar="GRANT",
+            help=(
+                "Start-time scope grant (for start; repeatable): ingest, upload, web, "
+                "workflow:<name>, or workflow:*"
+            ),
+        )
+        loop_parser.add_argument(
             "--workflow",
             default="",
             metavar="NAME",
@@ -719,6 +761,7 @@ def _project_handlers():
         "register": _project_register,
         "switch": _project_switch,
         "current": _project_current,
+        "sources": _project_sources,
         "delete": _project_delete,
         "retire": project_retire,
         "owned": project_owned,
@@ -815,12 +858,18 @@ def _project_register(
     _reload_config: object,
     _project_config: object,
 ) -> None:
-    """r4 project register <id> [--name N]: create the server row (ADR-051 D-1)."""
+    """r4 project register <id> [--name N] [--data-class CLASS]."""
     from ..client import Client
     from ..project_register import RegisterError, register_project, registered_text
 
     try:
-        result = register_project(Client(), args.project_id, name=args.name or "", pm=pm)
+        result = register_project(
+            Client(),
+            args.project_id,
+            name=args.name or "",
+            data_class=getattr(args, "data_class", ""),
+            pm=pm,
+        )
     except RegisterError as exc:
         print(f"✗ {exc}", file=sys.stderr)
         sys.exit(1)
@@ -960,6 +1009,39 @@ def _current_project_fields(config) -> list[tuple[str, object]]:
     if config.security_level != "standard":
         fields.append(("Security level", config.security_level))
     return [(label, value) for label, value in fields if value]
+
+
+def _project_sources(
+    args: Namespace,
+    pm: "ProjectManager",
+    _active_profile: str,
+    _reload_config: object,
+    _project_config: object,
+) -> None:
+    """Record or display the current project's local model-source policy."""
+    from ..source import SourceStore, resolve_active_source
+
+    project = pm.get_current_config()
+    if project is None:
+        print("✗ No current project set", file=sys.stderr)
+        raise SystemExit(1)
+    store = SourceStore()
+    if args.sources_command == "allow":
+        if store.get(args.name) is None:
+            print(f"✗ Unknown model source: {args.name} (not a registered source)", file=sys.stderr)
+            sys.exit(1)
+        if project.allow_source(args.name):
+            pm.save(project)
+            print(f"✓ Allowed model source '{args.name}' for project '{project.project_id}'")
+        else:
+            print(
+                f"Model source '{args.name}' is already allowed for project '{project.project_id}'"
+            )
+        return
+    allowed = project.allowed_sources
+    active = resolve_active_source()
+    print(f"Allowed model sources: {', '.join(allowed) if allowed else '(none)'}")
+    print(f"Active model source: {active.name if active else '(none)'}")
 
 
 def _project_delete(

@@ -99,9 +99,24 @@ export function wfDetailSteps(payload: unknown): {
   return { header, steps };
 }
 
+/** Native outputs listed on one card; the rest are counted in one row. */
+const NATIVE_OUTPUT_LIMIT = 10;
+
 export function wfResultsRows(payload: unknown): MgmtRow[] {
   const rows = wfStatusRows(payload);
-  const p = (payload ?? {}) as { artifacts?: unknown; outputs?: unknown };
+  const p = (payload ?? {}) as Record<string, unknown>;
+  if (isNativeResultsPayload(p)) return [...rows, ...wfNativeManifestRows(p)];
+  rows.push(...wfLegacyResultRows(p));
+  if (typeof p.result_manifest === "object" && p.result_manifest !== null) {
+    const manifest = p.result_manifest as Record<string, unknown>;
+    pushNativeOutputField(rows, "manifest execution", manifest.execution_id);
+    rows.push(...wfNativeManifestRows(manifest));
+  }
+  return rows;
+}
+
+function wfLegacyResultRows(p: Record<string, unknown>): MgmtRow[] {
+  const rows: MgmtRow[] = [];
   if (Array.isArray(p.artifacts)) {
     rows.push({ key: "artifacts", value: `${p.artifacts.length} item(s)` });
   }
@@ -111,6 +126,93 @@ export function wfResultsRows(payload: unknown): MgmtRow[] {
     rows.push(...wfOutputsDictRows(p.outputs as Record<string, unknown>));
   }
   return rows;
+}
+
+function wfNativeManifestRows(manifest: Record<string, unknown>): MgmtRow[] {
+  const rows: MgmtRow[] = [];
+  const outputs = Array.isArray(manifest.outputs) ? manifest.outputs : [];
+  pushNativeOutputField(rows, "manifest schema", manifest.schema_version);
+  rows.push(...wfNativeOutputRows(outputs.slice(0, NATIVE_OUTPUT_LIMIT), manifest));
+  // The manifest is one page: `outputs_total` counts the outputs of every page.
+  const total = typeof manifest.outputs_total === "number" ? manifest.outputs_total : 0;
+  const hidden = Math.max(total, outputs.length) - Math.min(outputs.length, NATIVE_OUTPUT_LIMIT);
+  if (hidden > 0) rows.push({ key: "more outputs", value: `${hidden} not shown` });
+  if (!rows.some((row) => row.key === "verification")) {
+    pushNativeOutputField(rows, "verification", nativeVerification(manifest));
+  }
+  return rows;
+}
+
+function pushNativeSize(rows: MgmtRow[], size: unknown): void {
+  if (typeof size === "number") rows.push({ key: "size", value: `${size} bytes` });
+}
+
+/** Native manifests carry output object identities; legacy arrays carry step results. */
+function isNativeResultsPayload(payload: Record<string, unknown>): boolean {
+  if (!Array.isArray(payload.outputs)) return false;
+  if (payload.schema_version !== undefined && payload.schema_version !== null) return true;
+  return payload.outputs.some((output) => {
+    if (typeof output !== "object" || output === null) return false;
+    const entry = output as Record<string, unknown>;
+    return "bucket" in entry && "key" in entry;
+  });
+}
+
+function wfNativeOutputRows(outputs: unknown[], manifest: Record<string, unknown>): MgmtRow[] {
+  const rows: MgmtRow[] = [];
+  outputs.forEach((value, index) => {
+    if (typeof value !== "object" || value === null) return;
+    const output = value as Record<string, unknown>;
+    const name = `${firstText(output, ["bucket"])}/${firstText(output, ["key"])}`;
+    rows.push({ key: `output ${index + 1}`, value: trunc(name, 160) });
+    pushNativeOutputField(rows, "role", output.role);
+    pushNativeOutputField(rows, "version", output.version_id ?? output.version);
+    pushNativeOutputField(rows, "etag", output.etag);
+    pushNativeOutputField(rows, "media type", output.media_type);
+    pushNativeSize(rows, output.size_bytes ?? output.size);
+    pushNativeChecksum(rows, output.checksum ?? nativeChecksum(manifest.checksums, output));
+    pushNativeOutputField(rows, "verification", nativeVerification(output));
+  });
+  return rows;
+}
+
+function nativeChecksum(checksums: unknown, output: Record<string, unknown>): unknown {
+  if (typeof checksums !== "object" || checksums === null) return undefined;
+  const values = checksums as Record<string, unknown>;
+  return values[String(output.key)] ?? values[`${String(output.bucket)}/${String(output.key)}`];
+}
+
+function pushNativeChecksum(rows: MgmtRow[], checksum: unknown): void {
+  if (typeof checksum === "string") {
+    const separator = checksum.indexOf(":");
+    const algorithm = separator > 0 ? checksum.slice(0, separator) : "sha256";
+    const value = separator > 0 ? checksum.slice(separator + 1) : checksum;
+    pushNativeOutputField(rows, algorithm, value);
+    return;
+  }
+  if (typeof checksum !== "object" || checksum === null) return;
+  const value = checksum as Record<string, unknown>;
+  pushNativeOutputField(rows, String(value.algorithm ?? "sha256"), value.value);
+}
+
+function nativeVerification(value: Record<string, unknown>): unknown {
+  const verification = value.verification_state ?? value.verification_status ?? value.verification;
+  if (typeof verification === "object" && verification !== null) {
+    const detail = verification as Record<string, unknown>;
+    return detail.status ?? detail.state;
+  }
+  if (verification !== undefined && verification !== null) return verification;
+  return nativeChecksumState(value.checksum);
+}
+
+function nativeChecksumState(checksum: unknown): unknown {
+  if (typeof checksum !== "object" || checksum === null) return undefined;
+  return (checksum as Record<string, unknown>).state;
+}
+
+function pushNativeOutputField(rows: MgmtRow[], key: string, value: unknown): void {
+  if (value === undefined || value === null || value === "") return;
+  rows.push({ key, value: trunc(String(value), 160) });
 }
 
 /** UMRS results are `{steps: {...}, final: ...}` (WorkflowResult.outputs is

@@ -262,7 +262,7 @@ class RAGWidget:
         client: Optional[R4Client] = None,
         collection: str = "default",
         top_k: int = 5,
-        gateway_url: str = "http://localhost:8000",
+        gateway_url: Optional[str] = None,
     ):
         """
         Initialize RAG widget.
@@ -300,7 +300,7 @@ class RAGWidget:
         )
         self._collection_input = widgets.Text(
             value=self.collection,
-            description="Collection:",
+            description="UMRS knowledge service collection:",
             layout=widgets.Layout(width="300px"),
         )
         self._topk_slider = widgets.IntSlider(

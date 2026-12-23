@@ -785,3 +785,145 @@ test("R4_SESSION_BUS_WAKE=0 keeps the notice and skips the wake (hunt 45)", asyn
   assert.ok(posts.some((p) => p.type === "notice" && p.key === "session-inbox"));
   assert.equal(bridge.calls.filter(([m]) => m === "send_message").length, 0);
 });
+
+// ── 2026-12-16: the bridge answers a changing verb only after the turn ──
+
+/** A turn the test ends by hand. */
+function openTurn() {
+  let end;
+  const done = new Promise((resolve) => (end = resolve));
+  return { handler: () => done, end };
+}
+
+const named = (bridge, method) => bridge.calls.filter(([m]) => m === method);
+
+test("a message typed during a turn is queued at once, with no set_model before it", async () => {
+  const turn = openTurn();
+  let sends = 0;
+  const { host, bridge, posts } = makeHost({
+    send_message: () => (sends++ ? { response: "two" } : turn.handler()),
+    set_model: () => new Promise(() => undefined),
+    "session.queue_remote": (p) => (p.action === "append" ? turn.handler().then(() => ({ applied: true, queue: [] })) : { applied: true, queue: [] }),
+  });
+  await host.initialize();
+  const first = host.send("one", "m");
+  await tick();
+  const second = host.send("two", "m");
+  await tick();
+  assert.deepEqual(posts.findLast((p) => p.type === "queueState").items, ["two"], "shown before the bridge answers");
+  turn.end({ response: "one" });
+  await Promise.all([first, second]);
+  assert.deepEqual(named(bridge, "set_model"), [], "the session has this model already");
+  assert.deepEqual(named(bridge, "send_message").map(([, p]) => p.text), ["one", "two"]);
+});
+
+test("a model picked during a turn is set when it ends; one that fails gives the text back", async () => {
+  const turn = openTurn();
+  const { host, bridge, posts } = makeHost({
+    send_message: turn.handler,
+    set_model: (p) => {
+      if (p.model === "gone") throw new Error("no endpoint");
+      return { session: { ...SESSION, model: p.model } };
+    },
+  });
+  await host.initialize();
+  const running = host.send("one");
+  await tick();
+  await host.setModel("m2");
+  assert.deepEqual(named(bridge, "set_model"), []);
+  turn.end({ response: "" });
+  await running;
+  assert.deepEqual(named(bridge, "set_model"), [["set_model", { model: "m2" }]]);
+  posts.length = 0;
+  await host.send("keep me", "gone");
+  assert.equal(named(bridge, "send_message").length, 1, "not sent on another model");
+  assert.equal(posts.find((p) => p.type === "restoreDraft").text, "keep me");
+  assert.equal(posts.findLast((p) => p.type === "modelChanged").model, "m2");
+});
+
+test("a model the session changed itself (/model x) moves the picker, so the next send keeps it", async () => {
+  const { host, posts } = makeHost({ dispatch_slash_command: () => ({ handled: true, output: [], state: { session: { ...SESSION, model: "m9" } } }) });
+  await host.initialize();
+  await host.send("/status", "m");
+  assert.equal(posts.findLast((p) => p.type === "modelChanged")?.model, "m9");
+});
+
+test("an ask of background work outlives the turn that ends beside it; a Stop closes it", async () => {
+  const { host, bridge, posts } = makeHost({ send_message: () => ({ response: "ok" }) });
+  await host.initialize();
+  bridge.emit("approval", { id: 9, tool: "team_plan" });
+  await host.send("hi");
+  assert.equal(posts.some((p) => p.type === "approvalResolved"), false);
+  host.answerApproval(9, "once");
+  assert.deepEqual(bridge.approvals.map(([id]) => id), [9], "the answer reaches the bridge");
+  bridge.emit("approval", { id: 10, tool: "team_plan" });
+  host.cancel();
+  assert.equal(posts.findLast((p) => p.type === "approvalResolved").id, 10);
+});
+
+test("after a crash the chat says so and stays in its session; a lost session is named", async () => {
+  const { host, bridge, posts } = makeHost();
+  await host.initialize();
+  assert.equal(bridge.resumeSession, "s-1");
+  bridge.emit("approval", { id: 4, tool: "shell_exec" });
+  posts.length = 0;
+  bridge.emit("exit", new Error("bridge exited: boom"));
+  assert.equal(posts[0].decision, "expired");
+  assert.match(posts.find((p) => p.type === "error").message, /boom[^]*next message starts R4 again/);
+  posts.length = 0;
+  bridge.emit("init_state", { session: SESSION });
+  assert.equal(posts.some((p) => p.type === "sessionSelected"), false, "the transcript stays");
+  bridge.emit("init_state", { session: { id: "s-8", name: "New" } });
+  assert.equal(posts.find((p) => p.type === "sessionSelected").session.id, "s-8");
+  assert.match(posts.findLast((p) => p.type === "notice").text, /could not open session s-1/);
+});
+
+test("New chat leaves the session; Restart comes back to it, also from a stuck turn", async () => {
+  const { host, bridge, posts } = makeHost({ load_session: (p) => ({ session: { id: p.session_id, name: "Back" }, messages: [] }) });
+  await host.initialize();
+  const resumed = [];
+  bridge.reconnect = async () => {
+    resumed.push(bridge.resumeSession);
+    bridge.initResult = { session: { id: bridge.resumeSession || "s-3" } };
+  };
+  await host.restart();
+  assert.equal(host.currentSessionId, "s-1");
+  assert.deepEqual(named(bridge, "load_session"), [["load_session", { session_id: "s-1" }]]);
+  assert.equal(posts.at(-1).status, "ready");
+  await host.newSession();
+  assert.equal(host.currentSessionId, "s-3");
+  assert.deepEqual(resumed, ["s-1", ""]);
+});
+
+test("the picked project is the bridge's, and again after a crash", async () => {
+  const { host, bridge } = makeHost();
+  await host.initialize();
+  assert.equal(await host.switchProject("p1"), true);
+  bridge.emit("exit", new Error("gone"));
+  bridge.emit("init_state", { session: SESSION });
+  assert.deepEqual(named(bridge, "project_switch"), [["project_switch", { project_id: "p1" }], ["project_switch", { project_id: "p1" }]]);
+});
+
+test("/undo cuts the last prompt from the session, not only from the screen", async () => {
+  const user = (content, turn_id) => ({ role: "user", content, metadata: { turn_id } });
+  const { host, bridge, posts } = makeHost({ get_state: () => ({ messages: [user("first", "t1"), user("second", "t2"), user("/status", "t3")] }) });
+  await host.initialize();
+  await host.send("/undo");
+  assert.deepEqual(named(bridge, "session.truncate"), [["session.truncate", { turn_id: "t2" }]]);
+  assert.equal(posts.find((p) => p.type === "truncateFrom").turnId, "t2");
+  assert.equal(posts.find((p) => p.type === "restoreDraft").text, "second");
+});
+
+test("the management cards ask the bridge; a failure is a card with its reason", async () => {
+  const { host, bridge, posts } = makeHost({
+    "workflow.list": () => ({ workflows: [{ name: "kb" }], count: 1 }),
+    "research_loop.status": () => {
+      throw new Error("no such loop");
+    },
+  });
+  await host.mgmtCard({ requestId: "r1", sessionId: "s-1", kind: "wf-list" });
+  assert.deepEqual([posts.at(-1).status, posts.at(-1).payload.count], ["ok", 1]);
+  await host.mgmtCard({ requestId: "r2", sessionId: "s-1", kind: "loop-status", arg: "l1" });
+  assert.deepEqual([posts.at(-1).status, posts.at(-1).error], ["error", "no such loop"]);
+  assert.deepEqual(bridge.calls.at(-1), ["research_loop.status", { loop_id: "l1" }]);
+});

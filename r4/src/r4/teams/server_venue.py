@@ -300,9 +300,20 @@ def _agent_record_line(record: dict[str, Any]) -> str:
     return f"[agent] {record.get('label') or record.get('node')} {verdict}"
 
 
+def _workflow_record_line(record: dict[str, Any]) -> str:
+    output = record.get("output")
+    if not isinstance(output, dict):
+        output = {}
+    label = record.get("label") or record.get("step") or record.get("node")
+    status = output.get("status") or ("committed" if record.get("ok") else "failed")
+    execution = output.get("execution_id") or output.get("run_id") or "unknown"
+    return f"[workflow] {label} {status} execution={execution}"
+
+
 _RECORD_LINES = {
     "gate": _gate_record_line,
     "invalidate": lambda _record: "[durable] phases invalidated",
+    "workflow": _workflow_record_line,
 }
 
 

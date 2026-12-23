@@ -155,6 +155,15 @@ def test_bare_course_prints_usage_not_an_attribute_error(monkeypatch, capsys):
     assert "Namespace" not in err
 
 
+def test_course_help_names_the_r4_workspace(monkeypatch, capsys):
+    code = _run_cli(monkeypatch, ["course", "create", "--help"])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "Scaffold a university course kit in an R4 workspace" in out
+    assert "Scaffold a university course kit on the R4 platform" not in out
+
+
 def test_bare_sweep_lists_templates(monkeypatch, capsys):
     code = _run_cli(monkeypatch, ["sweep"])
     captured = capsys.readouterr()

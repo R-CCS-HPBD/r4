@@ -38,6 +38,41 @@ export function primaryArgOf(rawArguments: unknown): string {
   return firstLine(text(first));
 }
 
+/** The arguments text an emitter carries is cut at this many UTF-16 units. */
+export const ARGS_MAX = 4000;
+
+/** One argument as text: a string as it is, anything else as compact JSON. */
+function argValue(value: unknown): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function cutArgs(full: string): string {
+  if (full.length <= ARGS_MAX) return full;
+  // A cut inside a surrogate pair leaves no half character.
+  const kept = full.slice(0, ARGS_MAX).replace(/[\uD800-\uDBFF]$/u, "");
+  return `${kept}\n… ${full.length - kept.length} more chars`;
+}
+
+/** The arguments of a call as display text (2026-12-14: an expanded tool
+ * block shows the call, then the result). One string argument is its
+ * value (the whole command, the whole code); several are `key: value`
+ * lines in the object's order, a value that is not a string as compact
+ * JSON. Empty and null values are left out. "" when there is none. */
+export function argsTextOf(rawArguments: unknown): string {
+  const args = parseToolArgs(rawArguments) as Rec;
+  const entries = Object.entries(args).filter(([, value]) => value !== null && value !== undefined && value !== "");
+  const [only] = entries;
+  if (entries.length === 1 && only && typeof only[1] === "string") return cutArgs(only[1]);
+  return cutArgs(entries.map(([key, value]) => `${key}: ${argValue(value)}`).join("\n"));
+}
+
+/** The `tool` field of a block: the arguments text only when there is one. */
+function toolFields(tool: OpenTool): Rec {
+  const fields: Rec = { name: tool.name, primaryArg: tool.primaryArg };
+  if (tool.args !== "") fields.args = tool.args;
+  return fields;
+}
+
 /** `40 lines`, or `9 chars` for a one-line result. `chars` is the size of
  * the full result when the wire names it (`result_chars`). */
 export function resultSizeOf(result: string, chars: number): string {
@@ -60,28 +95,31 @@ function addToolBlock(p: Projection, thread: Thread, at: number, tool: OpenTool)
   const turnId = ensureTurn(p, thread, at);
   tool.blockId = tool.callId ? `${turnId}:tool:${tool.callId}` : blockId(thread, "tool");
   tool.shown = true;
-  const block = { id: tool.blockId, turnId, kind: "tool", tool: { name: tool.name, primaryArg: tool.primaryArg } };
+  const block = { id: tool.blockId, turnId, kind: "tool", tool: toolFields(tool) };
   emit(p, at, "block.add", { block });
 }
 
-function refillArg(p: Projection, at: number, tool: OpenTool, primaryArg: string): void {
-  if (primaryArg === "" || primaryArg === tool.primaryArg) return;
-  tool.primaryArg = primaryArg;
+/** The second announcement of a call: what it adds (the primary argument,
+ * the arguments text) is patched in; nothing new, nothing emitted. */
+function refillArg(p: Projection, at: number, tool: OpenTool, primaryArg: string, args: string): void {
+  const next = { primaryArg: primaryArg || tool.primaryArg, args: args || tool.args };
+  if (next.primaryArg === tool.primaryArg && next.args === tool.args) return;
+  Object.assign(tool, next);
   if (!tool.shown) return;
-  emit(p, at, "block.patch", { blockId: tool.blockId, patch: { tool: { name: tool.name, primaryArg } } });
+  emit(p, at, "block.patch", { blockId: tool.blockId, patch: { tool: toolFields(tool) } });
 }
 
 /** A call was announced (either line). Idempotent by call id. */
-export function toolStart(p: Projection, thread: Thread, at: number, callId: string, name: string, primaryArg: string): void {
+export function toolStart(p: Projection, thread: Thread, at: number, callId: string, name: string, primaryArg: string, args = ""): void {
   const index = callId ? findTool(thread, callId, name) : -1;
   if (index >= 0) {
-    refillArg(p, at, thread.tools[index] as OpenTool, primaryArg);
+    refillArg(p, at, thread.tools[index] as OpenTool, primaryArg, args);
     return;
   }
   ensureTurn(p, thread, at);
   endThinking(p, thread, at);
   endText(p, thread, at);
-  const tool: OpenTool = { blockId: "", callId, name, primaryArg, shown: false };
+  const tool: OpenTool = { blockId: "", callId, name, primaryArg, args, shown: false };
   thread.tools.push(tool);
   if (!standsElsewhere(name)) addToolBlock(p, thread, at, tool);
 }
@@ -92,7 +130,7 @@ function takeTool(p: Projection, thread: Thread, at: number, data: Rec, mustShow
   const callId = text(data.tool_call_id);
   const name = text(data.name);
   const index = findTool(thread, callId, name);
-  const tool = index >= 0 ? (thread.tools.splice(index, 1)[0] as OpenTool) : { blockId: "", callId, name, primaryArg: "", shown: false };
+  const tool = index >= 0 ? (thread.tools.splice(index, 1)[0] as OpenTool) : { blockId: "", callId, name, primaryArg: "", args: "", shown: false };
   const hidden = index >= 0 && !mustShow && standsElsewhere(name);
   if (!tool.shown && !hidden) addToolBlock(p, thread, at, tool);
   return tool;
@@ -119,7 +157,7 @@ function closeOk(p: Projection, thread: Thread, at: number, tool: OpenTool, data
   const result = text(data.result);
   const size: Rec = { resultSize: resultSizeOf(result, count(data.result_chars)) };
   if (data.result_truncated === true) size.truncated = true;
-  const patch = { tool: { name: tool.name, primaryArg: tool.primaryArg, ...size }, body: result };
+  const patch = { tool: { ...toolFields(tool), ...size }, body: result };
   emit(p, at, "block.close", { blockId: tool.blockId, state: "ok", patch });
   registerWrite(p, thread, at, tool);
 }

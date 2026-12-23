@@ -161,6 +161,22 @@
       "auth": "verified"
     },
     {
+      "path": "/umrs/admin/security/incidents",
+      "methods": [
+        "GET"
+      ],
+      "router": "fastapi.routing",
+      "auth": "admin(jwt|verified-admin)"
+    },
+    {
+      "path": "/umrs/admin/security/incidents/{incident_id}",
+      "methods": [
+        "GET"
+      ],
+      "router": "fastapi.routing",
+      "auth": "admin(jwt|verified-admin)"
+    },
+    {
       "path": "/umrs/admin/session-policy",
       "methods": [
         "GET"
@@ -196,6 +212,14 @@
       "path": "/umrs/admin/sessions",
       "methods": [
         "GET"
+      ],
+      "router": "fastapi.routing",
+      "auth": "admin(jwt|verified-admin)"
+    },
+    {
+      "path": "/umrs/admin/sessions/drain",
+      "methods": [
+        "POST"
       ],
       "router": "fastapi.routing",
       "auth": "admin(jwt|verified-admin)"
@@ -340,6 +364,30 @@
       "path": "/umrs/buckets/{bucket}/access",
       "methods": [
         "PUT"
+      ],
+      "router": "fastapi.routing",
+      "auth": "verified"
+    },
+    {
+      "path": "/umrs/buckets/{bucket}/pipeline",
+      "methods": [
+        "PUT"
+      ],
+      "router": "fastapi.routing",
+      "auth": "verified"
+    },
+    {
+      "path": "/umrs/buckets/{bucket}/ready",
+      "methods": [
+        "POST"
+      ],
+      "router": "fastapi.routing",
+      "auth": "verified"
+    },
+    {
+      "path": "/umrs/buckets/{bucket}/status",
+      "methods": [
+        "GET"
       ],
       "router": "fastapi.routing",
       "auth": "verified"
@@ -3555,6 +3603,14 @@
       "auth": "edge-auth(nginx)"
     },
     {
+      "path": "/umrs/workflows/executions/{execution_id}/manifest",
+      "methods": [
+        "GET"
+      ],
+      "router": "fastapi.routing",
+      "auth": "edge-auth(nginx)"
+    },
+    {
       "path": "/umrs/workflows/executions/{execution_id}/outputs",
       "methods": [
         "GET"
@@ -3765,10 +3821,10 @@
   ],
   "summary": {
     "open(white)": 6,
-    "verified": 275,
-    "edge-auth(nginx)": 143,
+    "verified": 278,
+    "edge-auth(nginx)": 144,
     "open(probe)": 1,
-    "admin(jwt|verified-admin)": 10,
+    "admin(jwt|verified-admin)": 13,
     "lease-token": 23,
     "suspect-param": 1,
     "admin-token(x-admin-token)": 6,

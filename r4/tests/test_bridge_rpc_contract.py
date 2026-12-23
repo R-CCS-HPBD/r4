@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -40,6 +41,7 @@ from r4.companion.ui.bridge_server import (
     _project_runtime,
     _venue_runtime_projection,
 )
+from r4.jobs import Job
 
 
 @pytest.fixture
@@ -242,6 +244,16 @@ def _umrs(params: dict[str, Any]) -> Setup:
     return setup
 
 
+def _catalog_search(h: Harness) -> dict[str, Any]:
+    h.client.data_catalog = SimpleNamespace(
+        search=lambda **_kwargs: {
+            "results": [{"s3_key": "demo/reads/sample.txt", "title": "Sample"}],
+            "total": 1,
+        }
+    )
+    return {"q": "sample", "project_id": "demo", "limit": 7}
+
+
 def _first_sweep_template() -> str:
     from r4.sweep_templates import list_templates
 
@@ -386,6 +398,7 @@ CASES: list[Case] = [
     ("get_science_loop", "trajectory", _science_iteration),
     ("record_science_iteration", "recorded", plain({"hypothesis": "h1", "reward_total": 0.5})),
     ("list_slash_commands", "catalog", plain({})),
+    ("catalog_search", "matching_row", _catalog_search),
 ]
 
 
@@ -411,6 +424,41 @@ def test_handler_output_matches_schema(
 ) -> None:
     _ = label
     assert schema_errors(harness, method, setup) == []
+
+
+def test_get_resources_uses_umrs_job_listing(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    job = Job.from_dict(
+        {
+            "job_id": "job-resource-1",
+            "job_type": "workflow_run",
+            "spec": {"workflow_name": "fit"},
+            "status": "running",
+        }
+    )
+
+    def list_jobs():
+        calls.append("listed")
+        return [job]
+
+    harness.client.jobs = SimpleNamespace(list=list_jobs)
+    monitor = harness.server._resource_monitor
+    monkeypatch.setattr(monitor, "_get_gpu_usage", lambda: [])
+    monkeypatch.setattr(monitor, "_get_cpu_usage", lambda: {"percent": 5.0, "count": 2})
+    monkeypatch.setattr(
+        monitor, "_get_memory_usage", lambda: {"total": 1.0, "used": 0.5, "percent": 50.0}
+    )
+    monkeypatch.setattr(monitor, "_get_hostname", lambda: "test-host")
+
+    result = run_verb(harness, "get_resources", plain({}))
+
+    assert calls == ["listed"]
+    assert result["resources"]["slurm_jobs"] == [
+        {"job_id": "job-resource-1", "status": "running", "name": "fit"}
+    ]
+    assert rpc_schema.validate_result("get_resources", result) == []
 
 
 def test_get_context_preserves_request_composition_and_detaches_files(

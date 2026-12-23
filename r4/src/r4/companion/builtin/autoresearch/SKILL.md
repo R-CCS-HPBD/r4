@@ -1,6 +1,6 @@
 ---
 name: autoresearch
-description: Orchestrates end-to-end autonomous AI research projects using a two-loop architecture. The inner loop runs rapid experiment iterations with clear optimization targets. The outer loop synthesizes results, identifies patterns, and steers research direction. Routes to R4 platform skills for execution, hands durable unattended continuation to the server-hosted research loop (research_loop_start), and produces research presentations and papers. Use when starting a research project, running autonomous experiments, or managing a multi-hypothesis research effort.
+description: Orchestrates end-to-end autonomous AI research projects using a two-loop architecture. The inner loop runs rapid experiment iterations with clear optimization targets. The outer loop synthesizes results, identifies patterns, and steers research direction. Routes to UMRS platform skills for execution, hands durable unattended continuation to the server-hosted research loop (research_loop_start), and produces research presentations and papers. Use when starting a research project, running autonomous experiments, or managing a multi-hypothesis research effort.
 version: 1.0.0
 author: Orchestra Research
 license: MIT

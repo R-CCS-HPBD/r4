@@ -35,6 +35,7 @@ from r4.stream_assembly import (
 )
 
 from .cancellation import TurnCancelledError
+from .context import opens_with
 from .env_switch import autonomous as _env_autonomous
 from .env_switch import env_switch
 from .quota_notice import QuotaRefusedError, raise_quota_notice, rpm_wait_seconds
@@ -61,6 +62,7 @@ if TYPE_CHECKING:
     from .permissions import PermissionManager
     from .skills import SkillRegistry
 
+from .subagent_types import DEFAULT_SUBAGENT_TYPE, subagent_type, typed_tools, unknown_type_error
 from .taint import TaintRegistry
 from .tool_args import ToolArgumentError, coerce_to_schema
 
@@ -79,6 +81,9 @@ COMPANION_TOOL_OUTPUT_TRUNCATE = 40_000  # W2 2026-10-05 (was 12_000)
 # the checkpoint fallback. This is what makes the cap a soft-opportunity bound,
 # not a shutter.
 DEFAULT_SOFT_BLOCK_ROUNDS = 25
+#: The first words of the digest a turn ends with when its tool rounds ran
+#: out; ``r4 worker`` reports such a turn as ``exhausted`` (2026-12-21).
+ROUND_CHECKPOINT_PREFIX = "Checkpoint after "
 DEFAULT_TOTAL_TOOL_ROUNDS = 1000
 # Back-compat alias for callers/tests pinned to the cap-era name.
 DEFAULT_MAX_TOOL_ROUNDS = DEFAULT_SOFT_BLOCK_ROUNDS
@@ -265,6 +270,25 @@ def _initial_temperature(explicit: float | None) -> float:
         return explicit
     configured = _env_float("R4_COMPANION_TEMPERATURE", upper=2.0)
     return _DEFAULT_TEMPERATURE if configured is None else configured
+
+
+# ADR-129 (2026-12-19): the request field r4 sends only when asked (D-2).
+_EFFORT_FIELD = "reasoning_effort"
+
+
+def _initial_reasoning_effort(explicit: str | None) -> str | None:
+    """The constructor argument, else R4_COMPANION_REASONING_EFFORT; empty → None."""
+    if explicit is None:
+        explicit = os.environ.get("R4_COMPANION_REASONING_EFFORT", "")
+    return explicit.strip() or None
+
+
+def _names_reasoning_effort(exc: Exception) -> bool:
+    """An HTTP 400 whose body names ``reasoning_effort`` (ADR-129 D-6)."""
+    if getattr(exc, "status_code", None) != 400:
+        return False
+    body = str(getattr(exc, "response_body", None) or "") + str(exc)
+    return _EFFORT_FIELD in body.lower()
 
 
 def _think_budget_chars() -> int:
@@ -566,7 +590,7 @@ class CompanionEvent:
 
 COMPANION_SYSTEM_PROMPT = """\
 You are the R4 Research Companion — a dedicated AI colleague for scientists \
-and researchers working on the R4 Platform (RiVault).
+and researchers. R4 is the optional agent client for UMRS; UMRS is the backbone.
 
 Your role:
 - Help researchers design, run, and analyze computational experiments
@@ -696,6 +720,10 @@ def _leading_system_count(messages: list[dict[str, Any]]) -> int:
     return len(messages)
 
 
+#: How much of the turn's first message identifies it among later notices.
+_TURN_HEAD_CHARS = 200
+
+
 def _in_flight_start(messages: list[dict[str, Any]]) -> int:
     """Index of the turn's first tool round (a tool call or result), or the end.
 
@@ -715,7 +743,16 @@ def _turn_user_index(messages: list[dict[str, Any]]) -> int | None:
     return None
 
 
-def _trim_messages_on_overflow(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _turn_anchor(messages: list[dict[str, Any]], head: str) -> int | None:
+    """The message that started the turn: the last one starting with ``head``
+    (a continued turn holds earlier tool rounds, ADR-134), else inferred."""
+    found = [i for i, m in enumerate(messages) if opens_with(m, head)] if head else []
+    return found[-1] if found else _turn_user_index(messages)
+
+
+def _trim_messages_on_overflow(
+    messages: list[dict[str, Any]], turn_head: str = ""
+) -> list[dict[str, Any]]:
     """Drop older messages to recover from a context-length failure.
 
     The user message that started the turn stays (H9, 2026-10-24): in an
@@ -730,7 +767,7 @@ def _trim_messages_on_overflow(messages: list[dict[str, Any]]) -> list[dict[str,
 
     lead = _leading_system_count(messages)
     system, rest = messages[:lead], messages[lead:]
-    keep = _turn_user_index(rest)
+    keep = _turn_anchor(rest, turn_head)
     others = [index for index in range(len(rest)) if index != keep]
     dropped = set(others[: max(2, len(others) // 4)])
     kept = [message for index, message in enumerate(rest) if index not in dropped]
@@ -896,8 +933,8 @@ def _should_switch_to_answer_mode(recent_steps: list[dict[str, str]]) -> str | N
     """Return the break reason when tool mode should stop — None otherwise."""
     reason = _stall_reason(recent_steps)
     if reason is None:
-        return _same_call_reason(recent_steps)
-    return reason
+        reason = _same_call_reason(recent_steps)
+    return reason or _reread_cycle_reason(recent_steps)
 
 
 def _stall_reason(recent_steps: list[dict[str, str]]) -> str | None:
@@ -1002,6 +1039,105 @@ def _same_call_reason(recent_steps: list[dict[str, str]]) -> str | None:
     return None
 
 
+# Re-read cycles (2026-12-21): unattended `r4 worker` turns read the same few
+# places of a 9,000-line file again and again (one read 85 times in 425, a
+# three-read cycle) until their 90-minute limit, and never edited. The exact
+# replay guard needs equal steps in a row; the same-call guard exempts reads.
+# A whole recent window of file reads and searches that is at most three
+# distinct calls, each answering exactly as before, settles nothing new.
+# Later the same day a turn did it with read-only shell commands (`grep`,
+# `sed -n`) worded a little differently each time: two outputs 160 times each
+# in 385 calls. So a read-only shell command counts as a read, and only the
+# results are compared: a command or path written another way reads the same.
+_REREAD_TOOLS = frozenset({"file_read", "grep_search", "glob_search", "list_dir"})
+_REREAD_DISTINCT = 3
+
+
+def _is_reread_step(step: dict[str, str]) -> bool:
+    """A step that only reads: a read tool, or a read-only shell command."""
+    name = str(step.get("name"))
+    if name == "shell_exec":
+        return _shell_only_reads(_step_command(step))
+    return name in _REREAD_TOOLS
+
+
+# Wider than the parallel batch lane's set (`_READ_ONLY_SHELL_VERBS`), which
+# must never bundle a mutation: here a wrong "reads" costs one nudge at most.
+_CYCLE_READ_VERBS = frozenset({"grep", "rg", "sed", "nl", "awk"})
+_QUIET_STDERR = re.compile(r"\s2>(?:/dev/null|&1)")
+_CYCLE_WRITE_MARKERS = (">", "-delete", "-exec", " -i")
+
+
+def _shell_only_reads(command: str) -> bool:
+    """A shell command that reads and writes nothing, by its plain shape."""
+    text = _QUIET_STDERR.sub("", command or "").strip()
+    if text.startswith("cd ") and "&&" in text:
+        text = text.split("&&", 1)[1].strip()
+    lowered = text.lower()
+    if any(mark in lowered for mark in _SHELL_MUTATION_MARKERS + _CYCLE_WRITE_MARKERS):
+        return False
+    verb = (text.split() or [""])[0].split("/")[-1].lower()
+    return verb in _CYCLE_READ_VERBS or verb in _READ_ONLY_SHELL_VERBS
+
+
+# Long loops (2026-12-22): the eight-step window missed a cycle of four
+# results (#3360: a read and three outputs, about 90 times each, until the
+# turn's time limit) and long reading without a change (#3221: 397 shell
+# reads, no edit, 90 minutes). These look further back, unattended only.
+_LONG_WINDOW = 24
+_LONG_DISTINCT = 8
+_NO_PROGRESS_READS = 120
+
+
+class _ReadHistory:
+    """The reads since the last step that was not one, for the long guards."""
+
+    def __init__(self) -> None:
+        self.keys: list[str] = []
+        self.in_a_row = 0
+
+    def add(self, step: dict[str, str]) -> None:
+        if not _is_reread_step(step):
+            self.keys, self.in_a_row = [], 0
+            return
+        self.in_a_row += 1
+        key = f"{step.get('name')}\0{step.get('result') or ''}"
+        self.keys = [*self.keys[-(_LONG_WINDOW - 1) :], key]
+
+    def reason(self) -> str | None:
+        """Reason text when the reads cycle or go on without progress."""
+        if not _same_call_guard_on():
+            return None
+        if self.in_a_row >= _NO_PROGRESS_READS:
+            return (
+                f"{self.in_a_row} reads in a row without a change or a test run: "
+                "make the change now, or stop and say what blocks it"
+            )
+        distinct = len(set(self.keys))
+        if len(self.keys) < _LONG_WINDOW or distinct > _LONG_DISTINCT:
+            return None
+        return (
+            f"the last {len(self.keys)} reads gave only {distinct} results, a cycle: "
+            "what they show is already in this conversation"
+        )
+
+
+def _reread_cycle_reason(recent_steps: list[dict[str, str]]) -> str | None:
+    """Reason text when the window is a few reads answering unchanged."""
+    if len(recent_steps) < _RECENT_STEP_WINDOW or not _same_call_guard_on():
+        return None
+    tail = recent_steps[-_RECENT_STEP_WINDOW:]
+    if not all(map(_is_reread_step, tail)):
+        return None
+    seen = {(str(step.get("name")), str(step.get("result") or "")) for step in tail}
+    if len(seen) > _REREAD_DISTINCT:
+        return None
+    return (
+        f"the last {len(tail)} reads gave only {len(seen)} results, each seen before: "
+        "what they show is already in this conversation"
+    )
+
+
 def _any_named_step(steps: list[dict[str, str]], name: str) -> bool:
     """True when any recent step used *name* (comprehension kept out of the
     loop body for the complexity gate)."""
@@ -1053,6 +1189,17 @@ def _without_null_optionals(tool_def: dict[str, Any], args: dict[str, Any]) -> d
     """
     required = set((tool_def.get("parameters") or {}).get("required") or ())
     return {key: value for key, value in args.items() if value is not None or key in required}
+
+
+def _unknown_argument_text(name: str, tool_def: dict[str, Any], exc: Exception) -> str | None:
+    """A model-facing sentence for a call that named a parameter the tool
+    does not have; None for any other failure. The bare ``TypeError`` named a
+    private Python function and not the parameters that exist (2026-12-15)."""
+    if not isinstance(exc, TypeError) or "unexpected keyword argument" not in str(exc):
+        return None
+    bad = str(exc).rsplit("argument", 1)[-1].strip(" '\"")
+    known = sorted((tool_def.get("parameters") or {}).get("properties") or ())
+    return f"Error: {name} has no parameter '{bad}'. Its parameters are: {', '.join(known)}."
 
 
 def _terminal_tool_answer(
@@ -1169,6 +1316,12 @@ def _reachable_sections(status: str) -> str:
 
 def _autonomous() -> bool:
     return _env_autonomous()
+
+
+def _control_notes(agent: Any) -> list[str]:
+    """What reached a worker's turn from outside since the last round (ADR-134)."""
+    control = getattr(agent, "turn_control", None)
+    return control.notes() if control is not None else []
 
 
 def _autonomous_guard_nudge(reason: str) -> dict[str, str]:
@@ -1932,10 +2085,50 @@ def _status_is_transient(exc: Exception) -> bool:
     return isinstance(status, int) and status in _TRANSIENT_STATUS_CODES
 
 
+# A busy endpoint (2026-12-22): "Limit type: max_parallel_requests. Current
+# limit: 10, Remaining: 0. Limit resets at: 2026-12-21 14:52:13 UTC". It clears
+# when a request in flight ends, 25-45 s each, so three tries within three
+# seconds ended unattended worker turns that had worked for half an hour.
+_BUSY_MARK = "max_parallel_requests"
+_BUSY_RESET = re.compile(r"[Ll]imit resets at:? (\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)")
+_BUSY_ATTEMPTS = 10
+_BUSY_WAIT_SEC = (5.0, 60.0)
+_BUSY_DEFAULT_SEC = 15.0
+
+
+def _endpoint_busy(exc: BaseException) -> bool:
+    """The endpoint refused for its own count of parallel requests."""
+    return _BUSY_MARK in str(exc)
+
+
+def _busy_wait_seconds(exc: BaseException, now: float | None = None) -> float | None:
+    """Seconds to wait after a busy refusal: until its reset time (UTC) and a
+    second, 5 to 60 s, spread by up to a quarter so waiting turns do not come
+    back together; 15 s when it names no time. None for any other error."""
+    if not _endpoint_busy(exc):
+        return None
+    found = _BUSY_RESET.search(str(exc))
+    wait = _BUSY_DEFAULT_SEC
+    if found is not None:
+        reset = datetime.fromisoformat(found.group(1).replace(" ", "T") + "+00:00")
+        wait = reset.timestamp() - (time.time() if now is None else now) + 1.0
+    low, high = _BUSY_WAIT_SEC
+    return min(max(wait, low), high) * random.uniform(1.0, 1.25)
+
+
+def _attempts_for(exc: BaseException, attempts: int) -> int:
+    """Tries for this error: a busy endpoint gets enough to wait it out."""
+    return max(attempts, _BUSY_ATTEMPTS) if _endpoint_busy(exc) else attempts
+
+
 def _transient_retry_delay(exc: Exception, hint: float, attempt: int) -> float:
-    """Seconds before the next attempt: a request-rate refusal waits its full
-    Retry-After (at most 60 s, never jittered below it, RS-1 fix Q5); any
-    other transient error backs off exponentially, jittered, capped at 20 s."""
+    """Seconds before the next attempt: a busy endpoint waits for its reset;
+    a request-rate refusal waits its full Retry-After (at most 60 s, never
+    jittered below it, RS-1 fix Q5); any other transient error backs off
+    exponentially, jittered, capped at 20 s."""
+    busy_wait = _busy_wait_seconds(exc)
+    if busy_wait is not None:
+        return busy_wait
     rpm_wait = rpm_wait_seconds(exc)
     if rpm_wait is not None:
         return rpm_wait
@@ -2622,6 +2815,7 @@ class ResearchCompanion:
         model: str | None = None,
         temperature: float | None = None,
         max_tool_rounds: int | None = None,
+        reasoning_effort: str | None = None,
         usage_callback: Callable[[str, dict[str, Any]], None] | None = None,
         pre_llm_call: Callable[[str], None] | None = None,
         call_type: str = "turn",
@@ -2634,6 +2828,9 @@ class ResearchCompanion:
         # sampling (read once); an explicit ``temperature`` argument still wins.
         self.temperature = _initial_temperature(temperature)
         self.top_p = _env_float("R4_COMPANION_TOP_P", upper=1.0)
+        # ADR-129: sent only when set; a server's 400 naming it drops it (D-6).
+        self.reasoning_effort = _initial_reasoning_effort(reasoning_effort)
+        self._reasoning_effort_refused = False
         configured_rounds = (
             max_tool_rounds
             if max_tool_rounds is not None
@@ -2689,8 +2886,19 @@ class ResearchCompanion:
         self._empty_reply_nudges = 0
         self._intent_nudges = 0
         self._guard_nudges = 0
+        self._read_history = _ReadHistory()
+        #: The turn was stopped (a loop guard, the round limit), not finished:
+        #: its answer is a checkpoint, also when the model wrote the text.
+        self.stopped_by_guard = False
         self._completion_reviewed = False
         self._turn_started = time.monotonic()
+        # `r4 worker` (ADR-134). ``turn_control``: what reaches the turn from
+        # outside (r4.worker_control.TurnControl). ``prior_rounds``: messages
+        # of an earlier turn this one continues. ``round_messages``: this
+        # turn's messages so far, also when it is cut off.
+        self.turn_control: Any = None
+        self.prior_rounds: list[dict[str, Any]] = []
+        self.round_messages: list[dict[str, Any]] = []
         # Backend refused a forced close (no continue_final_message): the
         # thinking budget is off for the rest of the session.
         self._think_close_unsupported = False
@@ -2773,7 +2981,14 @@ class ResearchCompanion:
 
     def tool_result_record(self, tool_call_id: str) -> tuple[str, str] | None:
         """(name, full_text) for one executed call — None when evicted/absent."""
-        return self._tool_result_journal.get(tool_call_id)
+        return self._tool_result_journal.get(tool_call_id) or self._prior_result(tool_call_id)
+
+    def _prior_result(self, tool_call_id: str) -> tuple[str, str] | None:
+        """The result as the turn this one continues had it (ADR-134)."""
+        for message in self.prior_rounds:
+            if message.get("role") == "tool" and message.get("tool_call_id") == tool_call_id:
+                return "", str(message.get("content") or "")
+        return None
 
     def _record_tool_result(self, tool_call_id: str, name: str, content: str) -> None:
         """Append to the bounded FIFO journal (insert ordered, capped)."""
@@ -3021,9 +3236,9 @@ class ResearchCompanion:
         utility_offered: dict[str, Any] | None = None,
         wire: list[dict[str, Any]] | None = None,
     ) -> Any:
-        """Per-turn ToolSelectionContext (ADR-037 passthrough-first).
+        """Per-turn ToolSelectionContext (ADR-037 family selection).
 
-        Strategy resolution order: explicit env flag > default passthrough.
+        Strategy resolution order: explicit env flag > default family.
         No strategy is invented here — policy_filter / ranked land in later
         items behind their flags and this builder refuses unknown values.
         """
@@ -3059,8 +3274,7 @@ class ResearchCompanion:
         )
 
     def _selection_strategy(self) -> str:
-        """ADR-037 strategy: the env flag, else ``family`` on a window of at
-        most 32k tokens (tutorial dry run 2026-11-23), else passthrough."""
+        """ADR-037 strategy: the env flag, else ``family`` for every window."""
         from .tool_selection import resolve_strategy
 
         return resolve_strategy(self._selection_window())
@@ -3070,10 +3284,9 @@ class ResearchCompanion:
         window, else this agent's published one. No network probe. The synced
         window is whatever ``sync_session_context_budget`` settled on: the
         served or published window, else the model name table or the Ollama
-        default ``num_ctx`` (``context_window_for``); a model known only that
-        way at 32k or less selects ``family`` too, on purpose — the history
-        budget is just as small (review 2026-11-23). With no window at all the
-        passthrough default holds."""
+        default ``num_ctx`` (``context_window_for``). The value is retained
+        for the context budget and the explicit small-window boundary; family
+        selection is the default for known, large, and unknown windows."""
         raw = os.environ.get("R4_MODEL_CONTEXT_WINDOW", "").strip()
         if raw.isdigit() and int(raw) > 0:
             return int(raw)
@@ -3304,15 +3517,15 @@ class ResearchCompanion:
         for tc, result in zip(tool_calls, tool_results):
             self._check_turn_cancel()
             messages.append({"role": "tool", "tool_call_id": tc["id"], "content": result})
-            recent_tool_steps.append(
-                {
-                    "name": str(tc.get("function", {}).get("name", "")),
-                    "arguments": _normalize_tool_arguments(
-                        str(tc.get("function", {}).get("arguments", "{}"))
-                    ),
-                    "result": _fingerprint_tool_result(result),
-                }
-            )
+            step = {
+                "name": str(tc.get("function", {}).get("name", "")),
+                "arguments": _normalize_tool_arguments(
+                    str(tc.get("function", {}).get("arguments", "{}"))
+                ),
+                "result": _fingerprint_tool_result(result),
+            }
+            recent_tool_steps.append(step)
+            self._read_history.add(step)
         # In place (H7, 2026-10-24): rebinding the name left the caller's list
         # growing, and only each round's first call reached it.
         del recent_tool_steps[:-_RECENT_STEP_WINDOW]
@@ -3346,6 +3559,10 @@ class ResearchCompanion:
         self._empty_reply_nudges = 0
         self._intent_nudges = 0
         self._guard_nudges = 0
+        self._read_history = _ReadHistory()
+        #: The turn was stopped (a loop guard, the round limit), not finished:
+        #: its answer is a checkpoint, also when the model wrote the text.
+        self.stopped_by_guard = False
         self._completion_reviewed = False
         self._turn_started = time.monotonic()
 
@@ -3355,6 +3572,7 @@ class ResearchCompanion:
         # bounded hard roof stops a genuinely productive run.
         while rounds_so_far < self.max_total_tool_rounds:
             messages = self._drain_async_notifications(messages)
+            force_text_response = self._closing(force_text_response)
             messages, active_tools = self._round_preparation(
                 messages,
                 tool_schemas=tool_schemas,
@@ -3417,6 +3635,7 @@ class ResearchCompanion:
                 return terminal
 
             force_text_response = post.force_text_response
+            self.stopped_by_guard = force_text_response
             corrective_nudge_sent = post.corrective_nudge_sent
             last_progress_marker = post.last_progress_marker
             if post.should_continue:
@@ -3426,6 +3645,7 @@ class ResearchCompanion:
         # no-tools wrap-up round lets the MODEL write the checkpoint from the
         # evidence (opencode MAX_STEPS pattern); the deterministic digest
         # remains the safety net when the wrap-up round fails or mis-shapes.
+        self.stopped_by_guard = True
         answer = self._wrap_up_summary(messages, recent_tool_steps, rounds_so_far)
         # Emit as a full stream slice (START + CHUNK + DONE), not a bare
         # RESPONSE_DONE: chat clients that render chunks (TUI bridge) would
@@ -3440,11 +3660,19 @@ class ResearchCompanion:
         Appending only on actual completions keeps the request prefix intact
         while nothing finished (cache-safe no-op).
         """
-        notes = self._async_pool.drain() + self._drain_job_notes()
+        notes = self._async_pool.drain() + self._drain_job_notes() + _control_notes(self)
         if not notes:
             return messages
         messages.append({"role": "user", "content": "\n\n".join(notes)})
         return messages
+
+    def _closing(self, force_text_response: bool) -> bool:
+        """True when the next answer must be text: a guard said so, or the
+        turn's time is up (ADR-134); then the turn was stopped, not finished."""
+        if self.turn_control is None or not self.turn_control.must_close():
+            return force_text_response
+        self.stopped_by_guard = True
+        return True
 
     def _session_job_watch(self) -> Any:
         """The session's JobWatch — top-level companions only: sub-agents
@@ -3518,7 +3746,8 @@ class ResearchCompanion:
         active_tools = None if force_text_response else tool_schemas
         if not force_text_response:
             self._emit_tool_selection(rounds_so_far)
-        return self._fit_agent_messages(messages, active_tools), active_tools
+        self.round_messages = self._fit_agent_messages(messages, active_tools)
+        return self.round_messages, active_tools
 
     def _answer_mode_fast_path(
         self,
@@ -3863,7 +4092,7 @@ class ResearchCompanion:
 
         Returns (new force_text_response, should_continue_loop, nudge_sent).
         """
-        reason = _should_switch_to_answer_mode(recent_tool_steps)
+        reason = self._loop_reason(recent_tool_steps)
         if self._autonomous_guard_nudge(messages, reason, force_text_response):
             return force_text_response, True, corrective_nudge_sent
         if (
@@ -3893,6 +4122,10 @@ class ResearchCompanion:
             messages.append(_answer_mode_system_nudge(reason))
             return True, False, corrective_nudge_sent
         return force_text_response, False, corrective_nudge_sent
+
+    def _loop_reason(self, recent_tool_steps: list[dict[str, str]]) -> str | None:
+        """The short-window guards first, then the long ones (2026-12-22)."""
+        return _should_switch_to_answer_mode(recent_tool_steps) or self._read_history.reason()
 
     def _autonomous_guard_nudge(
         self, messages: list[dict[str, Any]], reason: str | None, force_text_response: bool
@@ -4045,7 +4278,7 @@ class ResearchCompanion:
 
         header_rounds = rounds_consumed or len(seen)
         lines = [
-            f"Checkpoint after {header_rounds} tool rounds "
+            f"{ROUND_CHECKPOINT_PREFIX}{header_rounds} tool rounds "
             "— the turn ended here, but the thread keeps this digest. Evidence so far:",
         ]
         for step in unique_steps[:8]:
@@ -4217,12 +4450,23 @@ class ResearchCompanion:
         except TurnCancelledError:
             raise
         except Exception as exc:
-            if collected or tool_calls_acc or reasoning_acc or not _status_is_transient(exc):
+            if collected or tool_calls_acc or reasoning_acc:
+                raise
+            if self._effort_rejected(exc, self._last_stream_effort()):
+                return False  # the blocking re-send is built without it
+            if not _status_is_transient(exc):
                 raise
             self._before_blocking_retry(exc)
             logger.warning("Provider refused the stream (%s); retrying the round blocking", exc)
             return False
         return True
+
+    def _last_stream_effort(self) -> dict[str, Any]:
+        """The effort field the round's stream request carried (none once refused)."""
+        effort = self._sent_reasoning_effort()
+        if effort is None:
+            return {}
+        return {"model": self._effective_model(), _EFFORT_FIELD: effort}
 
     def _before_blocking_retry(self, exc: Exception) -> None:
         """A stream refused before anything arrived is re-sent blocking, except
@@ -4455,6 +4699,7 @@ class ResearchCompanion:
         metas = [
             self._async_agent_spawn_tool_dict(),
             self._async_agent_status_tool_dict(),
+            self._async_agent_cancel_tool_dict(),
             self._async_agent_message_tool_dict(),
         ]
         # The sprint reviewer drives the whole contract lane; the terminal
@@ -4530,7 +4775,8 @@ class ResearchCompanion:
                 "Start a background sub-agent on a self-contained subtask and KEEP WORKING — "
                 "its result arrives in a later round as a <subagent-notification>. Use for "
                 "parallel read-heavy work (exploration, searches, reviews); pass everything "
-                "the agent needs in the task text (it starts with a clean context)."
+                "the agent needs in the task text (it starts with a clean context). "
+                "Optional type: explore (default; read/search/list) or review (adds shell_exec)."
             ),
             "parameters": {
                 "type": "object",
@@ -4545,6 +4791,12 @@ class ResearchCompanion:
                             "Optional model override for this agent (cheaper/stronger legs)"
                         ),
                     },
+                    "type": {
+                        "type": "string",
+                        "enum": ["explore", "review"],
+                        "default": "explore",
+                        "description": "Sub-agent type: prompt and allowed parent tools",
+                    },
                 },
                 "required": ["task"],
             },
@@ -4552,9 +4804,19 @@ class ResearchCompanion:
             "concurrency_safe": True,
         }
 
-    def _async_agent_spawn_exec(self, task: str, model: str | None = None) -> str:
+    def _async_agent_spawn_exec(
+        self, task: str, model: str | None = None, type: str = DEFAULT_SUBAGENT_TYPE
+    ) -> str:
         """The async_agent_spawn verb (named so the line budget holds)."""
-        return self.spawn_subagent_async(task, model=model or None)
+        spec = subagent_type(type)
+        if spec is None:
+            return unknown_type_error(type)
+        return self.spawn_subagent_async(
+            task,
+            model=model or None,
+            system=spec.system_prompt,
+            tools=typed_tools(self._last_wire_tools, spec),
+        )
 
     def _async_agent_status_tool_dict(self) -> dict[str, Any]:
         return {
@@ -4587,6 +4849,30 @@ class ResearchCompanion:
             "execute": lambda agent_id, message: self.message_subagent(agent_id, message),
             "concurrency_safe": True,
         }
+
+    def _async_agent_cancel_tool_dict(self) -> dict[str, Any]:
+        return {
+            "name": "async_agent_cancel",
+            "description": (
+                "Cooperatively stop one running background agent by id without "
+                "cancelling this turn or its sibling agents. Use async_agent_status "
+                "to find ids; terminal and unknown ids return an explicit error."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "agent_id": {"type": "string", "description": "Background agent id"}
+                },
+                "required": ["agent_id"],
+            },
+            "execute": lambda agent_id: self._async_agent_cancel_tool(agent_id),
+            "concurrency_safe": True,
+        }
+
+    def _async_agent_cancel_tool(self, agent_id: str) -> str:
+        import json as _json
+
+        return _json.dumps(self._async_pool.cancel(agent_id), indent=2)
 
     def _async_agent_status_tool(self) -> str:
         import json as _json
@@ -4686,7 +4972,8 @@ class ResearchCompanion:
             if execution is not None:
                 execution.attach(child)
             if self._turn_cancel is not None:
-                child.set_turn_cancel(self._turn_cancel)
+                self._turn_cancel.register_close(record.cancel.request)
+            child.set_turn_cancel(record.cancel)
         except BaseException:
             if getattr(record, "reservation_recovery", False):
                 self._release_async_subagent_reservation(record)
@@ -4888,7 +5175,8 @@ class ResearchCompanion:
             if execution is not None:
                 execution.attach(sub)
             if self._turn_cancel is not None:
-                sub.set_turn_cancel(self._turn_cancel)
+                self._turn_cancel.register_close(record.cancel.request)
+            sub.set_turn_cancel(record.cancel)
         except BaseException:
             self._release_async_subagent_reservation(record)
             raise
@@ -5027,7 +5315,9 @@ class ResearchCompanion:
             user_message = with_turn_context(user_message, join_parts(state, reminder))
         else:  # the pre-wave-80 layout: everything in the system message
             system = self._system_message(join_parts(extra_system, reminder), terminal, state)
-        return [system, *(history or []), {"role": "user", "content": user_message}]
+        self._turn_head = user_message[:_TURN_HEAD_CHARS]
+        earlier = [*(history or []), *getattr(self, "prior_rounds", ())]
+        return [system, *earlier, {"role": "user", "content": user_message}]
 
     def _system_message(
         self, extra_system: str, terminal: bool | None = None, project_state: str = ""
@@ -5164,13 +5454,43 @@ class ResearchCompanion:
         self._record_chat_usage(raw, filtered, tools=payload.get("tools"), sent=payload["messages"])
         return raw.raw_response or {"choices": [{"message": {"content": raw.content}}]}
 
-    def _sampling(self) -> dict[str, float]:
-        """Sampling fields of a request: temperature, and top_p only when set (H14)."""
-        sampling = {"temperature": self.temperature}
+    def _sampling(self) -> dict[str, Any]:
+        """Sampling fields of a request: temperature, and top_p (H14) and
+        reasoning_effort (ADR-129 D-2) only when set."""
+        sampling: dict[str, Any] = {"temperature": self.temperature}
         top_p = getattr(self, "top_p", None)
         if top_p is not None:
             sampling["top_p"] = top_p
+        effort = self._sent_reasoning_effort()
+        if effort is not None:
+            sampling[_EFFORT_FIELD] = effort
         return sampling
+
+    def _sent_reasoning_effort(self) -> str | None:
+        """The effort requests carry: None when unset or refused by the server."""
+        if getattr(self, "_reasoning_effort_refused", False):
+            return None
+        return getattr(self, "reasoning_effort", None)
+
+    def _effort_rejected(self, exc: Exception, payload: dict[str, Any]) -> bool:
+        """ADR-129 D-6: a request carrying ``reasoning_effort`` refused with an
+        HTTP 400 naming it. The field is dropped for the session and the
+        session told once; the caller retries once without it."""
+        if _EFFORT_FIELD not in payload or not _names_reasoning_effort(exc):
+            return False
+        self._reasoning_effort_refused = True
+        logger.warning(
+            "Model %s rejected reasoning_effort=%s; dropped for this session: %s",
+            payload.get("model"),
+            payload[_EFFORT_FIELD],
+            exc,
+        )
+        self._emit(
+            CompanionEventType.THINKING,
+            f"The model backend rejected reasoning effort {payload[_EFFORT_FIELD]!r}; "
+            "requests go without it for the rest of this session.",
+        )
+        return True
 
     def _clean_chat_messages(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Pair repairs + empty-content filtering (extracted for the gate)."""
@@ -5236,7 +5556,7 @@ class ResearchCompanion:
         if self._turn_cancel is not None and self._turn_cancel.is_set():
             raise TurnCancelledError() from exc
         if allow_context_retry and _context_overflow_retryable(exc):
-            trimmed = _trim_messages_on_overflow(filtered)
+            trimmed = _trim_messages_on_overflow(filtered, getattr(self, "_turn_head", ""))
             if trimmed != filtered:
                 self._emit(
                     CompanionEventType.CONTEXT_COMPACT,
@@ -5337,6 +5657,9 @@ class ResearchCompanion:
             return self.client._request(
                 payload, turn_cancel=self._turn_cancel, **_budget_kwargs(limits)
             )
+        if hint is None and self._effort_rejected(exc, payload):
+            retry = {k: v for k, v in payload.items() if k != _EFFORT_FIELD}
+            return self._request_with_transient_retry(retry, limits=limits)
         raise_quota_notice(exc)  # ADR-099: the turn's error is the notice
         raise exc
 
@@ -5366,7 +5689,7 @@ class ResearchCompanion:
         unchanged so the existing overflow/tool-reject recovery sees them.
         """
         attempts = self._transient_retry_attempts()
-        for attempt in range(1, attempts + 1):
+        for attempt in range(1, max(attempts, _BUSY_ATTEMPTS) + 1):
             try:
                 return self.client._request(
                     payload, turn_cancel=self._turn_cancel, **_budget_kwargs(limits)
@@ -5377,20 +5700,20 @@ class ResearchCompanion:
                 if self._turn_cancel is not None and self._turn_cancel.is_set():
                     raise TurnCancelledError() from exc
                 hint = _is_transient_provider_error(exc)
-                if hint is None or attempt >= attempts:
+                if hint is None or attempt >= _attempts_for(exc, attempts):
                     return self._retry_on_or_raise(payload, exc, hint, limits)
                 delay = _transient_retry_delay(exc, hint, attempt)
                 logger.warning(
                     "Transient provider error (attempt %d/%d): %s — retrying in %.1fs",
                     attempt,
-                    attempts,
+                    _attempts_for(exc, attempts),
                     exc,
                     delay,
                 )
                 self._emit(
                     CompanionEventType.THINKING,
                     f"Provider hiccup ({type(exc).__name__}) — retry "
-                    f"{attempt + 1}/{attempts} in {delay:.1f}s…",
+                    f"{attempt + 1}/{_attempts_for(exc, attempts)} in {delay:.1f}s…",
                 )
                 self._cancelable_sleep(delay)
         return None  # unreachable — loop always returns or raises
@@ -5408,6 +5731,9 @@ class ResearchCompanion:
 
         system_parts, rest = _split_system_prefix(messages)
         user_message, history = _pop_trailing_user(rest)
+        head = getattr(self, "_turn_head", "")
+        # The trailing message may be a notice; then the turn's own is in history.
+        started_here = bool(user_message) and user_message.startswith(head)
 
         _, history, _, budget = ctx.fit_payload(
             system_prompt="\n\n".join(system_parts) or " ",
@@ -5415,7 +5741,8 @@ class ResearchCompanion:
             history=history,
             user_message=user_message or " ",
             tools=tools,
-            keep_last_user=not user_message,
+            keep_last_user=not started_here,
+            turn_head=head,
         )
         rebuilt = _rebuild_fitted_messages(system_parts, history, user_message)
         if budget.hard_limit_exceeded:
@@ -5501,7 +5828,8 @@ class ResearchCompanion:
             error_msg = _tool_failure_text(
                 "execution_error",
                 name=name,
-                detail=f"Error executing {name}: {exc}",
+                detail=_unknown_argument_text(name, tool_def, exc)
+                or f"Error executing {name}: {exc}",
             )
             self._emit(CompanionEventType.ERROR, error_msg)
             return error_msg
@@ -6027,6 +6355,7 @@ class ResearchCompanion:
             self.client,
             model=self._subagent_model(model),
             temperature=self.temperature,
+            reasoning_effort=getattr(self, "reasoning_effort", None),
             max_tool_rounds=max(1, self.max_tool_rounds // 2),
             usage_callback=self._usage_callback,
             pre_llm_call=self._pre_llm_call,
@@ -6038,6 +6367,8 @@ class ResearchCompanion:
         if not model or model == self.model:
             sub.model_context_window = self.model_context_window
             sub.model_output_limit = self.model_output_limit
+            # A server's refusal of reasoning_effort holds for its model (ADR-129 D-6).
+            sub._reasoning_effort_refused = getattr(self, "_reasoning_effort_refused", False)
         return sub
 
     def _served_window(self, model: str) -> int | None:

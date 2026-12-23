@@ -77,11 +77,15 @@ R4 is:
 |-----------|---------|-----------|
 | R4 → UMRS | Yes | ZMQ wire protocol, HTTP API |
 | R4 → r4-contracts | Yes | Direct Python import |
-| Gateway → UMRS | Yes | HTTP to sidecar |
+| Gateway → UMRS | Yes | server-side HTTP to UMRS sidecar |
 | Gateway → r4-contracts | Yes | Direct Python import |
 | UMRS → R4 | **FORBIDDEN** | N/A |
 | UMRS → Gateway | **FORBIDDEN** | N/A |
-| R4 → Gateway | **FORBIDDEN** | N/A |
+| R4 → Gateway | Yes (network only) | Authenticated HTTPS `/gw/...` requests |
+
+The R4 → Gateway row permits network requests only, not Python imports. R4
+must not import the `gateway` package; the import prohibition in §8 remains
+unchanged.
 
 **Enforced by**: `import_boundary_validator.py` (hard-fail in CI)
 

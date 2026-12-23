@@ -124,6 +124,32 @@ DOMAIN_HINTS: dict[str, dict[str, Any]] = {
 }
 
 
+def _build_message_corpus(messages: list[Any]) -> str:
+    """Build the lowercased corpus from the ten most recent messages."""
+    text_parts: list[str] = []
+    for message in messages[-10:]:
+        content = (
+            message.get("content", "")
+            if isinstance(message, dict)
+            else getattr(message, "content", "")
+        )
+        if content:
+            text_parts.append(content.lower())
+    return " ".join(text_parts)
+
+
+def _score_domains(text: str) -> tuple[str | None, int]:
+    """Return the highest-scoring domain and its score, preserving hint order on ties."""
+    best_domain: str | None = None
+    best_score = 0
+    for domain, info in DOMAIN_HINTS.items():
+        score = sum(1 for keyword in info["keywords"] if keyword.lower() in text)
+        if score > best_score:
+            best_score = score
+            best_domain = domain
+    return best_domain, best_score
+
+
 class FeedforwardGuides:
     """Assemble context layers for the system prompt.
 
@@ -159,22 +185,8 @@ class FeedforwardGuides:
         if self._detected_domain:
             return DOMAIN_HINTS.get(self._detected_domain, {}).get("guidance")
 
-        # Build text corpus from recent messages
-        text_parts: list[str] = []
-        for m in messages[-10:]:
-            content = m.get("content", "") if isinstance(m, dict) else getattr(m, "content", "")
-            if content:
-                text_parts.append(content.lower())
-        text = " ".join(text_parts)
-
-        # Score each domain
-        best_domain: str | None = None
-        best_score = 0
-        for domain, info in DOMAIN_HINTS.items():
-            score = sum(1 for kw in info["keywords"] if kw in text)
-            if score > best_score:
-                best_score = score
-                best_domain = domain
+        text = _build_message_corpus(messages)
+        best_domain, best_score = _score_domains(text)
 
         if best_score >= 2:  # Need at least 2 keyword matches
             self._detected_domain = best_domain

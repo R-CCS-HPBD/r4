@@ -10,7 +10,7 @@ vectors are versioned, and when re-embedding runs.
 
 | Modality | Producing models | Surface |
 |---|---|---|
-| **Text (knowledge spine, and the RAG query encoder)** | `intfloat/e5-base-v2` (768-d) **bundled in the umrs-server image** at `/opt/umrs/models/e5-base-v2`, revision pinned (maintainer decision 2026-10-09: text embedding works out of the box). `UMRS_KNOWLEDGE_EMBED_MODEL` points a site at another staged model; the RAG service encodes queries with the same model unless `UMRS_RAG_EMBEDDING_MODEL` says otherwise. `all-MiniLM-L6-v2` is only the RAG service's last fallback | `umrs/src/umrs/knowledge/text_embedder.py` (staging + resolution), `jobs/knowledge_adapters.py`, `api/rag_service.py` |
+| **Text (knowledge spine, and the UMRS knowledge service query encoder)** | `intfloat/e5-base-v2` (768-d) **bundled in the umrs-server image** at `/opt/umrs/models/e5-base-v2`, revision pinned (maintainer decision 2026-10-09: text embedding works out of the box). `UMRS_KNOWLEDGE_EMBED_MODEL` points a site at another staged model; the UMRS knowledge service encodes queries with the same model unless `UMRS_RAG_EMBEDDING_MODEL` says otherwise. `all-MiniLM-L6-v2` is only the UMRS knowledge service's last fallback | `umrs/src/umrs/knowledge/text_embedder.py` (staging + resolution), `jobs/knowledge_adapters.py`, `api/rag_service.py` |
 | **Text (bundle manifest lane)** | `intfloat/e5-base-v2` (default; env-overridable) | bundle manifests carry the embedding-model id; catalog create pins embedding model ids (registry-resolved, fail-open — ADR-068) |
 | **Images** | MAE / HMAE / ResNet-50 encoders (tomography + vision workflows) | `umrs/src/umrs/inference/{masked_autoencoder,hmae_inference,resnet_50}.py`; vision-service adapters under `umrs/src/umrs/vision_service/` |
 | **Video** | detection only — no video embedding models yet (named gap) | `umrs/src/umrs/data_catalog/modality.py` |
@@ -89,7 +89,7 @@ For both schemes:
 
 **Other lanes (unchanged).**
 
-- **RAG uploads (`/rag/upload`):** the RAG service windows text with the
+- **RAG uploads (`/rag/upload`):** the UMRS knowledge service windows text with the
   same fixed chunker (`api/rag_service.py`, `UMRS_RAG_CHUNK_MAX_TOKENS`) and
   mints chunk nodes `…-chunk{i}` (`knowledge/rag_upload_mint.py`).
 - **Embedding API (`inference/openai_api.py`):** `flatten_text_chunks` —

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import sys
-from argparse import ArgumentParser, Namespace
+from argparse import ArgumentParser, ArgumentTypeError, Namespace
 
 from .base import CommandHandler
 from .registry import command
@@ -27,6 +27,40 @@ def _fmt_tokens(n: int | float | None) -> str:
     if n >= 1_000:
         return f"{n / 1_000:.1f}k"
     return str(n)
+
+
+def _non_negative_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise ArgumentTypeError("must be a non-negative integer") from exc
+    if parsed < 0:
+        raise ArgumentTypeError("must be a non-negative integer")
+    return parsed
+
+
+def _budget_status(total_tokens: int, budget_tokens: int) -> dict[str, int | str]:
+    remaining = budget_tokens - total_tokens
+    return {
+        "max_tokens": budget_tokens,
+        "status": "exceeded" if remaining < 0 else "within_budget",
+        "remaining_tokens": max(remaining, 0),
+        "over_budget_tokens": max(-remaining, 0),
+    }
+
+
+def _print_budget_status(total_tokens: int, budget_tokens: int) -> None:
+    budget = _budget_status(total_tokens, budget_tokens)
+    if budget["status"] == "exceeded":
+        print(
+            f"WARNING: Token budget exceeded by {budget['over_budget_tokens']} tokens "
+            f"({total_tokens} used, budget {budget_tokens})."
+        )
+    else:
+        print(
+            f"Token budget: {budget['remaining_tokens']} tokens remaining "
+            f"({total_tokens} used, budget {budget_tokens})."
+        )
 
 
 def _print_summary_table(rows: list[dict], group_by: str) -> None:
@@ -158,11 +192,24 @@ def _show_records(client, params: dict, *, as_json: bool, limit: int) -> None:
     _print_record_rows(data.get("records", []))
 
 
-def _show_summary(client, params: dict, *, as_json: bool, group_by: str) -> None:
+def _show_summary(
+    client,
+    params: dict,
+    *,
+    as_json: bool,
+    group_by: str,
+    budget_tokens: int | None = None,
+) -> None:
     query = dict(params)
     query["group_by"] = group_by
     resp = client.get(f"{client._api_prefix}/usage/summary", params=query)
-    _print_payload(_response_payload(resp), as_json=as_json, group_by=group_by)
+    data = _response_payload(resp)
+    if budget_tokens is not None:
+        total_tokens = sum(int(row.get("total_tokens") or 0) for row in data.get("rows", []))
+        data["budget"] = _budget_status(total_tokens, budget_tokens)
+    _print_payload(data, as_json=as_json, group_by=group_by)
+    if budget_tokens is not None and not as_json:
+        _print_budget_status(total_tokens, budget_tokens)
 
 
 @command
@@ -195,6 +242,13 @@ class UsageHandler(CommandHandler):
             dest="as_json",
             action="store_true",
             help="Output as JSON",
+        )
+        p.add_argument(
+            "--budget-tokens",
+            type=_non_negative_int,
+            default=None,
+            metavar="N",
+            help="Warn when total tokens exceed a local, non-negative budget",
         )
         p.add_argument(
             "--records",
@@ -233,10 +287,14 @@ class UsageHandler(CommandHandler):
                     params,
                     as_json=args.as_json,
                     group_by=args.group_by,
+                    budget_tokens=getattr(args, "budget_tokens", None),
                 )
 
         except Exception as exc:
-            print(f"Error querying usage: {exc}", file=sys.stderr)
+            if args.as_json:
+                print(json.dumps({"error": str(exc)}), file=sys.stderr)
+            else:
+                print(f"Error querying usage: {exc}", file=sys.stderr)
             return 1
 
         return 0

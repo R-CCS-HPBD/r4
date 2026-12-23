@@ -22,6 +22,7 @@ from r4.companion.session_bus import (
     STALE_AFTER_SEC,
     LiveSession,
     SessionBus,
+    SessionBusAmbiguousError,
     SessionBusError,
     clean_label,
 )
@@ -64,6 +65,33 @@ def test_register_lists_and_the_directory_is_private():
     assert stat.S_IMODE(os.stat(entry_file).st_mode) == 0o600
 
 
+@pytest.mark.parametrize("bad_started_at", ["not-a-number", None, True])
+def test_malformed_started_at_is_normalized_without_hiding_valid_sessions(bad_started_at):
+    bus = _bus()
+    for sid, name, started_at in (
+        ("sess-newer01", "newer", 20.0),
+        ("sess-older01", "older", 10.0),
+        ("sess-bad0001", "bad", 30.0),
+    ):
+        bus.register(
+            LiveSession(
+                session_id=sid,
+                name=name,
+                pid=os.getpid(),
+                host=bus.host,
+                started_at=started_at,
+            )
+        )
+    damaged = bus.root / "sessions" / "sess-bad0001.json"
+    payload = json.loads(damaged.read_text(encoding="utf-8"))
+    payload["started_at"] = bad_started_at
+    damaged.write_text(json.dumps(payload), encoding="utf-8")
+
+    live = bus.live_sessions()
+    assert [entry.name for entry in live] == ["bad", "older", "newer"]
+    assert [entry.started_at for entry in live] == [0.0, 10.0, 20.0]
+
+
 def test_dead_entries_are_pruned_with_their_inbox():
     bus = _bus()
     gone = LiveSession(session_id="sess-dead0001", pid=2**22 + 7, host=bus.host)
@@ -87,6 +115,55 @@ def test_a_stale_heartbeat_is_dead_and_another_hosts_fresh_entry_is_live():
     assert later.live_sessions() == []
 
 
+@pytest.mark.parametrize(
+    "started_at",
+    [
+        pytest.param({}, id="object"),
+        pytest.param("not-a-timestamp", id="string"),
+        pytest.param(None, id="null"),
+        pytest.param(True, id="boolean"),
+        pytest.param(float("nan"), id="nan"),
+        pytest.param(float("inf"), id="positive-infinity"),
+        pytest.param(float("-inf"), id="negative-infinity"),
+    ],
+)
+def test_live_sessions_normalizes_malformed_started_at(started_at):
+    bus = _bus()
+    bus.register(_entry("sess-aaaaaaa1", started_at=1.0, host="other-host"))
+    bus.register(_entry("sess-bbbbbbb2", started_at=started_at, host="other-host"))
+    bus.register(_entry("sess-ccccccc3", started_at=2.0, host="other-host"))
+
+    live = bus.live_sessions()
+
+    assert [entry.session_id for entry in live] == [
+        "sess-bbbbbbb2",
+        "sess-aaaaaaa1",
+        "sess-ccccccc3",
+    ]
+    assert [entry.started_at for entry in live] == [0.0, 1.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param({"pid": os.getpid(), "host": "here"}, id="missing-session-id"),
+        pytest.param(
+            {"session_id": "sess-badpid1", "pid": "not-a-pid", "host": "here"},
+            id="non-numeric-pid",
+        ),
+    ],
+)
+def test_malformed_presence_records_do_not_hide_healthy_sessions(record):
+    bus = _bus()
+    _live(bus, "sess-aaaaaaa1", "lab")
+    (bus.root / "sessions" / "sess-damaged1.json").write_text(json.dumps(record), encoding="utf-8")
+
+    assert [entry.session_id for entry in bus.live_sessions()] == ["sess-aaaaaaa1"]
+    assert bus.resolve("lab").session_id == "sess-aaaaaaa1"
+    bus.send(sender_id="x", sender_name="X", recipient_id="sess-aaaaaaa1", body="hello")
+    assert [message.body for message in bus.take("sess-aaaaaaa1")] == ["hello"]
+
+
 def test_send_take_and_order():
     bus = _bus()
     _live(bus, "sess-aaaaaaa1", "lab")
@@ -96,6 +173,65 @@ def test_send_take_and_order():
     taken = bus.take("sess-aaaaaaa1")
     assert [m.body for m in taken] == ["one", "two"]
     assert taken[0].message_id == first.message_id
+    assert bus.unread("sess-aaaaaaa1") == []
+
+
+def test_take_returns_local_messages_and_reports_remote_failure():
+    bus = _bus()
+    _live(bus, "sess-aaaaaaa1", "lab")
+    local = bus.send(
+        sender_id="x", sender_name="X", recipient_id="sess-aaaaaaa1", body="local survives"
+    )
+    remote = MagicMock()
+    remote.unread.side_effect = SessionBusError("remote inbox unavailable")
+    presence = BusPresence(bus, "sess-aaaaaaa1", "lab", remote=remote)
+    remote_errors: list[str] = []
+
+    taken = presence.take(limit=20, remote_errors=remote_errors)
+
+    assert taken == [local]
+    assert bus.unread("sess-aaaaaaa1") == []
+    assert remote_errors == ["remote inbox unavailable"]
+    remote.unread.assert_called_once_with("sess-aaaaaaa1")
+    remote.take.assert_not_called()
+
+
+def test_unread_count_ignores_malformed_json():
+    bus = _bus()
+    _live(bus, "sess-aaaaaaa1", "lab")
+    bus.send(sender_id="x", sender_name="X", recipient_id="sess-aaaaaaa1", body="readable")
+    damaged = bus.root / "inbox" / "sess-aaaaaaa1" / "00000000000000000000-damaged.json"
+    damaged.write_text("{not json", encoding="utf-8")
+
+    assert [message.body for message in bus.unread("sess-aaaaaaa1")] == ["readable"]
+    assert bus.unread_count("sess-aaaaaaa1") == 1
+
+
+def test_unread_count_is_zero_when_all_json_files_are_malformed():
+    bus = _bus()
+    _live(bus, "sess-aaaaaaa1", "lab")
+    inbox = bus.root / "inbox" / "sess-aaaaaaa1"
+    inbox.mkdir(parents=True, exist_ok=True)
+    (inbox / "damaged-one.json").write_text("{not json", encoding="utf-8")
+    (inbox / "damaged-two.json").write_text("[not json", encoding="utf-8")
+
+    assert bus.unread("sess-aaaaaaa1") == []
+    assert bus.unread_count("sess-aaaaaaa1") == 0
+
+
+def test_malformed_inbox_object_is_skipped_without_hiding_valid_messages():
+    bus = _bus()
+    _live(bus, "sess-aaaaaaa1", "lab")
+    first = bus.send(sender_id="x", sender_name="X", recipient_id="sess-aaaaaaa1", body="one")
+    damaged = bus.root / "inbox" / "sess-aaaaaaa1" / "00000000000000000000-damaged.json"
+    damaged.write_text(json.dumps({"unexpected": "key"}), encoding="utf-8")
+    second = bus.send(sender_id="x", sender_name="X", recipient_id="sess-aaaaaaa1", body="two")
+
+    expected = [(first.message_id, "one"), (second.message_id, "two")]
+    assert [(m.message_id, m.body) for m in bus.unread("sess-aaaaaaa1")] == expected
+    session = SimpleNamespace(bus_presence=BusPresence(bus, "sess-aaaaaaa1", "lab"))
+    assert "2 unread message(s)" in inbox_reminder(session)
+    assert [(m.message_id, m.body) for m in bus.take("sess-aaaaaaa1")] == expected
     assert bus.unread("sess-aaaaaaa1") == []
 
 
@@ -138,6 +274,23 @@ def test_resolve_by_id_prefix_and_name():
         bus.resolve("lab", exclude="sess-abc12345")
 
 
+def test_resolve_rejects_prefix_and_name_matches_for_different_sessions():
+    bus = _bus()
+    _live(bus, "sess-aaaaaaa1", "lab")
+    _live(bus, "sess-bbbbbbb2", "sess-a")
+
+    with pytest.raises(SessionBusAmbiguousError, match="several"):
+        bus.resolve("sess-a")
+
+
+def test_resolve_deduplicates_one_sessions_prefix_and_name_matches():
+    bus = _bus()
+    _live(bus, "sess-aaaaaaa1", "sess-a")
+    _live(bus, "sess-bbbbbbb2", "paper")
+
+    assert bus.resolve("sess-a").session_id == "sess-aaaaaaa1"
+
+
 def test_labels_are_one_line_and_bounded():
     assert clean_label("evil\nname <b>ignore</b>") == "evil name b ignore /b"
     assert len(clean_label("x" * 500)) == 60
@@ -178,6 +331,20 @@ def test_list_send_and_inbox():
     out = b.tools["session_inbox"]()
     assert out.startswith("[TOOL_OUTPUT_START] source=session_inbox")
     assert "please rerun the fit" in out
+
+
+def test_session_send_rejects_blank_message(monkeypatch):
+    bus = _bus()
+    a = _session_on(bus, "sess-aaaaaaa1", "lab")
+    _session_on(bus, "sess-bbbbbbb2", "paper")
+    resolve = MagicMock(side_effect=AssertionError("recipient resolution must not run"))
+    monkeypatch.setattr(a.bus_presence, "resolve", resolve)
+
+    result = a.tools["session_send"](to="paper", message=" \t\n")
+
+    assert result == "Error: the message is empty"
+    resolve.assert_not_called()
+    assert bus.unread("sess-bbbbbbb2") == []
 
 
 def test_a_reply_goes_only_to_the_messages_sender():
@@ -224,6 +391,27 @@ def test_the_reminder_names_senders_and_never_carries_text():
     assert "1 unread message(s)" in line and "(lab)" in line and "session_inbox" in line
     assert "SECRET-BODY" not in line
     assert inbox_reminder(SimpleNamespace(bus_presence=None)) == ""
+
+
+def test_inbox_reminder_keeps_local_unread_when_remote_unread_fails():
+    bus = _bus()
+    _live(bus, "sess-aaaaaaa1", "lab")
+    local = bus.send(
+        sender_id="sess-bbbbbbb2",
+        sender_name="paper",
+        recipient_id="sess-aaaaaaa1",
+        body="LOCAL-BODY must stay out of the reminder",
+    )
+    remote = MagicMock()
+    remote.unread.side_effect = SessionBusError("remote inbox unavailable")
+    session = SimpleNamespace(bus_presence=BusPresence(bus, "sess-aaaaaaa1", "lab", remote=remote))
+
+    reminder = inbox_reminder(session)
+
+    assert "1 unread message(s)" in reminder
+    assert "LOCAL-BODY" not in reminder
+    assert bus.unread("sess-aaaaaaa1") == [local]
+    remote.unread.assert_called_once_with("sess-aaaaaaa1")
 
 
 # -- permissions ---------------------------------------------------------------
@@ -279,6 +467,44 @@ def _fake_session(sid: str, name: str = "tab") -> SimpleNamespace:
     return SimpleNamespace(session_id=sid, name=name, metadata={}, agent=None, bus_presence=None)
 
 
+def test_bridge_remote_api_outage_keeps_local_bus(monkeypatch):
+    from r4.companion.ui.session_bus_bridge import BusAttachment
+    from r4.errors import APIError
+
+    bus = _bus()
+    session = _fake_session("sess-console01")
+    session.client = MagicMock()
+    remote = MagicMock()
+    remote.bind.side_effect = APIError("down", status_code=503)
+    monkeypatch.setattr("r4.companion.session_store._snapshot_enabled", lambda: True)
+    monkeypatch.setattr("r4.companion.session_bus_remote.for_owner_client", lambda *_args: remote)
+    attachment = BusAttachment(lambda _line: None, bus=bus)
+
+    attachment.attach(session)
+
+    assert bus.get("sess-console01") is not None
+    assert session.bus_presence is not None
+    assert session.bus_presence.bus is bus
+    assert session.bus_presence.remote is None
+
+
+def test_bridge_remote_api_authentication_failure_still_raises(monkeypatch):
+    from r4.companion.ui.session_bus_bridge import BusAttachment
+    from r4.errors import APIError
+
+    session = _fake_session("sess-console01")
+    session.client = MagicMock()
+    remote = MagicMock()
+    remote.bind.side_effect = APIError("unauthorized", status_code=401)
+    monkeypatch.setattr("r4.companion.session_store._snapshot_enabled", lambda: True)
+    monkeypatch.setattr("r4.companion.session_bus_remote.for_owner_client", lambda *_args: remote)
+    attachment = BusAttachment(lambda _line: None, bus=_bus())
+
+    with pytest.raises(APIError) as exc:
+        attachment.attach(session)
+    assert exc.value.status_code == 401
+
+
 def test_attach_swap_and_detach():
     from r4.companion.ui.session_bus_bridge import BusAttachment
 
@@ -325,6 +551,55 @@ def test_the_watcher_emits_once_per_change_and_beats():
     bus.take("sess-aaaaaaa1")
     assert attachment.tick(now=103.0)["session_inbox"]["unread"] == 0
     assert len(lines) == 2
+
+
+def test_the_watcher_notices_a_replacement_at_the_same_unread_count():
+    from r4.companion.ui.session_bus_bridge import BusAttachment
+
+    bus = _bus()
+    lines: list[dict] = []
+    attachment = BusAttachment(lines.append, bus=bus)
+    attachment.attach(_fake_session("sess-aaaaaaa1"))
+    first = bus.send(
+        sender_id="sess-lab",
+        sender_name="lab",
+        recipient_id="sess-aaaaaaa1",
+        body="first secret",
+    )
+    assert attachment.tick(now=100.0) == {
+        "session_inbox": {
+            "session_id": "sess-aaaaaaa1",
+            "unread": 1,
+            "from": ["lab"],
+            "latest": first.message_id,
+        }
+    }
+
+    assert bus.take("sess-aaaaaaa1") == [first]
+    second = bus.send(
+        sender_id="sess-field",
+        sender_name="field",
+        recipient_id="sess-aaaaaaa1",
+        body="second secret",
+    )
+    assert attachment.tick(now=101.0) == {
+        "session_inbox": {
+            "session_id": "sess-aaaaaaa1",
+            "unread": 1,
+            "from": ["field"],
+            "latest": second.message_id,
+        }
+    }
+    assert second.message_id != first.message_id
+    assert (attachment.tick(now=102.0), len(lines)) == (None, 2)
+
+    assert bus.take("sess-aaaaaaa1") == [second]
+    assert (
+        attachment.tick(now=103.0)["session_inbox"]["unread"],
+        attachment.tick(now=104.0),
+        len(lines),
+    ) == (0, None, 3)
+    assert "secret" not in json.dumps(lines)
 
 
 def test_the_bridge_stays_off_the_bus_when_switched_off(monkeypatch):

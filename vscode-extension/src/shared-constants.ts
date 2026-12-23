@@ -18,10 +18,6 @@ export const KNOWN_R4_TOOLS: ReadonlyArray<{ name: string; description: string }
   { name: "list_endpoints", description: "List active inference endpoints with status and model info" },
   { name: "endpoint_health", description: "Check health status of specific endpoints" },
   { name: "list_jobs", description: "Monitor platform jobs with filters and status" },
-  { name: "workspace.diagnostics", description: "Get diagnostics for a file in the workspace" },
-  { name: "terminal.run", description: "Run a shell command in an integrated terminal" },
-  { name: "workspace.readFile", description: "Read file contents from the workspace" },
-  { name: "workspace.writeFile", description: "Write content to a file in the workspace" },
 ] as const;
 
 // ── Plan mode constants (mirrors r4/companion/session.py) ──
@@ -75,8 +71,8 @@ export function buildR4SystemPrompt(
     }
   }
 
-  // Add known R4 tools (fallback — ensures model knows what tools exist)
-  for (const t of KNOWN_R4_TOOLS) {
+  // Known R4 tools stand in only when the platform's own list is not available.
+  for (const t of mcpTools.length > 0 ? [] : KNOWN_R4_TOOLS) {
     if (!toolMap.has(t.name)) {
       toolMap.set(t.name, t.description);
     }
@@ -107,12 +103,6 @@ export function buildR4SystemPrompt(
     "- Endpoints: List/provision inference endpoints with list_endpoints, endpoint_health",
     "- Jobs: Monitor platform jobs with list_jobs",
     "- Workflows: Check workflow status and trigger workflows",
-    "",
-    "Workspace tools (VS Code specific):",
-    "- workspace.diagnostics: Get diagnostics for files",
-    "- terminal.run: Run shell commands",
-    "- workspace.readFile: Read workspace files",
-    "- workspace.writeFile: Write workspace files",
     "",
     "When using tools:",
     "- Always call tools directly — do not describe them in text.",

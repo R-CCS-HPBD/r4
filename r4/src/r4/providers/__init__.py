@@ -87,7 +87,7 @@ class Provider(ABC):
     @property
     @abstractmethod
     def name(self) -> str:
-        """Short human-readable name (e.g. ``'ollama'``, ``'mini-rivault'``)."""
+        """Short human-readable name (e.g. ``'ollama'``, ``'mini-RiVault'``)."""
 
     @property
     @abstractmethod

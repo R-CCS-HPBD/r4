@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from r4_contracts.workflows import WORKFLOW_TOOL_HELP  # noqa: F401
 
+# 2.4.0 (ADR-101/D-65): explain sandbox.refused recovery without bypassing
+# the fail-closed local tool sandbox.
 # 2.3.0 (2026-11-01, ADR-105 skill audit): UMRS ops multi-source line —
 # site=<name> routes a call now; source_use only sets the NEXT session's
 # source; model@source routes LLM calls only (endpoint_provision never
@@ -25,7 +27,7 @@ from r4_contracts.workflows import WORKFLOW_TOOL_HELP  # noqa: F401
 # 2.0.0 (2026-09-07, WP-07): the RC1 project_research_* family retired; one
 # canonical research spine (research loops on ADR-036 job hosting, workflows
 # as the compute layer beneath them). The "rc1" topic is gone.
-AGENT_TOOL_PLAYBOOK_VERSION = "2.3.0"
+AGENT_TOOL_PLAYBOOK_VERSION = "2.4.0"
 
 PLATFORM_GUIDE_POINTER = "Call platform_guide for full how-to; do not invent tool usage."
 
@@ -275,6 +277,11 @@ Extension requires explicit user permission (server-enforced):
 
 UMRS_OPS_AGENT_GUIDANCE = """\
 UMRS core operations — how r4 drives the platform:
+- Local tool sandbox (ADR-101): `sandbox.refused` is an intentional fail-closed
+  result, not a tool failure to bypass. Surface the refusal reason verbatim;
+  adjust the requested paths, network access, or action within the declared policy;
+  ask the user when the policy itself must change. Never disable the sandbox,
+  retry outside it, or use another tool to evade a refusal.
 - Request path: r4 Client -> Platform Gateway (/gw/*) -> UMRS -> mini-RiVault.
   NEVER talk to vLLM / LiteLLM / S3 directly; the Gateway owns auth, audit,
   and file fetch. Multi-source: pass site=<name> (or an id@site handle;

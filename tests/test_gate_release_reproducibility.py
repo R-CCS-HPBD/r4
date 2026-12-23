@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import zipfile
 from pathlib import Path
@@ -114,6 +115,12 @@ def test_ci_double_build_preserves_authenticated_https_checkouts():
     assert {name: str(workflow["env"][name]) for name in expected} == expected
 
 
+def _pinned_major(text: str, uses: str) -> int:
+    """The major version in the comment beside a pinned action."""
+    pinned = re.search(rf"uses: {re.escape(uses)}  # v(\d+)", text)
+    return int(pinned.group(1)) if pinned else 0
+
+
 def test_ci_double_build_uses_the_self_hosted_python_setup():
     path = ROOT / ".github/workflows/gate-release-integrity.yaml"
     workflow = yaml.safe_load(path.read_text())
@@ -126,7 +133,7 @@ def test_ci_double_build_uses_the_self_hosted_python_setup():
     assert preparer["if"] == "vars.CI_RUNS_ON != ''"
     assert "PIP_BREAK_SYSTEM_PACKAGES=1" in preparer["run"]
     setup = next(step for step in steps if step.get("uses", "").startswith("actions/setup-python@"))
-    assert f"uses: {setup['uses']}  # v5" in path.read_text()
+    assert _pinned_major(path.read_text(), setup["uses"]) >= 5
     assert setup["if"] == "vars.CI_RUNS_ON == ''"
 
 

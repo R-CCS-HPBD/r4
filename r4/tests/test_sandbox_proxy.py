@@ -192,6 +192,34 @@ def test_live_proxy_requires_its_nonce(live):
     assert info.value.code == 407
 
 
+@pytest.mark.parametrize(
+    "content_length",
+    [b"", b"Content-Length: 0\r\n"],
+    ids=["chunked", "chunked-with-content-length"],
+)
+def test_plain_http_transfer_encoding_is_refused(upstream, content_length):
+    connections = []
+    resolver, connect = fake_network(upstream)
+
+    async def connector(address, port):
+        connections.append((address, port))
+        return await connect(address, port)
+
+    proxy = EgressProxy(lambda: PUBLIC, resolver=resolver, connector=connector)
+    endpoint = proxy.start()
+    try:
+        reply = _raw(
+            endpoint,
+            b"GET http://allowed.example/upload HTTP/1.1\r\n"
+            b"Transfer-Encoding: chunked\r\n" + content_length + b"\r\n",
+        )
+        assert reply.startswith(b"HTTP/1.1 400")
+        assert b"Transfer-Encoding" in reply
+        assert connections == []
+    finally:
+        proxy.stop()
+
+
 def _raw(endpoint, payload: bytes) -> bytes:
     token = base64.b64encode(f"r4:{endpoint.nonce}".encode()).decode()
     head = payload.replace(

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.error import HTTPError
 
+from ..mcp_results import normalize_mcp_result
 from .core import (
     R4_USAGE_GUIDE,
     AgentCancellation,
@@ -32,7 +33,7 @@ from .models import WorkflowDefinition, WorkflowExecution
 
 # ── KNOWN_R4_TOOLS fallback (same intent as the extension's KNOWN_R4_TOOLS) ──
 _KNOWN_R4_TOOLS_FALLBACK: list[dict[str, str]] = [
-    {"name": "health", "description": "Check R4 platform health status"},
+    {"name": "health", "description": "Check UMRS deployment health status"},
     {"name": "model_list", "description": "List available models in the registry"},
     {"name": "endpoint_list", "description": "List active inference endpoints"},
     {"name": "endpoint_up", "description": "Provision a new inference endpoint"},
@@ -49,23 +50,6 @@ def _tool_failure_text(name: str, exc: Exception) -> str:
         "*The tool execution errored, but the agent loop continues. "
         "The model can adjust arguments or try a different approach.*"
     )
-
-
-def _normalize_mcp_content(content: Any) -> str:
-    """Render an MCP tool result payload as plain text for the agent loop."""
-    if isinstance(content, list):
-        text_parts: list[str] = []
-        for c in content:
-            if isinstance(c, dict):
-                text_parts.append(c.get("text", json.dumps(c)))
-            elif hasattr(c, "text"):
-                text_parts.append(str(c.text))
-            else:
-                text_parts.append(str(c))
-        return "\n".join(text_parts)
-    if isinstance(content, str):
-        return content
-    return json.dumps(content, default=str)
 
 
 class _RawChatMessage:
@@ -984,7 +968,10 @@ class AgentSession:
             servers = getattr(self.client.mcp, "server_names", []) or []
             server_name = servers[0] if servers else "default"
             result = self.client.mcp.call_tool(name, arguments, server_name)
-            return _normalize_mcp_content(getattr(result, "content", []) or [])
+            normalized = normalize_mcp_result(result)
+            if normalized.error is not None:
+                return _tool_failure_text(name, RuntimeError(normalized.error))
+            return normalized.text
         except Exception as exc:
             return _tool_failure_text(name, exc)
 

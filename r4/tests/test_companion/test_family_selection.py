@@ -17,6 +17,7 @@ from r4.companion.tool_selection import (
     _FAMILY_PREFIXES,
     classify_family,
     match_families_from_text,
+    resolve_strategy,
     select_with_family,
 )
 
@@ -37,6 +38,12 @@ CATALOG = [
     _tool("shell_exec"),
     _tool("file_write"),
 ]
+
+
+def test_family_is_the_default_for_large_and_unknown_windows(monkeypatch):
+    monkeypatch.delenv("R4_TOOL_SELECTION_STRATEGY", raising=False)
+    for window in (None, 32_769, 131_072):
+        assert resolve_strategy(window) == "family"
 
 
 class TestClassifyAndMatch:
@@ -112,7 +119,7 @@ def _assert_family_record_matches(record: dict, catalog: list[dict]) -> None:
     assert record["available_tools"] == len(catalog) > record["candidate_tools"]
 
 
-# End-to-end through the agent, env flag on
+# End-to-end through the agent, explicit and default strategies
 def _chat_response(content):
     message = {"content": content, "role": "assistant"}
     return MagicMock(
@@ -148,7 +155,7 @@ class TestAgentFamilyStrategy:
         assert record["strategy"] == "family"
         _assert_family_record_matches(record, CATALOG)
 
-    def test_passthrough_default_unaffected(self, monkeypatch):
+    def test_family_default_records_strategy_and_removals(self, monkeypatch):
         from unittest.mock import MagicMock as _MM
 
         mock_client = _MM()
@@ -164,9 +171,12 @@ class TestAgentFamilyStrategy:
         )
         captured: list = []
         agent.on_event(captured.append)
-        agent.send("help me", tools=CATALOG, stream=False)
+        agent.send("help me with a workflow now", tools=CATALOG, stream=False)
         selections = [e for e in captured if e.event_type is CompanionEventType.TOOL_SELECTION]
         assert selections
         record = selections[0].data
-        assert record["strategy"] == "passthrough"
-        assert not any(k.startswith("family_off:") for k in record["filtered_out"])
+        assert record["strategy"] == "family"
+        _assert_family_record_matches(record, CATALOG)
+        assert "project_list" not in record["selected_tools"]
+        assert record["filtered_out"]["family_off:project"]["count"] == 1
+        assert "family_off:workflow" not in record["filtered_out"]

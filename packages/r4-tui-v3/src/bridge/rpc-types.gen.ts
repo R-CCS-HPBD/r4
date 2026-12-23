@@ -105,6 +105,14 @@ export type BridgeLoopRow = {
   max_tracks?: number | null;
 };
 
+/** catalog_search: science catalog rows matching the query and project. */
+export type CatalogSearchResult = {
+  project_id: string;
+  query: string;
+  results: Array<Record<string, unknown>>;
+  total: number;
+};
+
 /** One checkpoint listing row. */
 export type CheckpointRow = {
   id: string;
@@ -2457,6 +2465,7 @@ export interface RpcResultMap {
   "assets.patch": AssetsPatchResult;
   "assets.snapshot": AssetsSnapshotResult;
   "cancel_turn": OkResult;
+  "catalog_search": CatalogSearchResult;
   "circles.create": CirclesCreateResult;
   "circles.list": CirclesListResult;
   "circles.member_add": CirclesMemberAddResult;

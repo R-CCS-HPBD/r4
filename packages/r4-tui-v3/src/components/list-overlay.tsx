@@ -20,7 +20,13 @@ import { skillNoticeText, mcpServerNoticeText } from "../lib/inventory-notice";
 import { getCompanionBridge } from "../bridge";
 import { isOfflineBackend } from "../lib/console-mode";
 import type { McpServerEntry } from "../lib/mcp-report";
-import { executionRowDetail, umrsWorkflowActions, umrsWorkflowStore } from "../stores/umrs-workflow";
+import {
+  executionRowDetail,
+  umrsWorkflowActions,
+  umrsWorkflowStore,
+  type UmrsWorkflowResultManifest,
+  type UmrsWorkflowResultOutput,
+} from "../stores/umrs-workflow";
 import { progressSuffix } from "../lib/workflow-activity";
 import { waitingApprovalStepName } from "../lib/workflow-graph-projection";
 import { catalogRowLabel, runLabelWithDigest } from "../lib/workflow-versions";
@@ -54,6 +60,63 @@ export function mcpRowKey(server: McpServerEntry): string {
   return String(server.source ?? "").startsWith("user-config")
     ? `local:${name}`
     : `reg:${server.server_id ?? name}`;
+}
+
+function manifestText(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function manifestChecksum(value: unknown): string | null {
+  const text = manifestText(value);
+  if (text) return text;
+  if (!value || typeof value !== "object") return null;
+  const checksum = value as { algorithm?: unknown; value?: unknown };
+  const checksumValue = manifestText(checksum.value);
+  if (!checksumValue) return null;
+  const algorithm = manifestText(checksum.algorithm);
+  return algorithm ? `${algorithm}:${checksumValue}` : checksumValue;
+}
+
+function manifestOutputIdentity(output: UmrsWorkflowResultOutput): string {
+  const key = manifestText(output.key) ?? manifestText(output.name) ?? manifestText(output.path);
+  const bucket = manifestText(output.bucket);
+  if (bucket && key) return `${bucket}/${key}`;
+  return key ?? manifestText(output.id) ?? manifestText(output.output_id) ?? "unnamed output";
+}
+
+function manifestOutputChecksum(
+  output: UmrsWorkflowResultOutput,
+  manifest: UmrsWorkflowResultManifest,
+): string {
+  const direct = manifestChecksum(output.checksum);
+  if (direct) return direct;
+  const key = manifestText(output.key);
+  return (key ? manifestChecksum(manifest.checksums?.[key]) : null) ?? "not reported";
+}
+
+function manifestVerification(manifest: UmrsWorkflowResultManifest): string {
+  const verification = manifest.verification;
+  const direct = manifestText(verification);
+  if (direct) return direct;
+  if (!verification || typeof verification !== "object") return "not reported";
+  const state = manifestText(verification.status) ?? manifestText(verification.state);
+  if (state) return state;
+  if (verification.verified === true) return "verified";
+  if (verification.verified === false) return "not verified";
+  if (verification.checked === false) return "not checked";
+  if (verification.checked === true) return "checked (state not reported)";
+  return "not reported";
+}
+
+/** Summarize native outputs without treating their manifest as live status. */
+export function workflowResultsNotice(manifest: UmrsWorkflowResultManifest): string {
+  const outputs = Array.isArray(manifest.outputs) ? manifest.outputs : [];
+  const details = outputs.map(
+    (output) => `${manifestOutputIdentity(output)} (checksum ${manifestOutputChecksum(output, manifest)})`,
+  );
+  const suffix = details.length > 0 ? ` · ${details.join("; ")}` : "";
+  const noun = outputs.length === 1 ? "output" : "outputs";
+  return `results ${manifest.execution_id.slice(0, 12)}: ${outputs.length} ${noun} · verification ${manifestVerification(manifest)}${suffix}`;
 }
 
 type OverlayKind =
@@ -734,9 +797,13 @@ export function ListOverlay() {
         return true;
       }
       if (key === "r" && row.key.startsWith("exec:")) {
-        const exec = await umrsWorkflowActions.fetchResults(row.key.slice(5));
-        const text = exec.error ?? (exec.ok === false ? "results unavailable" : "results ready — see /workflow results " + exec.execution_id.slice(0, 12));
-        actions.sendSystemNotice(`results ${exec.execution_id.slice(0, 12)}: ${text}`);
+        const manifest = await umrsWorkflowActions.fetchResults(row.key.slice(5));
+        if (manifest.error != null || manifest.ok === false) {
+          const text = manifest.error ?? "results unavailable";
+          actions.sendSystemNotice(`results ${manifest.execution_id.slice(0, 12)}: ${text}`);
+        } else {
+          actions.sendMgmtCard("wf-results", manifest);
+        }
         return true;
       }
       if (key === "c" && row.key.startsWith("exec:")) {

@@ -288,3 +288,31 @@ describe("turn-reply plan reconciliation", () => {
     expect(view.asks.byId[ASK_ID]?.preview).toBe(PENDING_REQUEST);
   });
 });
+
+describe("session.snapshot RPC pairing", () => {
+  for (const method of ["initialize", "load_session"] as const) {
+    test(`${method} forgets requests from the replaced projection`, () => {
+      const w = wire();
+      w.init();
+      const stale = w.request("send_message", { text: "stale" });
+      w.event("turn_opened", "", { turn_id: "stale-turn" });
+      const snapshot = w.request(method, method === "load_session" ? { session_id: SID } : {});
+      w.ok(snapshot, {
+        session: { id: SID, name: "snapshot", model: "snapshot-model", interaction_mode: "chat" },
+        messages: [],
+      });
+      const beforeStaleReply = replay(w.entries);
+
+      w.ok(stale, { response: "stale response" });
+      const afterStaleReply = replay(w.entries);
+      expect(afterStaleReply.ops).toHaveLength(beforeStaleReply.ops.length);
+      expect(afterStaleReply.view.turns.byId).toEqual(beforeStaleReply.view.turns.byId);
+
+      const fresh = w.turn("fresh", "fresh-turn");
+      w.ok(fresh, { response: "fresh response" });
+      const afterFreshReply = replay(w.entries);
+      expect(afterFreshReply.view.turns.byId["fresh-turn"]).toMatchObject({ user: "fresh", status: "done" });
+      expect(afterFreshReply.view.turns.byId["fresh-turn"]?.blocks[0]?.body).toBe("fresh response");
+    });
+  }
+});

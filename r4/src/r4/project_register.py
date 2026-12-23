@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from .errors import APIError, AuthenticationError, R4ConnectionError
+from .project_classes import DEFAULT_DATA_CLASS, normalize_data_class
 
 
 class RegisterError(Exception):
@@ -30,19 +31,37 @@ def _gateway(client: Any) -> str:
     return str(getattr(getattr(client, "config", None), "gateway_url", "") or "").rstrip("/")
 
 
-def _adopt_locally(pm: Any, project_id: str, name: str, gateway: str) -> str:
-    """'added' (new local entry), 'linked' (gateway recorded) or 'kept'."""
+def _new_local_project(project_id: str, name: str, gateway: str, data_class: str) -> Any:
     from .project import ProjectConfig
 
+    metadata = {"data_class": data_class} if data_class else {}
+    return ProjectConfig(
+        project_id=project_id,
+        name=name or None,
+        gateway_url=gateway or None,
+        metadata=metadata,
+    )
+
+
+def _update_local_project(existing: Any, gateway: str, data_class: str) -> bool:
+    changed = False
+    if data_class and existing.metadata.get("data_class") != data_class:
+        existing.metadata["data_class"] = data_class
+        changed = True
+    if not existing.gateway_url and gateway:
+        existing.gateway_url = gateway
+        changed = True
+    return changed
+
+
+def _adopt_locally(pm: Any, project_id: str, name: str, gateway: str, data_class: str) -> str:
+    """'added' (new local entry), 'linked' (gateway recorded) or 'kept'."""
     existing = pm.get(project_id)
     if existing is None:
-        pm.create(
-            ProjectConfig(project_id=project_id, name=name or None, gateway_url=gateway or None)
-        )
+        pm.create(_new_local_project(project_id, name, gateway, data_class))
         return "added"
-    if existing.gateway_url or not gateway:
+    if not _update_local_project(existing, gateway, data_class):
         return "kept"
-    existing.gateway_url = gateway
     pm.create(existing)
     return "linked"
 
@@ -97,10 +116,13 @@ def _checked_target(client: Any, project_id: str) -> tuple[str, str]:
     return project_id, gateway
 
 
-def _server_row(client: Any, project_id: str, name: str, gateway: str) -> dict[str, Any]:
+def _server_row(
+    client: Any, project_id: str, name: str, gateway: str, data_class: str
+) -> dict[str, Any]:
     """POST /gw/projects → the row; any failure as :class:`RegisterError`."""
     try:
-        reply = client.create_platform_project(project_id, name=name)
+        kwargs = {"name": name, "data_class": normalize_data_class(data_class)}
+        reply = client.create_platform_project(project_id, **kwargs)
     except Exception as exc:  # noqa: BLE001 — every failure gets its own words
         raise RegisterError(error_text(exc, project_id, gateway)) from exc
     return (reply or {}).get("project") or {}
@@ -119,14 +141,17 @@ def register_project(
     project_id: str,
     *,
     name: str = "",
+    data_class: str = DEFAULT_DATA_CLASS,
     pm: Optional[Any] = None,
 ) -> dict[str, Any]:
     """Create ``project_id`` on the platform (idempotent for its owner) and
     record it locally. Raises :class:`RegisterError` with user-facing text."""
     project_id, gateway = _checked_target(client, project_id)
-    row = _server_row(client, project_id, name, gateway)
+    row = _server_row(client, project_id, name, gateway, normalize_data_class(data_class))
     row_name = str(row.get("name") or name or "")
-    local = _adopt_locally(_manager(pm), project_id, row_name, gateway)
+    local = _adopt_locally(
+        _manager(pm), project_id, row_name, gateway, str(row.get("data_class") or "")
+    )
     return {
         "project_id": project_id,
         "name": row_name,

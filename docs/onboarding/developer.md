@@ -67,8 +67,11 @@ Maintainers of the private development repository clone from their own
 remote instead (and set `R4_REPO_URL` / `R4_RELEASE_REPO` for the installer
 and `r4 tui install`).
 
-**umrs remotes (corrected 2026-10-18).** `.gitmodules` names
-`UMRS-org/umrs`, branch `main` (one branch since ADR-117 U5/U6, 2026-11-21;
+**umrs remotes (corrected 2026-10-18; 2026-12-18: UMRS work lands on
+`devel`, and the parent links to `devel` commits until the maintainer asks
+for the merge into `main`, [ADR-128](../adr/128-umrs-client-and-r4-separation.md)
+D-7; read `devel` for `main` below).** `.gitmodules` names
+`UMRS-org/umrs`, branch `devel` (one branch since ADR-117 U5/U6, 2026-11-21;
 `ai4s-platform` is archived at `bd53fb08`; before that see
 [ADR-010](../adr/010-umrs-submodule-branch-policy.md)). In a fresh clone the
 submodule's `origin` therefore *is* UMRS-org. The pre-push hook
@@ -84,6 +87,21 @@ is why the last command above repeats origin's URL under that name.
   `main`. After it merges, bump the parent pointer to the merged
   commit (or ask the maintainer to). The hook refuses a parent push whose pin
   is not on UMRS-org, and CI fetches the pin from there.
+- **UMRS pull requests land when ready (2026-12-18, ADR-126 D-26).** Open
+  them into `devel` and **keep them drafts while they are reviewed**. Marking
+  one ready for review means "merge it when green": the autodev line then
+  merges it into `devel` once all checks pass and it is mergeable, pinned to
+  the commit it checked, once `ci-success` passed. A change under `.github/`
+  or of a file UMRS's CI reads to decide pass or fail (`label_paths`:
+  ratchets, skip lists, gate scripts, lint and pytest settings, conftest
+  files, CODEOWNERS, rules files), and any rename or copy of a file, still
+  needs the `autodev:land` label. `needs-maintainer` or a reviewer's change
+  request (until that reviewer approves or the review is dismissed) holds
+  one; never into `main`. A pull request retargeted to `devel` lands only
+  after its required checks run again (push a commit): UMRS CI does not rerun
+  on a base change. Do not use the line's branch prefix `wave/autodev-` for a
+  session's branch.
+  Operations guide.
 
 **Hooks** (rewritten 2026-10-18, plan H-3.4). The hooks are tracked in
 `scripts/git-hooks/`; `bash scripts/install-hooks.sh` links them into the
@@ -100,8 +118,8 @@ hand-made `.git/hooks/pre-commit`, or `pre-commit install`) unless you pass
   informational as in CI, so pre-existing lizard noise does not block. The
   checks run with every `GIT_*` variable removed, so a test that creates a
   temp repository cannot write the real one (plan H-3.3).
-- `pre-push`: refuses a parent push whose umrs pin is not on UMRS-org
-  (`scripts/check-umrs-lineage.sh`).
+- `pre-push`: refuses a parent push whose umrs pin is on neither UMRS-org
+  `devel` nor `main` (`scripts/check-umrs-lineage.sh`).
 
 The tracked `.pre-commit-config.yaml` lists five validators at the
 `pre-push` stage; all five run in the gate's boundary check, so the

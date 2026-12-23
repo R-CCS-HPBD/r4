@@ -83,14 +83,27 @@ function event(id: number, sessionId: string, agentId: string, message = "tool o
   };
 }
 
-function inspection(sessionId: string, agentId: string, status = "completed"): InspectSubagentResult {
+function terminalEvent(sessionId: string, agentId: string, status: string, id = 3): EventLogRow {
+  return {
+    ...event(id, sessionId, agentId),
+    event_type: status === "completed" ? "session_end" : "error",
+    message: `Subagent ${status}`,
+    data: { status, subagent_turn: 1 },
+    tool_name: null,
+    tool_status: null,
+    tool_duration_ms: null,
+  };
+}
+
+function inspection(sessionId: string, agentId: string, status = "completed", includeTerminalEvent = false): InspectSubagentResult {
+  const terminal = includeTerminalEvent && status !== "running" ? [terminalEvent(sessionId, agentId, status)] : [];
   return {
     session: session(sessionId, agentId, status),
     session_id: sessionId,
-    events: [event(1, sessionId, agentId, "read actual child file"), event(2, sessionId, agentId)],
-    next_after_id: 2,
+    events: [event(1, sessionId, agentId, "read actual child file"), event(2, sessionId, agentId), ...terminal],
+    next_after_id: terminal.length ? 3 : 2,
     has_more: false,
-    total_events: 2,
+    total_events: terminal.length ? 3 : 2,
     limit: 100,
     read_only: true,
     resumable: false,
@@ -99,6 +112,16 @@ function inspection(sessionId: string, agentId: string, status = "completed"): I
     source: "local",
     remote_available: false,
     remote_reason: "",
+  };
+}
+
+function remoteInspection(sessionId = "remote-child", agentId = "remote-agent"): InspectSubagentResult {
+  const result = inspection(sessionId, agentId, "running");
+  return {
+    ...result,
+    session: { ...result.session, venue: "frontend" },
+    source: "remote",
+    remote_available: true,
   };
 }
 
@@ -269,7 +292,7 @@ describe("read-only inspector controller", () => {
       let requests = 0;
       const rail = bridge(() => {
         requests += 1;
-        return inspection("child-a", "agent-a", status);
+        return inspection("child-a", "agent-a", status, true);
       });
       const timers = scheduler();
       const inspector = createSubagentInspector({
@@ -292,6 +315,150 @@ describe("read-only inspector controller", () => {
       inspector.stop();
     });
   }
+
+  it("settles an older running record when its newer terminal event is visible", async () => {
+    const timers = scheduler();
+    const result = inspection("child-a", "agent-a", "running");
+    result.session = { ...result.session, follow_up_count: 0 };
+    result.events = [terminalEvent("child-a", "agent-a", "completed")];
+    result.next_after_id = 3;
+    result.total_events = 3;
+    const rail = bridge(() => result);
+    const inspector = createSubagentInspector({
+      target: target(), rail, isActive: () => true,
+      schedule: timers.schedule, cancelSchedule: timers.cancel,
+    });
+
+    await inspector.start();
+
+    expect(inspector.state().snapshot?.session.status).toBe("running");
+    expect(inspector.state().snapshot?.events[0]?.event_type).toBe("session_end");
+    expect(timers.pending.size).toBe(0);
+    await timers.fire();
+    expect(rail.calls).toHaveLength(1);
+    inspector.stop();
+  });
+
+  it("does not settle a running follow-up on an earlier turn's terminal event", async () => {
+    const timers = scheduler();
+    const result = inspection("child-a", "agent-a", "running");
+    result.events = [{
+      ...terminalEvent("child-a", "agent-a", "completed"),
+      data: { status: "completed", subagent_turn: 0 },
+    }];
+    result.next_after_id = 3;
+    result.total_events = 3;
+    const rail = bridge(() => result);
+    const inspector = createSubagentInspector({
+      target: target(), rail, isActive: () => true,
+      schedule: timers.schedule, cancelSchedule: timers.cancel,
+    });
+
+    await inspector.start();
+    expect(timers.pending.size).toBe(1);
+    await timers.fire();
+
+    expect(rail.calls).toHaveLength(2);
+    expect(timers.pending.size).toBe(1);
+    expect(inspector.state().error).toBe("");
+    inspector.stop();
+  });
+
+  it("drains a terminal record to the cursor containing its terminal event", async () => {
+    const timers = scheduler();
+    const first = inspection("child-a", "agent-a", "completed");
+    first.events = [event(1, "child-a", "agent-a")];
+    first.next_after_id = 1;
+    first.has_more = true;
+    first.total_events = 2;
+    const second = inspection("child-a", "agent-a", "completed");
+    second.events = [terminalEvent("child-a", "agent-a", "completed", 2)];
+    second.next_after_id = 2;
+    second.total_events = 2;
+    let requests = 0;
+    const rail = bridge(() => {
+      requests += 1;
+      return requests === 1 ? first : second;
+    });
+    const inspector = createSubagentInspector({
+      target: target(), rail, isActive: () => true,
+      schedule: timers.schedule, cancelSchedule: timers.cancel,
+    });
+
+    await inspector.start();
+    expect(timers.pending.size).toBe(1);
+    await timers.fire();
+
+    expect(requests).toBe(2);
+    expect(rail.calls[1]?.params.after_id).toBe(1);
+    expect(inspector.state().snapshot?.events.map((row) => row.id)).toEqual([2]);
+    expect(timers.pending.size).toBe(0);
+    await timers.fire();
+    expect(requests).toBe(2);
+    inspector.stop();
+  });
+
+  it("stops on event_log_error and exposes the recording failure", async () => {
+    const timers = scheduler();
+    const withoutError = inspection("child-a", "agent-a", "completed");
+    withoutError.events = [];
+    withoutError.next_after_id = 0;
+    withoutError.total_events = 0;
+    const withError = {
+      ...withoutError,
+      session: { ...withoutError.session, event_log_error: "terminal event append failed" },
+    };
+    let requests = 0;
+    const rail = bridge(() => {
+      requests += 1;
+      return requests === 1 ? withoutError : withError;
+    });
+    const inspector = createSubagentInspector({
+      target: target(), rail, isActive: () => true,
+      schedule: timers.schedule, cancelSchedule: timers.cancel,
+    });
+
+    await inspector.start();
+    expect(timers.pending.size).toBe(1);
+    await timers.fire();
+
+    expect(inspector.state().error).toContain("terminal event append failed");
+    expect(inspector.state().snapshot?.session.event_log_error).toContain("terminal event append failed");
+    expect(timers.pending.size).toBe(0);
+    expect(rail.calls).toHaveLength(2);
+    await timers.fire();
+    expect(rail.calls).toHaveLength(2);
+    inspector.stop();
+  });
+
+  it("bounds terminal grace, does not settle on one empty drain, and reports truncation", async () => {
+    const timers = scheduler();
+    const result = inspection("child-a", "agent-a", "completed");
+    result.events = [];
+    result.next_after_id = 0;
+    result.total_events = 0;
+    const rail = bridge(() => result);
+    const inspector = createSubagentInspector({
+      target: target(), rail, isActive: () => true,
+      schedule: timers.schedule, cancelSchedule: timers.cancel,
+    });
+
+    await inspector.start();
+    for (let drain = 1; drain <= 4; drain++) {
+      expect(timers.pending.size).toBe(1);
+      expect(inspector.state().error).toBe("");
+      await timers.fire();
+      expect(rail.calls).toHaveLength(drain + 1);
+    }
+
+    expect(timers.pending.size).toBe(0);
+    expect(inspector.state().error).toContain("terminal event not observed");
+    expect(inspector.state().error).toContain("unresolved/truncated");
+    expect(inspector.state().error).toContain("4 additional polls");
+    await timers.fire();
+    expect(rail.calls).toHaveLength(5);
+    inspector.stop();
+  });
 
   it("stops polling on close or owner-tab switch", async () => {
     let active = true;
@@ -318,7 +485,7 @@ describe("read-only inspector controller", () => {
     inspector.stop();
   });
 
-  it("rejects wrong-child lineage and reports remote children as local-only unavailable", async () => {
+  it("rejects wrong-child lineage, including for remote children", async () => {
     const wrong = bridge(() => inspection("child-b", "agent-b"));
     const inspector = createSubagentInspector({ target: target(), rail: wrong, isActive: () => true });
     await inspector.start();
@@ -326,12 +493,104 @@ describe("read-only inspector controller", () => {
     expect(inspector.state().error).toContain("lineage");
 
     const remote = createSubagentInspector({ target: target("remote-child", "remote-agent", "frontend"), rail: wrong, isActive: () => true });
-    const callsBefore = wrong.calls.length;
     await remote.start();
-    expect(remote.state().error).toContain("local-only");
-    expect(remote.state().error).toContain("S5");
-    expect(wrong.calls.length).toBe(callsBefore);
+    expect(remote.state().snapshot).toBeNull();
+    expect(remote.state().error).toContain("lineage");
+    expect(wrong.calls.at(-1)?.params.remote).toBe(true);
     remote.stop();
+  });
+
+  it("inspects a remote child explicitly and renders its snapshot and events", async () => {
+    const result = remoteInspection();
+    const rail = bridge((method) => {
+      if (method !== "inspect_subagent") throw new Error(`forbidden live-session RPC: ${method}`);
+      return result;
+    });
+    const inspector = createSubagentInspector({
+      target: target("remote-child", "remote-agent", "frontend"),
+      rail,
+      isActive: () => true,
+      schedule: () => 0,
+    });
+
+    await inspector.start();
+
+    expect(rail.calls).toHaveLength(1);
+    expect(rail.calls[0]?.params).toEqual({
+      session_id: "remote-child",
+      after_id: 0,
+      limit: 100,
+      remote: true,
+    });
+    expect(inspector.state().error).toBe("");
+    expect(inspector.state().snapshot).toEqual(result);
+    const text = inspectorRows(result).join("\n");
+    expect(text).toContain("actual task for remote-agent");
+    expect(text).toContain("read actual child file");
+    expect(text).toContain("venue · frontend");
+    inspector.stop();
+  });
+
+  it("keeps local inspection requests free of the remote flag", async () => {
+    const result = inspection("child-a", "agent-a", "running");
+    const rail = bridge(() => result);
+    const inspector = createSubagentInspector({
+      target: target(),
+      rail,
+      isActive: () => true,
+      schedule: () => 0,
+    });
+
+    await inspector.start();
+
+    expect(rail.calls).toHaveLength(1);
+    expect(rail.calls[0]?.params).toEqual({ session_id: "child-a", after_id: 0, limit: 100 });
+    expect(inspector.state().error).toBe("");
+    expect(inspector.state().snapshot).toEqual(result);
+    inspector.stop();
+  });
+
+  it("surfaces remote inspection failures without a local fallback", async () => {
+    const rail = bridge((method, params) => {
+      if (method !== "inspect_subagent") throw new Error(`forbidden live-session RPC: ${method}`);
+      if (params.remote !== true) throw new Error("local fallback attempted");
+      throw new Error("remote subagent inspection unavailable (no authenticated client)");
+    });
+    const inspector = createSubagentInspector({
+      target: target("remote-child", "remote-agent", "frontend"),
+      rail,
+      isActive: () => true,
+      schedule: () => 0,
+    });
+
+    await inspector.start();
+
+    expect(rail.calls).toHaveLength(1);
+    expect(rail.calls[0]?.params.remote).toBe(true);
+    expect(inspector.state().snapshot).toBeNull();
+    expect(inspector.state().error).toContain("remote subagent inspection unavailable (no authenticated client)");
+    expect(inspector.state().error).not.toContain("local-only");
+    inspector.stop();
+  });
+
+  it("rejects a remote response whose venue differs from the target", async () => {
+    const result = remoteInspection();
+    result.session = { ...result.session, venue: "local" };
+    const rail = bridge(() => result);
+    const inspector = createSubagentInspector({
+      target: target("remote-child", "remote-agent", "frontend"),
+      rail,
+      isActive: () => true,
+      schedule: () => 0,
+    });
+
+    await inspector.start();
+
+    expect(rail.calls).toHaveLength(1);
+    expect(rail.calls[0]?.params.remote).toBe(true);
+    expect(inspector.state().snapshot).toBeNull();
+    expect(inspector.state().error).toContain("subagent venue mismatch");
+    inspector.stop();
   });
 
   it("projects actual prompt/messages and bounded redacted chronological tool history", () => {

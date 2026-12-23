@@ -158,12 +158,12 @@ r4 endpoint up --model qwen2-7b --tier system --wait
 
 ## Admin CLI Tools
 
-Three CLI tools are available. `r4` is the end-user CLI for Gateway-mediated workflows. `umrs` is an operator/developer diagnostic client for direct UMRS transport checks and migration helpers; its legacy `admin` command is permanently disabled. `umrs-server admin` is the only supported admin CLI for user, token, and Slurm enrollment operations.
+Three CLI tools are available. `umrs` is the complete client for running science models without agents. It also supports operator diagnostics through direct UMRS transport checks and developer migration helpers; its legacy `admin` command is permanently disabled. `r4` is the optional agent client for Gateway-mediated workflows. `umrs-server admin` is the only supported admin CLI for user, token, and Slurm enrollment operations.
 
 ### Install
 
 ```bash
-# User CLI and UMRS diagnostic client
+# Optional agent client and complete science-model client
 pip install -e ./r4
 pip install -e ./umrs/src
 
@@ -375,7 +375,7 @@ umrs-server admin user delete alice --purge -y
 
 ## Model Management (System Pool)
 
-The admin only owns the shared **system pool** and policy/quota controls. Project and user models are self-service: users run `r4 model stage/register` themselves. See the [Quick Start](../quickstart.md) and [CLI Reference](../reference/cli.md) for the user-facing path.
+The admin only owns the shared **system pool** and policy/quota controls. Project and user models are self-service: users run `r4 model stage/register` themselves. For CLI roles, `umrs` is the complete client for science-model workflows without agents, while `r4` is the optional agent client. See the [Quick Start](../quickstart.md) and [CLI Reference](../reference/cli.md) for the user-facing path.
 
 ### Admin vs User Boundary
 
@@ -498,7 +498,7 @@ SLURM_GRES=gpu:1
 SLURM_TIME=04:00:00
 ```
 
-#### Mini-RiVault
+#### mini-RiVault
 
 ```bash
 VLLM_MODEL_PATH=/models/rivault-gpt-oss
@@ -571,7 +571,7 @@ helm install rivault helm/rivault/ \
 │         ┌────────────────┴─────────────────┐                │
 │         ▼                                  ▼                │
 │  ┌─────────────┐                   ┌─────────────────┐      │
-│  │    UMRS     │                   │  Mini-RiVault   │      │
+│  │    UMRS     │                   │  mini-RiVault   │      │
 │  └─────────────┘                   │ controlled      │      │
 │                                    │ egress          │      │
 │                                    └─────────────────┘      │

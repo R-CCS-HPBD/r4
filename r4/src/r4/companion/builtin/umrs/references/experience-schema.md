@@ -81,7 +81,7 @@ The file contains ONE experience object, or an array of objects:
 | sql.table_name | yes | Table created/validated on reload |
 | sql.meta_data | yes | Extra columns: `[{"name": str, "type": "TEXT"|...}]` (may be `[]`) |
 | auto_compute | no | Compute automatically on upload |
-| keep_endpoint | no | Keep the mini-RiVault endpoint warm after ingest (skip auto-release) |
+| keep_endpoint | no | Keep the endpoint in the mini-RiVault model sandbox warm after ingest (skip auto-release) |
 
 ## Example: text embedding experience
 

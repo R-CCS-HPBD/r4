@@ -45,6 +45,9 @@ _PRIMARY_KEYS = (
     "task",
     "question",
 )
+#: The arguments text is cut at this many UTF-16 units (``ARGS_MAX`` in
+#: ``project/tools.ts``).
+ARGS_MAX = 4000
 _WRITE_TOOLS = {"file_write", "file_edit", "apply_patch"}
 _FIGURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".pdf", ".webp")
 _FAILED_STATUSES = {"error", "failed", "fail"}
@@ -79,19 +82,30 @@ def _add_tool_block(p: Projection, thread: Thread, at: int, tool: OpenTool) -> N
         "id": tool.block_id,
         "turnId": turn_id,
         "kind": "tool",
-        "tool": {"name": tool.name, "primaryArg": tool.primary_arg},
+        "tool": _tool_fields(tool),
     }
     emit(p, at, "block.add", {"block": block})
 
 
-def _refill_arg(p: Projection, at: int, tool: OpenTool, primary_arg: str) -> None:
-    if primary_arg == "" or primary_arg == tool.primary_arg:
+def _tool_fields(tool: OpenTool) -> Rec:
+    """The ``tool`` field of a block: ``args`` only when there is one."""
+    fields: Rec = {"name": tool.name, "primaryArg": tool.primary_arg}
+    if tool.args:
+        fields["args"] = tool.args
+    return fields
+
+
+def _refill_arg(p: Projection, at: int, tool: OpenTool, primary_arg: str, args: str) -> None:
+    """The second announcement of a call: what it adds is patched in."""
+    primary_arg = primary_arg or tool.primary_arg
+    args = args or tool.args
+    if primary_arg == tool.primary_arg and args == tool.args:
         return
     tool.primary_arg = primary_arg
+    tool.args = args
     if not tool.shown:
         return
-    patch = {"tool": {"name": tool.name, "primaryArg": primary_arg}}
-    emit(p, at, "block.patch", {"blockId": tool.block_id, "patch": patch})
+    emit(p, at, "block.patch", {"blockId": tool.block_id, "patch": {"tool": _tool_fields(tool)}})
 
 
 def _take_tool(p: Projection, thread: Thread, at: int, data: Rec, must_show: bool) -> OpenTool:
@@ -135,8 +149,7 @@ def _register_write(p: Projection, thread: Thread, at: int, tool: OpenTool) -> N
 def _close_ok(p: Projection, thread: Thread, at: int, tool: OpenTool, data: Rec) -> None:
     result = text(data.get("result"))
     tool_fields: Rec = {
-        "name": tool.name,
-        "primaryArg": tool.primary_arg,
+        **_tool_fields(tool),
         "resultSize": result_size_of(result, count(data.get("result_chars"))),
     }
     if data.get("result_truncated") is True:
@@ -169,6 +182,39 @@ def primary_arg_of(raw_arguments: object) -> str:
     return ""
 
 
+def _arg_value(value: object) -> str:
+    """One argument as text: a string as it is, anything else as compact
+    JSON (``JSON.stringify``)."""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+def _cut_args(full: str) -> str:
+    """``full`` cut at ``ARGS_MAX`` UTF-16 units, with what was left out
+    named; a cut inside a surrogate pair leaves no half character."""
+    length = js_length(full)
+    if length <= ARGS_MAX:
+        return full
+    units = full.encode("utf-16-le", "surrogatepass")[: ARGS_MAX * 2]
+    kept = units.decode("utf-16-le", "ignore")
+    return f"{kept}\n… {length - js_length(kept)} more chars"
+
+
+def args_text_of(raw_arguments: object) -> str:
+    """The arguments of a call as display text (2026-12-14: an expanded
+    tool block shows the call, then the result). One string argument is its
+    value (the whole command, the whole code); several are ``key: value``
+    lines in JS key order, a value that is not a string as compact JSON.
+    Empty and null values are left out. ``""`` when there is none. Port of
+    ``argsTextOf`` in ``project/tools.ts``."""
+    args = rec(_arguments_of(raw_arguments))
+    entries = [(key, args[key]) for key in js_keys(args) if args[key] not in (None, "")]
+    if len(entries) == 1 and isinstance(entries[0][1], str):
+        return _cut_args(entries[0][1])
+    return _cut_args("\n".join(f"{key}: {_arg_value(value)}" for key, value in entries))
+
+
 def result_size_of(result: str, chars: float) -> str:
     """``40 lines``, or ``9 chars`` for a one-line result. Trailing newlines
     do not count as lines. ``chars`` is the size of the full result when the
@@ -184,13 +230,21 @@ def result_size_of(result: str, chars: float) -> str:
 
 
 def tool_start(
-    p: Projection, thread: Thread, at: int, call_id: str, name: str, primary_arg: str
+    p: Projection,
+    thread: Thread,
+    at: int,
+    call_id: str,
+    name: str,
+    primary_arg: str,
+    args: str = "",
 ) -> None:
     """A call was announced (either line). Idempotent by call id.
 
-    A known call id only refills the primary argument: when the new one is
-    not empty and differs, the tool remembers it and, if it has a block,
-    ``block.patch`` with ``patch: {"tool": {"name", "primaryArg"}}``.
+    A known call id only refills the primary argument and the arguments
+    text (``args``, :func:`args_text_of`): when a new one is not empty and
+    differs, the tool remembers it and, if it has a block, ``block.patch``
+    with ``patch: {"tool": {"name", "primaryArg"}}`` (plus ``args`` when
+    the tool has one; every ``tool`` field below carries it the same way).
 
     A new call (or one with an empty call id): make sure a turn is open,
     close the open thinking block, then the open text block, append the
@@ -203,12 +257,14 @@ def tool_start(
     """
     index = find_tool(thread, call_id, name) if call_id else -1
     if index >= 0:
-        _refill_arg(p, at, thread.tools[index], primary_arg)
+        _refill_arg(p, at, thread.tools[index], primary_arg, args)
         return
     ensure_turn(p, thread, at)
     end_thinking(p, thread, at)
     end_text(p, thread, at)
-    tool = OpenTool(block_id="", call_id=call_id, name=name, primary_arg=primary_arg, shown=False)
+    tool = OpenTool(
+        block_id="", call_id=call_id, name=name, primary_arg=primary_arg, shown=False, args=args
+    )
     thread.tools.append(tool)
     if not _stands_elsewhere(name):
         _add_tool_block(p, thread, at, tool)

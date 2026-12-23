@@ -7,11 +7,11 @@
     "functions": 112,
     "slides": 130
   },
-  "builtOn": "2026-12-05",
+  "builtOn": "2026-12-16",
   "verifiedOn": "2026-12-03",
   "sourceTree": {
-    "parent": "21d5984da",
-    "umrs": "dbee04d9f"
+    "parent": "cdaeb07fb",
+    "umrs": "935775aab"
   },
   "statusNotice": "ステータスはリポジトリ上の根拠を示すもので、すべての稼働環境で利用可能であるとは限りません。運用デモの前に STATE.md と最新の ADR ロールアウトを確認してください。",
   "sections": [
@@ -1694,22 +1694,22 @@
           "id": "D-76",
           "title": "ローカルディレクトリの入力ツリー",
           "owner": "R4",
-          "status": "Absent",
+          "status": "Partial",
           "summary": "研究者がローカルのディレクトリツリーから複数のファイルを選択し、アップロード状態を確認できるようにする。",
           "now": [
-            "再帰的な CLI アップロードはディレクトリを走査できるが、選択可能なツリー、ハッシュバッジ、再開可能なアップロードの状態ビューはない。",
-            "Web アプリケーションには、ローカルファイル／ディレクトリの入力画面がない。"
+            "r4 intake tree は通常ファイルを決定的かつ再帰的に選択し、繰り返し指定できるルート相対の --select フィルター、安定した相対 POSIX パス、サイズ、SHA-256 ダイジェストを提供する。シンボリックリンクは除外する。",
+            "オプションの --bucket 照会は、アップロードやローカルジョブ状態の永続化を行わず、サーバー照会による状態バッジ（absent、in_progress、present_verified、present_changed）を付ける。"
           ],
           "next": [
-            "r4 intake tree/push/status と、サーバー側の照会に基づくバッジを備えた Web の「This computer」タブを追加する。"
+            "再開可能なアップロード、永続バッチ、r4 intake push と r4 intake status による永続的な状態管理、およびサーバー照会バッジを利用する Web の「This computer」タブを追加する。これらはいずれも未実装である。"
           ],
           "flow": [
-            "ローカルディレクトリ",
-            "複数選択 + 状態",
-            "検証済みアップロードセット"
+            "ローカルツリー",
+            "選択 + SHA-256 + 照会",
+            "push + 永続的な状態（目標）"
           ],
-          "surface": "r4 intake tree / push / status (target)",
-          "qualifier": "計画段階 — 選択可能なローカルツリーとアップロード状態のサーフェスは存在しない"
+          "surface": "r4 intake tree · ADR-115 S6 push/status + web local input (target)",
+          "qualifier": "部分実装 — ローカルインベントリと照会バッジのみ。転送、永続的な状態、Web UI は今後の作業"
         },
         {
           "id": "D-77",

@@ -34,6 +34,7 @@ class _FakeKnowledge:
     def __init__(self) -> None:
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
         self.rows: list[dict[str, Any]] = []
+        self.show_payload: dict[str, Any] | None = None
         self.raise_exc: Exception | None = None
 
     def _call(self, name: str, *args: Any, **kwargs: Any) -> None:
@@ -53,6 +54,8 @@ class _FakeKnowledge:
 
     def ontology_show(self, ontology_id: str, version: str, **kwargs: Any) -> dict[str, Any]:
         self._call("show", ontology_id, version, **kwargs)
+        if self.show_payload is not None:
+            return self.show_payload
         ontology = {
             "ontology_id": ontology_id,
             "version": version,
@@ -368,6 +371,18 @@ def test_graph_bind_without_version_reports_pinned(fake, capsys):
     assert "bound to lab@3" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("coordinate", ["", "@1", "lab@", "lab@1@extra"])
+def test_graph_bind_rejects_bad_coordinate_before_client(coordinate, monkeypatch, capsys):
+    def _client_must_not_be_created():
+        raise AssertionError("graph-bind created a client for a malformed coordinate")
+
+    monkeypatch.setattr(ko, "_knowledge", _client_must_not_be_created)
+    assert _run("graph-bind", "g-1", coordinate) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"✗ expected ID[@VERSION], got {coordinate!r}\n"
+
+
 def test_graph_create_with_ontology_json_is_one_json_document(fake, capsys):
     assert _run("graph-create", "g", "--ontology", "lab@1", "--json") == 0
     assert json.loads(capsys.readouterr().out)["ontology_id"] == "lab"
@@ -469,5 +484,99 @@ def test_help_lists_ontology_actions(capsys):
     with pytest.raises(SystemExit):
         _parse("ontology", "--help")
     out = capsys.readouterr().out
-    for action in ("register", "list", "show", "retire", "graph-bind"):
+    for action in ("register", "list", "show", "schema", "retire", "graph-bind"):
         assert action in out
+
+
+def test_schema_defaults_to_kgl_and_forwards_coordinate_and_project(fake, capsys):
+    fake.show_payload = {
+        "ontology": {
+            "ontology_id": "lab",
+            "version": "1",
+            "entity_types": ["Sample", "Instrument"],
+            "relation_types": ["measured_by"],
+        },
+        "record": {"status": "active"},
+    }
+
+    assert _run("ontology", "schema", "lab@1", "--project", "proj-b") == 0
+
+    assert fake.calls[-1] == (
+        "show",
+        ("lab", "1"),
+        {"project_id": "proj-b"},
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        "#kg_schema ontology=lab@1",
+        "class\tInstrument",
+        "class\tSample",
+        "relation\tmeasured_by",
+    ]
+
+
+def test_schema_json_emits_the_complete_unbounded_payload(fake, capsys):
+    payload = {
+        "ontology": {
+            "ontology_id": "lab",
+            "version": "2",
+            "entity_types": [f"Class-{index:03}-{'é' * 30}" for index in range(100)],
+            "relation_types": ["measured_by"],
+            "descriptions": {"Class-000": "keep every byte"},
+        },
+        "record": {"status": "active", "project_id": "proj-a"},
+        "source_text": "x" * 2_600,
+    }
+    fake.show_payload = payload
+    fake.rows = [{"ontology_id": "lab", "version": "2", "status": "active"}]
+
+    assert _run("ontology", "schema", "lab", "--format", "json") == 0
+
+    out = capsys.readouterr().out
+    assert len(out.encode("utf-8")) > 2_500
+    assert json.loads(out) == payload
+    assert fake.calls[-2:] == [
+        ("list", (), {"project_id": None}),
+        ("show", ("lab", "2"), {"project_id": None}),
+    ]
+
+
+def test_schema_kgl_escapes_tsv_and_control_characters(fake, capsys):
+    fake.show_payload = {
+        "ontology": {
+            "ontology_id": "lab",
+            "version": "1",
+            "entity_types": ["bad\t\n\r\x00\x1b\x7f\x85", "Safe"],
+            "relation_types": ["uses\t\x01"],
+        }
+    }
+
+    assert _run("ontology", "schema", "lab@1") == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "#kg_schema ontology=lab@1",
+        "class\tSafe",
+        "class\tbad\\t\\n\\r\\x00\\x1b\\x7f\\x85",
+        "relation\tuses\\t\\x01",
+    ]
+
+
+def test_schema_kgl_is_byte_capped_with_an_explicit_marker(fake, capsys):
+    classes = [f"Class-{index:03}-{'é' * 30}" for index in range(100)]
+    fake.show_payload = {
+        "ontology": {
+            "ontology_id": "lab",
+            "version": "1",
+            "entity_types": classes,
+            "relation_types": ["measured_by"],
+        }
+    }
+
+    assert _run("ontology", "schema", "lab@1") == 0
+
+    out = capsys.readouterr().out
+    rows = out.splitlines()
+    assert len(out.encode("utf-8")) <= 2_500
+    assert rows[0] == "#kg_schema ontology=lab@1"
+    assert rows[-1] == "#kg_schema [truncated]"
+    assert set(rows[1:-1]) <= {f"class\t{name}" for name in classes}
+    assert "Class-099" not in out

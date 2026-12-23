@@ -55,6 +55,52 @@ def _seed(store: CompanionSessionStore, session_id="src") -> None:
     store.save(session)
 
 
+def _remote_detail(session_id="remote", *, subagent=False):
+    metadata = {"config": {}, "turn_seq": 2}
+    if subagent:
+        metadata["session_kind"] = "subagent"
+    payload = {
+        "id": session_id,
+        "name": "remote original",
+        "created_at": "2026-09-06T10:00:00+00:00",
+        "updated_at": "2026-09-06T10:00:00+00:00",
+        "messages": json.dumps(
+            [
+                {"role": "user", "content": "m1", "metadata": {"turn_id": "t1"}},
+                {"role": "assistant", "content": "r1", "metadata": {"turn_id": "t1"}},
+                {"role": "user", "content": "m2", "metadata": {"turn_id": "t2"}},
+                {"role": "assistant", "content": "r2", "metadata": {"turn_id": "t2"}},
+            ]
+        ),
+        "active_skills": "[]",
+        "memory": "{}",
+        "metadata": json.dumps(metadata),
+        "model": "m",
+    }
+    return {
+        "session_id": session_id,
+        "name": payload["name"],
+        "payload": json.dumps(payload),
+        "updated_at": payload["updated_at"],
+        "venue": "local",
+        "state": "",
+    }
+
+
+class _JournalClient:
+    def __init__(self, detail=None, error=None):
+        self.detail = detail
+        self.error = error
+        self.requests = []
+        self.config = MagicMock(profile="default", gateway_url="", project_id="")
+
+    def get(self, path, timeout=15):
+        self.requests.append(path)
+        if self.error is not None:
+            raise self.error
+        return self.detail if self.detail is not None else {"detail": "not found"}
+
+
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     s = CompanionSessionStore(db_path=tmp_path / "sessions.db")
@@ -100,3 +146,64 @@ class TestSessionForkCli:
         out = capsys.readouterr().out
         assert "Forked src" in out
         assert "sess-" in out
+
+    def test_remote_only_fork_pulls_then_slices(self, store, monkeypatch, capsys):
+        client = _JournalClient(_remote_detail())
+        monkeypatch.setattr("r4.client.Client", lambda: client)
+
+        rc = _handle_fork(
+            _args(
+                session_id="remote",
+                new_id="fork-remote",
+                name="remote copy",
+                from_turn="t1",
+                as_json=True,
+            )
+        )
+
+        assert rc == 0
+        assert client.requests == ["/umrs/companion/sessions/remote"]
+        assert store.get_session_record("remote") is not None
+        summary = json.loads(capsys.readouterr().out)
+        assert (summary["session_id"], summary["forked_from"], summary["messages"]) == (
+            "fork-remote",
+            "remote",
+            2,
+        )
+        forked = store.load("fork-remote", client=MagicMock())
+        assert forked.name == "remote copy"
+        assert [m.content for m in forked.messages] == ["m1", "r1"]
+        assert forked.metadata["forked_from_turn"] == "t1"
+
+    @pytest.mark.parametrize(
+        ("client", "error"),
+        [
+            pytest.param(_JournalClient(), "session not found: remote", id="journal-absent"),
+            pytest.param(
+                _JournalClient(error=RuntimeError("offline")),
+                "snapshot journal unreachable",
+                id="journal-unavailable",
+            ),
+            pytest.param(
+                _JournalClient(_remote_detail(subagent=True)),
+                "read-only; use inspect_subagent",
+                id="subagent-refused",
+            ),
+        ],
+    )
+    def test_remote_fork_refusals_create_no_fork(self, store, monkeypatch, capsys, client, error):
+        monkeypatch.setattr("r4.client.Client", lambda: client)
+
+        rc = _handle_fork(_args(session_id="remote", new_id="fork-remote"))
+
+        assert rc == 1
+        assert error in capsys.readouterr().err
+        assert store.get_session_record("remote") is None
+        assert store.get_session_record("fork-remote") is None
+
+    def test_local_fork_does_not_construct_journal_client(self, store, monkeypatch):
+        def _unexpected_client():
+            raise AssertionError("local fork must not construct a journal client")
+
+        monkeypatch.setattr("r4.client.Client", _unexpected_client)
+        assert _handle_fork(_args(new_id="local-only")) == 0

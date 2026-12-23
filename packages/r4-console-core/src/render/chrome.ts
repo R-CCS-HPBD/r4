@@ -8,6 +8,7 @@ import { displayWidth } from "../lib/markdown-wrap";
 import { openAsks, runningTurn, tasksOf, turnsOf } from "../view/selectors";
 import { tableGet } from "../view/state";
 import type { Ask, Block, Task, Turn } from "../view/types";
+import { isExpandable } from "./blocks";
 import { brandLines, idleRoom } from "./brand";
 import { type RenderCtx, glyph, lead } from "./context";
 import { formatAgo, formatLiveElapsed, formatTokens } from "./format";
@@ -33,10 +34,18 @@ export function taskChain(ctx: RenderCtx, taskId: string | undefined): Task[] {
   return chain;
 }
 
+/** `mnagaso@example`: who is signed in and the project they work in, as
+ * every header starts (2026-12-14); the project alone without an account,
+ * the account alone without a project. */
+export function accountProject(account: string | undefined, project: string): string {
+  const who = (account ?? "").trim();
+  return who !== "" && project !== "" ? `${who}@${project}` : who || project;
+}
+
 function headerLeft(ctx: RenderCtx): string {
   const { project, title } = ctx.view.session;
   const chain = taskChain(ctx, ctx.ui.taskId);
-  const session = [project, title || "new session"].filter((part) => part !== "");
+  const session = [accountProject(ctx.ui.account, project), title || "new session"].filter((part) => part !== "");
   if (chain.length === 0) return session.join(SEP);
   return [...session, ...chain.map(taskLabel)].join(` ${MARK.crumb} `);
 }
@@ -238,9 +247,27 @@ export function defaultKeys(ctx: RenderCtx, card: Ask | undefined): string[] {
   const last = turnsOf(ctx.view, ctx.ui.taskId).at(-1);
   if (!last) return ["^K sessions"];
   if (last.status === "failed") return [". retry", "edit", "details"];
-  if (last.status !== "running") return ["^T tasks"];
+  if (last.status !== "running") return [...detailKey(ctx), "^T tasks"];
   return hasTaskBlock(last) ? ["enter open", "^T tasks"] : [];
 }
+
+/** The key that opens every fold, named while the Thread has a block with
+ * detail (a tool's call and result, a thought): QA 2026-12-14 found no way
+ * to open a tool call, and the key was only on the help page. */
+export const DETAIL_KEY = "^O detail";
+
+function detailKey(ctx: RenderCtx): string[] {
+  const turns = turnsOf(ctx.view, ctx.ui.taskId);
+  return turns.some((turn) => turn.blocks.some(isExpandableDetail)) ? [DETAIL_KEY] : [];
+}
+
+/** A block Ctrl+O opens: one with a body or a call under the bar. A Task,
+ * an Ask and an Artifact open their own page instead. */
+function isExpandableDetail(block: Block): boolean {
+  return !OWNED_KINDS.has(block.kind) && isExpandable(block);
+}
+
+const OWNED_KINDS: ReadonlySet<string> = new Set(["task", "ask", "artifact"]);
 
 function exceptions(ctx: RenderCtx): string[] {
   const limited = ctx.view.session.detail === "limited" ? ["limited detail (remote)"] : [];

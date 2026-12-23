@@ -122,7 +122,8 @@ function isLanguageModelThinkingPart(part) {
 }
 var INTERNAL_METADATA_MIME_TYPES = /* @__PURE__ */ new Set([
   "cache_control",
-  "application/vnd.r4.replay-marker"
+  "application/vnd.r4.replay-marker",
+  "usage"
 ]);
 function isInternalMetadataPart(part) {
   if (part instanceof vscode2.LanguageModelDataPart) {
@@ -405,18 +406,18 @@ function resolveReasoningEffortConfig(capabilities) {
 function resolveModelEffortConfig(modelId, capabilities) {
   return resolveReasoningEffortConfig(capabilities) ?? deriveReasoningEffortFromModelId(modelId);
 }
-function getConfiguredThinkingEffort(options, allowed, defaultLevel) {
+function getConfiguredThinkingEffort(options, allowed, fallback) {
   if (!allowed.length) {
     return void 0;
   }
   if (allowed.length === 1) {
     return allowed[0];
   }
-  const configured = options.modelOptions?.reasoningEffort ?? options.modelConfiguration?.reasoningEffort ?? options.configuration?.reasoningEffort;
+  const configured = options.modelConfiguration?.reasoningEffort ?? options.modelOptions?.reasoningEffort ?? options.configuration?.reasoningEffort;
   if (typeof configured === "string" && allowed.includes(configured)) {
     return configured;
   }
-  return defaultLevel;
+  return fallback;
 }
 function buildThinkingEffortSchema(levels, defaultLevel) {
   return {

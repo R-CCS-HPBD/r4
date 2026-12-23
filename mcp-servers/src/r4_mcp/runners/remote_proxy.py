@@ -61,6 +61,7 @@ _PROTOCOL_VERSION = "2025-06-18"
 #: ``GET /`` names the service so a client can tell this daemon from another listener.
 SERVICE_NAME = "r4-mcp-remote-proxy"
 _DEFAULT_TOOLS_TTL = 300.0
+_STDERR_TAIL_LIMIT = 4096
 
 
 # =============================================================================
@@ -337,6 +338,9 @@ class StdioUpstreamClient:
         #: its credential scrub (each server gets only its own).
         self.foreign_env = frozenset(foreign_env) - set(spec.env)
         self._proc: subprocess.Popen[str] | None = None
+        self._stderr_tail = bytearray()
+        self._stderr_lock = threading.Lock()
+        self._stderr_thread: threading.Thread | None = None
         self._pending: dict[int, tuple[threading.Event, dict[str, Any]]] = {}
         self._write_lock = threading.Lock()
         self._next_id = 0
@@ -366,15 +370,25 @@ class StdioUpstreamClient:
 
     def _spawn(self) -> None:
         env = self.child_env()
+        self._stderr_tail = bytearray()
+        self._stderr_thread = None
         self._proc = subprocess.Popen(  # noqa: S603 — operator-controlled config
             self.argv(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if self.sandboxed else subprocess.DEVNULL,
             env=env,
             text=True,
             cwd="/" if self.sandboxed else None,
         )
+        if self.sandboxed:
+            self._stderr_thread = threading.Thread(
+                target=self._stderr_reader_loop,
+                args=(self._proc, self._stderr_tail),
+                name=f"r4-mcp-stderr-{self.spec.name}",
+                daemon=True,
+            )
+            self._stderr_thread.start()
         threading.Thread(target=self._reader_loop, daemon=True).start()
 
     def _kill(self) -> None:
@@ -408,6 +422,30 @@ class StdioUpstreamClient:
             logger.debug("notification %s to %s failed", method, self.spec.name)
 
     # -- wire -----------------------------------------------------------------
+
+    def _stderr_reader_loop(self, proc: subprocess.Popen[str], tail: bytearray) -> None:
+        """Drain wrapped-child stderr while retaining only its bounded tail."""
+        assert proc.stderr is not None
+        try:
+            # read1 returns available bytes without waiting for a full buffer;
+            # a launcher refusal need not end with a newline.
+            while chunk := proc.stderr.buffer.read1(_STDERR_TAIL_LIMIT):
+                with self._stderr_lock:
+                    tail.extend(chunk)
+                    if len(tail) > _STDERR_TAIL_LIMIT:
+                        del tail[:-_STDERR_TAIL_LIMIT]
+        except (OSError, ValueError) as exc:
+            logger.debug("stderr reader for %s stopped: %s", self.spec.name, exc)
+
+    def _stderr_suffix(self) -> str:
+        proc = self._proc
+        thread = self._stderr_thread
+        if proc is not None and proc.poll() is not None and thread is not None:
+            # Reap the reader after child exit so the final refusal is included.
+            thread.join(timeout=1.0)
+        with self._stderr_lock:
+            tail = bytes(self._stderr_tail).decode("utf-8", errors="replace").strip()
+        return f"; child stderr tail: {tail}" if tail else ""
 
     def _reader_loop(self) -> None:
         proc = self._proc
@@ -449,10 +487,12 @@ class StdioUpstreamClient:
             self._proc.stdin.flush()
         if not event.wait(timeout=self.spec.timeout):
             self._pending.pop(msg_id, None)
-            raise RuntimeError(f"{method} on {self.spec.name} timed out")
+            raise RuntimeError(f"{method} on {self.spec.name} timed out{self._stderr_suffix()}")
         if "error" in payload:
             err = payload["error"]
-            raise RuntimeError(f"{method} on {self.spec.name}: {err.get('message', err)}")
+            raise RuntimeError(
+                f"{method} on {self.spec.name}: {err.get('message', err)}{self._stderr_suffix()}"
+            )
         result = payload.get("result")
         return result if isinstance(result, dict) else {}
 

@@ -400,6 +400,8 @@ def _fork_metadata(metadata_json: str, session_id: str, new_name: str, now: str)
     metadata = _local_fork_metadata(metadata)
     for key in _FORK_RESET_KEYS:
         metadata.pop(key, None)
+    # _fork_slice records a newly requested turn; never inherit the source's slice.
+    metadata.pop("forked_from_turn", None)
     metadata.pop("named_at", None)
     if new_name:
         metadata["named_at"] = now
@@ -1761,6 +1763,7 @@ class CompanionSessionStore:
             return None  # child inspection is read-only (S3); never construct a writer
         try:
             session = self._session_from_row(client, sid, name, saved_model, decoded)
+            getattr(session.agent, "_subagent_sessions").recover_orphaned()
         except (TypeError, ValueError, KeyError, AttributeError) as exc:
             raise SessionCorruptError(str(sid), "row", f"{type(exc).__name__}: {exc}") from exc
         session.created_at = created
@@ -1801,10 +1804,27 @@ class CompanionSessionStore:
         _sync_untrusted_mark(session)
         session._load_usage_state_from_metadata()
         session.reload_permission_rules()  # the restored project's rule file
-        from .subagent_sessions import bind_subagent_recorder
-
-        bind_subagent_recorder(session, self)
+        self._bind_subagent_recorder(session)
         return session
+
+    def _bind_subagent_recorder(self, session: CompanionSession) -> None:
+        """Bind a recorder without recovery; only loading an existing parent recovers."""
+        from .subagent_sessions import SubagentSessionRecorder
+
+        agent: Any = session.agent
+        agent_id = str(
+            session.metadata.get("agent_id")
+            or getattr(agent, "agent_id", "")
+            or uuid.uuid4().hex[:12]
+        )
+        session.metadata["agent_id"] = agent_id
+        agent.agent_id = agent_id
+        agent._subagent_sessions = SubagentSessionRecorder(
+            self,
+            session.session_id,
+            agent_id,
+            venue=lambda: session.metadata.get("venue") or "local",
+        )
 
     def _restore_messages(self, session: CompanionSession, messages: list[Any]) -> None:
         for message in messages:
@@ -2550,9 +2570,7 @@ class CompanionSessionStore:
             session_id=session_id, name=session_name, client=client, model=model
         )
         session.metadata.setdefault("venue", venue)
-        from .subagent_sessions import bind_subagent_recorder
-
-        bind_subagent_recorder(session, self)
+        self._bind_subagent_recorder(session)
         self.save(session)
         return session
 

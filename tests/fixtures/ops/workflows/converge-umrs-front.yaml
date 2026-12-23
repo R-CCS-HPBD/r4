@@ -293,12 +293,8 @@ jobs:
                  -e "r4_web_local_build_dir=${{ github.workspace }}/target-src/packages/r4-web/dist")
           if [ "$ALLOW_NON_MAIN_SHA" = "true" ]; then args+=(-e umrs_front_allow_non_main_sha=true); fi
           if [ "$ALLOW_DOWNGRADE" = "true" ]; then args+=(-e umrs_front_allow_superproject_downgrade=true); fi
-          # Login-node checkouts still fast-forward to their branch tip
-          # (hpc-code-sync-cluster.yaml): off when the target is not main's
-          # tip, so they never run newer code than the front deploys.
-          if [ "${{ steps.onmain.outputs.main_tip }}" != "true" ]; then
-            args+=(-e umrs_front_hpc_code_sync_enabled=false)
-          fi
+          # Login-node checkouts are pinned to the same umrs_front_target_sha
+          # (hpc-code-sync-cluster.yaml, 2026-12-22), main's tip or not.
           if [ -n "$ROLLBACK_UMRS_SHA" ]; then
             # Rollback moves only the front's umrs checkout to a kept image:
             # the console and the login-node checkouts stay where they are.

@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from r4.companion.session_bus import SessionBus
-from r4.companion.session_bus_tools import build_session_bus_tools, inbox_reminder
+from r4.companion.session_bus_tools import BusPresence, build_session_bus_tools, inbox_reminder
 from r4.companion.tool_availability import unavailable_reason
 
 
@@ -30,6 +30,21 @@ def _session(sid: str = "repl-session-1") -> Any:
         bus_presence=None,
         send=MagicMock(return_value="answer"),
     )
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [None, {}, "not-a-number"],
+    ids=["null", "object", "non-numeric-string"],
+)
+def test_inbox_rejects_non_numeric_limits_without_raising(limit: Any) -> None:
+    session = _session()
+    session.bus_presence = BusPresence(SessionBus(), session.session_id, session.name)
+    tools = {tool["name"]: tool["execute"] for tool in build_session_bus_tools(session)}
+
+    result = tools["session_inbox"](limit=limit)
+
+    assert result.startswith("Error: ")
 
 
 def _quiet_terminal_setup(monkeypatch: pytest.MonkeyPatch) -> None:

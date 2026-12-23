@@ -36,7 +36,7 @@ export const GLOBAL_KEYS: KeySection = {
     { keys: "Ctrl+K", action: "Sessions: switch, rename, resume" },
     { keys: "Ctrl+N", action: "start a new session (/new, /tab new)" },
     { keys: "Ctrl+G", action: "go to the oldest open Ask (copy is in the . menu)" },
-    { keys: "Ctrl+O", action: "detail: open or close every fold" },
+    { keys: "Ctrl+O", action: "detail: open or close every fold (a tool's call and its result)" },
     { keys: "Ctrl+P", action: "palette: actions and commands" },
     { keys: "/, Ctrl+/, Ctrl+.", action: "commands; an exactly typed command wins over the highlighted one" },
     { keys: "Alt+W", action: "the newest workflow run's DAG (/workflow graph <id> for another)" },
@@ -59,6 +59,7 @@ export const FOCUS_KEYS: KeySection = {
     { keys: "Ctrl+Y", action: "copy selection" },
     { keys: "Ctrl+Alt+M", action: "mouse on/off (off: the terminal selects and scrolls)" },
     { keys: "wheel", action: "wheel scroll: the Thread, Tasks or the page under the pointer" },
+    { keys: "click", action: "on a Thread row: open or close that block's detail" },
     { keys: "click", action: "click focus: the region you click has the keys" },
   ],
 };

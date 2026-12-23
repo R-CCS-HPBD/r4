@@ -34,12 +34,12 @@ or the user's own); when UMRS is unreachable nothing is submitted.
    script to UMRS as a durable hpc_script job — the durable id is the
    handle; when UMRS is unreachable the tool says nothing was submitted:
    do not try `sbatch` via shell_exec instead, report it).
-4. Monitor the durable id (`job-<hex>`) with `job_status` (job_id=<id>) or
-   `hpc_job_status` (both resolve it through UMRS); pass raw Slurm job ids
-   to `hpc_job_status` (or `squeue`/`sacct` via shell_exec when raw
-   scheduler state is needed). Do not resubmit on slow starts. Its end is
-   announced to you as a `<job-notification>` at a later round; to block
-   until it ends, call `job_wait_any` (handles=[<id>]) instead of polling.
+4. Monitor the durable UMRS handle (`job-<hex>`) with
+   `hpc_job_status(job_id=<id>)` or `job_status(job_id=<id>)`; for CLI
+   inspection use `r4 job list` or `r4 job describe <id>`. Do not resubmit
+   on slow starts. Its end is announced to you as a `<job-notification>` at
+   a later round; to block until it ends, call `job_wait_any`
+   (handles=[<id>]) instead of polling.
 5. On failure: read the Slurm output/error files with file_read and quote
    the actual error lines; then fix one thing and resubmit.
 

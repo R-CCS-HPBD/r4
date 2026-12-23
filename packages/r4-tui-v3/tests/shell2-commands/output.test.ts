@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { OutputCollector, type Shown, TOAST_MAX, cardLines, errorCardLines, showText } from "../../src/shell2/commands";
-import { textLines } from "../../src/shell2/help";
+import { outputLines, textLines } from "../../src/shell2/help";
 import { rowText } from "../../src/shell2/sessions/render-kit";
 
 function collector(): { out: OutputCollector; shown: Shown[] } {
@@ -108,5 +108,37 @@ describe("cards", () => {
   test("an error card is a ✗ line and its detail", () => {
     expect(errorCardLines({ what: "queue append failed", detail: "timeout" })).toEqual(["✗ queue append failed", "timeout"]);
     expect(errorCardLines({})).toEqual(["✗ error"]);
+  });
+});
+
+describe("outputLines (QA 2026-12-14: /tour map output should be composed/styled)", () => {
+  const TOUR = ["— core flows —", "  1. chat with registered endpoints — type a message", "— project lifecycle —", "  /project — Project lifecycle", "    · list — List the projects you can open", "  quit: /quit"];
+
+  test("a title is bold with a blank line above; a command row has its name in the key column", () => {
+    const lines = outputLines(TOUR, 80);
+    expect(lines.map((line) => rowText(line))).toEqual([
+      " core flows",
+      "   1. chat with registered endpoints — type a message",
+      "",
+      " project lifecycle",
+      `  ${"/project".padEnd(24)} Project lifecycle`,
+      `  ${"  · list".padEnd(24)} List the projects you can open`,
+      "   quit: /quit",
+    ]);
+    expect(lines[0]?.spans[0]?.style).toBe("bold");
+    expect(lines[4]?.spans[1]).toEqual({ text: "/project".padEnd(24), style: "code" });
+  });
+
+  test("a long command text wraps under its own column, never under the name", () => {
+    const lines = outputLines([`  /workflow — ${"word ".repeat(30).trim()}`], 60).map((line) => rowText(line));
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines.slice(1)) expect(line.startsWith(" ".repeat(27))).toBe(true);
+    for (const line of lines) expect(Bun.stringWidth(line)).toBeLessThanOrEqual(60);
+  });
+
+  test("plain output is what textLines gives, and control characters never pass", () => {
+    const plain = ["themes: dark light", "a  b"];
+    expect(outputLines(plain, 40)).toEqual(textLines(plain, 40));
+    expect(rowText(outputLines(["  /x\x1b[2J — y"], 40)[0] ?? { spans: [] })).not.toContain("\x1b");
   });
 });

@@ -6,6 +6,7 @@ import json
 import sys
 import threading
 from argparse import Namespace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -1705,6 +1706,12 @@ def _parse_cli_requires(raw: list[str] | None) -> dict[str, str]:
 def _loop_spec_from_args(args, project_id: str, goal: str):
     """The LoopSpec one ``r4 project loop start`` invocation asks for."""
     from ..runtime import LoopSpec
+    from ..scopes import check_grants
+
+    declared_grants = getattr(args, "grants", None)
+    if declared_grants is None:
+        declared_grants = getattr(args, "grant", None)
+    grants = check_grants(declared_grants) if declared_grants is not None else None
 
     return LoopSpec(
         project_id=project_id,
@@ -1715,6 +1722,7 @@ def _loop_spec_from_args(args, project_id: str, goal: str):
         session_id=getattr(args, "session", "") or "",
         workflow_name=getattr(args, "workflow", "") or "",
         max_tracks=int(getattr(args, "tracks", 1) or 1),
+        grants=grants,
     )
 
 
@@ -1771,7 +1779,7 @@ def _loop_targeted(action, args, runtime, target, as_json) -> None:
         _loop_iterations(runtime, target, as_json)
         return
     if action == "watch":
-        _loop_watch(args, runtime, target)
+        _loop_watch(args, runtime, target, as_json)
         return
     if action == "replay":
         _loop_replay(runtime, target, as_json)
@@ -1836,8 +1844,73 @@ def _replay_origin_lines(metadata) -> list[str]:
     return [f"  {label}: {metadata[key]}" for key, label in labels if metadata.get(key)]
 
 
-def _replay_lines(trace_id, loop, metadata, iterations, approvals) -> list[str]:
-    """Text rendering of one replay (kept branch-light per ADR-052)."""
+def _replay_timestamp(value: Any) -> float | None:
+    """Parse an ISO timestamp without making malformed replay data fatal."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _replay_event_timestamp(record: dict[str, Any], primary: str, fallback: str) -> float | None:
+    """Use an event's completion/resolution time, then its start/creation."""
+    timestamp = _replay_timestamp(record.get(primary))
+    if timestamp is not None:
+        return timestamp
+    return _replay_timestamp(record.get(fallback))
+
+
+def _replay_iteration_number(record: dict[str, Any], fallback: int) -> int:
+    """Keep a numeric iteration fallback even for incomplete records."""
+    try:
+        return int(record.get("iteration_number", fallback))
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _replay_iteration_lines(it: dict[str, Any]) -> list[str]:
+    lines = [
+        f"  #{it.get('iteration_number', '?')} {it.get('phase', '?')}"
+        f" {it.get('status', '?')}  {str(it.get('hypothesis', ''))[:70]}"
+    ]
+    summary = it.get("summary") or {}
+    if summary:
+        keys = ", ".join(sorted(str(k) for k in summary.keys())[:5])
+        lines.append(f"      results: {keys}")
+    return lines
+
+
+def _replay_approval_line(ap: dict[str, Any]) -> str:
+    action = ap.get("action") or {}
+    return (
+        f"  [gate] {ap.get('id', '?')} {ap.get('status', '?')}"
+        f"  kind={action.get('kind', '?')} iter={action.get('iteration', '?')}"
+    )
+
+
+def _replay_event_sort_key(event: tuple[Any, ...]) -> tuple[Any, ...]:
+    timestamp, order, sequence, _ = event
+    return (
+        timestamp is None,
+        timestamp if timestamp is not None else 0.0,
+        order,
+        sequence,
+    )
+
+
+def _replay_lines(
+    trace_id: str,
+    loop: dict[str, Any],
+    metadata: dict[str, Any],
+    iterations: list[dict[str, Any]],
+    approvals: list[dict[str, Any]],
+) -> list[str]:
+    """Text rendering of one replay, merging events chronologically."""
     lines = [f"Replay trace {trace_id}"]
     lines.append(
         f"  goal: {loop.get('research_goal', '?')[:80]}"
@@ -1848,25 +1921,32 @@ def _replay_lines(trace_id, loop, metadata, iterations, approvals) -> list[str]:
     lines.extend(_replay_origin_lines(metadata))
     if not iterations:
         lines.append("  (no iterations)")
-    for it in iterations:
-        lines.append(
-            f"  #{it.get('iteration_number', '?')} {it.get('phase', '?')}"
-            f" {it.get('status', '?')}  {str(it.get('hypothesis', ''))[:70]}"
+
+    events = []
+    for index, it in enumerate(iterations):
+        events.append(
+            (
+                _replay_event_timestamp(it, "completed_at", "started_at"),
+                (0, _replay_iteration_number(it, index)),
+                index,
+                _replay_iteration_lines(it),
+            )
         )
-        summary = it.get("summary") or {}
-        if summary:
-            keys = ", ".join(sorted(str(k) for k in summary.keys())[:5])
-            lines.append(f"      results: {keys}")
-    for ap in approvals:
-        action = ap.get("action") or {}
-        lines.append(
-            f"  [gate] {ap.get('id', '?')} {ap.get('status', '?')}"
-            f"  kind={action.get('kind', '?')} iter={action.get('iteration', '?')}"
+    for index, ap in enumerate(approvals):
+        events.append(
+            (
+                _replay_event_timestamp(ap, "resolved_at", "created_at"),
+                (1, index),
+                len(iterations) + index,
+                [_replay_approval_line(ap)],
+            )
         )
+    for _, _, _, event_lines in sorted(events, key=_replay_event_sort_key):
+        lines.extend(event_lines)
     return lines
 
 
-def _loop_watch(args, runtime, target) -> None:
+def _loop_watch(args, runtime, target, as_json=False) -> None:
     """Handle ``r4 project loop watch`` — poll until terminal or timeout."""
     import time
 
@@ -1885,10 +1965,14 @@ def _loop_watch(args, runtime, target) -> None:
                 payload.get("metadata", {}).get("total_findings"),
             )
             if key != last_key:
-                _print_loop_status(payload)
+                if as_json:
+                    print(json.dumps(payload, separators=(",", ":"), default=str))
+                else:
+                    _print_loop_status(payload)
                 last_key = key
             if str(payload.get("status", "")).lower() in _LOOP_TERMINAL_STATUSES:
-                print(f"✓ Loop {target} finished (status: {payload.get('status')})")
+                if not as_json:
+                    print(f"✓ Loop {target} finished (status: {payload.get('status')})")
                 return
             remaining -= 1
             time.sleep(interval)

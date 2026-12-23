@@ -69,7 +69,8 @@ export function inboxNoteText(unread: number, from: unknown): string {
 /** ADR-114 D-6: `{session_inbox: {session_id, unread, from, latest}}`. Only
  * this session's inbox is shown; another session's line is not a broadcast. */
 export function sessionInbox(p: Projection, at: number, payload: Rec): void {
-  const unread = typeof payload.unread === "number" ? payload.unread : 0;
-  if (payload.session_id !== p.sid || unread <= 0) return;
+  const unread = payload.unread;
+  if (typeof unread !== "number" || !Number.isInteger(unread) || unread <= 0) return;
+  if (payload.session_id !== p.sid) return;
   upsertNote(p, at, "inbox", inboxNoteText(unread, payload.from));
 }

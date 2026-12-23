@@ -6,6 +6,7 @@ import contextlib
 import os
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,6 +15,12 @@ from r4.companion.ui.bridge_server import CompanionBridgeServer
 from r4.companion.ui.project_bridge import ProjectBridgeMixin
 
 _UNSET = object()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_companion_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep bridge construction away from an ambient companion database."""
+    monkeypatch.setenv("R4_COMPANION_DB", str(tmp_path / "companion.db"))
 
 
 @contextlib.contextmanager

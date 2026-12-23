@@ -1,8 +1,8 @@
-# n8n Integration for R4 Platform
+# n8n Integration for the UMRS Platform via Gateway
 
 **Status (2026-09-15): maintained as an OPTIONAL integration.** The integration
-runs against the R4 platform's external REST surface and is NOT part of the
-core deploy graph — the platform runs without it. The pinned container is
+runs against the UMRS platform's external REST surface through the Gateway and
+is NOT part of the core deploy graph — the platform runs without it. The pinned container is
 `n8nio/n8n:latest` (floating tag; treat upgrades as deliberate hops) and the
 sample workflows under `workflows/` are maintained but not CI-gated. Bring it
 up only for automation-heavy sessions.
@@ -11,7 +11,7 @@ This directory contains configuration and deployment files for n8n workflow auto
 
 ## Overview
 
-n8n is a workflow automation tool that connects with the R4 Platform
+n8n is a workflow automation tool that connects with the UMRS Platform through the Gateway
 to create automated pipelines involving:
 
 - LLM chat and completion

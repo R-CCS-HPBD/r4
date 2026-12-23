@@ -1,6 +1,6 @@
 # 16. Deployment Overview
 
-This chapter covers the prerequisites, deployment modes, and site profiles for running the R4 platform.
+This chapter covers the prerequisites, deployment modes, and site profiles for running the UMRS platform.
 
 > **Corrected 2026-12-03:** the generic Slurm + Singularity deployment is retired
 > ([ADR-061](../adr/061-mini-rivault-sandbox-profiles.md)). Current HPC examples
@@ -26,7 +26,7 @@ This chapter covers the prerequisites, deployment modes, and site profiles for r
 | Mode | Additional Requirements |
 |------|------------------------|
 | HPC | Slurm, Munge, Podman + Compose, CDI; the site-specific AI4S Apptainer exception has its own requirements |
-| Kubernetes | K8s cluster, Helm 3 for the scoped RiVault chart, GPU operator where needed |
+| Kubernetes | K8s cluster, Helm 3 for the scoped mini-RiVault chart, GPU operator where needed |
 | Docker/Podman Compose | Compose v2 and the stand-alone prerequisites in [Chapter 29](29-standalone-deployment.md) |
 
 ## Deployment Modes
@@ -69,15 +69,17 @@ narrow:
 ┌─────────────────────────────────────────────────────┐
 │  Compute Node(s)                                    │
 │  ┌──────────────────────────────────────────────┐   │
-│  │         Mini-RiVault (per endpoint)          │   │
+│  │         mini-RiVault (per endpoint)          │   │
 │  │  ┌────────┐  ┌─────────┐  ┌──────────────┐  │   │
-│  │  │  vLLM  │  │ LiteLLM │  │ MCP/RAG as   │  │   │
+│  │  │  vLLM  │  │ LiteLLM │  │ MCP as       │  │   │
 │  │  │        │  │         │  │ configured   │  │   │
 │  │  └────────┘  └─────────┘  └──────────────┘  │   │
 │  │  Pre-staged models (read-only mount)         │   │
 │  └──────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────┘
 ```
+
+RAG indexing and retrieval are UMRS knowledge-service paths, not mini-RiVault endpoint services.
 
 MinIO is a supported S3 adapter and the `mc` tooling remains a support lane;
 it is not the default object store in current examples.

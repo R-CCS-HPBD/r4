@@ -142,6 +142,35 @@ class TestSnapshot:
         build_project_status(client, project_id="proj-b")
         assert client.research_targets == ["proj-b"]
 
+    def test_knowledge_graphs_use_explicit_project(self):
+        class RecordingKnowledge:
+            def __init__(self):
+                self.calls = []
+
+            def graphs(self, *, project_id=None, status=None):
+                self.calls.append((project_id, status))
+                return [
+                    {"graph_id": f"project-g{i}", "name": f"project-graph-{i}", "status": "active"}
+                    for i in range(1, 10)
+                ]
+
+        client = _FakeClient()
+        recording = RecordingKnowledge()
+        client.knowledge = recording
+
+        out = build_project_status(client, project_id="proj-explicit")
+
+        assert recording.calls == [("proj-explicit", "active")]
+        knowledge = out.split("## Knowledge Graphs (9)", 1)[1].split("\n\n## ", 1)[0]
+        assert knowledge.count("\n- project-graph-") == 8
+        assert "project-graph-8" in knowledge
+        assert "project-graph-9" not in knowledge
+        assert "- ... (+1 more)" in knowledge
+        assert "- g1" not in knowledge
+
+        build_project_status(client)
+        assert recording.calls == [("proj-explicit", "active"), (None, "active")]
+
     def test_fail_open_endpoint_section(self):
         text = build_project_status(_BrokenEndpoints())
         assert "boom" in text

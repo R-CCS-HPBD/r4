@@ -16,19 +16,44 @@ interface TextNode {
   content: StyledText | string;
 }
 
-export function RowView(props: { row: Row }) {
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** A click, not a drag: the button went down and came up on one cell (a
+ * drag selects text and must not open the row under it). */
+function clickHandlers(onClick: (() => void) | undefined): { down?: (event: Point) => void; up?: (event: Point) => void } {
+  if (!onClick) return {};
+  let pressed: Point | undefined;
+  return {
+    down: (event) => {
+      pressed = { x: event.x, y: event.y };
+    },
+    up: (event) => {
+      const same = pressed !== undefined && pressed.x === event.x && pressed.y === event.y;
+      pressed = undefined;
+      if (same) onClick();
+    },
+  };
+}
+
+export function RowView(props: { row: Row; onClick?: () => void }) {
   let node: TextNode | undefined;
+  const click = clickHandlers(props.onClick);
   onMount(() => {
     createRenderEffect(() => {
       const content = rowStyledText(props.row);
       if (node) node.content = content;
     });
   });
-  return <text height={1} flexShrink={0} wrapMode="none" ref={(el: TextNode) => (node = el)} />;
+  return <text height={1} flexShrink={0} wrapMode="none" onMouseDown={click.down} onMouseUp={click.up} ref={(el: TextNode) => (node = el)} />;
 }
 
 /** The rows of one region, top to bottom. Rows are keyed by position: a
- * frame that changes one row repaints one `<text>`. */
-export function RowsView(props: { rows: readonly Row[] }) {
-  return <Index each={props.rows}>{(row) => <RowView row={row()} />}</Index>;
+ * frame that changes one row repaints one `<text>`. `onRowClick` gets the
+ * position of a clicked row (the Thread's rows; no other region has it). */
+export function RowsView(props: { rows: readonly Row[]; onRowClick?: (index: number) => void }) {
+  const clicked = props.onRowClick;
+  return <Index each={props.rows}>{(row, index) => <RowView row={row()} onClick={clicked ? () => clicked(index) : undefined} />}</Index>;
 }

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import os
 import re
 import socket
@@ -53,6 +54,10 @@ class SessionBusError(Exception):
     """A refused bus operation; the message is safe to show the agent."""
 
 
+class SessionBusAmbiguousError(SessionBusError):
+    """A recipient target matches more than one live session."""
+
+
 def bus_root() -> Path:
     """The bus directory, read now: ``R4_SESSION_BUS_DIR`` else the config home."""
     from .config_paths import config_path
@@ -72,6 +77,17 @@ def check_id(session_id: str) -> str:
     if not isinstance(session_id, str) or not _ID_RE.match(session_id):
         raise SessionBusError(f"not a valid session id: {str(session_id)[:40]!r}")
     return session_id
+
+
+def _started_at(value: Any) -> float:
+    """Return a finite timestamp, defaulting malformed presence data to zero."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) else 0.0
 
 
 @dataclass(frozen=True)
@@ -97,6 +113,7 @@ class LiveSession:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "LiveSession":
         known = {k: data[k] for k in cls.__dataclass_fields__ if k in data}
+        known["started_at"] = _started_at(known.get("started_at", 0.0))
         return cls(**known)
 
 
@@ -246,14 +263,20 @@ class SessionBus:
         entry whose process is alive on this host is skipped, not pruned)."""
         found: list[LiveSession] = []
         for path in sorted((self.root / "sessions").glob("*.json")):
-            data = _read_json(path)
-            entry = LiveSession.from_dict(data) if data else None
-            if entry is None:
+            try:
+                data = _read_json(path)
+                entry = LiveSession.from_dict(data) if data else None
+                if entry is None:
+                    continue
+                if self._is_live(path, entry):
+                    if isinstance(entry.started_at, (int, float)) and not isinstance(
+                        entry.started_at, bool
+                    ):
+                        found.append(entry)
+                elif not self._suspended(entry):
+                    self._prune(entry.session_id)
+            except (OSError, ValueError, KeyError, TypeError):
                 continue
-            if self._is_live(path, entry):
-                found.append(entry)
-            elif not self._suspended(entry):
-                self._prune(entry.session_id)
         return sorted(found, key=lambda e: (e.started_at, e.session_id))
 
     def get(self, session_id: str) -> LiveSession | None:
@@ -309,11 +332,13 @@ class SessionBus:
 
     def unread(self, session_id: str) -> list[BusMessage]:
         """Unread messages, oldest first, left in the inbox."""
-        rows = (_read_json(path) for path in self._unread_paths(session_id))
-        return [BusMessage.from_dict(row) for row in rows if row]
+        messages: list[BusMessage] = []
+        for path in self._unread_paths(session_id):
+            _append_message(messages, _read_json(path))
+        return messages
 
     def unread_count(self, session_id: str) -> int:
-        return len(self._unread_paths(session_id))
+        return len(self.unread(session_id))
 
     def take(
         self,
@@ -332,9 +357,18 @@ class SessionBus:
             if wanted is not None and str((row or {}).get("message_id") or "") not in wanted:
                 continue
             path.unlink(missing_ok=True)
-            if row:
-                taken.append(BusMessage.from_dict(row))
+            _append_message(taken, row)
         return taken
+
+
+def _append_message(messages: list[BusMessage], row: dict[str, Any] | None) -> None:
+    """Append one inbox row, ignoring an empty or damaged record."""
+    if not row:
+        return
+    try:
+        messages.append(BusMessage.from_dict(row))
+    except TypeError:
+        pass
 
 
 def _one_match(live: list[LiveSession], target: str) -> LiveSession:
@@ -343,18 +377,18 @@ def _one_match(live: list[LiveSession], target: str) -> LiveSession:
         return matches[0]
     if matches:
         ids = ", ".join(f"{e.session_id} ({e.name})" for e in matches[:5])
-        raise SessionBusError(f"{target!r} names several live sessions: {ids}")
+        raise SessionBusAmbiguousError(f"{target!r} names several live sessions: {ids}")
     raise SessionBusError(
         f"no live session matches {target!r} (see session_list, or r4 session live)"
     )
 
 
 def _matches(live: list[LiveSession], target: str) -> list[LiveSession]:
+    by_prefix = []
     if len(target) >= MIN_PREFIX:
         by_prefix = [e for e in live if e.session_id.startswith(target)]
-        if by_prefix:
-            return by_prefix
-    return [e for e in live if e.name and e.name == target]
+    by_name = [e for e in live if e.name and e.name == target]
+    return list({e.session_id: e for e in by_prefix + by_name}.values())
 
 
 def _checked_body(body: Any) -> str:

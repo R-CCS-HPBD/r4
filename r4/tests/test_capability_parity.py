@@ -55,18 +55,26 @@ class TestRailCoverage:
         assert transports_of("jobs.list") == frozenset({"acp", "bridge"})
         assert transports_of("endpoints.stop") == frozenset({"acp"})
         assert transports_of("research.loop_stop") == frozenset({"acp"})
-        assert transports_of("catalog.search") == frozenset({"acp"})
+        assert transports_of("catalog.search") == frozenset({"acp", "bridge"})
 
     def test_jobs_and_endpoints_on_acp(self):
         # G-P9-4: was CLI/tree-views only before WP-08.
-        for verb in ("jobs/list", "jobs/status", "jobs/cancel", "endpoints/list", "endpoints/stop"):
+        for verb in (
+            "jobs/list",
+            "jobs/status",
+            "jobs/receipt",
+            "jobs/cancel",
+            "endpoints/list",
+            "endpoints/stop",
+        ):
             assert verb in ACP_PLATFORM_METHODS, verb
 
     def test_capability_count_is_pinned(self):
         # Growth is explicit: land new verbs here + on the rails together.
         # +5 (ADR-092 slice 3): teamplans.templates/run/result/cancel/runs.
         # +1 (2026-11-03): projects.register (bridge + CLI; no ACP, like delete).
-        assert len(capability_names()) == 50
+        # +1 (D-18/B4): jobs.receipt (ACP + CLI).
+        assert len(capability_names()) == 51
 
 
 class TestCliSpellings:
@@ -99,4 +107,5 @@ class TestCliSpellings:
         cli_rows = {c.name for c in CAPABILITIES if c.cli}
         # +3 (ADR-092 slice 3): team plan list/run/result.
         # +1 (2026-11-03): project register.
-        assert len(cli_rows) == len(set(cli_rows)) == 32
+        # +1 (D-18/B4): job receipt.
+        assert len(cli_rows) == len(set(cli_rows)) == 33

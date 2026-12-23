@@ -41,7 +41,7 @@ export { inboxNoteText } from "./notes";
 export { REMOTE_APPROVAL, REMOTE_QUESTION, remoteTurnOpen } from "./remote";
 export { type Disposition, BRIDGE_LINES, TURN_METHODS, dispositionOf, lineKind } from "./lines";
 export { type Projection, type WireEntry, createProjection } from "./state";
-export { primaryArgOf, resultSizeOf } from "./tools";
+export { ARGS_MAX, argsTextOf, primaryArgOf, resultSizeOf } from "./tools";
 
 type Handler = (p: Projection, at: number, body: Rec) => void;
 

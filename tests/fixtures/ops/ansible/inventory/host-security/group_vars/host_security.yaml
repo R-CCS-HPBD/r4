@@ -1,0 +1,24 @@
+# Synthetic host_security values (documentation addresses). Not a deployable site.
+host_security_components: [firewall, sshd, fail2ban, netlog, audit, log_forward, check]
+host_security_global_ifs: [eth-g]
+host_security_internal_ifs: [eth-i, "podman*"]
+host_security_global_tcp_ports: [22, 443, "41000-41005"]
+host_security_global_udp_ports: []
+host_security_forward_policy: unmanaged
+host_security_ip_forward_zero: false
+host_security_retire_firewalld: false
+host_security_retire_nftables_service: true
+host_security_retire_tables: ["inet filter"]
+host_security_netlog_forward_hook: true
+host_security_sshd_internal_gssapi: true
+host_security_sshd_hostbased_cidrs: [10.0.0.0/16]
+host_security_audit_extra_watches:
+  - {path: /etc/httpd/, key: web}
+host_security_audit_service_execs:
+  - {name: web, uid: 48}
+host_security_audit_secret_reads:
+  - {path: /etc/pki/tls/private/, key: secret}
+host_security_audit_never_writers:
+  - {dir: /etc/dirsrv/, exe: /usr/sbin/ns-slapd}
+host_security_audit_user_mounts: true
+host_security_log_server: 10.0.1.5

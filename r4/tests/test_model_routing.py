@@ -8,6 +8,9 @@ from typing import Optional
 
 import pytest
 
+from r4._cli.model import _show_model_route
+from r4.cli import _build_parser
+from r4.errors import R4Error
 from r4.model_routing import (
     ModelRef,
     ModelRoute,
@@ -80,6 +83,24 @@ def _patch_source_store(sources_dir, monkeypatch):
     )
 
 
+def test_deleted_source_route_does_not_fall_through_to_public_endpoint(_patch_source_store):
+    cfg = _FakeConfig(
+        endpoint_url="https://public.example.invalid/v1",
+        endpoint_provider="openai",
+        endpoint_api_key="test-key",
+        model_routes={"qwen": "deleted-source"},
+    )
+
+    with pytest.raises(R4Error) as exc_info:
+        resolve_model_route(cfg, "qwen")
+
+    message = str(exc_info.value)
+    assert "deleted-source" in message
+    assert "r4 model route qwen --clear" in message
+    assert "r4 model route qwen <source>" in message
+    assert cfg.model_routes == {"qwen": "deleted-source"}
+
+
 # ---------------------------------------------------------------------------
 # parse_model_ref
 # ---------------------------------------------------------------------------
@@ -122,6 +143,16 @@ class TestParseModelRef:
 # ---------------------------------------------------------------------------
 # resolve_model_route — legacy behavior (no source store needed)
 # ---------------------------------------------------------------------------
+
+
+def test_resolve_model_route_trims_inline_source_whitespace(_patch_source_store):
+    parsed = parse_model_ref("qwen @ ai4s")
+    assert parsed == ModelRef(model="qwen", source="ai4s")
+
+    cfg = _FakeConfig()
+    route = resolve_model_route(cfg, "qwen @ ai4s")
+    assert route == resolve_model_route(cfg, "qwen@ai4s")
+    assert route.source_name == "ai4s"
 
 
 class TestResolveModelRouteLegacy:
@@ -190,12 +221,78 @@ class TestResolveModelRouteSourceName:
         assert "api.openai.com" in route.base_url
         assert route.source_name == "openai"
 
-    def test_deleted_source_falls_through(self, _patch_source_store):
-        """Route map has a source name that no longer exists — falls through."""
+    def test_deleted_source_route_raises(self, _patch_source_store):
+        """A stored route naming a deleted source fails closed."""
         cfg = _FakeConfig(model_routes={"qwen": "deleted-source"})
+        with pytest.raises(R4Error, match="deleted-source"):
+            resolve_model_route(cfg, "qwen")
+
+    def test_non_string_route_value_keeps_legacy_fallback(self, _patch_source_store):
+        """Duck-typed configs with non-string values retain legacy routing."""
+        cfg = _FakeConfig(
+            endpoint_url="https://public.example",
+            model_routes={"qwen": object()},
+        )
         route = resolve_model_route(cfg, "qwen")
-        assert route.kind == "platform"
-        assert route.source_name is None  # fell through to default
+        assert route.kind == "public"
+        assert route.base_url == "https://public.example"
+
+
+# ---------------------------------------------------------------------------
+# model route JSON output
+# ---------------------------------------------------------------------------
+
+
+def _read_route_json(capsys, name: str, cfg: _FakeConfig) -> dict:
+    args = _build_parser().parse_args(["model", "route", name, "--json"])
+    assert _show_model_route(args, cfg) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    return json.loads(captured.out)
+
+
+class TestModelRouteJson:
+    def test_default_platform_route(self, capsys):
+        payload = _read_route_json(capsys, "qwen", _FakeConfig())
+        assert payload == {
+            "model": "qwen",
+            "kind": "platform",
+            "base_url": "http://gw:8000/gw/llm",
+            "source_name": None,
+        }
+
+    def test_named_public_source_route(self, capsys, _patch_source_store):
+        payload = _read_route_json(capsys, "gpt-4@openai", _FakeConfig())
+        assert payload == {
+            "model": "gpt-4",
+            "kind": "public",
+            "base_url": "https://api.openai.com",
+            "source_name": "openai",
+        }
+
+    def test_payload_has_no_credentials(self, capsys, _patch_source_store):
+        payload = _read_route_json(capsys, "gpt-4@openai", _FakeConfig())
+        assert set(payload) == {"model", "kind", "base_url", "source_name"}
+        serialized = json.dumps(payload).lower()
+        for field_name in ("api_key", "apikey", "headers", "token", "credential", "secret"):
+            assert field_name not in serialized
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["model", "route", "--json"],
+            ["model", "route", "qwen", "openai", "--json"],
+            ["model", "route", "qwen", "--clear", "--json"],
+        ],
+        ids=["list", "set", "clear"],
+    )
+    def test_json_rejects_listing_and_mutation(self, argv, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            _build_parser().parse_args(argv)
+        assert exc_info.value.code == 2
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "--json requires one MODEL and no target or --clear" in captured.err
 
 
 # ---------------------------------------------------------------------------

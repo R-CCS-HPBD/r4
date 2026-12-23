@@ -90,6 +90,21 @@ def companion_shell() -> bool:
     return os.environ.get(COMPANION_SHELL_ENV, "").strip() not in ("", "0")
 
 
+def _object_list(payload: Any, collection: str) -> List[Dict[str, Any]]:
+    """Return a response collection only when its JSON shape is valid."""
+    if not isinstance(payload, dict):
+        raise ValueError(f"malformed {collection} response: payload must be an object")
+    rows = payload.get(collection, [])
+    if not isinstance(rows, list):
+        raise ValueError(f"malformed {collection} response: {collection} must be a list of objects")
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise ValueError(
+                f"malformed {collection} response: {collection}[{index}] must be an object"
+            )
+    return rows
+
+
 # Small UTF-8 files ride the spec as inline_text (matches the server's 2 MiB
 # inline cap); everything else is uploaded as bytes. Workstation paths are
 # never sent: KNOWLEDGE_INGEST runs inside UMRS, where they do not exist (the
@@ -399,11 +414,23 @@ class KnowledgeClient:
             self._knowledge_url("graphs"),
             params=params,
         )
-        return payload.get("graphs", [])
+        return _object_list(payload, "graphs")
 
-    def graph_info(self, graph_id: str) -> Dict[str, Any]:
-        """Fetch one graph by id (or exact name)."""
-        return self._client.get(self._knowledge_url(f"graphs/{graph_id}"))
+    def graph_info(
+        self,
+        graph_id: str,
+        *,
+        params: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Fetch one graph or graph subresource, optionally with filters."""
+        url = self._knowledge_url(f"graphs/{graph_id}")
+        if params is None:
+            return self._client.get(url)
+        return self._client.get(url, params=params)
+
+    def graph_schema(self, graph_id: str) -> Dict[str, Any]:
+        """Fetch graph ontology and schema metadata (ADR-085 ``kg_schema``)."""
+        return self.graph_info(f"{graph_id}/schema")
 
     def graph_content(
         self,
@@ -416,10 +443,42 @@ class KnowledgeClient:
 
         Read-only visualization read; 404 surfaces when the graph is unknown.
         """
-        return self._client.get(
+        payload = self._client.get(
             self._knowledge_url(f"graphs/{graph_id}/content"),
             params={"node_limit": node_limit, "edge_limit": edge_limit},
         )
+        if not isinstance(payload, dict):
+            raise ValueError("malformed graph content response: payload must be an object")
+        return payload
+
+    def graph_claims(
+        self,
+        graph_id: str,
+        *,
+        subject: Optional[str] = None,
+        status: Optional[str] = None,
+        kind: Optional[str] = None,
+        valid: Optional[bool] = None,
+        limit: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
+        """List governed claims for a graph (ADR-085 ``kg_claims``).
+
+        This is a read-only surface; the server applies its compact-verb
+        budget and any default limit when no filters are supplied.
+        """
+        params: Dict[str, Any] = {}
+        if subject is not None:
+            params["subject"] = subject
+        if status is not None:
+            params["status"] = status
+        if kind is not None:
+            params["kind"] = kind
+        if valid is not None:
+            params["valid"] = "true" if valid else "false"
+        if limit is not None:
+            params["limit"] = limit
+        payload = self.graph_info(f"{graph_id}/claims", params=params)
+        return _object_list(payload, "claims")
 
     def graph_create(
         self,
@@ -547,8 +606,7 @@ class KnowledgeClient:
             params={"include_retired": "true" if include_retired else "false"},
             headers=self._ontology_headers(project_id),
         )
-        rows = payload.get("ontologies") if isinstance(payload, dict) else None
-        return list(rows or [])
+        return _object_list(payload, "ontologies")
 
     def ontology_show(
         self, ontology_id: str, version: str, *, project_id: Optional[str] = None
@@ -610,7 +668,7 @@ class KnowledgeClient:
             self._knowledge_url(f"graphs/{graph_id}/proposals"),
             params=params,
         )
-        return payload.get("proposals", [])
+        return _object_list(payload, "proposals")
 
     def graph_proposal_info(self, proposal_id: str) -> Dict[str, Any]:
         """Fetch one proposal by id."""

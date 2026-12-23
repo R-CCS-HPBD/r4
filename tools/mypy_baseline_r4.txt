@@ -1367,11 +1367,6 @@ r4/src/r4/client.py:no-untyped-call:Call to untyped function "_http_for_route" i
 r4/src/r4/client.py:no-untyped-call:Call to untyped function "_http_for_route" in typed context
 r4/src/r4/client.py:no-untyped-call:Call to untyped function "_http_for_route" in typed context
 r4/src/r4/client.py:no-untyped-call:Call to untyped function "_http_for_route" in typed context
-r4/src/r4/client.py:no-untyped-call:Call to untyped function "_provider_for_route" in typed context
-r4/src/r4/client.py:no-untyped-call:Call to untyped function "_provider_for_route" in typed context
-r4/src/r4/client.py:no-untyped-call:Call to untyped function "_provider_for_route" in typed context
-r4/src/r4/client.py:no-untyped-call:Call to untyped function "_provider_for_route" in typed context
-r4/src/r4/client.py:no-untyped-call:Call to untyped function "_provider_for_route" in typed context
 r4/src/r4/client.py:no-untyped-call:Call to untyped function "_route_source" of "Client" in typed context
 r4/src/r4/client.py:no-untyped-call:Call to untyped function "_route_source" of "Client" in typed context
 r4/src/r4/client.py:no-untyped-call:Call to untyped function "close" in typed context

@@ -11,7 +11,7 @@ Mounting Gradio directly on the BentoML service
 * expose compute-node ports / require a websocket proxy chain through the
   Gateway (clients must never talk to BentoML directly),
 * ship UI dependencies inside the offline inference sandbox, and
-* die with each ephemeral Slurm mini-RiVault endpoint.
+* die with each ephemeral Slurm endpoint in the mini-RiVault model sandbox.
 
 Serving the UI at the client keeps Gateway auth + audit intact and preserves
 the S3 result contract: the submit response already returns

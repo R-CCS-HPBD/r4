@@ -11,14 +11,28 @@ Pure: no I/O, no client. The only clock read is the timestamps.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Sequence
 
 if TYPE_CHECKING:
     from r4_contracts.research import ProvenanceGraph
 
 #: Longest title kept (as ``publish._paper_title``): 80 characters.
 MAX_TITLE = 80
+
+#: Keep untrusted values on one line and prevent them from closing links.
+_MARKDOWN_ESCAPES = str.maketrans(
+    {
+        "\\": "\\\\",
+        "[": "\\[",
+        "]": "\\]",
+        "(": "\\(",
+        ")": "\\)",
+        "<": "\\<",
+        ">": "\\>",
+    }
+)
 
 
 def _title(goal: str) -> str:
@@ -44,7 +58,7 @@ def _copy_claims(claims: Sequence[Mapping[str, Any]]) -> list[Dict[str, Any]]:
     for claim in claims:
         item = dict(claim)
         item["evidence"] = [dict(e) for e in claim["evidence"]]
-        copied.append(item)
+        copied.append(deepcopy(item))
     return copied
 
 
@@ -55,8 +69,21 @@ def _all_evidence_linked(claims: Sequence[Mapping[str, Any]]) -> bool:
     return all(isinstance(c, Mapping) and c.get("evidence") for c in claims)
 
 
+def _validate_evidence_entries(claims: Sequence[Mapping[str, Any]]) -> None:
+    """Require every evidence entry to provide a usable reference."""
+    for claim in claims:
+        for entry in claim["evidence"]:
+            if not isinstance(entry, Mapping):
+                raise ValueError("evidence entry must be a mapping")
+            if not str(entry.get("ref") or "").strip():
+                raise ValueError("evidence entry must have a non-empty ref")
+
+
 def _provenance(
-    run_id: str, claims: Sequence[Mapping[str, Any]], finding: Mapping[str, Any]
+    run_id: str,
+    claims: Sequence[Mapping[str, Any]],
+    finding: Mapping[str, Any],
+    catalog_ids: Sequence[str] = (),
 ) -> ProvenanceGraph:
     """The round's provenance: the team run, each claim, the pending proposal."""
     from r4_contracts.research import PrimitiveKind, ProvenanceGraph, ProvenanceNode
@@ -89,6 +116,15 @@ def _provenance(
                 label="pending knowledge proposal",
             )
         )
+    for catalog_id in catalog_ids:
+        prov.add(
+            ProvenanceNode(
+                primitive_id=catalog_id,
+                primitive_kind=PrimitiveKind.CATALOG,
+                relation="cataloged_in",
+                label="scientific catalog",
+            )
+        )
     return prov
 
 
@@ -101,6 +137,7 @@ def build_round_publication(
     run_id: str,
     claims: Sequence[Mapping[str, Any]],
     finding: Mapping[str, Any],
+    catalog_ids: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
     """The Publication record (a plain dict) of one published round.
 
@@ -124,8 +161,8 @@ def build_round_publication(
         reviewers picked a design for the goal {goal.strip()[:200]!r}.
         Automated draft; every claim links to its evidence; a person
         reviews it."`` (one line, single spaces between the sentences)
-      * ``authors = []``, ``dataset_ids = []``, ``catalog_ids = []``,
-        ``doi = None``
+      * ``authors = []``, ``dataset_ids = []``, ``catalog_ids`` sorted and
+        deduplicated from the argument (empty by default), ``doi = None``
       * ``experiment_ids = [f"team_run:{run_id}"]``
       * ``hypothesis_ids = [claim["id"] for claim in claims]``
       * ``created_at`` = ``updated_at`` = one
@@ -157,7 +194,9 @@ def build_round_publication(
     if not _all_evidence_linked(claims):
         raise ValueError("no evidence-linked claim: a round publishes only claims with evidence")
 
-    prov = _provenance(run_id, claims, finding)
+    _validate_evidence_entries(claims)
+    catalog_ids = sorted(set(catalog_ids or []))
+    prov = _provenance(run_id, claims, finding, catalog_ids=catalog_ids)
     stamp = datetime.now(timezone.utc).isoformat()
     pub = Publication(
         id=f"pub-{loop_id}-it{iteration}",
@@ -167,7 +206,7 @@ def build_round_publication(
         abstract=_abstract(loop_id, iteration, goal),
         authors=[],
         dataset_ids=[],
-        catalog_ids=[],
+        catalog_ids=catalog_ids,
         doi=None,
         experiment_ids=[f"team_run:{run_id}"],
         hypothesis_ids=[claim["id"] for claim in claims],
@@ -198,4 +237,59 @@ def build_round_publication(
     }
 
 
-__all__ = ["MAX_TITLE", "build_round_publication"]
+def _markdown_literal(value: Any, *, statement: bool = False) -> str:
+    """Render an untrusted value as one-line, link-safe Markdown text."""
+    text = str(value).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    escaped = text.translate(_MARKDOWN_ESCAPES)
+    if statement:
+        return escaped.replace("#", "\\#")
+    return escaped
+
+
+def _claim_markdown(claim: Mapping[str, Any], number: int) -> list[str]:
+    """Render one claim and its evidence without adding research metadata."""
+    lines = [
+        f"### Claim {number}",
+        "",
+        _markdown_literal(claim["statement"], statement=True),
+        "",
+        "#### Evidence",
+        "",
+    ]
+    for evidence in claim["evidence"]:
+        reference = _markdown_literal(evidence["ref"])
+        lines.append(f"- [{reference}]({reference}) — score: {evidence['score']}")
+    lines.append("")
+    return lines
+
+
+def render_round_publication_markdown(publication: Mapping[str, Any]) -> str:
+    """Return a deterministic Markdown body for a round publication draft.
+
+    The renderer uses only fields already present in ``publication``. In
+    particular, provenance links come exclusively from its recorded nodes.
+    """
+    title = _markdown_literal(publication["title"])
+    title = title.replace("*", "\\*").replace("_", "\\_")
+    lines = [
+        f"# {title}",
+        "",
+        "## Abstract",
+        "",
+        _markdown_literal(publication["abstract"], statement=True),
+        "",
+        "## Claims",
+        "",
+    ]
+    for number, claim in enumerate(publication["claims"], start=1):
+        lines.extend(_claim_markdown(claim, number))
+    lines.extend(["## Provenance", ""])
+    for node in publication["provenance"]["nodes"]:
+        label = _markdown_literal(node["label"])
+        primitive_id = _markdown_literal(node["primitive_id"])
+        relation = _markdown_literal(node["relation"])
+        lines.append(f"- [{label}]({primitive_id}) — {relation}")
+    return "\n".join(lines) + "\n"
+
+
+__all__ = ["MAX_TITLE", "build_round_publication", "render_round_publication_markdown"]

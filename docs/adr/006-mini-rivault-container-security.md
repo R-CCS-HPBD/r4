@@ -4,6 +4,16 @@
 **Date:** 2026-05-13
 **Relates to:** INV-05 (offline inference), INV-09 (RAG/MCP inside mini-RiVault), INV-11 (Gateway file fetch), INV-12 (static model names)
 
+> **Amendment (2026-12-22) — component boundaries superseded:** The historical
+> claims below that mini-RiVault owns RAG, the knowledge service, or local MCP
+> execution are superseded by
+> [ADR-128](128-umrs-client-and-r4-separation.md) D-1 and the
+> [current component inventory](../architecture/design/components.md). UMRS owns
+> the knowledge service; local MCP execution belongs to the R4 session add-on;
+> mini-RiVault is the model-serving sandbox. The offline-inference and
+> portable-knowledge decisions, including container isolation and egress-control
+> security invariants, remain unchanged.
+
 ## Context
 
 Mini-RiVault endpoints run vLLM + LiteLLM inside containers (Singularity on HPC,

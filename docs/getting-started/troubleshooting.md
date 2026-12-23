@@ -463,7 +463,7 @@ r4 --verbose chat "test"
 | UMRS, per-site front | `podman logs umrs-server-rccs` (RCCS example; substitute `umrs-server-ai4s`, `umrs-server-bdrt` or `umrs-server-octopus`) |
 | Stand-alone edge / UMRS | `./r4-local logs gateway-nginx`; `./r4-local logs umrs` |
 | Apache, `umrs-front` | Separate host logs: `/var/log/httpd/umrs-gateway-ssl_access.log` and `/var/log/httpd/umrs-gateway-ssl_error.log` |
-| Mini-RiVault | `r4 endpoint logs <id> --tail 100` (no follow mode; the response identifies job attempts and log objects) |
+| mini-RiVault | `r4 endpoint logs <id> --tail 100` (no follow mode; the response identifies job attempts and log objects) |
 | Slurm jobs | `/var/log/slurm/` or `sacct` |
 
 ### Escalation

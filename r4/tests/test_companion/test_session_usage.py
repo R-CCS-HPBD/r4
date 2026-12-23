@@ -45,6 +45,8 @@ def test_guard_llm_call_enforces_turn_and_session_limits():
             max_llm_calls_per_turn=2,
             session_llm_calls=1,
             max_llm_calls_per_session=5,
+            usage_summary=UsageSummary(),
+            max_tokens_per_session=None,
         )
 
     with pytest.raises(BudgetLimitExceededError, match="per-session"):
@@ -53,6 +55,53 @@ def test_guard_llm_call_enforces_turn_and_session_limits():
             max_llm_calls_per_turn=2,
             session_llm_calls=5,
             max_llm_calls_per_session=5,
+            usage_summary=UsageSummary(),
+            max_tokens_per_session=None,
+        )
+
+
+@pytest.mark.parametrize(("total_tokens", "budget"), [(9, 10), (10, None)])
+def test_guard_llm_call_allows_usage_below_or_without_token_budget(total_tokens, budget):
+    usage_summary = UsageSummary(total_tokens=total_tokens)
+
+    guard_llm_call(
+        current_turn_llm_calls=0,
+        max_llm_calls_per_turn=None,
+        session_llm_calls=usage_summary.llm_calls,
+        max_llm_calls_per_session=None,
+        usage_summary=usage_summary,
+        max_tokens_per_session=budget,
+    )
+
+
+@pytest.mark.parametrize(("total_tokens", "budget"), [(0, 0), (10, 10), (11, 10)])
+def test_guard_llm_call_refuses_usage_at_or_above_token_budget(total_tokens, budget):
+    usage_summary = UsageSummary(total_tokens=total_tokens)
+
+    with pytest.raises(BudgetLimitExceededError, match="per-session token budget reached"):
+        guard_llm_call(
+            current_turn_llm_calls=0,
+            max_llm_calls_per_turn=None,
+            session_llm_calls=usage_summary.llm_calls,
+            max_llm_calls_per_session=None,
+            usage_summary=usage_summary,
+            max_tokens_per_session=budget,
+        )
+
+
+def test_guard_llm_call_enforces_restored_token_usage():
+    restored_summary, _, _, _ = load_usage_state_from_metadata(
+        {"usage": {"summary": {"total_tokens": 10}}}
+    )
+
+    with pytest.raises(BudgetLimitExceededError, match="per-session token budget reached"):
+        guard_llm_call(
+            current_turn_llm_calls=0,
+            max_llm_calls_per_turn=None,
+            session_llm_calls=restored_summary.llm_calls,
+            max_llm_calls_per_session=None,
+            usage_summary=restored_summary,
+            max_tokens_per_session=10,
         )
 
 

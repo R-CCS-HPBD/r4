@@ -151,20 +151,39 @@ class ProgressTracker:
                 break
         self._save()
 
-    def generate_summary(self, messages: list) -> dict[str, Any]:
+    def generate_summary(self, messages: list[Any]) -> dict[str, Any]:
         """Generate an end-of-session summary from the conversation.
 
         Returns a dict with the summary fields and saves to progress state.
         """
-        # Build a compact representation of the conversation
+        discussed, accomplished = self._extract_summary_entries(messages)
+        summary_text = self._render_summary(discussed, accomplished)
+
+        self._state.last_summary = summary_text.strip()
+        self._save()
+
+        return {
+            "summary": summary_text,
+            "milestones": [{"label": m.label, "status": m.status} for m in self._state.milestones],
+            "artifacts": self._state.artifacts,
+            "total_turns": self._state.turn_count,
+        }
+
+    @staticmethod
+    def _message_fields(msg: Any) -> tuple[Any, Any]:
+        """Read message content and role from either supported message shape."""
+        if isinstance(msg, dict):
+            return msg.get("content", ""), msg.get("role", "")
+        return getattr(msg, "content", ""), getattr(msg, "role", "")
+
+    @staticmethod
+    def _extract_summary_entries(messages: list[Any]) -> tuple[list[str], list[str]]:
+        """Extract discussed topics and accomplishment lines from messages."""
         discussed: list[str] = []
         accomplished: list[str] = []
 
         for msg in messages:
-            content = (
-                msg.get("content", "") if isinstance(msg, dict) else getattr(msg, "content", "")
-            )
-            role = msg.get("role", "") if isinstance(msg, dict) else getattr(msg, "role", "")
+            content, role = ProgressTracker._message_fields(msg)
             if not content:
                 continue
             # Heuristic: user messages are "discussed"
@@ -176,6 +195,10 @@ class ProgressTracker:
                     if any(w in line.lower() for w in ("created", "submitted", "saved", "wrote")):
                         accomplished.append(line.strip()[:100])
 
+        return discussed, accomplished
+
+    def _render_summary(self, discussed: list[str], accomplished: list[str]) -> str:
+        """Render the continuity note, retaining its trailing newline."""
         summary_text = ""
         if discussed:
             summary_text += "Discussed: " + "; ".join(discussed[-5:]) + "\n"
@@ -186,15 +209,7 @@ class ProgressTracker:
             if pending:
                 summary_text += "Remaining: " + "; ".join(pending) + "\n"
 
-        self._state.last_summary = summary_text.strip()
-        self._save()
-
-        return {
-            "summary": summary_text,
-            "milestones": [{"label": m.label, "status": m.status} for m in self._state.milestones],
-            "artifacts": self._state.artifacts,
-            "total_turns": self._state.turn_count,
-        }
+        return summary_text
 
     def _extract_artifacts(self, text: str) -> None:
         """Extract key artifacts (job IDs, file paths) from text."""

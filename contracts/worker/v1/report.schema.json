@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://r4.dev/contracts/worker/v1/report.schema.json",
   "title": "r4 worker report (ADR-120 D-2)",
-  "description": "<main repo>/.r4/workers/<task_id>/report.json. Every field is measured by the command (git, session events, the usage summary, exit codes) except claimed.summary, which is the model's own words. A later `r4 worker validate` replaces validation and issues only.",
+  "description": "<main repo>/.r4/workers/<task_id>/report.json. Every field is measured by the command (git, session events, the usage summary, exit codes) except claimed, which is the model's own words. A later `r4 worker validate` replaces validation and issues only.",
   "type": "object",
   "additionalProperties": true,
   "required": [
@@ -43,7 +43,7 @@
       "enum": [
         "completed",
         "error",
-        "timeout"
+        "timeout", "exhausted", "stopped"
       ]
     },
     "exit_code": {
@@ -165,7 +165,7 @@
     "commits_ahead": {
       "type": "integer",
       "minimum": 0,
-      "description": "Commits on the worktree beyond base_commit; above 0 the worker committed"
+      "description": "Commits on the worktree beyond base_commit (with --continue: those this turn and the continued one made); above 0 the worker committed"
     },
     "measure_error": {
       "type": "string",
@@ -278,7 +278,7 @@
       "items": {
         "enum": [
           "turn_error",
-          "timeout",
+          "timeout", "rounds_exhausted", "time_exhausted", "work_remains", "stopped",
           "measure_failed",
           "no_files_modified",
           "worker_committed",
@@ -297,7 +297,42 @@
       "properties": {
         "summary": {
           "type": "string",
-          "description": "The end of the agent's answer: a claim, not evidence"
+          "description": "The end of the agent's answer without its handoff block: a claim, not evidence"
+        },
+        "handoff": {
+          "type": ["object", "null"],
+          "required": ["state", "done", "failed", "remaining", "findings", "blockers"],
+          "description": "What the agent says it leaves behind (ADR-134): a claim, not evidence. null when its answer held no readable handoff block. The state `partial` makes the status `exhausted`. Optional: a report written before 2026-12-22 has none.",
+          "properties": {
+            "state": {"enum": ["done", "partial", "blocked"]},
+            "done": {"type": "array", "items": {"type": "string"}},
+            "failed": {"type": "array", "items": {"type": "string"}},
+            "remaining": {"type": "array", "items": {"type": "string"}},
+            "findings": {"type": "array", "items": {"type": "string"}},
+            "blockers": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "unfinished": {
+      "enum": ["rounds", "time", "handoff", null],
+      "description": "Why an `exhausted` turn did not finish: its tool rounds or its time ran out, or its handoff says that work remains. null for every other status. Optional (2026-12-22)."
+    },
+    "continues": {
+      "type": ["string", "null"],
+      "description": "The task this one continued (--continue); null otherwise. Optional (2026-12-22)."
+    },
+    "messages": {
+      "type": "array",
+      "description": "What `r4 worker tell` and `r4 worker stop` sent during the turn, in order. Optional (2026-12-22).",
+      "items": {
+        "type": "object",
+        "required": ["at", "kind", "text", "delivered"],
+        "properties": {
+          "at": {"type": "string"},
+          "kind": {"enum": ["tell", "stop", "stop_now"]},
+          "text": {"type": "string"},
+          "delivered": {"type": "boolean", "description": "false when the turn ended before it read the message"}
         }
       }
     },

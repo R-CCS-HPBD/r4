@@ -76,6 +76,36 @@ def test_a_site_that_does_not_serve_it_pays_no_call():
     assert client.listings == 1  # one listing, cached for the next gates
 
 
+def test_explicit_public_source_availability_uses_that_source(monkeypatch):
+    source = SimpleNamespace(name="public", kind="public")
+    registry = SimpleNamespace(get=lambda name: source if name == source.name else None)
+    monkeypatch.setattr("r4.source.get_source_store", lambda: registry)
+    probe_result = ([DEFAULT_DECISION_MODEL], None)
+    probes = []
+
+    def probe(found, *, timeout=5):
+        probes.append((found, timeout))
+        return probe_result
+
+    monkeypatch.setattr("r4.model_routing.probe_source_models", probe)
+    model = f"{DEFAULT_DECISION_MODEL}@public"
+
+    served = _Client(served=())
+    assert decision_model_available(served, model) is True
+    assert served.listings == 0
+
+    probe_result = ([], None)
+    omitted = _Client(served=(DEFAULT_DECISION_MODEL,))
+    assert decision_model_available(omitted, model) is False
+    assert omitted.listings == 0
+
+    probe_result = ([], "source unavailable")
+    unknown = _Client(served=())
+    assert decision_model_available(unknown, model) is True
+    assert unknown.listings == 0
+    assert probes == [(source, 5)] * 3
+
+
 def test_could_not_tell_counts_as_available():
     client = _Client(served=ConnectionError("gateway down"))
     assert decision_model_available(client, DEFAULT_DECISION_MODEL) is True

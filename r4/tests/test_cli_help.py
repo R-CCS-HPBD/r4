@@ -131,6 +131,17 @@ def test_cli_root_help_exits_zero() -> None:
     )
 
 
+def test_root_parser_description_states_umrs_client_boundary() -> None:
+    from r4.cli import _build_parser
+
+    description = _build_parser().description
+
+    assert description is not None
+    assert "R4 — optional agent client for UMRS" in description
+    assert "UMRS owns model execution, workflows, durable jobs and scheduling" in description
+    assert "run with no args to launch the interactive TUI" in description
+
+
 def test_cli_completion_includes_nested_commands() -> None:
     from r4._cli.completion import completion_candidates
     from r4.cli import _build_parser

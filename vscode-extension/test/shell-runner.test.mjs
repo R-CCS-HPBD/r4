@@ -1,7 +1,7 @@
 // `!cmd` runner of the agent view (ADR-103 VP-2b), with a real shell.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -17,7 +17,8 @@ execFileSync(
   { stdio: "inherit", cwd: rootDir },
 );
 const { NodeShellRunner } = createRequire(import.meta.url)(bundle);
-const workspace = mkdtempSync(path.join(os.tmpdir(), "r4-shell-ws-"));
+// realpath: macOS tmpdir is a symlink (/var -> /private/var) and `pwd` prints the target.
+const workspace = realpathSync(mkdtempSync(path.join(os.tmpdir(), "r4-shell-ws-")));
 process.on("exit", () => {
   rmSync(outDir, { recursive: true, force: true });
   rmSync(workspace, { recursive: true, force: true });

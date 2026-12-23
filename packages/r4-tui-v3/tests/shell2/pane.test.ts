@@ -1,5 +1,6 @@
 /** The one frame of a full-width pane (`src/shell2/pane.ts`, lane ux 2026-12-04). */
 
+import { setActiveAccount } from "../../src/shell2/state/account";
 import { describe, expect, it } from "bun:test";
 import { displayWidth } from "../../../r4-console-core/src/lib/markdown-wrap";
 import { type Row, rowText, span } from "../../../r4-console-core/src/render/index";
@@ -45,6 +46,19 @@ async function base(width = 80, height = 24): Promise<Screen> {
   await runtime.start();
   return composeScreen({ view: runtime.view(), width, height, now: T0, spinnerFrame: 0, nav: initialNav(), queued: [], exceptions: [] });
 }
+
+describe("the signed-in account in the headers (QA 2026-12-14)", () => {
+  it("a pane's header says account@project while an account is known", () => {
+    setActiveAccount("someone");
+    try {
+      expect(rowText(paneHeaderRow(pane(), bareChrome("physics"), 80))).toMatch(/^ someone@physics › Settings › Models/u);
+      expect(rowText(paneHeaderRow(pane(), bareChrome(""), 80))).toMatch(/^ someone › Settings › Models/u);
+    } finally {
+      setActiveAccount();
+    }
+    expect(rowText(paneHeaderRow(pane(), bareChrome("physics"), 80))).toMatch(/^ physics › Settings › Models/u);
+  });
+});
 
 describe("paneHeaderRow", () => {
   it("the project and the crumbs; at the right the state and the summary", () => {

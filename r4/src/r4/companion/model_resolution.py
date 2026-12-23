@@ -89,7 +89,7 @@ def _scan_ready_endpoint_models(response: Any) -> list[str]:
 
 
 def list_ready_endpoint_models(client: Any) -> list[str]:
-    """Return model names served by active (ready) mini-RiVault endpoints.
+    """Return models served by active ready endpoints in the mini-RiVault model sandbox.
 
     With multiple registered sources the models are aggregated across every
     source and qualified as ``model@source``; with a single source the legacy
@@ -137,6 +137,60 @@ def model_uses_public_route(client: Any, model: str) -> bool:
     return has_public_endpoint(config)
 
 
+def _platform_source_name_at(base_url: str) -> str | None:
+    """Return the registered platform source containing ``base_url``."""
+    try:
+        from r4.source import get_source_store
+        from r4.source_context import within_deployment
+
+        sources = get_source_store().list()
+        return next(
+            (
+                source.name
+                for source in sources
+                if source.kind == "platform" and within_deployment(base_url, source.url)
+            ),
+            # An unregistered gateway cannot match any qualified ready model.
+            base_url,
+        )
+    except Exception:
+        return None
+
+
+def _platform_route_source(config: Any, model: str, requested_model: str) -> str | None:
+    """Return the source name for the platform route selected by ``model``."""
+    try:
+        route = resolve_model_route(config, model)
+    except Exception:
+        return None
+    if route.kind != "platform":
+        return None
+    if route.source_name is not None:
+        return route.source_name
+    route_map = getattr(config, "model_routes", None) or {}
+    if requested_model in route_map:
+        # Legacy stored platform routes have no source name and retain their
+        # existing unfiltered behavior.
+        return None
+    return _platform_source_name_at(route.base_url)
+
+
+def _ready_models_for_route(client: Any, model: str, ready: set[str]) -> set[str]:
+    """Keep qualified ready names on the source selected by model routing."""
+    from r4.model_routing import parse_model_ref
+
+    requested = parse_model_ref(model)
+    if requested.source is not None:
+        return ready
+    config = getattr(client, "config", None)
+    if config is None:
+        return ready
+    source_name = _platform_route_source(config, model, requested.model)
+    if source_name is None:
+        return ready
+    return {entry for entry in ready if parse_model_ref(entry).source in (None, source_name)}
+
+
 def model_is_provisioned(client: Any, model: str) -> bool:
     """True when the model can be invoked without provisioning a new endpoint."""
     if not model:
@@ -145,12 +199,15 @@ def model_is_provisioned(client: Any, model: str) -> bool:
         return True
     from r4.model_routing import parse_model_ref
 
-    ready = set(list_ready_endpoint_models(client))
+    ready = _ready_models_for_route(client, model, set(list_ready_endpoint_models(client)))
     if model in ready:
         return True
-    # Tolerate bare-vs-qualified mismatch: a bare profile default matches a
-    # qualified ready model (and vice versa) on the same bare model name.
-    bare = parse_model_ref(model).model
+    requested = parse_model_ref(model)
+    if requested.source is not None:
+        return False
+    # A bare profile default matches a qualified ready model on the same bare
+    # model name; an explicit source qualifier must match exactly.
+    bare = requested.model
     for entry in ready:
         entry_bare = parse_model_ref(entry).model
         if entry_bare == bare:
@@ -216,8 +273,8 @@ def _provisioned_default_model(client: Any) -> str | None:
     """The active public source's default model, else the profile default,
     whichever is provisioned first.
 
-    A public source serves no mini-RiVault endpoint, so ``ready_models`` is
-    empty for it, and the profile default (the built-in
+    A public source serves no endpoint in the mini-RiVault model sandbox, so
+    ``ready_models`` is empty for it, and the profile default (the built-in
     ``rivault-gpt-oss-static`` unless the profile names one) is not served
     there either: the TUI's first turn said "No model selected" while
     ``r4 chat`` — which takes the active source's ``default_model`` — worked

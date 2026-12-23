@@ -13,6 +13,7 @@ import pytest
 
 from r4.companion.agent import CompanionEventType, ResearchCompanion
 from r4.companion.async_agents import AsyncAgentPool
+from r4.companion.cancellation import TurnCancelledError
 from r4.companion.context import ContextManager
 from r4.companion.permissions import PermissionManager, PermissionMode
 from r4.companion.skills import ALWAYS_ON_TOOL_NAMES, SkillRegistry
@@ -55,6 +56,24 @@ def test_pool_cap_and_failure_notification() -> None:
     assert "broken subtask" in notes[0]
     statuses = {row["agent_id"]: row["status"] for row in boom.status()}
     assert statuses[record.agent_id] == "failed"
+
+
+def test_pool_cancellation_is_recorded_and_delivered_once() -> None:
+    pool = _pool()
+
+    def cancel(_record) -> str:
+        raise TurnCancelledError("child stopped")
+
+    record = pool.spawn("will cancel", cancel)
+    assert pool.wait_idle()
+    assert record.status == "cancelled"
+    assert record.error == "child stopped"
+    notes = pool.drain()
+    assert len(notes) == 1
+    assert "<status>cancelled</status>" in notes[0]
+    assert "<status>failed</status>" not in notes[0]
+    assert "child stopped" in notes[0]
+    assert pool.drain() == []
 
 
 def _agent(responses: list) -> tuple[ResearchCompanion, MagicMock]:

@@ -3,9 +3,10 @@
 On a 32,768-token window the payload budget counted every session tool schema
 (~125, ~18.9k tokens) although fewer went on the wire, so the fit cut the
 history to zero: turn 2 never saw turn 1. These tests pin the fix: the budget
-counts the wire tools array, windows of at most 32k default to the ``family``
-strategy, the compaction notice says what was kept, and ``/context`` and the
-selection record report the last request's composition.
+counts the wire tools array, small windows retain the ``family`` strategy and
+large or unknown windows default to it too, the compaction notice says what
+was kept, and ``/context`` and the selection record report the last request's
+composition.
 """
 
 from __future__ import annotations
@@ -127,7 +128,7 @@ def _record_fits(monkeypatch: Any, ctx: Any) -> list[Any]:
     return fits
 
 
-def test_family_is_the_default_at_32k_and_passthrough_above(monkeypatch, tmp_path):
+def test_family_is_the_default_for_small_and_large_windows(monkeypatch, tmp_path):
     small, small_client = _offline_session(monkeypatch, tmp_path, 32_768)
     _pad_tools(small, 20)
     small.send("hello")
@@ -139,20 +140,23 @@ def test_family_is_the_default_at_32k_and_passthrough_above(monkeypatch, tmp_pat
     small_names = {tool["function"]["name"] for tool in small_tools}
     large_names = {tool["function"]["name"] for tool in large_tools}
     assert not any(name.startswith("project_padding_") for name in small_names)
-    assert sum(name.startswith("project_padding_") for name in large_names) == 20
+    assert not any(name.startswith("project_padding_") for name in large_names)
     assert small.agent._selection_ctx.strategy == "family"
-    assert large.agent._selection_ctx.strategy == "passthrough"
+    assert large.agent._selection_ctx.strategy == "family"
 
 
-def test_explicit_strategy_env_wins_over_the_small_window_default(monkeypatch):
+def test_explicit_strategy_env_wins_over_the_family_default(monkeypatch):
     from r4.companion.tool_selection import resolve_strategy
 
     monkeypatch.delenv("R4_TOOL_SELECTION_STRATEGY", raising=False)
     assert resolve_strategy(32_768) == "family"
-    assert resolve_strategy(32_769) == "passthrough"
-    assert resolve_strategy(None) == "passthrough"
+    assert resolve_strategy(32_769) == "family"
+    assert resolve_strategy(None) == "family"
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "family")
+    assert resolve_strategy(None) == "family"
     monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
     assert resolve_strategy(8_192) == "passthrough"
+    assert resolve_strategy(131_072) == "passthrough"
 
 
 def test_last_request_records_the_wire_composition(monkeypatch, tmp_path):

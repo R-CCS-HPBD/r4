@@ -5,6 +5,10 @@ knowledge graph, catalog, scientific memory, evidence — all owned by
 UMRS and scoped per project. This chapter covers how that layer is
 explored, searched, verified, and moved between deployments.
 
+R4 is the optional client/interface for UMRS. The UMRS-owned Object pipeline
+processes bucket artifacts, while the UMRS-owned Knowledge service turns
+project documents into derived knowledge.
+
 > **Refreshed 2026-09-24** (sections 27.3–27.5: the export/import transport,
 > canonical document identity, admin-only restore). 27.1–27.2 still describe
 > the implementation as of their own date.
@@ -45,7 +49,7 @@ the reason — e.g. embeddings without a deployed service):
       This paper surveys attention mechanisms in transformer models...
 Unwired backends:
   - embeddings: query-embedding generation requires the embedding service
-  - rag: RAG search requires a deployed mini-rivault instance
+  - rag: RAG search requires the UMRS knowledge service's RAG backend
 ```
 
 Scope the search with `--scope catalog|knowledge_graph|embeddings|rag` and
@@ -583,6 +587,47 @@ r4 knowledge info <job-id>.kb.tar.gz    # per-table counts + format version
 `r4 knowledge export` (without `project`) still exists: it writes a
 **client-side projection** — graph and catalog only, unsigned — for quick
 local inspection. It is not a full bundle.
+
+### Scientific Catalog metadata export and import
+
+Use `r4 catalog export <catalog-id>` to write a deterministic JSON metadata
+bundle for one Scientific Catalog. By default the JSON document is written to
+stdout. With `--out FILE`, the same JSON is written to that file instead;
+nothing is written to stdout. Sorted keys, two-space indentation and a
+trailing newline make the output bytes stable for identical server responses.
+
+```bash
+r4 catalog export <catalog-id>
+r4 catalog export <catalog-id> --out catalog-metadata.json
+```
+
+The bundle has four top-level fields:
+
+- `catalog` — the complete catalog record returned by the server.
+- `versions` — the catalog's version history.
+- `access` — the catalog's current ADR-080 read-access scopes, sorted for
+  deterministic output. An empty list (`[]`) means **owning project only**.
+- `pins` — the selected catalog record's provenance pins, or an empty list.
+
+Earlier export revisions emitted `pins` as `null` plus a `pins_note`; current
+exports include the pins directly.
+
+Restore the selected record with `r4 catalog import BUNDLE`. The importer
+recreates its creation metadata, restores every exported pin and applies the
+exported access scopes. Use `--project PROJECT` to override the owning
+project; without it, the record's exported project is used.
+
+```bash
+r4 catalog import catalog-metadata.json
+r4 catalog import catalog-metadata.json --project destination-project
+```
+
+Only the selected `catalog` record is recreated: `versions` remains historical
+inspection metadata and is not replayed. Export and import are metadata-only.
+The export does not include graph or vector payloads. Import restores member
+identifiers, but does not transfer their underlying graph, vector, skill or
+MCP objects. These commands are therefore not a substitute for the signed
+project knowledge bundle described above.
 
 ---
 

@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { thinkingText, useApp, type SessionEdit, type ThinkingTrace, type ToolCallCard as ToolCallCardModel } from '@/state/store';
 import { acceptEdit, openFile, rejectEdit, requestToolResult, reviewEdit } from '@/lib/actions';
-import { MGMT_VERB_PREFIX } from '@/lib/mgmt-slash';
+import { resolveMgmtVerb } from '@/lib/mgmt-slash';
 import { toolGroupBadge, toolGroupCounts, toolStatusBadge, type ToolCardStatus } from '@/lib/tool-status';
 import MessageBubble from './MessageBubble';
 import { isFinalAnswer, turnOfEntry } from '@/lib/turn-of-entry';
@@ -332,8 +332,7 @@ const ThinkingBlock = memo(function ThinkingBlock({ trace }: { trace: ThinkingTr
  *  verb echoed from this store's slash routing — the card is the answer. */
 function shouldShowVerbEcho(entries: { text: string; kind: string; role?: string }[], index: number): boolean {
   const entry = entries[index];
-  if (entry.kind !== 'msg' || !MGMT_VERB_PREFIX.test(entry.text.trim())) return true;
-  return false;
+  return entry.kind !== 'msg' || resolveMgmtVerb(entry.text) === null;
 }
 
 export default function Transcript() {

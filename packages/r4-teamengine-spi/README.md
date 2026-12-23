@@ -1,6 +1,7 @@
 # r4-teamengine-spi
 
-Team Engine SPI for the R4 platform (ADR-020, `docs/adr/020-team-engine-spi.md`).
+Team Engine SPI: an R4 client extension interface for the UMRS platform
+(ADR-020, `docs/adr/020-team-engine-spi.md`).
 
 This package defines the seam between the R4 runtime and pluggable
 multi-agent orchestration engines:

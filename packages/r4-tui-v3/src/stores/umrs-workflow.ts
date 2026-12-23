@@ -55,6 +55,27 @@ export interface UmrsWorkflowExecution {
   _stale?: boolean;
 }
 
+/** Native result manifests are execution outputs, not live status records.
+ * Keep this wire shape separate from UmrsWorkflowExecution: a manifest need
+ * not carry status or the step topology used by the work pane. */
+export interface UmrsWorkflowResultManifest {
+  execution_id: string;
+  outputs?: UmrsWorkflowResultOutput[] | null;
+  checksums?: Record<string, string | { algorithm?: string; value?: string }> | null;
+  verification?: string | { status?: string; state?: string; checked?: boolean; verified?: boolean } | null;
+  [key: string]: unknown;
+}
+
+export interface UmrsWorkflowResultOutput {
+  bucket?: string;
+  key?: string;
+  name?: string;
+  path?: string;
+  checksum?: string | { algorithm?: string; value?: string };
+  verification_state?: string;
+  [key: string]: unknown;
+}
+
 /** The detail line under an execution row: its error, else its progress
  * as a percent (the bridge sends a 0..1 float; it used to reach the row raw,
  * and the list overlay's `truncate` threw on the number). */
@@ -352,13 +373,15 @@ export const umrsWorkflowActions = {
     return result;
   },
 
-  async fetchResults(executionId: string): Promise<UmrsWorkflowExecution> {
+  async fetchResults(executionId: string): Promise<UmrsWorkflowResultManifest> {
     setUmrsWorkflowStore("lastError", null);
-    const result = await bridgeRequest("workflow.results", {
+    // Native manifests have no required live status. Do not pass this payload
+    // to trackExecution: doing so can erase status and step topology.
+    const manifest = (await bridgeRequest("workflow.results", {
       execution_id: executionId,
-    });
-    trackExecution(result);
-    return result;
+      native: true,
+    })) as unknown as UmrsWorkflowResultManifest;
+    return manifest;
   },
 
   async fetchDetail(executionId: string): Promise<UmrsWorkflowExecution> {

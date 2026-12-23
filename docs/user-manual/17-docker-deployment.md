@@ -16,11 +16,14 @@ cd r4
 This runs `deploy/standalone/standalone.sh quickstart`: preflight, model and
 engine selection, stack bootstrap, client registration, and a smoke test. The
 stack includes the NGINX + auth-sidecar edge, UMRS, PostgreSQL, SeaweedFS, and a
-local model service. Read [Chapter 29](29-standalone-deployment.md) for its
-16 GB memory floor, per-OS requirements, profile choices, validation history,
-and limitations. In particular, the Linux one-command path has a dated live
-receipt; GPU overlays and the macOS/WSL2 one-command paths have their own
-explicit verification boundaries.
+local model service. The stand-alone stack adopts an endpoint for the local
+model service; it does not provision a separate mini-RiVault model sandbox.
+`model-server` is the mini-RiVault profile for self-deployed HPC model servers.
+Read [Chapter 29](29-standalone-deployment.md) for its 16 GB memory floor,
+per-OS requirements, profile choices, validation history, and limitations. In
+particular, the Linux one-command path has a dated live receipt; GPU overlays
+and the macOS/WSL2 one-command paths have their own explicit verification
+boundaries.
 
 Useful follow-up commands are:
 

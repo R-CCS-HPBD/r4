@@ -2,8 +2,9 @@
 
 The owner reads and changes the server project's class from r4. Narrowing
 (non_sensitive → sensitive) needs no confirmation; widening needs a typed
-confirmation that names the project and the class the change allows —
-never a bare --yes, and non-interactive runs must pass --confirm.
+confirmation that names the project, its current class and the class the
+change allows — never a bare --yes, and non-interactive runs must pass
+--confirm.
 """
 
 from __future__ import annotations
@@ -77,7 +78,7 @@ class TestSet:
         client.set_project_data_class.assert_not_called()
         captured = capsys.readouterr()
         # the exact confirmation string is shown so scripts can echo it back
-        assert "proj-a non_sensitive" in captured.out + captured.err
+        assert "proj-a sensitive non_sensitive" in captured.out + captured.err
 
     def test_widening_with_wrong_confirm_dies(self):
         args = _args(
@@ -101,16 +102,16 @@ class TestSet:
         args = _args(
             data_class_action="set",
             new_class="non_sensitive",
-            confirm="proj-a non_sensitive",
+            confirm="proj-a sensitive non_sensitive",
         )
         client = _run(args, REPLY_SENSITIVE, set_reply=REPLY_NON_SENSITIVE)
         client.set_project_data_class.assert_called_once_with("proj-a", "non_sensitive")
         assert "non_sensitive" in capsys.readouterr().out
 
     def test_widening_interactive_typed_confirm_writes(self, monkeypatch):
-        """TTY path: the prompt asks for the exact '<project> <class>' line."""
+        """TTY path: the prompt asks for the exact three-field line."""
         monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
-        monkeypatch.setattr("builtins.input", lambda prompt="": "proj-a non_sensitive")
+        monkeypatch.setattr("builtins.input", lambda prompt="": "proj-a sensitive non_sensitive")
         args = _args(data_class_action="set", new_class="non_sensitive")
         client = _run(args, REPLY_SENSITIVE, set_reply=REPLY_NON_SENSITIVE)
         client.set_project_data_class.assert_called_once_with("proj-a", "non_sensitive")
@@ -128,6 +129,22 @@ class TestSet:
         client.set_project_data_class.assert_not_called()
         assert "already" in capsys.readouterr().out
 
+    def test_unknown_class_widening_refusal_names_unknown(self, capsys):
+        args = _args(data_class_action="set", new_class="non_sensitive")
+        client = _run(args, {"status": "ok", "project": {}}, dies=True)
+        client.set_project_data_class.assert_not_called()
+        captured = capsys.readouterr()
+        assert "from unknown to non_sensitive" in captured.err
+        assert "--confirm 'proj-a unknown non_sensitive'" in captured.err
+
+    def test_unknown_class_interactive_prompt_names_unknown(self, monkeypatch, capsys):
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+        monkeypatch.setattr("builtins.input", lambda prompt="": "proj-a unknown non_sensitive")
+        args = _args(data_class_action="set", new_class="non_sensitive")
+        client = _run(args, {"status": "ok", "project": {}}, set_reply=REPLY_NON_SENSITIVE)
+        client.set_project_data_class.assert_called_once_with("proj-a", "non_sensitive")
+        assert "Type 'proj-a unknown non_sensitive' to confirm" in capsys.readouterr().err
+
     def test_invalid_class_dies(self):
         args = _args(data_class_action="set", new_class="public")
         client = _run(args, REPLY_SENSITIVE, dies=True)
@@ -140,7 +157,7 @@ class TestSet:
             data_class_action="set",
             project_id="non_sensitive",  # argparse fills the first positional
             new_class=None,
-            confirm="proj-a non_sensitive",
+            confirm="proj-a sensitive non_sensitive",
         )
         client = _run(args, REPLY_SENSITIVE, set_reply=REPLY_NON_SENSITIVE)
         client.set_project_data_class.assert_called_once_with("proj-a", "non_sensitive")
@@ -154,7 +171,7 @@ class TestJsonOutput:
         args = _args(
             data_class_action="set",
             new_class="non_sensitive",
-            confirm="proj-a non_sensitive",
+            confirm="proj-a sensitive non_sensitive",
             json=True,
         )
         _run(args, REPLY_SENSITIVE, set_reply=REPLY_NON_SENSITIVE)
@@ -164,12 +181,12 @@ class TestJsonOutput:
 
     def test_interactive_widening_prompts_on_stderr(self, monkeypatch, capsys):
         monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
-        monkeypatch.setattr("builtins.input", lambda prompt="": "proj-a non_sensitive")
+        monkeypatch.setattr("builtins.input", lambda prompt="": "proj-a sensitive non_sensitive")
         args = _args(data_class_action="set", new_class="non_sensitive", json=True)
         _run(args, REPLY_SENSITIVE, set_reply=REPLY_NON_SENSITIVE)
         captured = capsys.readouterr()
         assert json.loads(captured.out) == REPLY_NON_SENSITIVE
-        assert "Type 'proj-a non_sensitive' to confirm" in captured.err
+        assert "Type 'proj-a sensitive non_sensitive' to confirm" in captured.err
 
     def test_noop_prints_one_document(self, capsys):
         args = _args(data_class_action="set", new_class="sensitive", json=True)
@@ -185,6 +202,19 @@ class TestJsonOutput:
         args = _args(data_class_action="set", new_class="sensitive", json=True)
         _run(args, REPLY_NON_SENSITIVE, set_reply=REPLY_SENSITIVE)
         assert json.loads(capsys.readouterr().out) == REPLY_SENSITIVE
+
+
+def test_widening_a_sensitive_project_requires_its_current_class_in_confirmation(capsys):
+    """The old two-field token cannot authorize a widening write."""
+    args = _args(
+        data_class_action="set",
+        new_class="non_sensitive",
+        confirm="proj-a non_sensitive",
+    )
+    client = _run(args, REPLY_SENSITIVE, dies=True)
+    client.get_platform_project.assert_called_once_with("proj-a")
+    client.set_project_data_class.assert_not_called()
+    assert "expected exactly: proj-a sensitive non_sensitive" in capsys.readouterr().err
 
 
 class TestClientBody:

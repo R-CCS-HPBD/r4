@@ -14,10 +14,10 @@
 # (tests/test_ci_workflow_contract.py enforces that). `exp:` makes Trivy
 # report the finding again after that date.
 #
-# Empty on purpose: Trivy was not installed where the gate was written, so no
-# finding was invented. The first red run lists the real ones (maintainer).
-#
 # Vulnerability IDs only. Secrets are not gated here (the SARIF report still
 # lists them): a secret rule ID in this file would mute that rule for the
 # whole repository, and a committed credential needs rotation, not an ignore
 # line. A future secret gate gets path-scoped allow rules (trivy-secret.yaml).
+
+# transformers 5.17.0, fixed in 5.25.0: the flaw is in the `transformers serve` command, which nothing here runs; the upgrade waits for a gliner that allows transformers >= 5.23; maintainer, 2026-12-23
+CVE-2026-145808 exp:2027-01-31

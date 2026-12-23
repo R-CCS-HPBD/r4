@@ -1,9 +1,12 @@
 """``r4 sweep`` — render parameterized sbatch job bundles from templates.
 
-D2 moat feature. Two verbs this wave:
+D2 moat feature. Four verbs this wave:
 - ``r4 sweep templates`` — list the built-in template pack
+- ``r4 sweep show``      — inspect one installed template without rendering
 - ``r4 sweep render``  — expand a param grid and write per-job .sbatch files
                          plus a manifest (no cluster submission)
+- ``r4 sweep preview`` — expand and render a plan in memory, without writing
+                         a bundle or submitting jobs
 
 Submission via `ExperimentRunner` stays deferred (D2b) while the cluster
 budget watch is active — the node-cost stance from 2026-07-30.
@@ -11,16 +14,21 @@ budget watch is active — the node-cost stance from 2026-07-30.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
+from typing import Any
 
 from ..sweep_templates import (
+    RenderedJob,
+    SweepTemplate,
     expand_grid,
     list_templates,
     load_template,
     render_plan,
+    sample_grid,
     write_bundle,
 )
 from .base import CommandHandler
@@ -37,6 +45,11 @@ def _parse_combo_arg(raw: str | None) -> list[dict] | None:
         combos = combos["combos"]
     if not isinstance(combos, list):
         raise ValueError("--combos payload must be a JSON list or {'combos': [...]} object")
+    for index, combo in enumerate(combos):
+        if not isinstance(combo, dict):
+            raise ValueError(
+                f"--combos entry {index} must be a JSON object, got {json.dumps(combo)}"
+            )
     return combos
 
 
@@ -50,35 +63,89 @@ def _parse_grid_params(kvs: list[str]) -> dict[str, list[str]]:
         parts = [v.strip() for v in values.split(",") if v.strip()]
         if not name or not parts:
             raise ValueError(f"--param expects non-empty name and values (got {kv!r})")
+        if name in grid:
+            raise ValueError(
+                f"duplicate --param name {name!r}; each parameter may be specified only once"
+            )
         grid[name] = parts
     return grid
 
 
-def _render(args: Namespace) -> int:
+def _write_bundle_or_die(
+    plan: list[RenderedJob], out_dir: Path, *, template: SweepTemplate
+) -> dict[str, Path]:
+    from ._helpers import _die
+
+    try:
+        return write_bundle(plan, out_dir, template=template)
+    except (OSError, ValueError) as exc:
+        _die(str(exc), action="sweep render", error_id="sweep.render_write")
+        return {}  # unreachable: _die raises SystemExit
+
+
+def _render_combos(
+    args: Namespace, grid: dict[str, list[str]], combos: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """Expand a full grid or select a bounded random sample for rendering."""
+    sample_count = getattr(args, "sample", None)
+    if sample_count is None:
+        return expand_grid(grid=grid, combos=combos, max_jobs=args.max_jobs)
+    if combos is not None:
+        raise ValueError("--sample cannot be combined with --combos")
+    return sample_grid(
+        grid,
+        sample_count,
+        getattr(args, "seed", 0),
+        max_jobs=args.max_jobs,
+    )
+
+
+def _render_plan_or_die(
+    args: Namespace, *, action: str, invalid_error_id: str
+) -> tuple[SweepTemplate, list[RenderedJob]]:
+    """Load and render a sweep using the options shared by render and preview."""
     from ._helpers import _die
 
     try:
         template = load_template(args.template)
     except FileNotFoundError as exc:
-        _die(str(exc), action="sweep render", error_id="sweep.template_not_found")
+        _die(str(exc), action=action, error_id="sweep.template_not_found")
 
     try:
         combos = _parse_combo_arg(getattr(args, "combos", None))
         grid = _parse_grid_params(getattr(args, "param", []) or [])
-        expanded = expand_grid(grid=grid, combos=combos, max_jobs=args.max_jobs)
+        expanded = _render_combos(args, grid, combos)
         plan = render_plan(template, expanded, job_name_prefix=args.job_name_prefix)
     except (ValueError, FileNotFoundError) as exc:
-        _die(str(exc), action="sweep render", error_id="sweep.render_invalid")
+        _die(str(exc), action=action, error_id=invalid_error_id)
+
+    return template, plan
+
+
+def _render(args: Namespace) -> int:
+    template, plan = _render_plan_or_die(
+        args, action="sweep render", invalid_error_id="sweep.render_invalid"
+    )
 
     out_dir = Path(args.out)
-    paths = write_bundle(plan, out_dir)
+    paths = _write_bundle_or_die(plan, out_dir, template=template)
 
-    if args.json:
+    if getattr(args, "json", False) or getattr(args, "as_json", False):
         print(
             json.dumps(
                 {
                     "template": template.name,
-                    "jobs": len(plan),
+                    "job_count": len(plan),
+                    "jobs": [
+                        {
+                            "index": job.index,
+                            "job_name": job.job_name,
+                            "params": job.combo,
+                            "script": str(paths["jobs_dir"] / f"{job.job_name}.sbatch"),
+                            "sha256": hashlib.sha256(job.script.encode("utf-8")).hexdigest(),
+                        }
+                        for job in plan
+                    ],
                     "manifest": str(paths["manifest"]),
                     "jobs_dir": str(paths["jobs_dir"]),
                 }
@@ -92,18 +159,44 @@ def _render(args: Namespace) -> int:
         print(f"  - {job.job_name}.sbatch")
     if len(plan) > 5:
         print(f"  … {len(plan) - 5} more")
-    print(
-        "\n  submit manually:  cd {jobs_dir} && sbatch <script>.sbatch".format(
-            jobs_dir=paths["jobs_dir"]
-        )
+    print("\n  Next: submit the rendered jobs through the durable UMRS job path.")
+    return 0
+
+
+def _preview_job(job: RenderedJob) -> dict[str, Any]:
+    """Return the complete, path-free representation of one rendered job."""
+    return {
+        "name": job.job_name,
+        "params": job.combo,
+        "script": job.script,
+        "digest": hashlib.sha256(job.script.encode("utf-8")).hexdigest(),
+    }
+
+
+def _preview(args: Namespace) -> int:
+    template, plan = _render_plan_or_die(
+        args, action="sweep preview", invalid_error_id="sweep.preview_invalid"
     )
+    jobs = [_preview_job(job) for job in plan]
+
+    if getattr(args, "json", False) or getattr(args, "as_json", False):
+        print(json.dumps({"template": template.name, "job_count": len(jobs), "jobs": jobs}))
+        return 0
+
+    print(f"Sweep preview: {template.name} ({len(jobs)} job(s)); no files written.")
+    for job in jobs:
+        print(f"\n{job['name']}")
+        print(f"  params: {json.dumps(job['params'], sort_keys=True)}")
+        print(f"  digest: {job['digest']}")
+        print("  script:")
+        print(job["script"])
     return 0
 
 
 def _templates(args: Namespace) -> int:
     templates = list_templates()
     # Bare `r4 sweep` lands here without the templates parser's --json.
-    if getattr(args, "json", False):
+    if getattr(args, "json", False) or getattr(args, "as_json", False):
         print(
             json.dumps(
                 [
@@ -112,9 +205,11 @@ def _templates(args: Namespace) -> int:
                         "description": t.description,
                         "params": t.all_param_names(),
                         "defaults": t.defaults,
+                        "required_params": sorted(t.required_params()),
                     }
-                    for t in templates
-                ]
+                    for t in sorted(templates, key=lambda template: template.name)
+                ],
+                sort_keys=True,
             )
         )
         return 0
@@ -125,6 +220,79 @@ def _templates(args: Namespace) -> int:
         params = ", ".join(t.all_param_names()) or "(none)"
         print(f"  {t.name:<16} {t.description or '(no description)'}  params: {params}")
     return 0
+
+
+def _show(args: Namespace) -> int:
+    """Print one installed template without expanding or writing a bundle."""
+    try:
+        template = load_template(args.template)
+    except (ValueError, FileNotFoundError) as exc:
+        from ._helpers import _die
+
+        _die(str(exc), action="sweep show", error_id="sweep.template_not_found")
+
+    if getattr(args, "json", False) or getattr(args, "as_json", False):
+        print(
+            json.dumps(
+                {
+                    "name": template.name,
+                    "description": template.description,
+                    "defaults": template.defaults,
+                    "params": template.params,
+                    "script": template.script,
+                },
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    print(f"Template: {template.name}")
+    print(f"Description: {template.description or '(no description)'}")
+    print(f"Defaults: {json.dumps(template.defaults, sort_keys=True)}")
+    print("Parameters:")
+    for name, declaration in template.params.items():
+        print(f"  {name}: {json.dumps(declaration, sort_keys=True)}")
+    print("Script:")
+    print(template.script)
+    return 0
+
+
+def _add_plan_options(parser: ArgumentParser) -> None:
+    """Register the expansion and rendering options shared by render and preview."""
+    parser.add_argument("template", help="Template name (see `r4 sweep templates`)")
+    parser.add_argument(
+        "--param",
+        "-p",
+        action="append",
+        metavar="NAME=v1,v2,...",
+        help="Grid axis; repeat to add axes (cartesian product)",
+    )
+    parser.add_argument(
+        "--combos",
+        metavar="JSON|-",
+        help="Explicit combo list as JSON (or '-' for stdin); overrides --param grid",
+    )
+    parser.add_argument(
+        "--max-jobs", type=int, default=256, help="Safety cap on expanded combos (default 256)"
+    )
+    parser.add_argument(
+        "--sample",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Render N distinct seeded random grid combinations",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Seed for --sample (default 0)",
+    )
+    parser.add_argument(
+        "--job-name-prefix",
+        default="r4sweep",
+        help="Prefix for generated job names (default r4sweep)",
+    )
 
 
 @command
@@ -142,38 +310,34 @@ class SweepCommand(CommandHandler):
         tpl = sub.add_parser("templates", help="List installed sweep templates")
         tpl.add_argument("--json", "-j", action="store_true")
 
+        show = sub.add_parser("show", help="Show an installed template without rendering")
+        show.add_argument("template", help="Template name (see `r4 sweep templates`)")
+        show.add_argument("--json", "-j", action="store_true")
+
         rnd = sub.add_parser("render", help="Render per-job .sbatch scripts")
-        rnd.add_argument("template", help="Template name (see `r4 sweep templates`)")
-        rnd.add_argument(
-            "--param",
-            "-p",
-            action="append",
-            metavar="NAME=v1,v2,...",
-            help="Grid axis; repeat to add axes (cartesian product)",
-        )
-        rnd.add_argument(
-            "--combos",
-            metavar="JSON|-",
-            help="Explicit combo list as JSON (or '-' for stdin); overrides --param grid",
-        )
-        rnd.add_argument(
-            "--max-jobs", type=int, default=256, help="Safety cap on expanded combos (default 256)"
-        )
-        rnd.add_argument(
-            "--job-name-prefix",
-            default="r4sweep",
-            help="Prefix for generated job names (default r4sweep)",
-        )
+        _add_plan_options(rnd)
         rnd.add_argument(
             "--out", required=True, help="Output dir for the rendered bundle (required)"
         )
         rnd.add_argument("--json", "-j", action="store_true")
+
+        preview = sub.add_parser("preview", help="Preview rendered jobs without writing files")
+        _add_plan_options(preview)
+        preview.add_argument(
+            "--out",
+            help="Optional render-compatible destination; preview never writes it",
+        )
+        preview.add_argument("--json", "-j", action="store_true")
         return p
 
     def handle(self, args: Namespace) -> int:
         action = getattr(args, "sweep_action", None)
         if action == "render":
             return _render(args)
+        if action == "preview":
+            return _preview(args)
+        if action == "show":
+            return _show(args)
         if action == "templates" or action is None:
             return _templates(args)
         from ._helpers import _die

@@ -154,6 +154,16 @@ SAFE_TOOLS: frozenset[str] = frozenset(
         "knowledge_show",
         "knowledge_graph_list",
         "knowledge_query",
+        "kg_search",
+        "kg_schema",
+        "kg_find",
+        "kg_node",
+        "kg_neighbors",
+        "kg_evidence",
+        "kg_claims",
+        "kg_path",
+        "kg_lineage",
+        "kg_runs",
         "knowledge_graph_propose",
         "project_list",
         "detect_code_context",
@@ -235,6 +245,7 @@ RISKY_TOOLS: frozenset[str] = frozenset(
         "source_add",
         "source_use",
         "source_remove",
+        "hpc_use",
         "pool_up",
         "pool_down",
         "demo_prepare",
@@ -523,7 +534,7 @@ _CREDENTIAL_PATH_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         # .env family (site secrets per the deployment README): .env, .env.*
         r"(^|[/\s])\.env(\.[\w.-]*)?(\s|$)",
         # MinIO S3 credentials config: ~/.s3cfg (the rotation runbook) and
-        # the per-user ~/.config/umrs/s3cfg_<user> r4 login writes.
+        # legacy per-user ~/.config/umrs/s3cfg_<user> files that may still exist.
         r"(^|[/\s])\.?s3cfg\w*\b",
         # Token files (umrs connection profiles, PATs saved to disk)
         r"\.(token|tokens)\b",

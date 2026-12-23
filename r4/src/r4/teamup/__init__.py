@@ -9,28 +9,30 @@ Every other crew is a plan template (``r4.teams.crews``).
 
 ref: https://github.com/Katagiri-Hoshino-Lab/VibeCodeHPC
 
-Architecture:
-    ┌─────────────────────────────────────────────────────────────────────────┐
-    │                         Teamup Session                                  │
-    │                                                                         │
-    │  ┌─────────┐    file-based    ┌─────────┐    file-based    ┌─────────┐ │
-    │  │   PM    │◄────────────────►│   SE    │◄────────────────►│   PG    │ │
-    │  │ Manager │   communication  │ Monitor │   communication  │ Coder   │ │
-    │  └────┬────┘                  └────┬────┘                  └────┬────┘ │
-    │       │                            │                            │      │
-    │       │         ┌──────────────────┴──────────────────┐         │      │
-    │       │         │        Agent-shared/                │         │      │
-    │       │         │  • CLAUDE.md (rules)                │         │      │
-    │       │         │  • directory_pane_map.md            │         │      │
-    │       │         │  • sota_local.txt                   │         │      │
-    │       └─────────┤  • ChangeLog.md                     ├─────────┘      │
-    │                 └─────────────────────────────────────┘                 │
-    │                                    │                                    │
-    │                    ┌───────────────▼───────────────┐                    │
-    │                    │       Mini-RiVault LLM        │                    │
-    │                    │    (All agents use same LLM)  │                    │
-    │                    └───────────────────────────────┘                    │
-    └─────────────────────────────────────────────────────────────────────────┘
+Architecture (ADR-128 D-1):
+    Teamup is an R4 multi-agent capability. The Teamup session and its PM, SE,
+    PG and CD agents run outside the mini-RiVault model sandbox. Only model
+    execution runs inside that sandbox; agent model calls cross the boundary
+    to UMRS model endpoints.
+
+    ┌───────────────────────────── Teamup Session (R4) ─────────────────────────────┐
+    │                                                                               │
+    │    ┌─────────┐       ┌─────────┐       ┌─────────┐       ┌─────────┐          │
+    │    │   PM    │◄─────►│   SE    │◄─────►│   PG    │◄─────►│   CD    │          │
+    │    │ Manager │       │ Monitor │       │ Coder   │       │ Doctor  │          │
+    │    └─────────┘       └─────────┘       └─────────┘       └─────────┘          │
+    │                file-based communication through Agent-shared/                 │
+    │       ┌───────────────────────────────────────────────────────────────┐       │
+    │       │ Agent-shared/: CLAUDE.md (rules), directory_pane_map.md,      │       │
+    │       │ sota_local.txt, ChangeLog.md                                  │       │
+    │       └───────────────────────────────────────────────────────────────┘       │
+    └──────────────────────────────────────┬────────────────────────────────────────┘
+                                           │ model calls
+                                           ▼
+                     ┌───────────────────────────────────────────┐
+                     │        mini-RiVault model sandbox         │
+                     │   UMRS model endpoints: model execution   │
+                     └───────────────────────────────────────────┘
 """
 
 from .comms import AgentCommunication, ChangeLogEntry

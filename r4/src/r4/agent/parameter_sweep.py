@@ -29,6 +29,7 @@ Usage::
 from __future__ import annotations
 
 import logging
+import math
 import random
 from dataclasses import dataclass, field
 from itertools import product
@@ -43,6 +44,17 @@ from .experiment import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _finite_score(value: Any) -> Optional[float]:
+    """Return a finite numeric score, or ``None`` for unscored evidence."""
+    if value is None:
+        return None
+    try:
+        score = float(value)
+    except (ValueError, TypeError):
+        return None
+    return score if math.isfinite(score) else None
 
 
 @dataclass
@@ -173,17 +185,19 @@ class ParameterSweep:
         n = self.max_experiments
         combos: List[Dict[str, Any]] = []
 
-        # For each parameter, create a stratified sample
+        # Shuffle each parameter's stratum assignments independently.
+        strata_by_key: Dict[str, List[int]] = {}
+        for k in keys:
+            values = self.parameters[k]
+            strata = [i % len(values) for i in range(n)]
+            rng.shuffle(strata)
+            strata_by_key[k] = strata
+
         for i in range(n):
-            combo: Dict[str, Any] = {}
-            for k in keys:
-                values = self.parameters[k]
-                # Map experiment index to a stratum, then pick randomly within it
-                stratum = i % len(values)
-                combo[k] = values[stratum]
+            combo = {k: self.parameters[k][strata_by_key[k][i]] for k in keys}
             combos.append(combo)
 
-        # Shuffle to avoid systematic patterns
+        # Shuffle rows to avoid systematic patterns.
         rng.shuffle(combos)
         return combos
 
@@ -236,8 +250,8 @@ class ParameterSweep:
         """Aggregate results from completed experiments.
 
         Ranks experiments by ``score_key`` from their parsed outputs.
-        Experiments without results or without the score key are
-        counted as failures.
+        Completed experiments without a finite numeric score do not
+        participate in ranking.
         """
         experiments = runner.get_all()
         results = SweepResults(total_experiments=len(experiments))
@@ -245,15 +259,12 @@ class ParameterSweep:
         scored: List[Dict[str, Any]] = []
 
         for exp in experiments:
-            if exp.status == ExperimentStatus.COMPLETED and exp.results:
+            if exp.status == ExperimentStatus.COMPLETED:
                 results.completed += 1
-                score = exp.results.parsed_outputs.get(self.score_key)
+                if not exp.results:
+                    continue
+                score = _finite_score(exp.results.parsed_outputs.get(self.score_key))
                 if score is not None:
-                    try:
-                        score = float(score)
-                    except (ValueError, TypeError):
-                        score = None
-
                     scored.append(
                         {
                             "parameters": exp.parameters,
@@ -276,7 +287,7 @@ class ParameterSweep:
         if scored:
             results.ranked_results = sorted(
                 scored,
-                key=lambda x: x["score"] if x["score"] is not None else float("-inf"),
+                key=lambda x: x["score"],
                 reverse=self.maximize,
             )
             best = results.ranked_results[0]

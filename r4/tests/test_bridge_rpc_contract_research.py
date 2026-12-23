@@ -258,7 +258,7 @@ def _project_seed(h: Harness, project_id: str = "demo-proj") -> str:
 
 def _register_ok(h: Harness) -> dict[str, Any]:
     """POST /gw/projects answered: the row comes back owned by the caller."""
-    h.client.create_platform_project = lambda project_id, name="": {  # type: ignore[attr-defined]
+    h.client.create_platform_project = lambda project_id, name="", data_class="sensitive": {  # type: ignore[attr-defined]
         "status": "ok",
         "project": {"project_id": project_id, "name": name, "owner_id": "alice"},
         "created": True,
@@ -269,7 +269,7 @@ def _register_ok(h: Harness) -> dict[str, Any]:
 def _register_refused(h: Harness) -> dict[str, Any]:
     from r4.errors import APIError
 
-    def refuse(project_id: str, name: str = "") -> dict[str, Any]:
+    def refuse(project_id: str, name: str = "", data_class: str = "sensitive") -> dict[str, Any]:
         raise APIError("project id is taken", status_code=409)
 
     h.client.create_platform_project = refuse  # type: ignore[attr-defined]
@@ -620,6 +620,16 @@ def test_handler_output_matches_schema(
 ) -> None:
     _ = label
     assert schema_errors(harness, method, setup) == []
+
+
+def test_project_register_bridge_cases_reach_their_client_doubles(harness: Harness) -> None:
+    registered = run_verb(harness, "project_register", _register_ok)
+    assert registered["ok"] is True
+    assert registered["project_id"] == "p-reg"
+
+    refused = run_verb(harness, "project_register", _register_refused)
+    assert refused["ok"] is False
+    assert "already taken" in refused["message"]
 
 
 def test_every_research_verb_has_a_case() -> None:

@@ -11,8 +11,13 @@ at `bd53fb08`; it is not a development or deployment input.
 
 ## Current contract
 
+*2026-12-18 (maintainer, [ADR-128](../../docs/adr/128-umrs-client-and-r4-separation.md) D-7): UMRS work lands on `UMRS-org/umrs` `devel`, and the parent links to `devel` commits until the maintainer asks for the merge of `devel` into `main`. Where this file says `main` for landing or pinning, read `devel`; a pin on `main` still passes the lineage check.*
+
+*2026-12-18, later ([ADR-126](../../docs/adr/126-unattended-development-line.md) D-26): the autodev line merges every ready `devel` pull request of a trusted author once its checks pass. Open a UMRS pull request **as a draft and keep it one while it is reviewed**; marking it ready means "land it when green". A reviewer's change request or the `needs-maintainer` label holds a ready one; a change under `.github/` or of a CI gate input needs the `autodev:land` label; nothing lands into `main` this way.*
+
+
 - `UMRS-org/umrs` `main` is the single UMRS development head.
-- `.gitmodules` names `git@github.com:UMRS-org/umrs.git`, branch `main`.
+- `.gitmodules` names `git@github.com:UMRS-org/umrs.git`, branch `devel` (2026-12-18).
 - Work happens on a short-lived feature branch in `umrs/`, passes the UMRS
   gates and lands through a PR to `UMRS-org/umrs` `main`.
 - The superproject's submodule pointer is the only deploy pin. After the UMRS

@@ -154,12 +154,14 @@ _PRE_REGISTER_MODULES = (
     "login",
     "map",
     "mcp",
+    "media",
     "memory",
     "model",
     "onboard",
     "project",
     "rag",
     "recipe",
+    "research",
     "run",
     "schedule",
     "search",
@@ -170,6 +172,8 @@ _PRE_REGISTER_MODULES = (
     "sessions",
     "skill",
     "source",
+    "sources_pull",
+    "status",
     "sweep",
     "team",
     "traces",
@@ -184,6 +188,7 @@ _PRE_REGISTER_MODULES = (
     "course",
     "data",
     "dashboard",
+    "intake",
     "files",
     "bucket",
 )
@@ -214,6 +219,7 @@ _PRE_REGISTER_COMMANDS = (
     "catalog",
     "login",
     "mcp",
+    "media",
     "memory",
     "endpoint",
     "evidence",
@@ -221,6 +227,7 @@ _PRE_REGISTER_COMMANDS = (
     "up",
     "down",
     "recipe",
+    "research",
     "schedule",
     "search",
     "search-server",
@@ -235,12 +242,15 @@ _PRE_REGISTER_COMMANDS = (
     "pool",
     "quota",
     "source",
+    "sources",
+    "status",
     "knowledge",
     "sweep",
     "worker",
     "course",
     "data",
     "dashboard",
+    "intake",
     "files",
     "bucket",
 )
@@ -271,6 +281,7 @@ _DISPATCH_MODULES = (
     "logout",
     "map",
     "mcp",
+    "media",
     "memory",
     "model",
     "onboard",
@@ -279,6 +290,7 @@ _DISPATCH_MODULES = (
     "project",
     "provenance",
     "rag",
+    "research",
     "quota",
     "refresh",
     "run",
@@ -289,6 +301,8 @@ _DISPATCH_MODULES = (
     "worker",
     "sessions",
     "source",
+    "sources_pull",
+    "status",
     "sweep",
     "team",
     "traces",
@@ -304,6 +318,7 @@ _DISPATCH_MODULES = (
     "course",
     "data",
     "dashboard",
+    "intake",
     "files",
     "bucket",
 )
@@ -456,7 +471,10 @@ def _looks_like_agent_guidance_request(goal_text: str) -> bool:
 def _build_parser() -> HelpfulArgumentParser:
     parser = HelpfulArgumentParser(
         prog="r4",
-        description="R4 Platform CLI — run with no args to launch the interactive TUI",
+        description=(
+            "R4 — optional agent client for UMRS; UMRS owns model execution, workflows, "
+            "durable jobs and scheduling — run with no args to launch the interactive TUI"
+        ),
         epilog=_ROOT_EPILOG,
         formatter_class=_HELP_FORMATTER,
     )
@@ -550,7 +568,10 @@ def _add_root_parser_args(parser: argparse.ArgumentParser) -> None:
         dest="root_sandbox",
         choices=["on", "off"],
         default=None,
-        help="Run the agent's shell, Python and MCP servers in the local sandbox (on|off)",
+        help=(
+            "Opt-in local OS containment for agent-started tools (on|off); "
+            "not a mini-RiVault model-sandbox profile"
+        ),
     )
     # ADR-108 D-2: start the console inside an isolated worktree of the
     # current repository (made if new, entered if it exists).
@@ -780,11 +801,11 @@ def _fallback_to_active_source(profile: str, config, auth_manager):
     """
     from .auth import get_auth_manager
     from .config import reload_config
-    from .source import resolve_active_source
+    from .source import resolve_login_source
 
     if _profile_authenticated(auth_manager):
         return profile, config, auth_manager
-    active = resolve_active_source()
+    active = resolve_login_source()
     if active is None or active.name == profile:
         return profile, config, auth_manager
     alt_manager = get_auth_manager(active.name)
@@ -1159,7 +1180,6 @@ _CMD_LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "cmd_agent_tools": ("._cli.agent", "cmd_agent_tools"),
     "cmd_artifact": ("._cli.artifact", "cmd_artifact"),
     "cmd_chat": ("._cli.chat", "cmd_chat"),
-    "cmd_chat_teamup": ("._cli.chat", "cmd_chat_teamup"),
     "cmd_companion": ("._cli.companion", "cmd_companion"),
     "cmd_config": ("._cli.config", "cmd_config"),
     "cmd_down": ("._cli.down", "cmd_down"),

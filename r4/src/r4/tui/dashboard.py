@@ -160,7 +160,7 @@ def collect_backend_snapshot(
     mcp_manager: Any = None,
     timeout: float | None = None,
 ) -> dict[str, Any]:
-    """Collect a best-effort, JSON-safe snapshot of R4 backend surfaces."""
+    """Collect a best-effort, JSON-safe snapshot of UMRS platform surfaces."""
     probe_timeout = timeout or dashboard_timeout()
     config = getattr(client, "config", None)
     skills, active_skills = _skill_names(skill_registry)

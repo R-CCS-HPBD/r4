@@ -27,6 +27,8 @@ export interface OpenTool {
   callId: string;
   name: string;
   primaryArg: string;
+  /** The arguments as display text (`argsTextOf`); "" when none was announced. */
+  args: string;
   /** False for a call another block stands for (a spawn, a question):
    * its tool block is added only if the call fails. */
   shown: boolean;
@@ -166,11 +168,11 @@ export function createProjection(): Projection {
     stopped: false,
     failed: false,
     main: newThread(MAIN_KEY),
-    children: {},
-    taskOfChild: {},
-    tasks: {},
+    children: Object.create(null) as Record<string, ChildLog>,
+    taskOfChild: Object.create(null) as Record<string, string>,
+    tasks: Object.create(null) as Record<string, TaskTrack>,
     asks: {},
-    approvalArgs: {},
+    approvalArgs: Object.create(null) as Record<string, Rec>,
     sent: { title: "", model: "", mode: "chat", ctxPct: 0, state: "idle" },
     usageBase: null,
     unknown: {},

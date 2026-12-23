@@ -372,7 +372,11 @@ def test_export_workflow_is_a_dry_run_on_a_hosted_runner_by_default() -> None:
     wf = _export_workflow()
     # PyYAML reads the bare key `on` as True.
     assert wf[True]["workflow_dispatch"]["inputs"]["push"]["default"] is False
-    assert wf["jobs"]["export"]["runs-on"] == "ubuntu-latest"
+    # Self-hosted only when the maintainer sets RELEASE_RUNS_ON (2026-12-23);
+    # the public repository's own workflows stay hosted (test above).
+    assert wf["jobs"]["export"]["runs-on"] == (
+        "${{ fromJSON(vars.RELEASE_RUNS_ON || '[\"ubuntu-latest\"]') }}"
+    )
 
 
 def test_export_workflow_guards_the_push() -> None:
@@ -669,7 +673,10 @@ def test_allow_older_is_an_off_by_default_input_of_the_sync() -> None:
     allow = wf[True]["workflow_dispatch"]["inputs"]["allow_older"]
     assert allow["type"] == "boolean" and allow["default"] is False
     assert _step(wf, "Push one sync commit")["env"]["ALLOW_OLDER"] == "${{ inputs.allow_older }}"
-    assert wf["jobs"]["export"]["steps"][0]["with"]["fetch-depth"] == 0
+    checkout = next(
+        s for s in wf["jobs"]["export"]["steps"] if s.get("uses", "").startswith("actions/checkout")
+    )
+    assert checkout["with"]["fetch-depth"] == 0
 
 
 def _run_tag_step(public: dict, tag: str, tag_at: str) -> subprocess.CompletedProcess[str]:

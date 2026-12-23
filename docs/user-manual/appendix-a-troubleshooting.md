@@ -84,6 +84,6 @@ umrs status all --url <umrs-url>
 | Gateway (NGINX) | Container stdout / `/var/log/nginx/` |
 | Gateway (Sidecar) | Container stdout |
 | UMRS | Server stdout / configured log path |
-| Mini-RiVault | `r4 endpoint logs <id>` |
-| vLLM | Inside Mini-RiVault container |
-| LiteLLM | Inside Mini-RiVault container |
+| mini-RiVault | `r4 endpoint logs <id>` |
+| vLLM | Inside mini-RiVault container |
+| LiteLLM | Inside mini-RiVault container |

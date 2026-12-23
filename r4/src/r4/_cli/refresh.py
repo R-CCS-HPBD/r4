@@ -41,9 +41,9 @@ class RefreshCommand(CommandHandler):
         # legacy "default" slug vs the source-matched rccs-cloud profile).
         if not auth.is_authenticated():
             try:
-                from ..source import resolve_active_source
+                from ..source import resolve_login_source
 
-                active = resolve_active_source()
+                active = resolve_login_source()
             except Exception:
                 active = None
             if active is not None and active.name != profile:

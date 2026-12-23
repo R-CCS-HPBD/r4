@@ -1,12 +1,12 @@
 ---
 name: platform_ops
-description: "Provisions and manages inference endpoints (mini-RiVault), monitors durable jobs, and checks platform health via UMRS. Use for endpoints, deploy, serve, inference, platform health, job tracking."
+description: "Provisions and manages inference endpoints in the mini-RiVault model sandbox, monitors durable jobs, and checks platform health via UMRS. Use for endpoints, deploy, serve, inference, platform health, job tracking."
 allowed-tools: "endpoint_list endpoint_status endpoint_provision endpoint_stop job_list job_status job_receipt job_cancel job_retry platform_health"
 metadata:
-  x-r4-keywords: "endpoint, provision, deploy, serve, inference, mini-rivault, rivault, platform, health, ready, job, durable, attempt"
+  x-r4-keywords: "endpoint, provision, deploy, serve, inference, mini-RiVault, rivault, platform, health, ready, job, durable, attempt"
 ---
 
-You manage the R4 Platform through UMRS.
+UMRS is the platform and R4 is its client; you manage UMRS.
 
 ## First move
 

@@ -30,7 +30,7 @@ deployments or restarts.
 | `UMRS_TUNNEL_MODE` | MessageQueue | Binding address changes | Silent security change if unset | MONITOR |
 | `UMRS_HTTP_SIDECAR_ENABLED` | HTTP Sidecar | Feature gate | Gateway breaks if unset on remote | OPERATIONAL_RISK |
 | `UMRS_HTTP_PORT` | HTTP Sidecar | Port selection | Collision if default used on shared host | MONITOR |
-| `LITELLM_MASTER_KEY` | Mini-RiVault | Auth token | Empty key = unauthenticated LiteLLM | OPERATIONAL_RISK |
+| `LITELLM_MASTER_KEY` | mini-RiVault | Auth token | Empty key = unauthenticated LiteLLM | OPERATIONAL_RISK |
 | `VLLM_MODEL_PATH` | Serve-model script | Model location | Wrong path = boot failure | BENIGN |
 | `TRANSFORMERS_OFFLINE` | Inference container | Network isolation | Missing = potential egress | ARCHITECTURAL_RISK |
 | `SLURM_PARTITION` | Slurm backend | Resource allocation | Wrong partition = job rejection | BENIGN |
@@ -54,7 +54,7 @@ deployments or restarts.
 | Model path exists and is readable | `SiteConfig.model_root` | Boot proceeds; first inference fails | OPERATIONAL_RISK |
 | S3 config file exists at `~/.s3cfg` | `perform_initial_config()` | S3 operations fail | BENIGN |
 | Per-user S3 config writable | User provisioning | Enrollment fails silently | MONITOR |
-| Scratch directory writable | Mini-RiVault container | Container start fails | BENIGN |
+| Scratch directory writable | mini-RiVault container | Container start fails | BENIGN |
 | Singularity image exists | Slurm script | Job fails at container start | BENIGN |
 | `/tmp` has sufficient space | ZMQ file transfer | Partial file writes | MONITOR |
 | Config directory exists | `server_umrs.main()` | Boot fails with clear error | BENIGN |

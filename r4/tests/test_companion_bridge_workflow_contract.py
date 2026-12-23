@@ -10,6 +10,7 @@ from r4.companion.permissions import PermissionManager
 from r4.companion.session_models import SessionMessage, UsageSummary
 from r4.companion.skills import SkillRegistry
 from r4.companion.ui.bridge_server import CompanionBridgeServer
+from r4.errors import APIError
 
 
 class FakeStore:
@@ -332,3 +333,135 @@ def test_workflow_results_rpc_returns_payload() -> None:
     assert response["result"]["status"] == "completed"
     assert response["result"]["artifacts"] == ["out/result.json"]
     workflow_client.get_results.assert_called_once_with("exec-42")
+
+
+def test_workflow_results_rpc_returns_native_manifest() -> None:
+    bridge = _bridge_with_workflows()
+    workflow_client = bridge.session.client.workflows
+    manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [
+            {
+                "bucket": "project-output",
+                "key": "runs/exec-42/result.csv",
+                "media_type": "text/csv",
+            }
+        ],
+        "checksums": {"runs/exec-42/result.csv": "sha256:abc123"},
+        "verification": {"status": "verified", "checked": True},
+    }
+    workflow_client.get_result_manifest.return_value = manifest
+
+    response = bridge.handle_request(
+        {
+            "id": 6,
+            "method": "workflow.results",
+            "params": {"execution_id": "exec-42", "native": True},
+        },
+    )
+
+    assert response["ok"] is True
+    assert response["result"] == manifest
+    workflow_client.get_result_manifest.assert_called_once_with("exec-42")
+    workflow_client.download_result_outputs.assert_not_called()
+    workflow_client.get_results.assert_not_called()
+
+
+def test_workflow_results_native_downloads_to_destination(tmp_path) -> None:
+    bridge = _bridge_with_workflows()
+    workflow_client = bridge.session.client.workflows
+    manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-42",
+        "outputs": [
+            {"bucket": "project-output", "key": "native/results/a.csv"},
+            {"bucket": "project-output", "key": "native/results/nested/b.csv"},
+        ],
+    }
+    workflow_client.get_result_manifest.return_value = manifest
+    destination = tmp_path / "downloads"
+    downloaded = [
+        destination / "native/results/a.csv",
+        destination / "native/results/nested/b.csv",
+    ]
+    workflow_client.download_result_outputs.return_value = downloaded
+
+    response = bridge.handle_request(
+        {
+            "id": 9,
+            "method": "workflow.results",
+            "params": {
+                "execution_id": "exec-42",
+                "native": True,
+                "destination": str(destination),
+            },
+        },
+    )
+
+    assert response == {
+        "id": 9,
+        "ok": True,
+        "result": {
+            **manifest,
+            "downloaded_files": [str(path) for path in downloaded],
+        },
+    }
+    workflow_client.get_result_manifest.assert_called_once_with("exec-42")
+    workflow_client.download_result_outputs.assert_called_once_with(
+        "exec-42", destination, manifest=manifest
+    )
+    assert workflow_client.download_result_outputs.call_args.kwargs["manifest"] is manifest
+    workflow_client.get_results.assert_not_called()
+
+
+def test_workflow_results_native_falls_back_when_manifest_route_is_absent() -> None:
+    bridge = _bridge_with_workflows()
+    workflow_client = bridge.session.client.workflows
+    workflow_client.get_result_manifest.side_effect = APIError(
+        "manifest route not found", status_code=404
+    )
+
+    response = bridge.handle_request(
+        {
+            "id": 7,
+            "method": "workflow.results",
+            "params": {"execution_id": "exec-42", "native": True},
+        },
+    )
+
+    assert response["ok"] is True
+    assert response["result"] == {
+        "execution_id": "exec-42",
+        "workflow_name": "alpha",
+        "status": "completed",
+        "artifacts": ["out/result.json"],
+        "outputs": {"score": 0.9},
+        "error": None,
+        "workflow_version": "",
+        "source_sha256": "",
+    }
+    assert "result_manifest" not in response["result"]
+    workflow_client.get_result_manifest.assert_called_once_with("exec-42")
+    workflow_client.get_results.assert_called_once_with("exec-42")
+
+
+def test_workflow_results_native_preserves_non_404_manifest_errors() -> None:
+    bridge = _bridge_with_workflows()
+    workflow_client = bridge.session.client.workflows
+    workflow_client.get_result_manifest.side_effect = APIError(
+        "manifest service unavailable", status_code=503
+    )
+
+    response = bridge.handle_request(
+        {
+            "id": 8,
+            "method": "workflow.results",
+            "params": {"execution_id": "exec-42", "native": True},
+        },
+    )
+
+    assert response["ok"] is False
+    assert response["error"]["type"] == "APIError"
+    workflow_client.get_result_manifest.assert_called_once_with("exec-42")
+    workflow_client.get_results.assert_not_called()

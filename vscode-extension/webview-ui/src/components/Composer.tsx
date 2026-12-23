@@ -151,61 +151,62 @@ export default function Composer() {
     }
   }
 
-  function submit(): void {
-    const body = text.trim();
-    if (!canSubmit(body, running, queueing)) return;
-    // C4: /undo — client-side prompt-text restore ONLY (plan §8: server
-    // session.revert stays parked). Pops the last user message and everything
-    // after it from the transcript, restores its text to the composer.
-    if (body === '/undo' && currentId) {
-      const entries = transcripts[currentId] ?? [];
-      const idx = [...entries].reverse().findIndex((entry) => entry.kind === 'msg' && entry.role === 'You');
-      if (idx === -1) {
-        setText('');
-        textareaRef.current?.focus();
-        return;
-      }
-      const cutFrom = entries.length - idx - 1;
-      const undoText = entries[cutFrom]?.text ?? '';
-      dispatch({ type: 'ui/discardFrom', sessionId: currentId, index: cutFrom });
-      setText(undoText);
-      setHistIndex(null);
-      textareaRef.current?.focus();
-      return;
-    }
-    // C4: /compact — on-demand conversation compaction via the ACP verb.
-    if (body.startsWith('/compact') && currentId) {
-      const arg = body.slice('/compact'.length).trim();
-      const keep = arg ? Math.max(1, Math.floor(Number(arg)) || 6) : undefined;
-      compactSession(currentId, keep);
-      setText('');
-      setHistIndex(null);
-      textareaRef.current?.focus();
-      return;
-    }
-    // M5: management slash verbs run through the bridge query path, never into
-    // the model's context; the card answer lands in the transcript.
-    const verb = resolveMgmtVerb(body);
-    if (verb && currentId) {
-      const requestId = `mgmt-${Date.now()}-${++mgmtRequestSeq}`;
-      dispatch({ type: 'ui/mgmtCardQueued', requestId, sessionId: currentId, kind: verb.kind, at: new Date().toISOString() });
-      mgmtCardQuery(requestId, currentId, verb.kind, verb.arg);
-      setText('');
-      setHistIndex(null);
-      textareaRef.current?.focus();
-      return;
-    }
-    sendMessage(chips.expandForSend(body), currentId, selectedModel || undefined);
-    setText('');
+  function clearDraft(next = ''): void {
+    setText(next);
     setHistIndex(null);
     textareaRef.current?.focus();
   }
 
+  /** C4: /undo without the bridge — the prompt text back, and the transcript
+   * cut on screen only (ACP keeps its history). */
+  function undoOnScreen(sessionId: string): void {
+    const entries = transcripts[sessionId] ?? [];
+    const prompts = entries.filter((entry) => entry.kind === 'msg' && entry.role === 'You');
+    const cutFrom = entries.lastIndexOf(prompts[prompts.length - 1]);
+    if (cutFrom >= 0) dispatch({ type: 'ui/discardFrom', sessionId, index: cutFrom });
+    clearDraft(entries[cutFrom]?.text ?? '');
+  }
+
+  /** Lines this view answers itself; false = the line is a message. */
+  function runLocal(body: string, sessionId: string): boolean {
+    // On the bridge the host cuts the session's own history as well.
+    if (body === '/undo' && !queueing) {
+      undoOnScreen(sessionId);
+      return true;
+    }
+    // C4: /compact — on-demand conversation compaction.
+    if (body.startsWith('/compact')) {
+      const arg = body.slice('/compact'.length).trim();
+      compactSession(sessionId, arg ? Math.max(1, Math.floor(Number(arg)) || 6) : undefined);
+      clearDraft();
+      return true;
+    }
+    // M5: management slash verbs run through the query path, never into the
+    // model's context; the card answer lands in the transcript.
+    const verb = resolveMgmtVerb(body);
+    if (!verb) return false;
+    queryCard(sessionId, verb.kind, verb.arg);
+    clearDraft();
+    return true;
+  }
+
+  function queryCard(sessionId: string, kind: MgmtCardKind, arg?: string): void {
+    const requestId = `mgmt-${Date.now()}-${++mgmtRequestSeq}`;
+    dispatch({ type: 'ui/mgmtCardQueued', requestId, sessionId, kind, at: new Date().toISOString() });
+    mgmtCardQuery(requestId, sessionId, kind, arg);
+  }
+
+  function submit(): void {
+    const body = text.trim();
+    if (!canSubmit(body, running, queueing)) return;
+    if (currentId && runLocal(body, currentId)) return;
+    sendMessage(chips.expandForSend(body), currentId, selectedModel || undefined);
+    clearDraft();
+  }
+
   function summon(kind: MgmtCardKind, arg?: string): void {
     if (!currentId || running) return;
-    const requestId = `mgmt-${Date.now()}-${++mgmtRequestSeq}`;
-    dispatch({ type: 'ui/mgmtCardQueued', requestId, sessionId: currentId, kind, at: new Date().toISOString() });
-    mgmtCardQuery(requestId, currentId, kind, arg);
+    queryCard(currentId, kind, arg);
   }
 
   // Auto-grow the composer up to a cap, then let it scroll. Runs on every

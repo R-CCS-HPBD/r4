@@ -1,8 +1,8 @@
 """``r4 pool`` command — provision multiple endpoints from a YAML roster.
 
-MM-4-MA Phase D. A *pool* is a roster of single-spec mini-RiVault endpoints
-that the gateway router can dispatch across based on per-request task or
-agent hints (X-R4-Task / X-R4-Agent).
+MM-4-MA Phase D. A *pool* is a roster of single-spec endpoints running in
+the mini-RiVault model sandbox that the gateway router can dispatch across
+based on per-request task or agent hints (X-R4-Task / X-R4-Agent).
 
 Schema:
 
@@ -66,8 +66,8 @@ class PoolCommand(CommandHandler):
             self.name,
             help=self.help,
             description=(
-                "Provision or stop multiple mini-RiVault endpoints from a YAML "
-                "roster. Useful with X-R4-Task routing (`r4 chat --task ...`)."
+                "Provision or stop multiple endpoints in the UMRS model sandbox "
+                "from a YAML roster. Useful with X-R4-Task routing (`r4 chat --task ...`)."
             ),
         )
         sub = parser.add_subparsers(dest="pool_command", metavar="<pool-command>")
@@ -89,7 +89,10 @@ class PoolCommand(CommandHandler):
 
 
 def _register_pool_up(sub) -> None:
-    up = sub.add_parser("up", help="Provision all endpoints in a roster")
+    up = sub.add_parser(
+        "up",
+        help="Provision all endpoints in a roster in the UMRS model sandbox",
+    )
     up.add_argument("file", help="Path to the roster YAML file")
     up.add_argument(
         "--continue-on-error",
@@ -115,7 +118,10 @@ def _register_pool_up(sub) -> None:
 
 
 def _register_pool_down(sub) -> None:
-    down = sub.add_parser("down", help="Stop all endpoints tracked by a roster")
+    down = sub.add_parser(
+        "down",
+        help="Stop all endpoints tracked by a roster in the UMRS model sandbox",
+    )
     down.add_argument("file", help="Path to the roster YAML file used for provisioning")
     down.add_argument(
         "--continue-on-error",
@@ -1021,6 +1027,43 @@ def _emit_parallel_completion(
     )
 
 
+def _parse_selection_range(token: str) -> set[int] | None:
+    start_text, end_text = token.split("-", 1)
+    try:
+        start, end = int(start_text), int(end_text)
+    except ValueError:
+        return None
+    if start < 1 or end < 1 or start > end:
+        return None
+    return set(range(start, end + 1))
+
+
+def _parse_selection_token(token: str) -> set[int] | None:
+    if "-" in token:
+        return _parse_selection_range(token)
+    try:
+        return {int(token)}
+    except ValueError:
+        return None
+
+
+def _selection_indices(raw: str, count: int) -> set[int] | None:
+    selected: set[int] = set()
+    for part in raw.split(","):
+        token = part.strip()
+        if not token:
+            continue
+        indices = _parse_selection_token(token)
+        if indices is None:
+            return set()
+        selected.update(indices)
+
+    out_of_range = [i for i in selected if i < 1 or i > count]
+    if out_of_range:
+        return set()
+    return selected
+
+
 def _parse_selection(raw: str, count: int) -> set[int] | None:
     """Parse a user selection string into a set of 1-based indices.
 
@@ -1037,30 +1080,7 @@ def _parse_selection(raw: str, count: int) -> set[int] | None:
     if not lowered or lowered == "all":
         return set(range(1, count + 1))
 
-    selected: set[int] = set()
-    for part in lowered.split(","):
-        token = part.strip()
-        if not token:
-            continue
-        if "-" in token:
-            bounds = token.split("-", 1)
-            try:
-                start_i, end_i = int(bounds[0]), int(bounds[1])
-            except ValueError:
-                return set()
-            if start_i < 1 or end_i < 1 or start_i > end_i:
-                return set()
-            selected.update(range(start_i, end_i + 1))
-            continue
-        try:
-            selected.add(int(token))
-        except ValueError:
-            return set()
-
-    out_of_range = [i for i in selected if i < 1 or i > count]
-    if out_of_range:
-        return set()
-    return selected
+    return _selection_indices(lowered, count)
 
 
 def _prompt_pool_selection(roster: dict[str, Any]) -> list[dict[str, Any]] | None:

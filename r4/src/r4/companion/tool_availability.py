@@ -1,9 +1,9 @@
 """Static tool-availability gate (round-2 agent debug, finding D).
 
 Drops tools the session cannot serve BEFORE the offered set reaches the
-model. Availability facts only — no model-side selection, no ranking:
-ADR-037 stays passthrough; this is a harness precondition filter, not a
-strategy. Every removal is recorded in the ADR-037 record under
+model. Availability facts only — no model-side selection, no ranking: this
+is a harness precondition filter, not a strategy, and runs before the
+configured ADR-037 selection strategy. Every removal is recorded under
 ``filtered_out["unavailable"]`` so the roll-up line can report it.
 
 Coverage today (evidence 2026-09-05):
@@ -95,6 +95,17 @@ _PLATFORM_TOOL_NAMES = frozenset(
         # was down. research_loop_* stay offered (a local runtime needs no
         # platform); project_ensure writes the local registry only.
         "knowledge_build_from_context",
+        # ADR-085: the bounded read aliases use the same knowledge transport.
+        "kg_search",
+        "kg_schema",
+        "kg_find",
+        "kg_node",
+        "kg_neighbors",
+        "kg_evidence",
+        "kg_claims",
+        "kg_path",
+        "kg_lineage",
+        "kg_runs",
     }
 )
 _PLATFORM_TOOL_PREFIXES = (

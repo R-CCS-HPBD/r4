@@ -12,6 +12,7 @@
 import * as vscode from "vscode";
 import * as http from "http";
 import * as https from "https";
+import { StringDecoder } from "string_decoder";
 import { parseWorkflowRef, triggerBody } from "./workflow-versions";
 
 // ── Types ──────────────────────────────────────────────────────
@@ -82,6 +83,32 @@ export interface Job {
   updated_at?: string;
   error?: string;
   attempts?: number;
+}
+
+/** One attempt in UMRS's job detail (`AttemptResponse`). */
+interface WireAttempt {
+  attempt_no?: number;
+  status?: string;
+  backend?: string;
+  backend_ref?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  exit_reason?: string | null;
+  status_detail?: string | null;
+  log_uri?: string | null;
+}
+
+/** A job row as UMRS sends it (`JobResponse`: job_id / job_type). */
+interface WireJob {
+  job_id?: string;
+  job_type?: string;
+  id?: string;
+  type?: string;
+  status: string;
+  created_at?: string;
+  updated_at?: string;
+  error?: string;
+  attempts?: WireAttempt[] | null;
 }
 
 export interface ModelCapabilities {
@@ -273,6 +300,11 @@ const KNOWN_PUBLIC_CONTEXT_WINDOWS: ReadonlyArray<readonly [RegExp, number]> = [
   [/glm-5\.2/i, 1_048_576],
   [/kimi-k2/i, 262_144],
   [/qwen3\.6-35b/i, 262_144],
+  // The rest follows r4/src/r4/model_context.py (not measured per gateway).
+  [/glm-5/i, 1_048_576],
+  [/deepseek-v4/i, 1_048_576],
+  [/deepseek-v3/i, 163_840],
+  [/deepseek|kimi|qwen3|gpt-oss|glm-4/i, 131_072],
 ];
 
 /** Resolve a fallback context window for a model id, honoring user overrides. */
@@ -394,6 +426,81 @@ export class GatewayError extends Error {
   }
 }
 
+/** The readable reason in an error body: FastAPI `detail`, OpenAI `error`. */
+export function describeErrorBody(body: string | undefined): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body ?? "");
+  } catch {
+    return "";
+  }
+  return reasonText(parsed, 0).slice(0, 500);
+}
+
+function reasonText(value: unknown, depth: number): string {
+  if (typeof value === "string") return value;
+  if (depth > 3 || typeof value !== "object" || value === null) return "";
+  const record = value as Record<string, unknown>;
+  for (const key of ["detail", "error", "message", "msg", "0"]) {
+    const text = reasonText(record[key], depth + 1);
+    if (text) return text;
+  }
+  return "";
+}
+
+/** Rows of a list reply: UMRS sends a bare list or `{<key>: [...]}`. */
+function listRows<T>(data: unknown, key: string): T[] {
+  if (Array.isArray(data)) return data as T[];
+  const record = (data ?? {}) as Record<string, unknown>;
+  const rows = record[key] ?? record.data;
+  return Array.isArray(rows) ? (rows as T[]) : [];
+}
+
+function toJob(row: WireJob): Job {
+  const attempts = row.attempts ?? [];
+  return {
+    id: row.job_id ?? row.id ?? "",
+    type: row.job_type ?? row.type ?? "",
+    status: row.status,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    error: row.error ?? lastExitReason(attempts),
+    attempts: attempts.length || undefined,
+  };
+}
+
+function lastExitReason(attempts: WireAttempt[]): string | undefined {
+  return attempts[attempts.length - 1]?.exit_reason ?? undefined;
+}
+
+function attemptLines(attempt: WireAttempt): string[] {
+  const fields: Array<[string, unknown]> = [
+    ["backend", [attempt.backend, attempt.backend_ref].filter(Boolean).join(" ")],
+    ["started", attempt.started_at],
+    ["ended", attempt.ended_at],
+    ["detail", attempt.status_detail],
+    ["exit reason", attempt.exit_reason],
+    ["log", attempt.log_uri],
+  ];
+  return [
+    `Attempt ${attempt.attempt_no ?? "?"}: ${attempt.status ?? "unknown"}`,
+    ...fields.filter(([, value]) => value).map(([name, value]) => `  ${name}: ${value}`),
+  ];
+}
+
+function jobReport(row: WireJob): string {
+  const job = toJob(row);
+  const attempts = row.attempts ?? [];
+  return [
+    `Job ${job.id} (${job.type})`,
+    `Status: ${job.status}`,
+    `Created: ${job.created_at ?? "unknown"}`,
+    `Updated: ${job.updated_at ?? "unknown"}`,
+    "",
+    ...(attempts.length ? attempts.flatMap(attemptLines) : ["No attempts yet."]),
+  ].join("\n");
+}
+
 // ── Client ─────────────────────────────────────────────────────
 
 /** Check whether TLS skip-verify is enabled in settings. */
@@ -453,6 +560,15 @@ function nodeRequest(
     }
     req.end();
   });
+}
+
+function refusal(route: string, resp: { status: number; body: string }): GatewayError {
+  const reason = describeErrorBody(resp.body);
+  return new GatewayError(
+    `Gateway ${route} returned ${resp.status}${reason ? `: ${reason}` : ""}`,
+    resp.status,
+    resp.body,
+  );
 }
 
 export class GatewayClient {
@@ -538,13 +654,7 @@ export class GatewayClient {
       throw new GatewayError(`Gateway ${method} ${path} — ${msg}`, 0);
     }
 
-    if (resp.status < 200 || resp.status >= 300) {
-      throw new GatewayError(
-        `Gateway ${method} ${path} returned ${resp.status}`,
-        resp.status,
-        resp.body,
-      );
-    }
+    if (resp.status < 200 || resp.status >= 300) throw refusal(`${method} ${path}`, resp);
     return JSON.parse(resp.body) as T;
   }
 
@@ -817,11 +927,8 @@ export class GatewayClient {
   async listJobs(status?: string): Promise<Job[]> {
     this.assertPlatform("Jobs");
     const qs = status ? `?status=${encodeURIComponent(status)}` : "";
-    const data = await this.request<{ jobs?: Job[]; data?: Job[] }>(
-      "GET",
-      `/gw/jobs${qs}`,
-    );
-    return data.jobs ?? data.data ?? [];
+    const data = await this.request<unknown>("GET", `/gw/jobs${qs}`);
+    return listRows<WireJob>(data, "jobs").map(toJob);
   }
 
   async cancelJob(jobId: string): Promise<void> {
@@ -829,13 +936,13 @@ export class GatewayClient {
     await this.request<unknown>("POST", `/gw/jobs/${encodeURIComponent(jobId)}/cancel`);
   }
 
-  async getJobLogs(jobId: string): Promise<string> {
-    this.assertPlatform("Job logs");
-    const data = await this.request<{ logs?: string; data?: string }>(
-      "GET",
-      `/gw/jobs/${encodeURIComponent(jobId)}/logs`,
+  /** A readable report of one job and its attempts. UMRS serves no log text
+   * over HTTP; each attempt names where its log is (`log_uri`). */
+  async getJobReport(jobId: string): Promise<string> {
+    this.assertPlatform("Job details");
+    return jobReport(
+      await this.request<WireJob>("GET", `/gw/jobs/${encodeURIComponent(jobId)}`),
     );
-    return data.logs ?? data.data ?? "";
   }
 
   // ── Chat (non-streaming) ──────────────────────────────────
@@ -903,20 +1010,12 @@ export class GatewayClient {
 
   async listMCPTools(): Promise<MCPTool[]> {
     this.assertPlatform("MCP tools");
-    const data = await this.request<{ tools?: MCPTool[]; data?: MCPTool[] }>(
-      "GET",
-      "/gw/mcp/tools",
-    );
-    return data.tools ?? data.data ?? [];
+    return listRows<MCPTool>(await this.request<unknown>("GET", "/gw/mcp/tools"), "tools");
   }
 
   async listMCPServers(): Promise<MCPServer[]> {
     this.assertPlatform("MCP servers");
-    const data = await this.request<{ servers?: MCPServer[]; data?: MCPServer[] }>(
-      "GET",
-      "/gw/mcp/servers",
-    );
-    return data.servers ?? data.data ?? [];
+    return listRows<MCPServer>(await this.request<unknown>("GET", "/gw/mcp/servers"), "servers");
   }
 
   async callMCPTool(req: MCPToolCallRequest, timeoutMs?: number): Promise<MCPToolCallResponse> {
@@ -1096,7 +1195,7 @@ async function validateStreamResponse(
     chunks.push(chunk as Buffer);
   }
   const bodyText = Buffer.concat(chunks).toString("utf-8");
-  const bodySnippet = bodyText.slice(0, 300).replace(/\n/g, " ");
+  const bodySnippet = describeErrorBody(bodyText) || bodyText.slice(0, 300).replace(/\n/g, " ");
   throw new GatewayError(
     `Gateway chat stream returned ${response.statusCode}: ${bodySnippet}`,
     response.statusCode ?? 0,
@@ -1104,40 +1203,58 @@ async function validateStreamResponse(
   );
 }
 
+/** Lines of a streaming response. The decoder keeps a multi-byte character
+ * whole when it is split across two network chunks. */
+export async function* sseLines(
+  response: http.IncomingMessage,
+  signal?: AbortSignal,
+): AsyncGenerator<string, void, unknown> {
+  const decoder = new StringDecoder("utf8");
+  let buffer = "";
+  for await (const chunk of response) {
+    if (signal?.aborted) {
+      response.destroy();
+      return;
+    }
+    buffer += decoder.write(chunk as Buffer);
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    yield* lines;
+  }
+  buffer += decoder.end();
+  if (buffer) {
+    yield buffer; // a last event with no newline after it
+  }
+}
+
+/** The `data:` payload of one SSE line, or undefined. */
+function ssePayload(line: string): string | undefined {
+  const trimmed = line.trim();
+  return trimmed.startsWith("data:") ? trimmed.slice(5).trim() : undefined;
+}
+
 /** Parse SSE events from a streaming HTTP response. */
 async function* parseSSEStream(
   response: http.IncomingMessage,
   signal?: AbortSignal,
 ): AsyncGenerator<string, void, unknown> {
-  let buffer = "";
-  for await (const chunk of response) {
-    if (signal?.aborted) {
-      response.destroy();
-      break;
+  for await (const line of sseLines(response, signal)) {
+    const delta = extractSSEDelta(line);
+    if (delta === null) {
+      return; // [DONE]
     }
-    buffer += (chunk as Buffer).toString("utf-8");
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-
-    for (const line of lines) {
-      const delta = extractSSEDelta(line);
-      if (delta === null) {
-        return; // [DONE]
-      }
-      if (delta) {
-        yield delta;
-      }
+    if (delta) {
+      yield delta;
     }
   }
 }
 
 /** Extract content delta from a single SSE line. Returns null for [DONE], empty string to skip. */
 function extractSSEDelta(line: string): string | null {
-  const trimmed = line.trim();
-  if (!trimmed || !trimmed.startsWith("data: ")) {
+  const payload = ssePayload(line);
+  if (!payload) {
     return "";
   }
-  const payload = trimmed.slice(6);
   if (payload === "[DONE]") {
     return null;
   }
@@ -1199,79 +1316,79 @@ async function* parseChatCompletionSSE(
   response: http.IncomingMessage,
   signal?: AbortSignal,
 ): AsyncGenerator<StreamDelta, void, unknown> {
-  let buffer = "";
-  for await (const chunk of response) {
-    if (signal?.aborted) {
-      response.destroy();
-      break;
+  for await (const line of sseLines(response, signal)) {
+    const delta = extractStreamDelta(line);
+    if (delta === null) {
+      return; // [DONE]
     }
-    buffer += (chunk as Buffer).toString("utf-8");
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-
-    for (const line of lines) {
-      const delta = extractStreamDelta(line);
-      if (delta === null) {
-        return; // [DONE]
-      }
-      if (delta) {
-        yield delta;
-      }
+    if (delta) {
+      yield delta;
     }
   }
 }
 
-/** Extract a structured delta from one SSE line. null = [DONE], undefined = skip. */
-function extractStreamDelta(line: string): StreamDelta | null | undefined {
-  const trimmed = line.trim();
-  if (!trimmed || !trimmed.startsWith("data: ")) {
+/** Extract a structured delta from one SSE line. null = [DONE], undefined = skip.
+ * An `error` event (the server failed after the stream began) throws. */
+export function extractStreamDelta(line: string): StreamDelta | null | undefined {
+  const payload = ssePayload(line);
+  if (!payload) {
     return undefined;
   }
-  const payload = trimmed.slice(6);
   if (payload === "[DONE]") {
     return null;
   }
+  let parsed: any;
   try {
-    const parsed = JSON.parse(payload);
-    if (parsed.usage && typeof parsed.usage.prompt_tokens === "number") {
-      return {
-        usage: {
-          prompt_tokens: parsed.usage.prompt_tokens,
-          completion_tokens: parsed.usage.completion_tokens ?? 0,
-          total_tokens: parsed.usage.total_tokens ?? parsed.usage.prompt_tokens,
-        },
-      };
-    }
-    const delta = parsed.choices?.[0]?.delta;
-    if (!delta) {
-      return undefined;
-    }
-    const out: StreamDelta = {};
-    if (typeof delta.content === "string" && delta.content.length > 0) {
-      out.content = delta.content;
-    }
-    // vLLM emits parsed reasoning as `reasoning_content`; LiteLLM/other proxies
-    // may rename it to `reasoning`. Accept either so the thinking text routes to
-    // the collapsible thinking UI instead of leaking into the answer.
-    const reasoning =
-      typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0
-        ? delta.reasoning_content
-        : typeof delta.reasoning === "string" && delta.reasoning.length > 0
-          ? delta.reasoning
-          : undefined;
-    if (reasoning !== undefined) {
-      out.reasoning = reasoning;
-    }
-    if (Array.isArray(delta.tool_calls)) {
-      out.tool_calls = delta.tool_calls;
-    }
-    return out.content !== undefined ||
-      out.reasoning !== undefined ||
-      out.tool_calls !== undefined
-      ? out
-      : undefined;
+    parsed = JSON.parse(payload);
   } catch {
     return undefined; // Malformed JSON chunk — skip
   }
+  if (parsed?.error) {
+    throw new GatewayError(
+      `Gateway chat stream failed: ${describeErrorBody(payload) || "unknown error"}`,
+      Number(parsed.error.code) || 0,
+      payload,
+    );
+  }
+  // A chunk may carry usage and text together (vLLM's continuous usage stats).
+  const out: StreamDelta = { ...deltaParts(parsed?.choices?.[0]?.delta) };
+  const usage = streamUsage(parsed?.usage);
+  if (usage) {
+    out.usage = usage;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function streamUsage(usage: Partial<StreamUsage> | null | undefined): StreamUsage | undefined {
+  if (typeof usage?.prompt_tokens !== "number") {
+    return undefined;
+  }
+  return {
+    prompt_tokens: usage.prompt_tokens,
+    completion_tokens: usage.completion_tokens ?? 0,
+    total_tokens: usage.total_tokens ?? usage.prompt_tokens,
+  };
+}
+
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function deltaParts(delta: Record<string, unknown> | null | undefined): StreamDelta {
+  const out: StreamDelta = {};
+  const content = nonEmpty(delta?.content);
+  if (content) {
+    out.content = content;
+  }
+  // vLLM emits parsed reasoning as `reasoning_content`; LiteLLM/other proxies
+  // may rename it to `reasoning`. Accept either so the thinking text routes to
+  // the collapsible thinking UI instead of leaking into the answer.
+  const reasoning = nonEmpty(delta?.reasoning_content) ?? nonEmpty(delta?.reasoning);
+  if (reasoning) {
+    out.reasoning = reasoning;
+  }
+  if (Array.isArray(delta?.tool_calls)) {
+    out.tool_calls = delta.tool_calls as StreamDelta["tool_calls"];
+  }
+  return out;
+}

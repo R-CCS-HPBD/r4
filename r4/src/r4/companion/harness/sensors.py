@@ -78,7 +78,7 @@ def _check_shell_pre(args: dict) -> str | None:
         return (
             "⚠ Warning: This looks like a direct model download. "
             "Models should be staged via `r4 model stage`, not downloaded "
-            "directly. See development instructions: 'No Model Downloads Inside RiVault'."
+            "directly. See development instructions: 'No Model Downloads Inside mini-RiVault'."
         )
 
     # pip install in system python

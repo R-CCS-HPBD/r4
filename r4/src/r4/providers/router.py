@@ -1,4 +1,4 @@
-"""Smart provider router for the R4 platform.
+"""Smart provider router for the R4 client.
 
 Selects the best provider for each request based on a scoring function
 that weighs latency, cost, error rate, and model capabilities.

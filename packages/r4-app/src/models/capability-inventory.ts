@@ -70,7 +70,7 @@ interface Context {
   sources: SourceStates;
 }
 
-const MODEL_TYPES = new Set<UmrsModelType>(["llm", "vlm", "vision", "ocr", "embedding", "reranker"]);
+const MODEL_TYPES = new Set<UmrsModelType>(["llm", "vlm", "vision", "ocr", "embedding", "reranker", "science"]);
 const MODEL_SCOPES = new Set<UmrsModelScope>(["system", "project", "user"]);
 const MODEL_STATUSES = new Set<UmrsModelStatus>(["staging", "available", "deprecated"]);
 const ROLE_ALIASES: Readonly<Record<ServiceRole, string>> = {
@@ -183,6 +183,7 @@ const TYPE_CAPABILITIES: Readonly<Record<UmrsModelType, readonly ModelServiceCap
   ocr: ["ocr"],
   embedding: ["embedding"],
   reranker: ["reranker"],
+  science: ["unknown"],
 };
 
 function registryCapabilities(name: string | undefined, rawType: unknown, features: ModelServiceFeatures): ModelServiceCapability[] {
@@ -546,6 +547,7 @@ function directInvocation(capability: ModelServiceCapability, draft: Draft): Mod
 function invokeOperation(draft: Draft): ModelOperation {
   if (draft.ambiguous) return unavailable("ambiguous_registry_match");
   if (!draft.valid) return unavailable(invalidReason(draft));
+  if (draft.model?.type === "science") return stopped("unsupported_in_browser", "runs_as_job");
   if (draft.capability === "unknown") return stopped("unsupported_in_browser", "unmapped_capability");
   if (draft.capability === "asr") return stopped("unsupported_in_browser", "no_public_transcription_route");
   if (!hasServingEvidence(draft) || draft.model?.status === "staging") return unavailable("not_served");

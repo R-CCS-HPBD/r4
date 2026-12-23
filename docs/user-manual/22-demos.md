@@ -75,7 +75,7 @@ demos/04_endpoints_jobs/run_demo.sh
 - Endpoint listing and status
 - Endpoint logs
 - Durable job inspection
-- Mini-RiVault mount details
+- model endpoint mount details
 
 **Key commands:** `r4 endpoint list`, `r4 endpoint status`, `r4 endpoint logs`, `r4 job list`, `r4 job describe`
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 import httpx
 
@@ -50,6 +50,20 @@ class ModelType(Enum):
     RERANKER = "reranker"
     OCR = "ocr"
     VLM = "vlm"
+    SCIENCE = "science"
+
+    @classmethod
+    def _missing_(cls, value: object) -> ModelType | None:
+        """Keep registry entries usable when UMRS adds a type before R4."""
+        if not isinstance(value, str):
+            return None
+        member = cls._value2member_map_.get(value)
+        if member is None:
+            member = object.__new__(cls)
+            member._name_ = value
+            member._value_ = value
+            cls._value2member_map_[value] = member
+        return cast("ModelType", member)
 
 
 #: Page size for name lookups (``ModelClient.get_model_by_name``).

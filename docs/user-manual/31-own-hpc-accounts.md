@@ -168,6 +168,10 @@ What happens:
 - **Forks, loudly.** When the log does not extend the head r4 stored, or UMRS shows a split view, r4 prints `✗ FORK` lines, exits 1, and records the fork for that site. While a fork is recorded, r4 refuses to sign an intent, a grant or a `rotate` for the site. It still signs `r4 hpc grant-cancel` and `r4 hpc revoke`, which take authority away, and prints the fork beside them. After you have looked into it, `r4 hpc status <site> --witness --clear-fork` stores the new head and clears the record.
 - **`r4 hpc status <site> --live`** compares the gate's current head with the stored one without reading the log. A shorter log, or the same length with another hash, is the same loud fork.
 
+**Gate version 5 (added 2026-12-22).** Nodes whose podman has no init binary (`catatonit`; RIKYU) could not start a gated job. Version 5 runs the step there without `--init` and says so in the job log; every other container restriction is unchanged. Upgrade r4, then run `r4 hpc add <site>` again: UMRS and your r4 must ship the same gate. Your links stay.
+
+**Where your job's files live.** The gate keeps work directories under `~/.umrs/gate/work` in your home and refuses a place another account can change, such as a group-writable project directory. On RIKYU (50 GB home) the site profile asks for 5 GiB free and allows 10 GiB of inputs and 10 GiB of outputs per step.
+
 ---
 
 ## 31.6 Link a project to an allocation *(available from wave B1 on sites that offer `user_account` (bdrt first); running jobs under your account comes with wave B2)*

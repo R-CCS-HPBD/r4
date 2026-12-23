@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from r4.companion import tools as t
 from r4.companion.permissions import SAFE_TOOLS
 
@@ -235,3 +237,28 @@ def test_file_read_with_offset_and_limit(tmp_path: Path):
     assert "3|line3" in out
     assert "1|" not in out
     assert "more lines" in out
+
+
+@pytest.mark.parametrize("ripgrep", [True, False])
+@pytest.mark.parametrize("glob", ["*.py", "pkg/*.py"])
+def test_grep_search_glob_keeps_only_matching_files(
+    tmp_path: Path, monkeypatch, ripgrep: bool, glob: str
+):
+    """kimi-k3.1-pro sent ``glob`` on a worker turn and got a Python TypeError
+    (2026-12-15); the parameter now filters, on both search paths."""
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "a.py").write_text("needle\n")
+    (tmp_path / "pkg" / "b.md").write_text("needle\n")
+    if not ripgrep:
+        monkeypatch.setattr(t, "_grep_with_rg", lambda *a, **k: None)
+    monkeypatch.chdir(tmp_path.parent)
+    out = t._grep_search("needle", path=tmp_path.name, glob=glob)
+    assert "a.py" in out
+    assert "b.md" not in out
+    assert "b.md" in t._grep_search("needle", path=tmp_path.name)
+
+
+def test_grep_search_glob_is_never_read_as_a_flag(tmp_path: Path):
+    (tmp_path / "a.py").write_text("needle\n")
+    out = t._grep_search("needle", path=str(tmp_path), glob="--pre=sh")
+    assert out == "(no matches)"

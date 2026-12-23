@@ -131,8 +131,31 @@ def test_server_refusal_exits_1_with_the_typed_code(
     client = _Client(error=error)
     patched(client)
 
-    assert _handler(handler_name)(_args()) == 1
+    assert _handler(handler_name)(_args(as_json=False)) == 1
     assert f"{verb} failed: conflict: cannot {verb}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("verb", "handler_name", "_state"), _VERBS)
+def test_server_refusal_json_is_machine_readable(
+    patched: Any,
+    capsys: pytest.CaptureFixture[str],
+    verb: str,
+    handler_name: str,
+    _state: str,
+) -> None:
+    error = RuntimeError(f"cannot {verb} from state 'running'")
+    error.details = {"code": "conflict"}  # type: ignore[attr-defined]
+    client = _Client(error=error)
+    patched(client)
+
+    assert _handler(handler_name)(_args()) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "action": verb,
+        "session_id": "sess-1",
+        "error": f"conflict: cannot {verb} from state 'running'",
+    }
+    assert captured.err == ""
 
 
 @pytest.mark.parametrize(("verb", "handler_name", "_state"), _VERBS)
@@ -146,7 +169,7 @@ def test_subagent_session_is_refused_before_any_http(
     client = _Client()
     patched(client, _ChildStore())
 
-    assert _handler(handler_name)(_args()) == 1
+    assert _handler(handler_name)(_args(as_json=False)) == 1
     error = capsys.readouterr().err
     assert f"{verb} failed:" in error
     assert "read-only" in error

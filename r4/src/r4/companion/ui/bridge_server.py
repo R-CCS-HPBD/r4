@@ -70,6 +70,11 @@ from ..workflow_policy import load_workflow_policy, policy_denied_error
 from .citation_bridge import CitationBridgeMixin
 from .command_bridge import command_specs, dispatch_shared_command
 from .context_status import context_status
+from .job_watch_bridge import (
+    attach_job_watch_session,
+    detach_job_watch_bridge,
+    start_job_watch_bridge,
+)
 from .project_bridge import ProjectBridgeMixin
 from .rpc_concurrency import (
     ReadPool,
@@ -541,7 +546,7 @@ class CompanionBridgeServer(
         # Background job manager (same DB as the session store).
         self._job_manager = JobManager(str(db_path))
         # HPC resource monitor (GPU/CPU/RAM/Slurm).
-        self._resource_monitor = ResourceMonitor()
+        self._resource_monitor = ResourceMonitor(job_provider=lambda: self.client.jobs.list())
         # Checkpoint manager for crash recovery.
         self._checkpoint_mgr = CheckpointManager(str(db_path))
         # Session replay from event log.
@@ -621,6 +626,12 @@ class CompanionBridgeServer(
             seen.add(spec.name)
             out.append(_catalog_entry(spec, aliases.get(spec.name)))
         return {"commands": out}
+
+    def catalog_search(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Read the science catalog through the shared ACP search logic."""
+        from ...acp import _catalog_search_for_client
+
+        return _catalog_search_for_client(self.client, params)
 
     @property
     def client(self) -> Any:
@@ -801,6 +812,8 @@ class CompanionBridgeServer(
         self._subscribe_events(session)
         # ADR-114: the active session is the one on the local session bus.
         attach_bridge_session(self, session)
+        # ADR-105 D-5: idle completion lines follow the same active session.
+        attach_job_watch_session(self, session)
 
     def _apply_knowledge_acquisition(self, session: CompanionSession) -> None:
         """Mirror the session-scoped acquisition mode onto the shared client.
@@ -2661,11 +2674,12 @@ class CompanionBridgeServer(
         content = str(params.get("content") or "").strip()
         if not content:
             return {"ok": False, "queue": self._queue_meta()}
-        queue = self._queue_meta()
+        rows = self.session.metadata.get("chat_queue")
+        queue = list(rows) if isinstance(rows, list) else []
         queue.append(content)
         self.session.metadata["chat_queue"] = queue
         self._store.save(self.session)
-        return {"ok": True, "queue": list(queue)}
+        return {"ok": True, "queue": self._queue_meta()}
 
     def session_queue_pop(self, params: dict[str, Any]) -> dict[str, Any]:
         """Pop the head of session.metadata["chat_queue"].
@@ -2674,10 +2688,13 @@ class CompanionBridgeServer(
         ONLY consumer per-intent (never shared banners).
         """
         _ = params
-        queue = self._queue_meta()
+        rows = self.session.metadata.get("chat_queue")
+        queue = list(rows) if isinstance(rows, list) else []
         content = queue.pop(0) if queue else None
         self.session.metadata["chat_queue"] = queue
         self._store.save(self.session)
+        if isinstance(content, dict):
+            content = str(content.get("content") or "").strip() or None
         return {"content": content, "remaining": len(queue)}
 
     def session_queue_clear(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3754,19 +3771,22 @@ class CompanionBridgeServer(
     # through the gateway's project-namespace Files client.
 
     def files_upload(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Upload one local file into the project bucket (`/gw/files/upload`)."""
+        """Upload one local file through the gateway, optionally selecting a bucket."""
         from ...files import FilesClient
 
         path = str(params.get("path") or "").strip()
         if not path:
             raise ValueError("files.upload params.path is required")
         key = params.get("key")
+        bucket = params.get("bucket")
         purpose = str(params.get("purpose") or "general")
-        result = FilesClient().upload_file(
-            path,
-            key=str(key) if key else None,
-            purpose=purpose,
-        )
+        upload_kwargs: dict[str, Any] = {
+            "key": str(key) if key else None,
+            "purpose": purpose,
+        }
+        if bucket:
+            upload_kwargs["bucket"] = str(bucket)
+        result = FilesClient().upload_file(path, **upload_kwargs)
         return {
             "ok": True,
             "key": result.get("key"),
@@ -3787,6 +3807,17 @@ class CompanionBridgeServer(
             raise ValueError("files.download params.dest is required (a local path to write)")
         result = FilesClient().download_file(key, dest=dest)
         return {"ok": True, "key": key, "dest": dest, "result": result}
+
+    def files_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        """List objects in a caller-owned bucket through the gateway client."""
+        from ...files import FilesClient
+
+        bucket = str(params.get("bucket") or "").strip()
+        if not bucket:
+            raise ValueError("files.list params.bucket is required")
+        prefix = str(params.get("prefix") or "")
+        objects = FilesClient().list_objects(bucket, prefix)
+        return {"ok": True, "bucket": bucket, "prefix": prefix, "objects": objects}
 
     # -- explain rail (TUI function sweep, 2026-09-27) --------------------
 
@@ -4803,10 +4834,24 @@ class CompanionBridgeServer(
         return payload
 
     def workflow_results(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Fetch UMRS workflow execution results and artifact keys."""
+        """Fetch legacy results, or the native manifest with a 404 fallback."""
         execution_id = str(params.get("execution_id") or "")
         if not execution_id:
             raise ValueError("execution_id is required")
+        if params.get("native") is True:
+            try:
+                manifest = self.session.client.workflows.get_result_manifest(execution_id)
+            except APIError as exc:
+                if getattr(exc, "status_code", None) != 404:
+                    raise
+            else:
+                destination = params.get("destination")
+                if destination:
+                    downloaded = self.session.client.workflows.download_result_outputs(
+                        execution_id, Path(str(destination)), manifest=manifest
+                    )
+                    return {**manifest, "downloaded_files": [str(path) for path in downloaded]}
+                return manifest
         result = self.session.client.workflows.get_results(execution_id)
         return self._serialize_workflow_result(result)
 
@@ -5059,6 +5104,7 @@ class CompanionBridgeServer(
     def shutdown(self, _params: dict[str, Any]) -> dict[str, Any]:
         self._cancel_all_project_jobs()
         detach_bridge_bus(self)
+        detach_job_watch_bridge(self)
         if self._session is not None:
             self._store.save(self._session)
         self.should_exit = True
@@ -5343,6 +5389,7 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "cancel_turn": server.cancel_turn,
         "dispatch_slash_command": server.dispatch_slash_command,
         "list_slash_commands": server.list_slash_commands,
+        "catalog_search": server.catalog_search,
         "project_list": server.project_list,
         "project_current": server.project_current,
         "project_create": server.project_create,
@@ -5444,6 +5491,7 @@ def _bridge_rpc_bindings(server: "CompanionBridgeServer") -> dict[str, Any]:
         "circles.member_remove": server.circles_member_remove,
         "files.upload": server.files_upload,
         "files.download": server.files_download,
+        "files.list": server.files_list,
         "explain": server.explain,
         "explain.match": server.explain_match,
         "sweep.templates": server.sweep_templates,
@@ -5575,6 +5623,7 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "list_sessions",
         "list_skills",
         "list_slash_commands",
+        "catalog_search",
         "list_stoppable_endpoints",
         "list_tasks",
         "list_up_models",
@@ -5607,6 +5656,7 @@ BRIDGE_RPC_NAMES: frozenset[str] = frozenset(
         "usage.me",
         "files.upload",
         "files.download",
+        "files.list",
         "explain",
         "explain.match",
         "sweep.templates",
@@ -6684,7 +6734,12 @@ def main(argv: list[str] | None = None) -> int:
     server._start_plan_event_stream()
     # ADR-114: presence on the local session bus and the inbox watcher.
     start_bridge_bus(server)
-    _serve(server, mux)
+    # ADR-105 D-5: idle terminal-job lines never consume the agent's notes.
+    start_job_watch_bridge(server)
+    try:
+        _serve(server, mux)
+    finally:
+        detach_job_watch_bridge(server)
     return 0
 
 

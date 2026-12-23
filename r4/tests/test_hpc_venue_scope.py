@@ -1,5 +1,5 @@
-"""V-01/D-37 pins: companion HPC tools are cluster-venue scoped — named
-refusal off-cluster, legacy behavior only where sbatch exists."""
+"""V-01/D-37 pins: companion HPC tools refuse off-cluster; submission keeps
+its cluster-venue behavior while status uses durable UMRS."""
 
 from __future__ import annotations
 
@@ -115,6 +115,53 @@ def test_durable_status_resolves_numeric_ids_via_umrs(monkeypatch):
     monkeypatch.setattr("r4.client.Client", _Client)
     out = tools_mod._hpc_durable_status("77")
     assert "Durable job 77" in out and "completed" in out
-    # non-numeric (scheduler-era) ids stay on the legacy lane
+    # non-durable ids are left for the caller's durable-path guidance
     assert tools_mod._hpc_durable_status("abc") is None
     assert tools_mod._hpc_durable_status(None) is None
+
+
+def test_durable_status_failure_never_falls_back_to_squeue(monkeypatch):
+    import r4.companion.tools as tools_mod
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/squeue")
+
+    class _Client:
+        _api_prefix = "/gw"
+
+        def get(self, path):
+            raise RuntimeError("gateway unavailable")
+
+    monkeypatch.setattr("r4.client.Client", _Client)
+    local = MagicMock()
+    local.return_value.stdout = "legacy scheduler output"
+    monkeypatch.setattr(tools_mod.subprocess, "run", local)
+
+    out = tools_mod._hpc_job_status("77")
+
+    assert "durable UMRS status lookup failed" in out
+    assert "gateway unavailable" in out
+    local.assert_not_called()
+
+
+def test_status_never_invokes_local_squeue(monkeypatch):
+    import r4.companion.tools as tools_mod
+
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    local = MagicMock(side_effect=AssertionError("local scheduler invoked"))
+    monkeypatch.setattr(tools_mod.subprocess, "run", local)
+    durable = MagicMock(
+        side_effect=lambda job_id: (
+            f"durable status for {job_id}" if job_id in {"77", "job-abc123"} else None
+        )
+    )
+    monkeypatch.setattr(tools_mod, "_hpc_durable_status", durable)
+
+    for job_id in (None, "legacy-scheduler-id"):
+        out = tools_mod._hpc_job_status(job_id)
+        assert "durable UMRS route" in out
+        assert "r4 job list" in out
+        assert "r4 job describe" in out
+
+    assert tools_mod._hpc_job_status("77") == "durable status for 77"
+    assert tools_mod._hpc_job_status("job-abc123") == "durable status for job-abc123"
+    local.assert_not_called()

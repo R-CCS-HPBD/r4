@@ -257,7 +257,7 @@ test("initialize into a known session falls back to a new one when the bridge do
       line.params?.session_id
         ? { id: line.id, ok: false, error: { type: "R4Error", message: "Session not found: gone" } }
         : { id: line.id, ok: true, result: INIT },
-    { initialSessionId: () => "gone-1234" },
+    { initialSessionId: "gone-1234" },
   );
   await bridge.ensureStarted();
   assert.deepEqual(spawned[0].proc.written.map((l) => l.params), [{ session_id: "gone-1234" }, {}]);
@@ -307,4 +307,26 @@ test("Open Console runs `r4 console` in the workspace folder", () => {
     env: { R4_TUI_WORKSPACE: "/ws" },
   });
   assert.deepEqual(consoleTerminalSpec("r4", undefined).env, {});
+});
+
+test("a process that died restarts in the session the host named, not in an empty one", async () => {
+  const { bridge, spawned } = makeBridge();
+  await bridge.ensureStarted();
+  bridge.resumeSession = "s-1";
+  spawned[0].proc.exit();
+  await tick();
+  await bridge.request("get_state");
+  assert.deepEqual(spawned[1].proc.written[0].params, { session_id: "s-1" });
+  bridge.resumeSession = "";
+  await bridge.reconnect();
+  assert.deepEqual(spawned[2].proc.written[0].params, {}, "New chat");
+});
+
+test("a request written while the process shuts down fails at once", async () => {
+  const { bridge } = makeBridge((line) => (line.method === "list_sessions" ? undefined : okReply(line)));
+  await bridge.ensureStarted();
+  const stopping = bridge.shutdown();
+  const late = assert.rejects(bridge.request("list_sessions", {}, 60_000), /bridge stopped/);
+  await stopping;
+  await late;
 });

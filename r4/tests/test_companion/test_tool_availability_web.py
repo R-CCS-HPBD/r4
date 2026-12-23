@@ -30,6 +30,8 @@ def _default_env(monkeypatch):
     for name in ("R4_COMPANION_PROMPT_HYGIENE", "R4_AGENT_PROFILE", "R4_WEB_ACCESS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("R4_AUTONOMOUS", "1")
+    # Web availability is the behavior under test, not family activation.
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
 
 
 def _tool(name: str, mode: str) -> dict:

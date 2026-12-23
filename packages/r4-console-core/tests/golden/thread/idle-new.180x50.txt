@@ -3,9 +3,9 @@
    Type to chat · / commands · ^K sessions · ^T tasks · ? keys
 
    Recent in example
-     ✓ fit residuals          6.7s · 5 tools                                                     2h ago
+     ✓ fit residuals          6.7s · 5 tools                                                                                                                                 2h ago
      ◦ night-session compare  loop 3/10, sleeping until 02:00
-     ✗ yield eval             failed: model timeout                                              4d ago
+     ✗ yield eval             failed: model timeout                                                                                                                          4d ago
 
 
 

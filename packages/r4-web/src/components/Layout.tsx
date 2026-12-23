@@ -19,6 +19,8 @@ export function Layout({ children }: { children: ReactNode }) {
     { path: "/jobs", label: "Jobs" },
     { path: "/endpoints", label: "Endpoints" },
     { path: "/assets", label: "Assets" },
+    { path: "/media", label: "Media" },
+    { path: "/local-input", label: "This computer" },
     { path: "/timeline", label: tillLive("Timeline") },
   ];
 

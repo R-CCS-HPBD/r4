@@ -53,12 +53,18 @@ def guard_llm_call(
     max_llm_calls_per_turn: int | None,
     session_llm_calls: int,
     max_llm_calls_per_session: int | None,
+    usage_summary: UsageSummary,
+    max_tokens_per_session: int | None,
 ) -> None:
     if max_llm_calls_per_turn is not None and current_turn_llm_calls >= max_llm_calls_per_turn:
         raise BudgetLimitExceededError(f"per-turn LLM call cap reached ({max_llm_calls_per_turn})")
     if max_llm_calls_per_session is not None and session_llm_calls >= max_llm_calls_per_session:
         raise BudgetLimitExceededError(
             f"per-session LLM call cap reached ({max_llm_calls_per_session})"
+        )
+    if max_tokens_per_session is not None and usage_summary.total_tokens >= max_tokens_per_session:
+        raise BudgetLimitExceededError(
+            f"per-session token budget reached ({max_tokens_per_session})"
         )
 
 

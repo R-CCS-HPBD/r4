@@ -38,6 +38,10 @@ grep -q 'Validate Slurm parameters' "$SKILL_MD" || fail "validate-parameters rul
 # Job workflow verbs
 grep -q 'job id' "$SKILL_MD" || fail "workflow must record the job id"
 grep -q 'sbatch' "$SKILL_MD" || fail "workflow must cover sbatch"
-grep -q 'squeue' "$SKILL_MD" || fail "workflow must cover squeue"
+# Monitoring is durable-only (D-37, 2026-12-18): the durable handle, never a
+# raw scheduler query.
+grep -q 'job-<hex>' "$SKILL_MD" || fail "workflow must monitor the durable job-<hex> handle"
+grep -q 'hpc_job_status' "$SKILL_MD" || fail "workflow must monitor with hpc_job_status"
+grep -Eq 'squeue|sacct' "$SKILL_MD" && fail "workflow must not recommend squeue or sacct"
 
 echo "hpc skill contract green: $SKILL_MD"

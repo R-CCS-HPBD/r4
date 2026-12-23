@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { primaryArgOf, project, resultSizeOf } from "../../src/project";
+import { ARGS_MAX, argsTextOf, createProjection, primaryArgOf, project, resultSizeOf } from "../../src/project";
 import { type SessionView, sessionView, turnsOf } from "../../src/view";
 import { SID, blocksOf, replay, wire } from "./helpers";
 
@@ -14,6 +14,15 @@ function toolRows(entries: ReturnType<typeof wire>["entries"]): string[] {
   return blocksOf(view, "t1")
     .filter((block) => block.kind === "tool")
     .map((block) => `${block.tool?.name} ${block.tool?.primaryArg} ${block.state}`);
+}
+
+function contextSummary(data: Record<string, unknown>): string {
+  const w = wire();
+  w.init();
+  w.turn("go");
+  w.event("tool_selection", "", data);
+  const { view } = replay(w.entries);
+  return blocksOf(view, "t1").find((block) => block.kind === "context")?.summary ?? "";
 }
 
 describe("tool call ↔ result", () => {
@@ -75,7 +84,7 @@ describe("tool call ↔ result", () => {
     w.event("tool_result", "Error executing async_agent_spawn: no model", { name: "async_agent_spawn", tool_call_id: "c1", status: "error", result: "Error executing async_agent_spawn: no model" });
     const { view } = replay(w.entries);
     expect(blocksOf(view, "t1").map((block) => `${block.kind} ${block.state} ${block.summary}`)).toEqual(["tool failed no model"]);
-    expect(blocksOf(view, "t1")[0]?.tool).toEqual({ name: "async_agent_spawn", primaryArg: "check" });
+    expect(blocksOf(view, "t1")[0]?.tool).toEqual({ name: "async_agent_spawn", primaryArg: "check", args: "check" });
   });
 
   test("an error event that no tool result repeats is an error row", () => {
@@ -111,6 +120,29 @@ describe("tool call ↔ result", () => {
     expect(resultSizeOf("abc", 0)).toBe("3 chars");
   });
 
+  test("the arguments text: the whole call, cut at ARGS_MAX (QA 2026-12-14)", () => {
+    expect(argsTextOf('{"code":"import fit\\nfit.run()"}')).toBe("import fit\nfit.run()");
+    expect(argsTextOf('{"path":"src","pattern":"residual","limit":3,"deep":{"a":[1,true]},"skip":null,"empty":""}')).toBe(
+      'path: src\npattern: residual\nlimit: 3\ndeep: {"a":[1,true]}',
+    );
+    expect(argsTextOf('{"limit":3}')).toBe("limit: 3");
+    expect(argsTextOf("not json")).toBe("");
+    expect(argsTextOf(undefined)).toBe("");
+    const long = argsTextOf(JSON.stringify({ code: `${"x".repeat(ARGS_MAX - 1)}😀tail` }));
+    expect(long).toBe(`${"x".repeat(ARGS_MAX - 1)}\n… 6 more chars`);
+  });
+
+  test("the event's arguments reach the block, and stay on it when it closes", () => {
+    const w = wire();
+    w.init();
+    w.turn("go");
+    w.event("tool_call", "", { name: "shell_exec", arguments: '{"command":"make fit\\nmake report","timeout":60}', tool_call_id: "c1" });
+    const open = replay(w.entries).view;
+    expect(blocksOf(open, "t1")[0]?.tool).toEqual({ name: "shell_exec", primaryArg: "make fit", args: "command: make fit\nmake report\ntimeout: 60" });
+    w.event("tool_result", "ok", { name: "shell_exec", tool_call_id: "c1", result: "ok" });
+    expect(blocksOf(replay(w.entries).view, "t1")[0]?.tool?.args).toBe("command: make fit\nmake report\ntimeout: 60");
+  });
+
   test("a truncated result says so", () => {
     const w = wire();
     w.init();
@@ -118,7 +150,28 @@ describe("tool call ↔ result", () => {
     w.event("tool_call", "", { name: "file_read", arguments: '{"path":"big.csv"}', tool_call_id: "c1" });
     w.event("tool_result", "a", { name: "file_read", tool_call_id: "c1", result: "a\nb", result_truncated: true, result_chars: 90000 });
     const { view } = replay(w.entries);
-    expect(blocksOf(view, "t1")[0]?.tool).toEqual({ name: "file_read", primaryArg: "big.csv", resultSize: "2 lines", truncated: true });
+    expect(blocksOf(view, "t1")[0]?.tool).toEqual({ name: "file_read", primaryArg: "big.csv", args: "big.csv", resultSize: "2 lines", truncated: true });
+  });
+});
+
+describe("tool selection context", () => {
+  test("zero measured counts and selected skills render without stale fallback totals", () => {
+    expect(
+      contextSummary({
+        callable_tools: 0,
+        candidate_tools: 7,
+        wire_tools: 0,
+        available_tools: 9,
+        selected_skills: ["code"],
+      }),
+    ).toBe("skills code · 0/0 tools");
+  });
+
+  test.each([
+    ["absent", { candidate_tools: 7, available_tools: 9 }],
+    ["null", { callable_tools: null, candidate_tools: 7, wire_tools: null, available_tools: 9 }],
+  ])("%s primary counts retain their fallbacks", (_primary, data) => {
+    expect(contextSummary(data)).toBe("7/9 tools");
   });
 });
 
@@ -400,6 +453,18 @@ describe("session", () => {
 });
 
 describe("sub-agents", () => {
+  test("agent and child id maps are prototype-free at creation and after a snapshot reset", () => {
+    const fresh = createProjection();
+    const w = wire();
+    w.init();
+    const { projection: reset } = replay(w.entries);
+    for (const projection of [fresh, reset]) {
+      for (const map of [projection.children, projection.taskOfChild, projection.tasks]) {
+        expect(Object.getPrototypeOf(map)).toBeNull();
+      }
+    }
+  });
+
   const page = (events: Record<string, unknown>[], status = "running") => ({
     session: { id: "child-1", agent_id: "agent-1", task: "check the fit", status, parent_agent_id: "lead" },
     session_id: "child-1",
@@ -481,5 +546,42 @@ describe("sub-agents", () => {
     expect(view.tasks.byId["agent-1"]?.endedAt).toBeUndefined();
     expect(blocksOf(view, "t1").map((block) => `${block.kind} ${block.state}`)).toEqual(["task running"]);
     expect(project(projection, { at: 1, dir: "out", line: { event: { type: "agent_spawn", message: "", data: {} } } })).toEqual([]);
+  });
+
+  test.each(["__proto__", "constructor"])("an agent result closes the task block for wire id %s", (agentId) => {
+    const w = wire();
+    w.init();
+    w.turn("go");
+    w.event("agent_spawn", "", { agent_id: agentId, child_session_id: "child-1", task: "outer" });
+    w.event("agent_result", "done", { agent_id: agentId, status: "completed", duration_ms: 500 });
+    const { view, projection } = replay(w.entries);
+    expect(Object.hasOwn(projection.tasks, agentId)).toBe(true);
+    expect(view.tasks.byId[agentId]).toMatchObject({ state: "done", activity: "done" });
+    expect(blocksOf(view, "t1").map((block) => `${block.kind} ${block.state}`)).toEqual(["task ok"]);
+  });
+
+  test("a __proto__ child log keeps its task pairing and deduplicates polls", () => {
+    const w = wire();
+    w.init();
+    w.turn("go");
+    w.event("agent_spawn", "", { agent_id: "constructor", child_session_id: "__proto__", task: "outer" });
+    const start = row(1, "session_start");
+    const page = (events: Record<string, unknown>[], withAgent = true) => {
+      const session = { id: "__proto__", task: "outer", status: "running", ...(withAgent ? { agent_id: "constructor" } : {}) };
+      w.ok(w.request("inspect_subagent", { session_id: "__proto__" }), { session_id: "__proto__", session, events });
+    };
+    page([start]);
+    const once = replay(w.entries);
+    expect(Object.hasOwn(once.projection.children, "__proto__")).toBe(true);
+    expect(Object.hasOwn(once.projection.taskOfChild, "__proto__")).toBe(true);
+    expect(turnsOf(once.view, "constructor").map((turn) => turn.user)).toEqual(["outer"]);
+
+    page([start]);
+    const twice = replay(w.entries);
+    expect(twice.ops).toHaveLength(once.ops.length);
+
+    page([start, row(2, "response_done", "done")], false);
+    const third = replay(w.entries);
+    expect(blocksOf(third.view, "__proto__:t1").map((block) => block.body)).toEqual(["done"]);
   });
 });

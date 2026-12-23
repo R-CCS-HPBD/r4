@@ -133,6 +133,50 @@ export function textLines(lines: readonly string[], width?: number): Line[] {
   return lines.flatMap((text) => wrapLine(safeText(text), room)).map((text) => ({ spans: [span(` ${text}`)] }));
 }
 
+/** `— title —`: a section title in a command's output (`/tour map`). */
+const OUTPUT_TITLE = /^\s*— (.+) —\s*$/u;
+/** `  /name — what it does`, and a sub row `    · name — what it does`. */
+const OUTPUT_COMMAND = /^(\s*)((?:\/|· )\S(?:[^—]*\S)?) — (.+)$/u;
+
+type OutputRule = [RegExp, (match: RegExpExecArray, width: number) => Line[]];
+
+function outputTitle(match: RegExpExecArray, width: number): Line[] {
+  const parts = wrapWords(match[1] ?? "", Math.max(10, width - 2));
+  return [{ spans: [] }, ...parts.map((part) => ({ spans: [span(` ${part}`, "bold")] }))];
+}
+
+/** A command row as the help page draws one: the name in its column, the
+ * text wrapped under its own; a sub row one step in. */
+function outputCommand(match: RegExpExecArray, width: number): Line[] {
+  const [, indent = "", keys = "", action = ""] = match;
+  const depth = indent.length >= 4 ? "  " : "";
+  return rowLines({ keys: `${depth}${keys}`, action }, Math.max(10, width - INDENT - KEY_COLUMN - 1));
+}
+
+const OUTPUT_RULES: readonly OutputRule[] = [
+  [OUTPUT_TITLE, outputTitle],
+  [OUTPUT_COMMAND, outputCommand],
+];
+
+function outputLine(text: string, width: number): Line[] {
+  for (const [pattern, build] of OUTPUT_RULES) {
+    const match = pattern.exec(text);
+    if (match) return build(match, width);
+  }
+  return wrapLine(text, Math.max(10, width - 2)).map((part) => ({ spans: [span(` ${part}`)] }));
+}
+
+/** A command's output as page lines (QA 2026-12-14: "/tour map output
+ * should be composed/styled"; it was one colour, each line cut or wrapped
+ * as it came). A `— title —` line is a bold section title with a blank
+ * line above, a `/name — text` line is a row of the help page (name
+ * column, text wrapped under it); any other line is `textLines`' line.
+ * The text is untrusted: `safeText` first, as there. */
+export function outputLines(lines: readonly string[], width: number): Line[] {
+  const out = lines.flatMap((text) => outputLine(safeText(text), width));
+  return out[0]?.spans.length === 0 ? out.slice(1) : out;
+}
+
 /** The help page's first line: which console this is. */
 export function versionLine(version: string): Line {
   return { spans: [span(` r4 console v${version}`, "dim")] };

@@ -24,13 +24,15 @@ class _Loop:
 
 
 class _Iter:
-    def __init__(self, n, hypo="h", summary=None):
+    def __init__(self, n, hypo="h", summary=None, started_at="", completed_at=""):
         self._d = {
             "iteration_id": f"it-{n}",
             "loop_id": "loop-9",
             "iteration_number": n,
             "phase": "experiment_execution",
             "status": "completed",
+            "started_at": started_at,
+            "completed_at": completed_at,
             "hypothesis": hypo,
             "summary": summary or {},
         }
@@ -67,6 +69,66 @@ def test_replay_text_covers_trace_iterations_and_gates(capsys):
     assert "results: loss" in out
     assert "[gate] ap-1 approved" in out
     assert "kind=workflow_trigger" in out
+
+
+def test_replay_text_interleaves_iterations_and_gates_chronologically(capsys):
+    class _Chronological(_Runtime):
+        def list_iterations(self, loop_id, limit=50):
+            return [
+                _Iter(1, "first iteration", completed_at="2026-01-02T00:00:02Z"),
+                _Iter(2, "second iteration", completed_at="2026-01-02T00:00:04Z"),
+            ]
+
+        def list_approvals(self, loop_id=None):
+            return [
+                {
+                    "id": "ap-middle",
+                    "status": "approved",
+                    "created_at": "2026-01-02T00:00:01Z",
+                    "resolved_at": "2026-01-02T00:00:03Z",
+                    "action": {"kind": "workflow_trigger", "iteration": 2},
+                }
+            ]
+
+    _loop_replay(_Chronological(), "loop-9", False)
+    lines = capsys.readouterr().out.splitlines()
+    first = next(i for i, line in enumerate(lines) if "first iteration" in line)
+    gate = next(i for i, line in enumerate(lines) if "[gate] ap-middle" in line)
+    second = next(i for i, line in enumerate(lines) if "second iteration" in line)
+    assert first < gate < second
+
+
+def test_replay_text_missing_and_malformed_timestamps_are_deterministic(capsys):
+    class _Fallback(_Runtime):
+        def list_iterations(self, loop_id, limit=50):
+            return [
+                _Iter(2, "later iteration", completed_at="not-a-timestamp"),
+                _Iter(1, "earlier iteration"),
+            ]
+
+        def list_approvals(self, loop_id=None):
+            return [
+                {
+                    "id": "ap-malformed",
+                    "status": "pending",
+                    "created_at": "not-a-timestamp",
+                    "action": {"kind": "workflow_trigger", "iteration": 2},
+                },
+                {
+                    "id": "ap-missing",
+                    "status": "pending",
+                    "action": {"kind": "workflow_trigger", "iteration": 1},
+                },
+            ]
+
+    _loop_replay(_Fallback(), "loop-9", False)
+    first = capsys.readouterr().out
+    _loop_replay(_Fallback(), "loop-9", False)
+    second = capsys.readouterr().out
+    assert first == second
+    assert first.index("#1") < first.index("#2")
+    for marker in ("earlier iteration", "later iteration", "ap-malformed", "ap-missing"):
+        assert marker in first
 
 
 def test_replay_json_carries_all_sections(capsys):

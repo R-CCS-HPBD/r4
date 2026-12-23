@@ -385,6 +385,26 @@ def test_tool_selection_writes_the_context_line() -> None:
     assert ops[0]["block"]["body"] == "why"
 
 
+@pytest.mark.parametrize(
+    ("data", "want"),
+    [
+        ({"callable_tools": 0, "candidate_tools": 31, "wire_tools": 125}, "0/125 tools"),
+        ({"callable_tools": 31, "wire_tools": 0, "available_tools": 125}, "31/0 tools"),
+    ],
+)
+def test_tool_selection_preserves_explicit_zero_counts(data: dict[str, Any], want: str) -> None:
+    p = _p()
+    _event(p, "tool_selection", **data)
+    assert _ops(p)[0]["block"]["summary"] == want
+
+
+@pytest.mark.parametrize("primary", [{}, {"callable_tools": None, "wire_tools": None}])
+def test_tool_selection_falls_back_for_absent_or_null_counts(primary: dict[str, Any]) -> None:
+    p = _p()
+    _event(p, "tool_selection", **primary, candidate_tools=31, available_tools=125)
+    assert _ops(p)[0]["block"]["summary"] == "31/125 tools"
+
+
 def test_a_round_that_streamed_is_not_printed_twice() -> None:
     p = _p()
     _event(p, "response_start")
@@ -449,7 +469,7 @@ def test_the_table_calls_the_other_modules_with_the_wire_values(
     _event(p, "turn_opened", "", turn_id="t2")
     events.EVENT_HANDLERS["turn_opened"](p, child, T, {"turn_id": "t3"}, "")
     assert calls == [
-        ("tool_start", main, T, "c1", "grep", "arg of {}"),
+        ("tool_start", main, T, "c1", "grep", "arg of {}", ""),
         ("tool_result", main, T, {"name": "grep"}, "m"),
         ("tool_blocked", main, T, {"name": "grep"}, "m"),
         ("agent_spawn", main, T, {"agent_id": "a1"}, "m"),

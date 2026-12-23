@@ -25,7 +25,9 @@ def _gateway(status: int):
         def do_GET(self):  # noqa: N802 - http.server API
             code, body = (200, {"status": "ok"})
             if self.path.endswith("/usage/me"):
-                code, body = (status, {"user_id": "alice"} if status == 200 else {})
+                down = {"detail": "Backend service temporarily unavailable"}
+                answers = {200: {"user_id": "alice"}, 503: down}
+                code, body = (status, answers.get(status, {}))
             payload = json.dumps(body).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
@@ -112,4 +114,51 @@ def test_an_unreachable_gateway_saves_an_unverified_login(xdg, monkeypatch, caps
     assert _login(monkeypatch, "http://127.0.0.1:9") == 0
     out = capsys.readouterr().out
     assert "Credentials configured" in out and "not verified" in out
+    assert "could not be reached" in out
     assert _saved() == KEY
+
+
+def test_a_gateway_that_answers_503_is_named_not_called_offline(xdg, monkeypatch, capsys):
+    """Maintainer QA 2026-12-14: the gateway answered 503 and the login said
+    "the gateway could not be asked (offline or no gateway URL)"."""
+    server = _gateway(503)
+    try:
+        rc = _login(monkeypatch, f"http://127.0.0.1:{server.server_address[1]}")
+    finally:
+        server.shutdown()
+    out = capsys.readouterr().out
+    assert rc == 0 and _saved() == KEY
+    assert "not verified: the gateway answered HTTP 503" in out
+    assert "(Backend service temporarily unavailable)" in out
+    assert "offline" not in out
+
+
+def test_a_login_under_another_profile_says_the_active_one_did_not_move(capsys):
+    from r4._cli.login import _print_other_profile_note
+
+    _print_other_profile_note("default", "rccs-cloud")
+    out = capsys.readouterr().out
+    assert "Active profile: default (unchanged; this login is saved under 'rccs-cloud')" in out
+    assert "export R4_PROFILE=rccs-cloud" in out
+
+
+def test_a_missing_pyzmq_names_what_breaks_and_the_install_command():
+    from r4._cli._helpers import zmq_skip_note
+
+    note = zmq_skip_note(ModuleNotFoundError("No module named 'zmq'", name="zmq"))
+    assert "pyzmq is not installed" in note and "pip install pyzmq" in note
+    assert "umrs" in note
+    assert zmq_skip_note(RuntimeError("boom")) == "ZMQ session bootstrap skipped: boom"
+
+
+def test_nothing_typed_at_the_hidden_prompt_says_so(monkeypatch):
+    import argparse
+    import getpass
+    import sys
+
+    from r4._cli.source import _resolve_api_key_material
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": "  ")
+    key, _warning, error = _resolve_api_key_material(argparse.Namespace(api_key_stdin=True))
+    assert key is None and "no API key was entered" in error and "stdin" not in error

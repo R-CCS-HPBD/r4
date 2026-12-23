@@ -10,7 +10,7 @@
  *   reply that carries one as `state` (`send_message`,
  *   `dispatch_slash_command`, `session.truncate`, `session.venue_sync`):
  *   `session.{venue, venue_runtime, web_access, sandbox, workflow_armed}`
- *   and `config.credential`;
+ *   and `config.credential`, `config.username`;
  * - `session.sandbox_get` / `session.sandbox_set`: `sandbox`;
  * - `session.venue_sync`: `runtime.phase`, `venue_state`;
  * - `set_workflow_armed`: `workflow_armed`.
@@ -28,6 +28,8 @@ export interface SessionFacts {
   sid: string;
   /** `jwt` | `api-key` | `none`; "" when no reply said. */
   credential: string;
+  /** The account signed in (`config.username`); "" when no reply named one. */
+  username: string;
   venue: string;
   /** The remote runtime row: `running`, `paused`, `stopped`, …; "" when none. */
   venueState: string;
@@ -41,7 +43,7 @@ export interface SessionFacts {
 }
 
 export function emptyFacts(): SessionFacts {
-  return { sid: "", credential: "", venue: "", venueState: "", venuePhase: "", sandboxMode: "", workflowArmed: false, webAccess: undefined };
+  return { sid: "", credential: "", username: "", venue: "", venueState: "", venuePhase: "", sandboxMode: "", workflowArmed: false, webAccess: undefined };
 }
 
 function isRec(value: unknown): value is Rec {
@@ -59,7 +61,7 @@ function str(value: unknown, fallback: string): string {
 /** The session facts start again for a session not seen before. */
 function forSession(facts: SessionFacts, sid: string): SessionFacts {
   if (facts.sid === sid) return facts;
-  return { ...emptyFacts(), credential: facts.credential, sid };
+  return { ...emptyFacts(), credential: facts.credential, username: facts.username, sid };
 }
 
 function venueRuntime(facts: SessionFacts, session: Rec): SessionFacts {
@@ -82,9 +84,16 @@ function sessionOf(result: Rec): Rec | undefined {
   return isRec(state.session) ? state.session : undefined;
 }
 
-function credentialOf(result: Rec): string | undefined {
-  const config = isRec(result.config) ? result.config : rec(rec(result.state).config);
-  return typeof config.credential === "string" ? config.credential : undefined;
+function configOf(result: Rec): Rec {
+  return isRec(result.config) ? result.config : rec(rec(result.state).config);
+}
+
+/** The credential kind and the account of a reply that carries a config;
+ * a reply without one changes neither. */
+function identity(facts: SessionFacts, result: Rec): SessionFacts {
+  const config = configOf(result);
+  if (typeof config.credential !== "string") return facts;
+  return { ...facts, credential: config.credential, username: str(config.username, "") };
 }
 
 /** The flat answers of the sandbox, venue_sync and workflow-arm verbs. */
@@ -104,8 +113,7 @@ function flatAnswers(facts: SessionFacts, result: Rec): SessionFacts {
 export function absorbReply(facts: SessionFacts, result: unknown, sid: string): SessionFacts {
   if (!isRec(result) || sid === "") return facts;
   let next = forSession(facts, sid);
-  const credential = credentialOf(result);
-  if (credential !== undefined) next = { ...next, credential };
+  next = identity(next, result);
   const session = sessionOf(result);
   if (session !== undefined && session.id === sid) next = sessionBlock(next, session);
   return flatAnswers(next, result);

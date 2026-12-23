@@ -17,6 +17,8 @@ from r4.companion.ui.rpc_concurrency import RpcClass, rpc_class, serves_concurre
 CHILD_ID = "child-session"
 PARENT_ID = "parent-session"
 AGENT_ID = "agent-child"
+GRANDCHILD_ID = "grandchild-session"
+GRANDCHILD_AGENT_ID = "agent-grandchild"
 
 
 def _metadata() -> dict[str, Any]:
@@ -108,6 +110,37 @@ def test_child_inventory_filters_by_immediate_lineage(tmp_path) -> None:
     assert server.list_sessions({**params, "agent_id": "other"})["sessions"] == []
 
 
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("session_kind", ["subagent"]),
+        ("session_kind", {"kind": "subagent"}),
+        ("session_kind", 1),
+        ("parent_session_id", [PARENT_ID]),
+        ("parent_session_id", {"id": PARENT_ID}),
+        ("parent_session_id", 1),
+        ("agent_id", [AGENT_ID]),
+        ("agent_id", {"id": AGENT_ID}),
+        ("agent_id", 1),
+        ("subagent_status", ["completed"]),
+        ("subagent_status", {"status": "completed"}),
+        ("subagent_status", 1),
+        ("session_kind", None),
+        ("parent_session_id", False),
+    ],
+)
+def test_child_inventory_rejects_non_string_filters_before_store_query(
+    key: str, value: Any
+) -> None:
+    server = CompanionBridgeServer.__new__(CompanionBridgeServer)
+    server._store = MagicMock()
+
+    with pytest.raises(ValueError, match=rf"^{key} must be a string$"):
+        server.list_sessions({key: value})
+
+    server._store.list_sessions.assert_not_called()
+
+
 def test_inspection_returns_record_and_paginated_actual_history(tmp_path) -> None:
     store = CompanionSessionStore(db_path=tmp_path / "children.db")
     _child(store)
@@ -150,6 +183,159 @@ def test_inspection_returns_record_and_paginated_actual_history(tmp_path) -> Non
         second["has_more"],
     )
     assert event_windows == (["event-0", "event-1"], True, 3, ["event-2"], False)
+
+
+def test_local_inspection_survives_store_reopen(tmp_path) -> None:
+    db_path = tmp_path / "children.db"
+    store = CompanionSessionStore(db_path=db_path)
+    _child(store)
+    log = EventLog(str(db_path))
+    event_id = log.append(
+        session_id=CHILD_ID,
+        event_type="session_end",
+        message="child completed",
+        data={"status": "completed"},
+        agent_id=AGENT_ID,
+    )
+    stored_before = store.get_session_record(CHILD_ID)
+    assert stored_before is not None
+    del store, log
+
+    reopened_store = CompanionSessionStore(db_path=db_path)
+    result = _inspect(_reader(reopened_store))
+
+    assert (result["source"], result["read_only"], result["session_id"]) == (
+        "local",
+        True,
+        CHILD_ID,
+    )
+    session = result["session"]
+    assert (
+        session["id"],
+        session["parent_session_id"],
+        session["parent_agent_id"],
+        session["agent_id"],
+        session["messages"],
+        session["status"],
+    ) == (CHILD_ID, PARENT_ID, "agent-parent", AGENT_ID, _messages(), "completed")
+    assert [
+        (
+            event["id"],
+            event["event_type"],
+            event["message"],
+            event["data"],
+            event["agent_id"],
+        )
+        for event in result["events"]
+    ] == [(event_id, "session_end", "child completed", {"status": "completed"}, AGENT_ID)]
+    assert reopened_store.get_session_record(CHILD_ID) == stored_before
+
+
+def test_nested_child_lineage_and_messages_survive_store_reopen(tmp_path) -> None:
+    db_path = tmp_path / "children.db"
+    store = CompanionSessionStore(db_path=db_path)
+    parent_messages = [
+        {"role": "user", "content": "parent request"},
+        {"role": "assistant", "content": "parent response"},
+    ]
+    child_messages = [
+        {"role": "user", "content": "child request"},
+        {"role": "assistant", "content": "child response"},
+    ]
+    grandchild_messages = [
+        {"role": "user", "content": "grandchild request"},
+        {"role": "assistant", "content": "grandchild response"},
+    ]
+    parent_metadata = {
+        **_metadata(),
+        "parent_session_id": "root-session",
+        "parent_agent_id": "agent-root",
+        "agent_id": "agent-parent",
+        "task": "parent task",
+    }
+    grandchild_metadata = {
+        **_metadata(),
+        "parent_session_id": CHILD_ID,
+        "parent_agent_id": AGENT_ID,
+        "agent_id": GRANDCHILD_AGENT_ID,
+        "task": "grandchild task",
+    }
+    store.save_subagent(
+        session_id=PARENT_ID,
+        name="Parent",
+        model="parent-model",
+        messages=parent_messages,
+        metadata=parent_metadata,
+    )
+    store.save_subagent(
+        session_id=CHILD_ID,
+        name="Child",
+        model="child-model",
+        messages=child_messages,
+        metadata=_metadata(),
+    )
+    store.save_subagent(
+        session_id=GRANDCHILD_ID,
+        name="Grandchild",
+        model="grandchild-model",
+        messages=grandchild_messages,
+        metadata=grandchild_metadata,
+    )
+    log = EventLog(str(db_path))
+    log.append(
+        session_id=PARENT_ID,
+        event_type="session_end",
+        message="parent completed",
+        data={"owner": PARENT_ID},
+        agent_id="agent-parent",
+    )
+    log.append(
+        session_id=CHILD_ID,
+        event_type="session_end",
+        message="child completed",
+        data={"owner": CHILD_ID},
+        agent_id=AGENT_ID,
+    )
+    grandchild_event_id = log.append(
+        session_id=GRANDCHILD_ID,
+        event_type="session_end",
+        message="grandchild completed",
+        data={"owner": GRANDCHILD_ID},
+        agent_id=GRANDCHILD_AGENT_ID,
+    )
+    del log, store
+
+    reopened_store = CompanionSessionStore(db_path=db_path)
+    reopened_log = EventLog(str(db_path))
+    server = CompanionBridgeServer.__new__(CompanionBridgeServer)
+    server._store = reopened_store
+    server._event_log = reopened_log
+    server._session = None
+    result = _inspect(server, session_id=GRANDCHILD_ID)
+
+    session = result["session"]
+    assert (
+        result["session_id"],
+        session["id"],
+        session["parent_session_id"],
+        session["parent_agent_id"],
+        session["agent_id"],
+    ) == (GRANDCHILD_ID, GRANDCHILD_ID, CHILD_ID, AGENT_ID, GRANDCHILD_AGENT_ID)
+    assert session["messages"] == grandchild_messages
+    assert session["messages"] not in (parent_messages, child_messages)
+    assert result["total_events"] == 1
+    assert [
+        (event["id"], event["event_type"], event["message"], event["data"], event["agent_id"])
+        for event in result["events"]
+    ] == [
+        (
+            grandchild_event_id,
+            "session_end",
+            "grandchild completed",
+            {"owner": GRANDCHILD_ID},
+            GRANDCHILD_AGENT_ID,
+        )
+    ]
 
 
 def test_inspection_never_loads_or_switches_the_active_session(

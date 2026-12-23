@@ -37,6 +37,7 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
+from ..companion.sandbox import bind_sandbox
 from .comms import AgentCommunication
 from .hardware import get_hardware_profile
 from .role_agent import RoleActivityEvent, run_role_turn
@@ -610,8 +611,11 @@ class TeamupSession:
         context = await self._build_agent_context(role)
         prompt = self.config.role_prompts.get(role.value) or spec.system_prompt
 
+        role_turn = self._role_turn
+        if self._parallel_workers() > 1:
+            role_turn = bind_sandbox(role_turn)
         final_text = await asyncio.to_thread(
-            self._role_turn,
+            role_turn,
             role,
             context,
             prompt,
@@ -925,8 +929,9 @@ class TeamupSession:
             return agent_outputs
         from concurrent.futures import ThreadPoolExecutor
 
+        guarded_turn = bind_sandbox(self._guarded_turn_sync)
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="teamup-turn") as pool:
-            results = [pool.submit(self._guarded_turn_sync, role) for role in self.config.roles]
+            results = [pool.submit(guarded_turn, role) for role in self.config.roles]
             return {role: future.result() for role, future in zip(self.config.roles, results)}
 
     def _guarded_turn_sync(self, role: AgentRole) -> str:

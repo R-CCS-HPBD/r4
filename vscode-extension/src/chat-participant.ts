@@ -15,15 +15,13 @@ import {
   GatewayClient,
   GatewayError,
   type ChatMessage,
-  type MCPTool,
+  type Endpoint,
 } from "./gateway-client";
 import {
   getCompanionCapabilities,
   getCompanionSystemPrompt,
 } from "./views/companion";
 import { AgentEngine, type AgentTurnConfig } from "./agent-engine";
-import { AgentToolBridge } from "./agent-tools";
-import { createThinkingSequenceId, reportChatThinkingProgress, ThinkingStreamGate } from "./thinking";
 
 const PARTICIPANT_ID = "r4.chat";
 
@@ -35,7 +33,7 @@ function setProgress(stream: vscode.ChatResponseStream, msg: string): void {
 // >-- Plan mode helpers ----------------------------------------------------
 
 /** Build the plan-mode system prompt (B5/B6). */
-function planModeSystemPrompt(): string {
+export function planModeSystemPrompt(): string {
   return (
     "You are a Research Agent. The user is asking you to perform a plan of work. " +
     "Output a concise, numbered plan with at most 3-4 steps. " +
@@ -46,7 +44,7 @@ function planModeSystemPrompt(): string {
 }
 
 /** Build the plan-mode footer shown after a plan turn (B4). */
-function planModeFooter(): string {
+export function planModeFooter(): string {
   return "### Plan Ready\n\n" +
     "Reply " + String.fromCharCode(34) + "yes" + String.fromCharCode(34) + " to proceed with the plan or " + String.fromCharCode(34) + "no" + String.fromCharCode(34) + " to suggest changes.";
 }
@@ -79,13 +77,74 @@ export function resolvePlanState(interactionMode: string | undefined, planModeSt
   return { planOverride, enableToolCalls };
 }
 
+// >-- Pure helpers (exported for tests) --------------------------------------
+
+/** The vendor id of the R4 models in the picker (lm-provider's R4_LM_VENDOR). */
+const R4_VENDOR = "r4";
+const MAX_OPEN_FILE_CHARS = 20_000;
+
+/** The server behind a turn and the model name it knows. */
+export interface ModelRoute {
+  client: GatewayClient;
+  model: string;
+}
+
+/** A markdown table; `|` and line breaks inside a cell are made safe. */
+export function markdownTable(headers: string[], rows: unknown[][]): string {
+  const cell = (value: unknown) =>
+    String(value ?? "").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ") || "\u2014";
+  const line = (cells: unknown[]) => `| ${cells.map(cell).join(" | ")} |\n`;
+  return line(headers) + line(headers.map(() => "---")) + rows.map(line).join("");
+}
+
+/** Earlier turns of this chat as messages. */
+export function historyMessages(history: vscode.ChatContext["history"]): ChatMessage[] {
+  const messages: ChatMessage[] = [];
+  for (const turn of history) {
+    if (turn instanceof vscode.ChatRequestTurn) {
+      messages.push({ role: "user", content: turn.prompt });
+      continue;
+    }
+    const text = turn.response
+      .map((part) => (part instanceof vscode.ChatResponseMarkdownPart ? part.value.value : ""))
+      .join("");
+    if (text) {
+      messages.push({ role: "assistant", content: text });
+    }
+  }
+  return messages;
+}
+
+/** The `/stats` text: a rough count (4 characters a token) against the window. */
+export function statsText(
+  messages: ChatMessage[],
+  model: { name: string; maxInputTokens: number } | undefined,
+): string {
+  const tokens = Math.ceil(messages.reduce((sum, m) => sum + m.content.length, 0) / 4);
+  const lines = [
+    "### Chat size\n",
+    `- Messages: ${messages.length}`,
+    `- Estimated tokens: ${tokens.toLocaleString()} (about 4 characters a token)`,
+  ];
+  if (model?.maxInputTokens) {
+    const percent = ((tokens / model.maxInputTokens) * 100).toFixed(1);
+    lines.push(
+      `- Input window of ${model.name}: ${model.maxInputTokens.toLocaleString()} tokens (${percent}% used)`,
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+function firstReadyModel(endpoints: Endpoint[]): string {
+  return endpoints.find((ep) => ep.status?.toLowerCase() === "ready")?.model ?? "";
+}
+
 // >-- Session state --------------------------------------------------------
 
 interface R4SessionState {
   interaction_mode?: "plan" | "normal";
   plan_mode_state?: { awaiting_confirmation: boolean; plan_text?: string };
   auto_approve_tools?: boolean;
-  capability_prompt?: string;
   /** Selected model for chat turns (B20.1) */
   selected_model?: string;
 }
@@ -97,20 +156,56 @@ export class R4ChatParticipant implements vscode.Disposable {
   /** Stores the last agent turn result for B15 detail view. */
   private _lastResult: import("./agent-engine").AgentTurnResult | null = null;
   private sessionState: R4SessionState = {};
-  private toolBridge: AgentToolBridge | undefined;
+  /** Tools the user allowed for the rest of this window. */
+  private readonly allowedTools = new Set<string>();
 
-  constructor(private readonly getClient: () => GatewayClient | undefined) {
+  constructor(
+    private readonly getClient: () => GatewayClient | undefined,
+    extensionUri: vscode.Uri,
+    /** The source and model name behind an R4 entry of the model picker. */
+    private readonly routePickerModel: (
+      pickerId: string,
+    ) => { client: GatewayClient | undefined; modelId: string } | undefined,
+  ) {
     const participant = vscode.chat.createChatParticipant(
       PARTICIPANT_ID,
       this.handleRequest.bind(this),
     );
-    participant.iconPath = vscode.Uri.joinPath(
-      vscode.extensions.getExtension("rccs.r4-platform")?.extensionUri ??
-        vscode.Uri.file(""),
-      "resources",
-      "r4-icon.svg",
-    );
+    participant.iconPath = vscode.Uri.joinPath(extensionUri, "resources", "r4-icon.svg");
     this.disposables.push(participant);
+  }
+
+  /** Commands that print one list or ask one question. */
+  private readonly listings: Record<
+    string,
+    (client: GatewayClient, stream: vscode.ChatResponseStream) => Promise<vscode.ChatResult>
+  > = {
+    models: (client, stream) => this.handleModels(client, stream),
+    endpoints: (client, stream) => this.handleEndpoints(client, stream),
+    jobs: (client, stream) => this.handleJobs(client, stream),
+    tools: (client, stream) => this.handleTools(client, stream),
+    workflows: (client, stream) => this.handleWorkflows(client, stream),
+    model: (client, stream) => this.handleModelPicker(client, stream),
+  };
+
+  /** Commands that read this chat, and the chat itself. */
+  private handleTurnCommand(
+    client: GatewayClient,
+    request: vscode.ChatRequest,
+    context: vscode.ChatContext,
+    stream: vscode.ChatResponseStream,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.ChatResult> {
+    switch (request.command) {
+      case "companion":
+        return this.handleCompanion(client, request, context, stream, token);
+      case "stats":
+        return this.handleStats(request, context, stream);
+      case "history":
+        return this.handleHistorySearch(request, context, stream);
+      default:
+        return this.handleChat(client, request, context, stream, token);
+    }
   }
 
   // >-- Main request handler -----------------------------------------
@@ -130,30 +225,11 @@ export class R4ChatParticipant implements vscode.Disposable {
     }
 
     try {
-      switch (request.command) {
-        case "models":
-          return await this.handleModels(client, stream);
-        case "endpoints":
-          return await this.handleEndpoints(client, stream);
-        case "jobs":
-          return await this.handleJobs(client, stream);
-        case "tools":
-          return await this.handleTools(client, stream);
-        case "workflows":
-          return await this.handleWorkflows(client, stream);
-        case "companion":
-          return await this.handleCompanion(
-            client, request, context, stream, token,
-          );
-        case "stats":
-          return await this.handleStats(context, stream);
-        case "model":
-          return await this.handleModelPicker(client, stream);
-        case "history":
-          return await this.handleHistorySearch(client, request, context, stream);
-        default:
-          return await this.handleChat(client, request, context, stream, token);
+      const listing = this.listings[request.command ?? ""];
+      if (listing) {
+        return await listing(client, stream);
       }
+      return await this.handleTurnCommand(client, request, context, stream, token);
     } catch (err) {
       return this.handleError(err, stream);
     }
@@ -168,136 +244,131 @@ export class R4ChatParticipant implements vscode.Disposable {
     stream: vscode.ChatResponseStream,
     token: vscode.CancellationToken,
   ): Promise<vscode.ChatResult> {
-    // Replace VS Code's default "Generating..." with a custom indicator.
-    setProgress(stream, "R4 Agent is working...");
-
-    // B2: Build messages from chat context.
-    const messages: ChatMessage[] = [];
-    for (const turn of context.history) {
-      if (turn instanceof vscode.ChatRequestTurn) {
-        messages.push({ role: "user", content: turn.prompt });
-      } else if (turn instanceof vscode.ChatResponseTurn) {
-        const parts: string[] = [];
-        for (const part of turn.response) {
-          if (part instanceof vscode.ChatResponseMarkdownPart) {
-            parts.push(part.value.value);
-          }
-        }
-        if (parts.length > 0) {
-          messages.push({ role: "assistant", content: parts.join("") });
-        }
-      }
+    const { files, context: openFiles } = this.openFiles();
+    if (files.length > 0) {
+      stream.progress(`Reading ${files.length} open file(s)...`);
     }
-    messages.push({ role: "user", content: request.prompt });
+    return this.runTurn(client, request, stream, token, {
+      messages: [...historyMessages(context.history), { role: "user", content: request.prompt }],
+      context: openFiles,
+    });
+  }
 
-    // B20.1: Use explicitly selected model if set.
-    let model = this.sessionState.selected_model ?? "";
+  /** The model of a turn: `/model`, then an R4 model in VS Code's picker, then
+   * r4.defaultModel, then the first ready endpoint. */
+  private async resolveModel(
+    client: GatewayClient,
+    request: vscode.ChatRequest,
+  ): Promise<ModelRoute> {
+    if (this.sessionState.selected_model) {
+      return { client, model: this.sessionState.selected_model };
+    }
+    const picked =
+      request.model?.vendor === R4_VENDOR ? this.routePickerModel(request.model.id) : undefined;
+    if (picked?.client) {
+      return { client: picked.client, model: picked.modelId };
+    }
+    const configured = vscode.workspace.getConfiguration("r4").get<string>("defaultModel", "");
+    return { client, model: configured || firstReadyModel(await client.listEndpoints()) };
+  }
+
+  /** Ask before a tool that may change something runs. */
+  private async approveTool(
+    tool: string,
+    args: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (this.allowedTools.has(tool)) {
+      return true;
+    }
+    const always = "Always in This Window";
+    const choice = await vscode.window.showWarningMessage(
+      `R4: let the model run "${tool}"?`,
+      { modal: true, detail: JSON.stringify(args, null, 2).slice(0, 2_000) },
+      "Run",
+      always,
+    );
+    if (choice === always) {
+      this.allowedTools.add(tool);
+    }
+    return choice === "Run" || choice === always;
+  }
+
+  /** One agent turn, rendered once. */
+  private async runTurn(
+    activeClient: GatewayClient,
+    request: vscode.ChatRequest,
+    stream: vscode.ChatResponseStream,
+    token: vscode.CancellationToken,
+    turn: { messages: ChatMessage[]; context?: string[] },
+  ): Promise<vscode.ChatResult> {
+    const { client, model } = await this.resolveModel(activeClient, request);
     if (!model) {
-      try {
-        const endpoints = await client.listEndpoints();
-        const ready = endpoints.find(
-          (ep) => ep.status.toLowerCase() === "ready",
-        );
-        if (ready) {
-          model = ready.model || "";
-        } else if (endpoints.length === 0) {
-          stream.markdown("No active endpoints. Start one first:\n\n");
-          stream.button({ command: "r4.endpointUp", title: "$(play) Provision Endpoint" });
-          return {};
-        }
-      } catch {
-        // proceed without model override
-      }
+      stream.markdown("No ready endpoint. Start one first, or pick an R4 model.\n\n");
+      stream.button({ command: "r4.endpointUp", title: "$(play) Provision Endpoint" });
+      return {};
     }
+    setProgress(stream, `R4 is working with ${model}...`);
 
-    // B20.4: Multi-file context from open tabs.
-    const openTabContexts = await this.collectOpenTabContexts();
-    if (openTabContexts.length > 0) {
-      messages.push({ role: "system", content: openTabContexts });
-    }
-
-    // Resolve plan state.
     const planState = resolvePlanState(
       this.sessionState.interaction_mode,
       this.sessionState.plan_mode_state,
     );
-
-    // Create engine per-turn (B2).
+    // A public source has no tool list; the turn then runs on text alone.
+    const tools = client.isPublic() ? [] : await client.listMCPTools().catch(() => []);
     const engine = new AgentEngine(
       client,
-      this.toolBridge,
-      [], // MCP tools
-      [], // workspace tools
-      this.sessionState.auto_approve_tools ?? false,
-      (toolName) => { stream.progress("Executing " + toolName + "..."); },
-      (toolName, success) => { stream.progress(success ? "Done: " + toolName : "Error: " + toolName); },
+      undefined,
+      tools,
+      [],
+      false,
+      (toolName) => stream.progress("Executing " + toolName + "..."),
+      (toolName, success) => stream.progress((success ? "Done: " : "Error: ") + toolName),
+      (toolName, args) => this.approveTool(toolName, args),
     );
-
     const config: AgentTurnConfig = {
-      messages,
+      messages: turn.messages,
       model,
-      enableToolCalls: planState.enableToolCalls,
+      enableToolCalls: planState.enableToolCalls && !client.isPublic(),
       mode: planState.planOverride ? "plan" : "normal",
       autoApprove: this.sessionState.auto_approve_tools ?? false,
+      context: [...(turn.context ?? []), ...(planState.planOverride ? [planState.planOverride] : [])],
     };
-
-    // Add plan override system prompt.
-    if (planState.planOverride) {
-      config.messages.push({ role: "system", content: planState.planOverride });
-    }
-
     const result = await engine.runTurn(config, token, stream);
     this._lastResult = result;
-
-    // B4: Plan-mode footer.
-    if (planState.planOverride && !result.content && result.toolCalls.length === 0) {
-      stream.markdown(planModeFooter());
+    this.renderResult(result, stream);
+    if (planState.planOverride) {
+      stream.markdown("\n\n" + planModeFooter());
     }
+    return {};
+  }
 
-    // B14: Follow-up suggestions.
-    if (result.followUp) {
-      stream.markdown("\n\n" + result.followUp);
+  /** The answer, the tools it used and the token count. */
+  private renderResult(
+    result: import("./agent-engine").AgentTurnResult,
+    stream: vscode.ChatResponseStream,
+  ): void {
+    stream.markdown(result.content || "*The model returned no text.*");
+    const tools = new Map(result.toolCalls.map((tc) => [tc.toolName, tc.success]));
+    if (tools.size > 0) {
+      const links = new vscode.MarkdownString(
+        "\n\n" +
+          [...tools]
+            .map(([name, ok]) => {
+              const args = encodeURIComponent(JSON.stringify([name]));
+              return `[${ok ? "\u2705" : "\u274c"} ${name}](command:r4.agent.viewToolCall?${args})`;
+            })
+            .join(" \u00b7 "),
+      );
+      links.isTrusted = { enabledCommands: ["r4.agent.viewToolCall"] };
+      stream.markdown(links);
     }
-
-    // B13: Token usage.
     if (result.usage) {
+      const { prompt_tokens, completion_tokens, total_tokens } = result.usage;
       stream.markdown(
-        "\n\n> " +
-        "Token usage: " + result.usage.prompt_tokens.toLocaleString() +
-        " prompt, " + result.usage.completion_tokens.toLocaleString() +
-        " completion, " + result.usage.total_tokens.toLocaleString() + " total.",
+        `\n\n> Token usage: ${prompt_tokens.toLocaleString()} prompt, ` +
+          `${completion_tokens.toLocaleString()} completion, ${total_tokens.toLocaleString()} total.`,
       );
     }
-
-    // B15: Clickable tool call badges via markdown links.
-    const seenToolNames = new Set<string>();
-    for (const tc of result.toolCalls) {
-      if (seenToolNames.has(tc.toolName)) continue;
-      seenToolNames.add(tc.toolName);
-      const status = tc.success ? "\u2705" : "\u274c";
-      stream.markdown("[ " + status + " " + tc.toolName + " ](command:r4.agent.viewToolCall?" + encodeURIComponent(JSON.stringify([tc.toolName])) + ") ");
-    }
-
-    // Handle plan confirmation (B6).
-    if (planState.planOverride && result.content) {
-      const userResponse = request.prompt.trim().toLowerCase();
-      if (userResponse === "yes" || userResponse === "y") {
-        this.sessionState.plan_mode_state = { awaiting_confirmation: false };
-        this.sessionState.interaction_mode = "normal";
-        stream.markdown("Executing plan...\n\n");
-        return await this.handleChat(client, request, context, stream, token);
-      } else if (userResponse === "no" || userResponse === "n") {
-        this.sessionState.plan_mode_state = { awaiting_confirmation: false };
-        this.sessionState.interaction_mode = "normal";
-        stream.markdown("Plan cancelled. You can try again.");
-        return {};
-      }
-    }
-
-    // Clear custom progress before the response finishes.
-    setProgress(stream, "");
-
-    return {};
   }
 
   // >-- /companion -----------------------------------------------------
@@ -313,136 +384,38 @@ export class R4ChatParticipant implements vscode.Disposable {
     if (!prompt) {
       stream.markdown("### Research Companion\n\n");
       stream.markdown("Use " + String.fromCharCode(96) + "/companion <capability> <question>" + String.fromCharCode(96) + " to start...\n\n");
-      stream.markdown("| Capability | Description |\n|------------|-------------|\n");
-      for (const cap of getCompanionCapabilities()) {
-        stream.markdown("| " + String.fromCharCode(96) + cap.id + String.fromCharCode(96) + " | " + cap.description + " |\n");
-      }
-      stream.markdown("...");
+      stream.markdown(
+        markdownTable(
+          ["Capability", "Description"],
+          getCompanionCapabilities().map((cap) => ["`" + cap.id + "`", cap.description]),
+        ),
+      );
       return {};
     }
 
     const spaceIdx = prompt.indexOf(" ");
     const capabilityId = spaceIdx > 0 ? prompt.slice(0, spaceIdx) : prompt;
-    const question = spaceIdx > 0 ? prompt.slice(spaceIdx + 1).trim() : "";
-
-    const systemPrompt = getCompanionSystemPrompt(capabilityId);
-
-    if (!systemPrompt) {
-      return this.runCompanionChat(
-        client, context, stream, token,
-        "You are a research companion — an AI assistant specialized in " +
-          "helping HPC researchers with literature review, data analysis, " +
-          "experiment design, code review, and cluster job management. " +
-          "Provide thorough, scientifically rigorous responses.",
-        prompt,
-      );
-    }
-
+    const known = getCompanionSystemPrompt(capabilityId);
+    const question = known ? prompt.slice(capabilityId.length).trim() : prompt;
     if (!question) {
-      stream.markdown("**" + capabilityId + "** mode activated. Ask your research question.\n\n");
+      stream.markdown(
+        "Add your question: `/companion " + capabilityId + " <question>`.\n",
+      );
       return {};
     }
-
-    return this.runCompanionChat(
-      client, context, stream, token, systemPrompt, question,
-    );
-  }
-
-  private async runCompanionChat(
-    client: GatewayClient,
-    context: vscode.ChatContext,
-    stream: vscode.ChatResponseStream,
-    token: vscode.CancellationToken,
-    systemPrompt: string,
-    userMessage: string,
-  ): Promise<vscode.ChatResult> {
-    const model = vscode.workspace.getConfiguration("r4").get<string>("defaultModel", "");
-
-    const messages: ChatMessage[] = [{ role: "system", content: systemPrompt }];
-    for (const turn of context.history) {
-      if (turn instanceof vscode.ChatRequestTurn) {
-        messages.push({ role: "user", content: turn.prompt });
-      } else if (turn instanceof vscode.ChatResponseTurn) {
-        const parts: string[] = [];
-        for (const part of turn.response) {
-          if (part instanceof vscode.ChatResponseMarkdownPart) {
-            parts.push(part.value.value);
-          }
-        }
-        if (parts.length > 0) {
-          messages.push({ role: "assistant", content: parts.join("") });
-        }
-      }
-    }
-    messages.push({ role: "user", content: userMessage });
-
-    const planState = resolvePlanState(
-      this.sessionState.interaction_mode,
-      this.sessionState.plan_mode_state,
-    );
-
-    this.sessionState.capability_prompt = systemPrompt;
-
-    const engine = new AgentEngine(
-      client, this.toolBridge, [], [],
-      this.sessionState.auto_approve_tools ?? false,
-      (toolName) => stream.progress("Executing " + toolName + "..."),
-      (toolName, success) => stream.progress(success ? "Done: " + toolName : "Error: " + toolName),
-    );
-
-    const config: AgentTurnConfig = {
-      messages, model,
-      enableToolCalls: planState.enableToolCalls,
-      mode: planState.planOverride ? "plan" : "normal",
-      autoApprove: this.sessionState.auto_approve_tools ?? false,
-    };
-
-    if (planState.planOverride) {
-      config.messages.push({ role: "system", content: planState.planOverride });
-    }
-
-    const result = await engine.runTurn(config, token, stream);
-    this._lastResult = result;
-
-    // B4/B6: Plan footer.
-    if (planState.planOverride && !result.content && result.toolCalls.length === 0) {
-      stream.markdown(planModeFooter());
-    }
-
-    // B14: Follow-up.
-    if (result.followUp) { stream.markdown("\n\n" + result.followUp); }
-
-    // B13: Token usage.
-    if (result.usage) {
-      stream.markdown("\n\n> Token usage: " + result.usage.prompt_tokens.toLocaleString() + " prompt, " + result.usage.completion_tokens.toLocaleString() + " completion, " + result.usage.total_tokens.toLocaleString() + " total.");
-    }
-
-    // B15: Markdown-link badges.
-    const seen = new Set<string>();
-    for (const tc of result.toolCalls) {
-      if (seen.has(tc.toolName)) continue;
-      seen.add(tc.toolName);
-      stream.markdown("[ " + (tc.success ? "\u2705" : "\u274c") + " " + tc.toolName + " ](command:r4.agent.viewToolCall?" + encodeURIComponent(JSON.stringify([tc.toolName])) + ") ");
-    }
-
-    // Plan confirmation.
-    if (planState.planOverride && result.content) {
-      const lastTurn = context.history[context.history.length - 1];
-      const prompt = (lastTurn instanceof vscode.ChatRequestTurn) ? lastTurn.prompt.trim().toLowerCase() : "";
-      if (prompt === "yes" || prompt === "y") {
-        this.sessionState.plan_mode_state = { awaiting_confirmation: false };
-        this.sessionState.interaction_mode = "normal";
-        stream.markdown("Executing plan...\n\n");
-        return await this.runCompanionChat(client, context, stream, token, systemPrompt, userMessage);
-      } else if (prompt === "no" || prompt === "n") {
-        this.sessionState.plan_mode_state = { awaiting_confirmation: false };
-        this.sessionState.interaction_mode = "normal";
-        stream.markdown("Plan cancelled.");
-        return {};
-      }
-    }
-
-    return {};
+    const systemPrompt =
+      known ??
+      "You are a research companion — an AI assistant specialized in " +
+        "helping HPC researchers with literature review, data analysis, " +
+        "experiment design, code review, and cluster job management. " +
+        "Provide thorough, scientifically rigorous responses.";
+    return this.runTurn(client, request, stream, token, {
+      messages: [
+        { role: "system", content: systemPrompt },
+        ...historyMessages(context.history),
+        { role: "user", content: question },
+      ],
+    });
   }
 
   // >-- /models --------------------------------------------------------
@@ -456,10 +429,9 @@ export class R4ChatParticipant implements vscode.Disposable {
       return {};
     }
     stream.markdown("### Available Models\n\n");
-    stream.markdown("| Name | Scope | Type |\n|------|-------|------|\n");
-    for (const m of models) {
-      stream.markdown("| " + m.name + " | " + m.scope + " | " + (m.model_type ?? "\u2014") + " |\n");
-    }
+    stream.markdown(
+      markdownTable(["Name", "Scope", "Type"], models.map((m) => [m.name, m.scope, m.model_type])),
+    );
     return {};
   }
 
@@ -474,10 +446,12 @@ export class R4ChatParticipant implements vscode.Disposable {
       return {};
     }
     stream.markdown("### Active Endpoints\n\n");
-    stream.markdown("| Job ID | Model | Status |\\n|------|-------|--------|\\n");
-    for (const ep of endpoints) {
-      stream.markdown("| " + (ep.job_id ?? "unknown") + " | " + (ep.model ?? "unknown") + " | " + (ep.status ?? "unknown") + " |\\n");
-    }
+    stream.markdown(
+      markdownTable(
+        ["Job ID", "Model", "Status"],
+        endpoints.map((ep) => [ep.job_id, ep.model, ep.status]),
+      ),
+    );
     return {};
   }
 
@@ -492,10 +466,12 @@ export class R4ChatParticipant implements vscode.Disposable {
       return {};
     }
     stream.markdown("### Recent Jobs\n\n");
-    stream.markdown("| Job ID | Status | Type |\\n|--------|--------|------|\\n");
-    for (const j of jobs.slice(0, 10)) {
-      stream.markdown("| " + (j.id ?? "unknown") + " | " + (j.status ?? "unknown") + " | " + (j.type ?? "unknown") + " |\\n");
-    }
+    stream.markdown(
+      markdownTable(
+        ["Job ID", "Status", "Type"],
+        jobs.slice(0, 10).map((j) => [j.id, j.status, j.type]),
+      ),
+    );
     return {};
   }
 
@@ -510,10 +486,9 @@ export class R4ChatParticipant implements vscode.Disposable {
       return {};
     }
     stream.markdown("### MCP Tools\n\n");
-    stream.markdown("| Name | Description |\n|------|-------------|\n");
-    for (const t of tools) {
-      stream.markdown("| " + t.name + " | " + (t.description ?? "\u2014") + " |\n");
-    }
+    stream.markdown(
+      markdownTable(["Name", "Description"], tools.map((t) => [t.name, t.description])),
+    );
     return {};
   }
 
@@ -528,26 +503,23 @@ export class R4ChatParticipant implements vscode.Disposable {
       return {};
     }
     stream.markdown("### Workflows\n\n");
-    stream.markdown("| Name | Description | Tags |\n|------|-------------|------|\n");
-    for (const w of workflows) {
-      stream.markdown("| " + w.name + " | " + (w.description ?? "\u2014") + " | " + (w.tags?.join(", ") ?? "\u2014") + " |\n");
-    }
+    stream.markdown(
+      markdownTable(
+        ["Name", "Description", "Tags"],
+        workflows.map((w) => [w.name, w.description, w.tags?.join(", ")]),
+      ),
+    );
     return {};
   }
 
   // >-- /stats -------------------------------------------------------
 
   private async handleStats(
-    context: vscode.ChatContext, stream: vscode.ChatResponseStream,
+    request: vscode.ChatRequest,
+    context: vscode.ChatContext,
+    stream: vscode.ChatResponseStream,
   ): Promise<vscode.ChatResult> {
-    let inputTokens = 0;
-    for (const turn of context.history) {
-      if (turn instanceof vscode.ChatRequestTurn) {
-        inputTokens += Math.ceil(turn.prompt.length / 4);
-      }
-    }
-    const maxInput = 32_000;
-    stream.markdown("...");
+    stream.markdown(statsText(historyMessages(context.history), request.model));
     return {};
   }
 
@@ -605,14 +577,14 @@ export class R4ChatParticipant implements vscode.Disposable {
       return {};
     }
     this.sessionState.selected_model = selected;
-    stream.markdown("Selected model: **" + selected + "**. This model will be used for your next chat turn.");
+    stream.markdown("Selected model: **" + selected + "**. @r4 uses it until you choose another with `/model`.");
     return {};
   }
 
   // >-- B20.3 Chat history search ----------------------------------------
 
   private async handleHistorySearch(
-    client: GatewayClient, request: vscode.ChatRequest,
+    request: vscode.ChatRequest,
     context: vscode.ChatContext, stream: vscode.ChatResponseStream,
   ): Promise<vscode.ChatResult> {
     const query = request.prompt.trim().toLowerCase();
@@ -621,24 +593,9 @@ export class R4ChatParticipant implements vscode.Disposable {
       return {};
     }
 
-    const results: { source: string; content: string }[] = [];
-
-    for (const turn of context.history) {
-      if (turn instanceof vscode.ChatRequestTurn) {
-        if (turn.prompt.toLowerCase().includes(query)) {
-          results.push({ source: "User", content: turn.prompt });
-        }
-      } else if (turn instanceof vscode.ChatResponseTurn) {
-        for (const part of turn.response) {
-          if (part instanceof vscode.ChatResponseMarkdownPart) {
-            const content = part.value.value.toLowerCase();
-            if (content.includes(query)) {
-              results.push({ source: "Assistant", content: part.value.value });
-            }
-          }
-        }
-      }
-    }
+    const results = historyMessages(context.history).filter((m) =>
+      m.content.toLowerCase().includes(query),
+    );
 
     if (results.length === 0) {
       stream.markdown("No history matches found for: **" + query + "**.");
@@ -648,11 +605,11 @@ export class R4ChatParticipant implements vscode.Disposable {
     stream.markdown("### History Results\n\nFound " + results.length + " match" + (results.length === 1 ? "" : "es") + ":\n\n");
 
     for (const [i, result] of results.entries()) {
-      const source = result.source === "User" ? "\ud83d\udc64 You" : "\ud83e\udde0 Agent";
-      const preview = result.content.length > 300
-        ? result.content.substring(0, 300) + "..." : result.content;
+      const source = result.role === "user" ? "\ud83d\udc64 You" : "\ud83e\udde0 Agent";
+      const cut = result.content.length > 300 ? "..." : "";
+      const preview = result.content.slice(0, 300) + cut;
       stream.markdown("**" + (i + 1) + ". " + source + "**\n\n");
-      stream.markdown("```\n" + preview + "```\n\n");
+      stream.markdown("```\n" + preview + "\n```\n\n");
     }
 
     return {};
@@ -660,30 +617,19 @@ export class R4ChatParticipant implements vscode.Disposable {
 
   // >-- B20.4 Multi-file context from open tabs --------------------------
 
-  private async collectOpenTabContexts(): Promise<string> {
-    const editors = vscode.window.visibleTextEditors;
-    if (editors.length === 0) {
-      return "";
-    }
-
-    const contexts: string[] = [];
-    for (const editor of editors) {
-      try {
-        const document = editor.document;
-        if (document && document.uri && document.uri.scheme === "file") {
-          const text = document.getText();
-          if (text.trim().length > 0) {
-            contexts.push(
-              "--- OPEN TAB: " + document.fileName + " ---\n" + text
-            );
-          }
-        }
-      } catch {
-        // skip unreadable files
-      }
-    }
-
-    return contexts.join("\n\n");
+  /** The files visible in the editor, each cut to a bounded size. */
+  private openFiles(): { files: string[]; context: string[] } {
+    const documents = vscode.window.visibleTextEditors
+      .map((editor) => editor.document)
+      .filter((doc) => doc.uri.scheme === "file" && doc.getText().trim().length > 0);
+    return {
+      files: documents.map((doc) => doc.fileName),
+      context: documents.map((doc) => {
+        const text = doc.getText();
+        const cut = text.length > MAX_OPEN_FILE_CHARS ? "\n[file cut here]" : "";
+        return `--- OPEN FILE: ${doc.fileName} ---\n${text.slice(0, MAX_OPEN_FILE_CHARS)}${cut}`;
+      }),
+    };
   }
 
   dispose(): void { for (const d of this.disposables) { d.dispose(); } }

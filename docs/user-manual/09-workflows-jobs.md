@@ -279,6 +279,118 @@ r4 workflow trigger protein-analysis \
   --input-file s3://mylab/inputs/data.csv
 ```
 
+### One command: data in, results out (2026-12-15)
+
+A first run used to take four commands (`r4 bucket create`, `r4 files upload`,
+`r4 workflow trigger`, `r4 files download`). With `--data` the trigger does the
+preparation itself, from what the workflow's own `workflow.json` declares:
+every step's `stage_inputs` (the bucket prefixes and parameters the run reads)
+and every step's `model` / `requires` (the endpoints it calls).
+
+```bash
+# a registered workflow: create the bucket, upload, run, wait, fetch the outputs
+r4 workflow trigger image-pipeline@2.1.0 --project mylab \
+  --data images/=./slices --data models/=./weights.pth \
+  --download ./results
+
+# a local bundle: the same, with the upload of the workflow in front
+r4 workflow run ./my-workflow --project mylab --data ./inputs --download ./results
+
+# see what would happen; nothing is created, uploaded or run
+r4 workflow trigger image-pipeline@2.1.0 --project mylab \
+  --data images/=./slices --plan-setup
+```
+
+What the setup pass does, in order:
+
+1. **Bucket.** It uses the `bucket` parameter when you give one
+   (`-p bucket=…` or a params file). Without one it creates
+   `<you>.<project>.<alias>` and its `-output` pair and sets the parameter.
+   The alias is `--bucket-alias`, else the workflow name. Creating a bucket
+   that exists only confirms it, so a second run reuses it.
+2. **Upload.** Each `--data [DEST=]PATH` is a local file or folder. `DEST` is
+   a prefix the workflow stages (`images/`) or a parameter it stages
+   (`input_files`); for a parameter the files go under `<parameter>/` and the
+   parameter is set to their keys. `DEST=` may be left out when the workflow
+   declares exactly one destination. A file already in the bucket with the
+   same size is not sent again.
+3. **Check.** When a prefix the workflow stages is still empty, the run is
+   refused before anything is queued, and the message names the missing
+   `--data`.
+4. **Models.** It lists the models the steps call. UMRS starts an endpoint
+   that is not serving when the run is triggered, and the step waits for it
+   (see [Serving status of a run](#serving-status-of-a-run)); `r4` starts none.
+5. **Trigger**, as without the flags.
+
+`--setup` runs steps 1, 3 and 4 without uploading anything (a check before a
+run on data that is already in the bucket). `--download DIR` waits for the
+run like `--wait`, then mirrors `runs/<id>/` of the output bucket into `DIR`.
+
+**Download later.** `--download` is optional. Without it the command returns
+the run id as soon as the run is queued, and the outputs are fetched whenever
+you want them:
+
+```bash
+r4 workflow status  wf-XXXXXXXXXXXX                       # finished?
+r4 workflow manifest EXEC_ID [--json] [--site SITE]       # native-file result manifest
+r4 workflow outputs EXEC_ID [--json] [--site SITE]        # server-built outputs manifest
+r4 workflow results wf-XXXXXXXXXXXX --download ./results  # outputs of that run
+```
+
+For `manifest` and `outputs`, `--site SITE` reads the manifest through the
+registered site's gateway and credentials. The same selected client is used
+for an explicit `manifest --download DIR`; without `--site`, the configured
+home client is used. These commands only display manifest metadata by
+default: no result bytes are stored locally unless a download option is
+given.
+
+`r4 workflow manifest EXEC_ID [--json]` reads the server-built native-file
+result manifest. It shows each output's recorded `bucket` and `key`, together
+with available metadata; it does not copy the files or assume that they share
+one run prefix. `r4 workflow outputs EXEC_ID [--json]` reads the separate
+server-built outputs manifest, including its per-source outputs and playback
+candidates. Both commands inspect the existing execution records; they do not
+create a new result store or require a new server capability.
+
+Without `--download`, the `manifest` text view also reports output metadata
+when the manifest records it:
+
+- `media type:` is the output's media (MIME) type.
+- `size:` is the output size in bytes. The command reads `size_bytes` first
+  and falls back to `size` when `size_bytes` is absent.
+- A checksum is printed under its algorithm label, such as `sha256:`. The
+  label comes from `checksum.algorithm`, and the value from `checksum.value`.
+- `verification state:` is the recorded verification state for the output.
+
+This metadata display does not download output files. Use `--download DIR`
+with `r4 workflow manifest`, or `r4 workflow results ... --download DIR`, to
+fetch the files themselves.
+
+To download the outputs later, use the existing native-file path
+`r4 workflow results EXEC_ID [--json] [--download DIR]`; for example,
+`r4 workflow results wf-XXXXXXXXXXXX --download ./results`. It reads the
+native result manifest and downloads each listed output from its own recorded
+bucket and key into `DIR`, preserving the key's path below that directory.
+Without `--download`, `results` shows per-step output keys and extras. Thus
+`manifest` and `outputs` are the inspection commands, while the existing
+`results --download` command fetches the native outputs.
+
+`results --download` takes the output locations from the run's own records, so
+you need only the run id, not the bucket the setup created.
+
+Limits:
+
+- The check knows only what `stage_inputs` declares. A step that lists a
+  bucket itself, or a model served outside UMRS, is not seen.
+- Same size is the only skip rule; a changed file of equal size is not sent
+  again. Remove it from the bucket or use another key.
+- `--download` fetches what the steps wrote. Objects a model service writes
+  beside the input keys are outside `runs/<id>/`.
+- Uploading into a bucket that a workflow watches with an ingest trigger
+  starts that workflow too.
+- With `--site` (a run under your own HPC account) the setup pass runs, but
+  `--download` does not.
+
 ### Step Policy: retries and deadlines
 
 Every step supports an optional execution policy, shared by both
@@ -547,11 +659,44 @@ After a UMRS restart, a run restored from the database shows
 
 Jobs are the individual units of work tracked by UMRS's durable job system. Workflows create jobs, but jobs can also be standalone.
 
+### Correlate a data-ready submission with durable work
+
+After uploading objects to a bucket, declare them ready through UMRS's
+existing **HTTPS** handoff. Repeat `--key`, `--size`, and `--sha256` together
+for every object. For example, this declares one five-byte object and its
+SHA-256 digest:
+
+```console
+$ r4 bucket ready my-user.my-project.inputs \
+    --key inputs/hello.txt \
+    --size 5 \
+    --sha256 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+request_id: req-data-ready-123
+job_id: job-data-ready-456
+```
+
+The stable `request_id` correlates this submission with later job views;
+`job_id` identifies the linked durable job. Keep both identities: the request
+ID does not replace the durable job ID. Add `--json` to `r4 bucket ready` to
+print the complete response rather than the human summary.
+
+Use these commands to find the same request identity and durable job state:
+
+```bash
+r4 job list --json
+r4 job describe JOB_ID
+```
+
+Each object in the JSON job list includes `request_id` and `job_id`. Replace
+`JOB_ID` with the returned job ID; `r4 job describe` prints `Request ID`
+alongside `Status`, connecting the original submission to the durable job's
+current state.
+
 ### Job Types
 
 | Type | Description |
 |------|-------------|
-| `endpoint_provision` | Provision a mini-RiVault instance |
+| `endpoint_provision` | Provision a model endpoint in the mini-RiVault model sandbox |
 | `index_build` | Build RAG embeddings |
 | `embedding_batch` | **Registered name only:** API submission is rejected because no durable dispatch backend exists |
 | `pipeline_run` | **Registered name only:** API submission is rejected because no durable dispatch backend exists |
@@ -641,6 +786,20 @@ r4 recipe list
 ```bash
 r4 recipe validate ./my-recipe.yaml
 ```
+
+### Showing One Recipe
+
+```bash
+r4 recipe show ./my-recipe.yaml
+r4 recipe show ./my-recipe.yaml --json
+```
+
+`show` inspects one complete local recipe without executing it, creating a
+companion session, or contacting UMRS. The text view includes the model,
+tools, execution limits, typed parameters (requirements, defaults, and
+descriptions), and the full instructions and prompt. `--json` emits the same
+definition as one JSON object, including its source path. Use `r4 recipe list`
+for summaries of all discovered recipes.
 
 ### Running a Recipe
 

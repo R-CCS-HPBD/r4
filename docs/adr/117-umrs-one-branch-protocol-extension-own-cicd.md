@@ -121,6 +121,8 @@ The collaborator asked to merge the two branches and suggested a plugin system f
 
 ## Rollout-status (2026-11-13)
 
+*2026-12-18: the parent now links to UMRS `devel`, not `main`, until the maintainer asks for the merge into `main` ([ADR-128](128-umrs-client-and-r4-separation.md) D-7). The lineage check accepts either branch.*
+
 - **U0:** this ADR. Plan: umrs-independent-main-plan-2026-11-13.md, revision 2; ledger (282); STATE `UMRS-20261113-MAIN`.
 - **U1** (port of the upstream co-maintainer's post-2026-09-24 work into `ai4s-platform`) is in progress.
 - **U2–U7** are open. **U3a** (a read-only dependency map of the U3 candidates) was added before U3.
@@ -130,6 +132,7 @@ The collaborator asked to merge the two branches and suggested a plugin system f
 
 ## Related
 
+- *2026-12-18:* unattended work is collected on a `devel` branch and merged into `main` by the maintainer ([ADR-126 D-24](126-unattended-development-line.md)). `main` stays the one development head the parent pins.
 - Plan §5–§10: target, extension hooks, CI/CD split, merge mechanics, waves, decisions.
 - [developer.md §2](../onboarding/developer.md): the umrs remotes. It changes in U6.
 - `scripts/check-umrs-lineage.sh`: it changes in U4/U6.
@@ -263,3 +266,8 @@ consecutive same-SHA JUnit agreements before any parent UMRS jobs are deleted,
 so those jobs remain in place. The 0.3.1 metadata, image-digest/publication and
 public-export tasks remain future owner-gated work. No deployment or public
 push occurred; live acceptance remains separately owner-authorized.
+
+
+## Rollout-status (2026-12-17): approved separation amendment
+
+[ADR-128](128-umrs-client-and-r4-separation.md) records the maintainer-approved amendment. D-5 changes: the single research-loop implementation is to move to the optional R4 session add-on, with explicit handling of core imports and existing stored runs. The shared UMRS client API is the only new client dependency surface; UMRS core does not depend on R4. Canonical repository and PR policy are unchanged. No implementation or deployment completion is claimed by this note.

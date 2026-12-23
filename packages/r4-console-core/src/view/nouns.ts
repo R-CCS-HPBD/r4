@@ -93,7 +93,7 @@ export function sessionRow(input: Rec, sid: string): Session {
 export const BLOCK_FIELDS: Spec = {
   summary: str,
   body: str,
-  tool: shape({ name: str, primaryArg: str }, { resultSize: str, truncated: bool }),
+  tool: shape({ name: str, primaryArg: str }, { args: str, resultSize: str, truncated: bool }),
   error: shape({ kind: oneOf(ERROR_KINDS) }, { retryAfterS: num }),
   ref: shape({}, { taskId: id, askId: id, artifactId: id }),
   runAt: num,

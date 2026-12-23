@@ -105,6 +105,47 @@ def effective_institutional_hosts(gateway_url: Any = None) -> frozenset:
     return PACKAGED_INSTITUTIONAL_HOSTS if stored is None else stored
 
 
+def effective_public_via_proxy(gateway_url: Any = None) -> Optional[bool]:
+    """The deployment's relay advertisement, or ``None`` when it is absent.
+
+    ``False`` is a real connect-info answer, not a missing advertisement.
+    The value is read from the platform source for the deployment serving
+    the gated project, just like :func:`effective_institutional_hosts`.
+    """
+    try:
+        target = gateway_url if gateway_url else _current_gateway_url()
+        return _deployment_public_via_proxy(target)
+    except Exception:  # noqa: BLE001 — a diagnostic must never break routing
+        return None
+
+
+def _deployment_public_via_proxy(gateway_url: Any) -> Optional[bool]:
+    """The deployment's stored relay advertisements; ``None`` = none carried."""
+    if not gateway_url:
+        return None
+    from .source import get_platform_sources
+    from .source_context import same_deployment
+
+    advertisements = [
+        advertised
+        for advertised in (
+            _advertised_public_via_proxy(src)
+            for src in get_platform_sources()
+            if same_deployment(src.url, gateway_url)
+        )
+        if advertised is not None
+    ]
+    return all(advertisements) if advertisements else None
+
+
+def _advertised_public_via_proxy(source: Any) -> Optional[bool]:
+    """The platform source's tri-state relay advertisement."""
+    if source is None or getattr(source, "kind", "public") != "platform":
+        return None
+    advertised = getattr(source, "public_via_proxy", None)
+    return advertised if isinstance(advertised, bool) else None
+
+
 def _current_gateway_url() -> Optional[str]:
     """The gateway a client built now would target (and gate projects on)."""
     from .config import Config

@@ -543,7 +543,7 @@ Please provide a comprehensive answer based on the context above.""",
         html_content = f"""
         <div style="padding: 15px; background-color: #f5f5f5; border-radius: 8px;
                     border: 1px solid #ddd; margin: 10px 0;">
-            <h3 style="margin-top: 0; color: #1976d2;">🔍 R4 RAG Widget</h3>
+            <h3 style="margin-top: 0; color: #1976d2;">🔍 R4 RAG Widget: UMRS knowledge service</h3>
             <p><b>Collection:</b> {self.collection}</p>
             <p><b>Top-K:</b> {self.top_k}</p>
             <p>Methods:</p>

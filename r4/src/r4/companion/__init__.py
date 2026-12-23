@@ -1,7 +1,7 @@
 """R4 Research Companion — a dedicated AI colleague for researchers.
 
 The companion module provides a full-featured terminal agent that acts as
-the primary interface between researchers and the R4 platform.
+the primary R4 client interface between researchers and UMRS.
 It combines an extensible agent core, a layered skill/memory/context system,
 and an invisible harness engineering layer that auto-discovers environment
 context, validates operations, tracks progress across sessions, and learns

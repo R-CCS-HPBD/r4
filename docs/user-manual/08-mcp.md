@@ -31,7 +31,7 @@ require configuration and are not deployment defaults:
 
 Runtime security follows the registration path: mounted custom servers,
 remote-registered servers and frontend Hatch packages do not all run in one
-Mini-RiVault container or share one blanket EgressGuard rule. The mounted
+mini-RiVault container or share one blanket EgressGuard rule. The mounted
 custom-manifest requirements below are specific to that path.
 
 ## UMRS MCP for Other AI Agents

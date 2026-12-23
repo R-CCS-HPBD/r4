@@ -1,8 +1,8 @@
 """Tool selection phase (ADR-037) — per-call record emission.
 
 Scope: items 2+3 of the prompt doc (phase in the turn loop, control
-contract). The passthrough-first policy is load-bearing: records must
-exist even when nothing was filtered, and they must never claim
+contract). Family selection is the default; an explicit passthrough still
+emits records even when nothing was filtered, and records must never claim
 optimization they did not perform.
 """
 
@@ -96,7 +96,8 @@ class TestPerCallEmission:
         turn_ids = {e.data["turn_id"] for e in events}
         assert len(turn_ids) == 1
 
-    def test_passthrough_reports_full_catalog(self, mock_client):
+    def test_passthrough_reports_full_catalog(self, mock_client, monkeypatch):
+        monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
         agent = _agent(mock_client)
         _capture(agent)
         tools = [_echo_tool("a"), _echo_tool("b"), _echo_tool("c")]
@@ -114,9 +115,10 @@ class TestPerCallEmission:
         assert message.startswith(f"{rec['wire_tools']} tool schemas in request (~")
         assert message.endswith(f"tokens), {rec['callable_tools']} callable")
 
-    def test_denied_tool_recorded_as_disabled(self, mock_client):
+    def test_denied_tool_recorded_as_disabled(self, mock_client, monkeypatch):
         """A policy-denied tool leaves the offered set (opencode deny→hide);
         the record carries the removal with user_denied provenance."""
+        monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")
         tool_call = _chat_response(
             None,
             tool_calls=[

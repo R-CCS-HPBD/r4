@@ -21,6 +21,8 @@ parameters, a budget and an output map. The step kinds are a closed set:
   or ``map`` step's ``isolation`` (``none``, ``worktree`` or ``copy``) runs
   each of its agents in a workspace of its own; a map or fan-out may hold a
   writer only when it is isolated.
+- ``workflow`` (ADR-105 D-9): a registered workflow and its typed parameters,
+  validated and summarised without an LLM turn. Execution is a later slice.
 
 Templates are substitution only. Nothing in a plan is evaluated, imported
 or executed. Every count is static once parameters bind, so a plan's agent
@@ -227,7 +229,9 @@ _ROOT_HOMES = {
 # repeat body runs the primitives; a nested plan may hold everything but
 # another plan (MAX_PLAN_DEPTH). ``pattern`` is admitted where it may be
 # written (it is refused as unexpanded by validation).
-TOP_KINDS = frozenset({"agent", "map", "reduce", "pattern", "repeat", "gate", "plan", "merge_back"})
+TOP_KINDS = frozenset(
+    {"agent", "map", "reduce", "pattern", "repeat", "gate", "plan", "merge_back", "workflow"}
+)
 # A merge-back writes the project root, so it sits only in the plan's own
 # phases, where it can name the isolated steps it merges (slice 5).
 NESTED_KINDS = TOP_KINDS - {"plan", "pattern", "merge_back"}
@@ -277,6 +281,7 @@ _AGENT_KEYS = frozenset(
 )
 _MAP_KEYS = frozenset({"id", "kind", "over", "max_items", "stages", "label", "log", "isolation"})
 _MERGE_BACK_KEYS = frozenset({"id", "kind", "from", "label", "log"})
+_WORKFLOW_KEYS = frozenset({"id", "kind", "workflow", "parameters", "label", "log"})
 _REDUCE_KEYS = frozenset(
     {
         "id",
@@ -1304,6 +1309,28 @@ def _merge_back_problems(
     return problems + _template_ref_problems(step.get("log"), f"{path}.log", scope)
 
 
+def _workflow_problems(
+    step: dict[str, Any], path: str, scope: _RefScope, profiles: dict[str, Any]
+) -> list[PlanProblem]:
+    """A deterministic workflow call: a registered name and an object of
+    typed parameters. The workflow is not executed by this IR slice."""
+    problems = _unknown_keys(step, _WORKFLOW_KEYS, path)
+    workflow = step.get("workflow")
+    if not isinstance(workflow, str) or not workflow.strip():
+        problems.append(
+            PlanProblem(f"{path}.workflow", "required", "a workflow step names a workflow")
+        )
+    parameters = step.get("parameters")
+    if not isinstance(parameters, dict):
+        problems.append(
+            PlanProblem(f"{path}.parameters", "not_object", "workflow parameters are an object")
+        )
+    else:
+        problems += _workflow_parameter_ref_problems(parameters, f"{path}.parameters", scope)
+    problems += _template_ref_problems(step.get("label"), f"{path}.label", scope)
+    return problems + _template_ref_problems(step.get("log"), f"{path}.log", scope)
+
+
 def _path_root_step(path: Any) -> str | None:
     """The step id a ``steps.<id>…`` path reads, or None."""
     if not isinstance(path, str):
@@ -1321,6 +1348,7 @@ _KIND_CHECKERS: dict[str, Callable[..., list[PlanProblem]]] = {
     "gate": _gate_problems,
     "plan": _nested_plan_problems,
     "merge_back": _merge_back_problems,
+    "workflow": _workflow_problems,
 }
 
 
@@ -1343,6 +1371,21 @@ def _template_ref_problems(text: Any, path: str, scope: _RefScope) -> list[PlanP
     for ref in _TEMPLATE_RE.findall(text):
         problems += _ref_problems(ref[0], path, scope)
     return problems
+
+
+def _workflow_parameter_ref_problems(value: Any, path: str, scope: _RefScope) -> list[PlanProblem]:
+    """Check references in every string leaf of a workflow parameter object."""
+    if isinstance(value, dict):
+        problems: list[PlanProblem] = []
+        for key, item in value.items():
+            problems += _workflow_parameter_ref_problems(item, f"{path}.{key}", scope)
+        return problems
+    if isinstance(value, list):
+        problems = []
+        for index, item in enumerate(value):
+            problems += _workflow_parameter_ref_problems(item, f"{path}[{index}]", scope)
+        return problems
+    return _template_ref_problems(value, path, scope)
 
 
 def _ref_problems(ref: str, path: str, scope: _RefScope) -> list[PlanProblem]:
@@ -1597,6 +1640,17 @@ def iter_gates(program: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
         elif step.get("kind") == "plan" and isinstance(step.get("program"), dict):
             for sub_name, gate in iter_gates(step["program"]):
                 yield f"{name}/{sub_name}", gate
+
+
+def iter_workflows(program: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """``(path, workflow step)`` for every workflow, including nested plans."""
+    for _phase, step in iter_steps(program):
+        name = str(step.get("id"))
+        if step.get("kind") == "workflow":
+            yield name, step
+        elif step.get("kind") == "plan" and isinstance(step.get("program"), dict):
+            for sub_name, workflow in iter_workflows(step["program"]):
+                yield f"{name}/{sub_name}", workflow
 
 
 def profile_for(program: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
@@ -2050,8 +2104,31 @@ def plan_summary(program: dict[str, Any]) -> dict[str, Any]:
             for name, gate in iter_gates(program)
         ],
         "merge_backs": merge_back_rows(program),
+        "workflows": workflow_rows(program),
         "warnings": independence_warnings(program) + discard_warnings(program),
     }
+
+
+def workflow_rows(program: dict[str, Any]) -> list[dict[str, Any]]:
+    """The call details an approval card or dry run shows for each workflow."""
+    return [
+        {
+            "step": name,
+            "workflow": step.get("workflow"),
+            "version": _workflow_version(step.get("workflow")),
+            "parameters": step.get("parameters", {}),
+            "input_files": step.get("parameters", {}).get("input_files", []),
+        }
+        for name, step in iter_workflows(program)
+    ]
+
+
+def _workflow_version(reference: Any) -> str | None:
+    """The version in a ``name@version`` reference, or None for latest."""
+    if not isinstance(reference, str):
+        return None
+    _name, separator, version = reference.rpartition("@")
+    return version if separator else None
 
 
 def merge_back_rows(program: dict[str, Any]) -> list[dict[str, Any]]:

@@ -14,7 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from r4_mcp.runners import remote_proxy
+# Pytest puts this package's parent on sys.path; import the sibling source tree
+# rather than an installed r4_mcp when this file is run directly from the root.
+from src.r4_mcp.runners import remote_proxy
 
 # ---------------------------------------------------------------------------
 # Fake upstream: streamable-HTTP MCP server with sessions + SSE replies
@@ -437,6 +439,66 @@ def test_unwrapped_spawn_is_unchanged(monkeypatch):
     with pytest.raises(_Stop):
         client._spawn()
     assert seen["argv"] == [sys.executable, _FAKE_STDIO]
+    assert seen["stderr"] is subprocess.DEVNULL
+    assert seen["cwd"] is None
+
+
+def test_wrapped_launcher_refusal_includes_stderr():
+    refusal = "SANDBOX_LAUNCHER_REFUSED: test policy denied execution"
+    wrap = [sys.executable, "-c", f"import sys; sys.stderr.write({refusal!r}); sys.stderr.flush()"]
+    spec = _stdio_spec()
+    spec.timeout = 0.5
+    client = remote_proxy.StdioUpstreamClient(spec, wrap=wrap)
+    try:
+        with pytest.raises(RuntimeError) as err:
+            client.list_tools()
+    finally:
+        client.close()
+    assert refusal in str(err.value)
+
+
+def test_wrapped_stderr_is_drained_without_stdout_and_bounded():
+    # Far larger than an OS pipe: without a concurrent stderr reader the child
+    # blocks before writing the final marker, despite stdout remaining unused.
+    wrap = [
+        sys.executable,
+        "-c",
+        "import sys, time; "
+        "sys.stderr.write('STDERR_TAIL_BEGIN' + 'x' * 131072 + 'STDERR_TAIL_END'); "
+        "sys.stderr.flush(); time.sleep(5)",
+    ]
+    spec = _stdio_spec()
+    spec.timeout = 1.0
+    client = remote_proxy.StdioUpstreamClient(spec, wrap=wrap)
+    try:
+        with pytest.raises(RuntimeError) as err:
+            client.list_tools()
+    finally:
+        client.close()
+    message = str(err.value)
+    assert "STDERR_TAIL_END" in message
+    assert "STDERR_TAIL_BEGIN" not in message
+    assert len(client._stderr_tail) <= remote_proxy._STDERR_TAIL_LIMIT
+
+
+@pytest.mark.parametrize("exempt", [False, True])
+def test_unwrapped_and_exempt_children_keep_devnull_stderr(monkeypatch, exempt):
+    seen = {}
+
+    class _Stop(Exception):
+        pass
+
+    def fake_popen(argv, **kwargs):
+        seen.update(argv=argv, **kwargs)
+        raise _Stop
+
+    monkeypatch.setattr(remote_proxy.subprocess, "Popen", fake_popen)
+    spec = _stdio_spec()
+    spec.sandbox_exempt = exempt
+    client = remote_proxy.StdioUpstreamClient(spec, wrap=["launcher"] if exempt else ())
+    with pytest.raises(_Stop):
+        client._spawn()
+    assert seen["stderr"] is subprocess.DEVNULL
     assert seen["cwd"] is None
 
 
@@ -500,9 +562,7 @@ def test_main_passes_wrap_and_digest_to_serve(tmp_path, monkeypatch):
 
 
 def test_remote_proxy_imports_nothing_from_r4():
-    import r4_mcp
-
-    src = str(Path(r4_mcp.__file__).resolve().parents[1])
+    src = str(Path(remote_proxy.__file__).resolve().parents[2])
     code = (
         "import sys; import r4_mcp.runners.remote_proxy; "
         "print(sorted(m for m in sys.modules if m == 'r4' or m.startswith('r4.')))"

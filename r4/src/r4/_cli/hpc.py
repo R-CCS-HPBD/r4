@@ -2,6 +2,7 @@
 
 Commands:
 
+    r4 hpc use <site>                       Select a site without changing the model source
     r4 hpc sites [--json] [--refresh]     Every site: health, access mode, account
     r4 hpc jobs [--json] [--status S]     Your jobs at every site, each once
     r4 hpc cancel <job>[@<site>]          Cancel through the site that runs it
@@ -59,6 +60,21 @@ from typing import Any, Callable, Optional
 
 from .base import CommandHandler
 from .registry import command
+
+
+def _use_site(args: Namespace) -> int:
+    """Select a registered platform while retaining the model-source choice."""
+    from ..source import get_source_store
+
+    store = get_source_store()
+    source = store.get(args.site)
+    if source is None or source.kind != "platform":
+        print(f"Error: site '{args.site}' is not a registered platform source.", file=sys.stderr)
+        return 1
+    model_source = store.set_active_platform(args.site)
+    print(f"Active site: {args.site}")
+    print(f"Model source stays: {model_source or '(none)'}")
+    return 0
 
 
 def _sites(args: Namespace) -> int:
@@ -963,6 +979,7 @@ def _usage(args: Namespace) -> int:
 
 
 _HANDLERS: dict[str, _Handler] = {
+    "use": _use_site,
     "sites": _sites,
     "jobs": _jobs,
     "cancel": _act,
@@ -1137,6 +1154,8 @@ class HpcCommand(CommandHandler):
             ),
         )
         sub = parser.add_subparsers(dest="hpc_command", metavar="<hpc_command>")
+        use = sub.add_parser("use", help="Select a site without changing the model source")
+        _site_arg(use)
         sites = sub.add_parser("sites", help="List my HPC sites with live status")
         sites.add_argument("--json", "-j", action="store_true", dest="as_json")
         sites.add_argument("--refresh", action="store_true", help="Probe again (skip the cache)")

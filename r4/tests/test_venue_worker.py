@@ -183,6 +183,7 @@ class FakeRail:
         self.approval_script: list[str] = []  # statuses returned by get_approval, in order
         self.stop_after_heartbeats: int | None = None
         self.refuse: VenueRailError | None = None
+        self.bus_refuse: VenueRailError | None = None
         # ADR-099 D-8: the owner's agent settings (rev 0 = none sent).
         self.settings: dict = {"rev": 0, "settings": {}}
         self.bus_calls: list[tuple[str, str, dict | None]] = []
@@ -211,6 +212,8 @@ class FakeRail:
     def session_bus_request(self, method, tail, json=None):
         if self.refuse:
             raise self.refuse
+        if self.bus_refuse:
+            raise self.bus_refuse
         self.bus_calls.append((method, tail, json))
         if tail == "presence":
             return {"sessions": []}
@@ -474,6 +477,38 @@ class TestWorkerLoop:
         assert session.permissions.callback is not None
         assert session._on_turn_started_hook is not None
 
+    @pytest.mark.parametrize(
+        ("snapshot_model", "expected_model"),
+        [
+            ("qwen3-8b@site", "qwen3-8b@site"),
+            ("m1@openai-main", "m1"),
+        ],
+    )
+    def test_snapshot_bootstrap_model_source_is_preserved_only_for_site(
+        self, snapshot_model, expected_model
+    ):
+        session = FakeSession()
+        rail = FakeRail()
+        rail.get_snapshot = lambda: {
+            "session_id": "sess-1",
+            "payload": json.dumps({"id": "sess-1", "model": snapshot_model}),
+        }
+
+        def load(_sid, client):
+            session.client = client
+            return session
+
+        store = SimpleNamespace(
+            adopt_remote_detail=lambda _sid, _detail: True,
+            load=load,
+        )
+        worker = VenueWorker(_env(), rail, token="tok-1", store=store)
+
+        worker.bootstrap()
+
+        assert session.client.config.model == expected_model
+        assert session.agent.model == expected_model
+
 
 class TestApprovals:
     def test_pending_then_always_grants_session_scope(self):
@@ -620,6 +655,28 @@ class TestWorkerSessionMessages:
             worker.bootstrap()
         assert rail.bus_calls == [] and session.sent == []
 
+    def test_session_bus_outage_leaves_worker_without_remote_presence(self):
+        rail = FakeRail()
+        rail.bus_refuse = VenueRailError(503, "session bus unavailable")
+        session = FakeSession()
+        worker, _store, _clock = _worker(rail, session)
+
+        worker.bootstrap()
+
+        assert session.bus_presence is None
+        assert worker._remote_bus is None
+
+    def test_session_bus_authentication_failure_still_aborts_bootstrap(self):
+        rail = FakeRail()
+        rail.bus_refuse = VenueRailError(401, "lease_revoked")
+        session = FakeSession()
+        worker, _store, _clock = _worker(rail, session)
+
+        with pytest.raises(VenueRailError) as exc:
+            worker.bootstrap()
+        assert exc.value.status == 401
+        assert session.bus_presence is None
+
     def test_message_body_never_becomes_the_wake_user_turn(self):
         from r4.companion.session_bus_remote import SESSION_MESSAGE_WAKE
 
@@ -666,9 +723,11 @@ class TestWorkerSessionMessages:
 
     def test_queue_outage_is_not_reclassified_as_a_valid_message(self):
         rail = FakeRail()
-        rail.refuse = VenueRailError(0, "rail unreachable")
         session = FakeSession()
         worker, _store, _clock = _worker(rail, session)
+        worker.bootstrap()
+        # A bind outage is degraded; exercise the queue outage at its own boundary.
+        rail.refuse = VenueRailError(0, "rail unreachable")
         with pytest.raises(VenueRailError):
-            worker.bootstrap()
+            worker.run_once()
         assert session.sent == []

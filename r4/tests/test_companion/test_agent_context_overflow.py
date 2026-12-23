@@ -139,3 +139,19 @@ def test_trim_leaves_a_mid_turn_system_note_in_place():
     assert contents[2] == "TASK: build /app/out.json"
     assert contents[-1] == "Tool budget exhausted"
     assert [m["role"] for m in trimmed[:2]] == ["system", "system"]
+
+
+def test_unknown_tool_argument_names_the_parameters_that_exist():
+    """A worker turn got "_grep_search() got an unexpected keyword argument"
+    (2026-12-15): a private name, and no hint at what the tool accepts."""
+    companion = ResearchCompanion(MagicMock())
+    tool_def = {
+        "execute": lambda pattern: pattern,
+        "parameters": {"properties": {"pattern": {}, "path": {}}, "required": ["pattern"]},
+    }
+    result = companion._invoke_tool_executor(
+        "grep_search", tool_def, {"pattern": "x", "include": "*.py"}
+    )
+    assert "has no parameter 'include'" in result
+    assert "path, pattern" in result
+    assert "<lambda>" not in result

@@ -96,7 +96,7 @@ services:
     # podman VM never returns; repo-rename plan P4). standalone.sh pulls it
     # before compose runs. STANDALONE_BUILD=1 builds it from this checkout
     # instead (compose.build.yaml); UMRS_IMAGE overrides both.
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:b7a1450da1e8ad431de3dfcda81bea6bcf17d8a00e001f30091003eb2c66ab64}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:1a75d1fb838254f978b0109b01ffaafb91fbdd3f04859cbe6c40b87cd22c848b}
     networks: [standalone-net, standalone-models, standalone-docmodels]
     depends_on:
       postgres: {condition: service_healthy}
@@ -121,6 +121,9 @@ services:
       # Self-hosted stacks trust no external institutional provider by default.
       # Set a comma/space-separated host list to opt in; an empty value means none.
       UMRS_INSTITUTIONAL_PROVIDER_HOSTS: ${UMRS_INSTITUTIONAL_PROVIDER_HOSTS-}
+      # The API seals provider credentials with the public half; only
+      # umrs-infer receives the corresponding private half.
+      UMRS_SEAL_PUBKEY_B64: ${UMRS_SEAL_PUBKEY_B64-}
       DB_HOST: postgres
       DB_USER: ${POSTGRES_USER:?}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -386,7 +389,7 @@ services:
     # healthcheck is liveness (/livez): a service whose models do not load
     # answers 503 at /readyz and umrs falls back, but `up --wait` does not
     # fail on it. Profile docmodels (see the header).
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:b7a1450da1e8ad431de3dfcda81bea6bcf17d8a00e001f30091003eb2c66ab64}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:1a75d1fb838254f978b0109b01ffaafb91fbdd3f04859cbe6c40b87cd22c848b}
     command: ["python", "-m", "umrs.knowledge.docmodels_server"]
     profiles: [docmodels]
     user: "65534:65534"
@@ -433,7 +436,7 @@ services:
     # image, config and stores as umrs; reads the endpoint registry, never
     # writes it (rag_service.main sets UMRS_REGISTRY_READ_ONLY).
     <<: *restart
-    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:b7a1450da1e8ad431de3dfcda81bea6bcf17d8a00e001f30091003eb2c66ab64}
+    image: ${UMRS_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:1a75d1fb838254f978b0109b01ffaafb91fbdd3f04859cbe6c40b87cd22c848b}
     pull_policy: missing
     command: ["python", "-m", "umrs.api.rag_service"]
     networks: [standalone-net]
@@ -504,6 +507,51 @@ services:
       retries: 12
       start_period: 120s
 
+  # The same lease-gated inference proxy as the hosted fronts (S-D37-4).
+  # The gateway reaches it over standalone-infer, an internal network; the
+  # shared network remains available for Postgres and provider egress. No
+  # host port and no host-network mode: the gateway is its public entry point.
+  umrs-infer:
+    <<: *restart
+    # Same pinned image as umrs/rag, with an independent override so the
+    # long-running relay can be upgraded without rebuilding the API service.
+    image: ${UMRS_INFER_IMAGE:-ghcr.io/r-ccs-hpbd/r4-standalone-umrs@sha256:1a75d1fb838254f978b0109b01ffaafb91fbdd3f04859cbe6c40b87cd22c848b}
+    pull_policy: missing
+    command: ["python", "-m", "umrs.infer_proxy"]
+    networks: [standalone-net, standalone-infer]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      PYTHONUNBUFFERED: "1"
+      UMRS_CONFIG: /etc/umrs
+      UMRS_SITE_CONFIG: /etc/umrs/site.yaml
+      UMRS_INFER_HOST: 0.0.0.0
+      UMRS_INFER_PORT: ${UMRS_INFER_PORT:-8443}
+      # The API receives only the public half above; this private half is
+      # supplied by the operator's secret env file, never stored in compose.
+      UMRS_UNSEAL_PRIVKEY_B64: ${UMRS_UNSEAL_PRIVKEY_B64-}
+      UMRS_SECRET_BROKER_BACKEND: pg
+      UMRS_REGISTRY_READ_ONLY: "1"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_SUPERUSER: ${POSTGRES_USER:?}
+      DB_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD:?}
+      UMRS_JOBS_DB: ${POSTGRES_DB:-umrs}
+      UMRS_INSTITUTIONAL_PROVIDER_HOSTS: ${UMRS_INSTITUTIONAL_PROVIDER_HOSTS-}
+    volumes:
+      - ./site.yaml:/etc/umrs/site.yaml:ro,z
+      - ./conf_umrs.json:/etc/umrs/conf_umrs.json:ro,z
+      - ./s3cfg:/etc/umrs/s3cfg:ro,z
+      - ./user_files:/etc/umrs/user_files:ro,z
+    mem_limit: 1g
+    cpus: 1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:${UMRS_INFER_PORT:-8443}/healthz',timeout=5).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
   gateway-sidecar:
     <<: *restart
     build:
@@ -568,6 +616,7 @@ services:
     networks:
       standalone-net:
         aliases: [gateway]
+      standalone-infer:
     depends_on:
       gateway-sidecar: {condition: service_healthy}
       umrs: {condition: service_healthy}
@@ -592,6 +641,9 @@ services:
       LITELLM_PORT: ${LITELLM_PORT:-8082}
       SIDECAR_HOST: gateway-sidecar
       SIDECAR_PORT: "8081"
+      # /gw/infer/ is the lease-authenticated workstation relay (S-D37-3).
+      UMRS_INFER_HOST: ${UMRS_INFER_HOST:-umrs-infer}
+      UMRS_INFER_PORT: ${UMRS_INFER_PORT:-8443}
     mem_limit: 512m
     cpus: 2
     healthcheck:
@@ -730,6 +782,11 @@ services:
 networks:
   standalone-net:
     driver: bridge
+    # The control plane needs external/HPC/provider egress (compose.hpc.yaml).
+  standalone-infer:
+    driver: bridge
+    # Only gateway-nginx and umrs-infer use this network; it has no host egress.
+    internal: true
   standalone-models:
     driver: bridge
     # No route off the host: this is what makes backend (a) genuinely offline.

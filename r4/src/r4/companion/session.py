@@ -181,7 +181,7 @@ _PLAN_MODE_FOOTER = (
 
 _OUTSIDE_ROOT_ASK = "Ask the user before reading or writing paths outside this root."
 _OUTSIDE_ROOT_TRUST = "Stay inside this root unless the task names another path."
-_PLATFORM_SKILL_OFF = "they need the R4 platform, which this session cannot reach"
+_PLATFORM_SKILL_OFF = "they need the UMRS deployment, which this session cannot reach"
 
 
 def _outside_root_rule() -> str:
@@ -314,6 +314,10 @@ class CompanionSession:
             budget_options,
             "max_llm_calls_per_session",
         )
+        max_tokens_per_session = self._consume_budget_option(
+            budget_options,
+            "max_tokens_per_session",
+        )
         if budget_options:
             unexpected = ", ".join(sorted(budget_options))
             raise TypeError(f"Unexpected session options: {unexpected}")
@@ -335,6 +339,7 @@ class CompanionSession:
         self._init_budget_state(
             max_llm_calls_per_turn=max_llm_calls_per_turn,
             max_llm_calls_per_session=max_llm_calls_per_session,
+            max_tokens_per_session=max_tokens_per_session,
             endpoint_refresh_interval_sec=endpoint_refresh_interval_sec,
         )
         self.agent = self._build_agent(client, model)
@@ -569,10 +574,12 @@ class CompanionSession:
         *,
         max_llm_calls_per_turn: int | None,
         max_llm_calls_per_session: int | None,
+        max_tokens_per_session: int | None,
         endpoint_refresh_interval_sec: int,
     ) -> None:
         self.max_llm_calls_per_turn = max_llm_calls_per_turn
         self.max_llm_calls_per_session = max_llm_calls_per_session
+        self.max_tokens_per_session = max_tokens_per_session
         self.endpoint_refresh_interval_sec = endpoint_refresh_interval_sec
         self.endpoint_warning_threshold_sec = int(
             os.environ.get("R4_COMPANION_ENDPOINT_WARNING_THRESHOLD_SEC")
@@ -1403,13 +1410,15 @@ class CompanionSession:
             )
 
     def _guard_llm_call(self, call_type: str) -> None:
-        """Enforce configured LLM call caps before a model invocation."""
+        """Enforce configured LLM call and token budgets before a model invocation."""
         with self._usage_lock():
             guard_llm_call(
                 current_turn_llm_calls=self._current_turn_llm_calls,
                 max_llm_calls_per_turn=self.max_llm_calls_per_turn,
                 session_llm_calls=self.usage_summary.llm_calls,
                 max_llm_calls_per_session=self.max_llm_calls_per_session,
+                usage_summary=self.usage_summary,
+                max_tokens_per_session=self.max_tokens_per_session,
             )
 
     def _refresh_active_endpoints(self, force: bool = False) -> None:

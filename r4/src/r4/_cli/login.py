@@ -39,7 +39,7 @@ class LoginCommand(CommandHandler):
             help="OIDC provider preset (gakunin|orcid|github) — fills issuer/scope",
         )
         p.add_argument("--timeout", type=int, default=300, help="OIDC auth timeout (seconds)")
-        p.add_argument("--profile", default="default", help="Profile name")
+        p.add_argument("--profile", default=None, help="Profile name")
         p.add_argument(
             "--gateway-url",
             type=gateway_url_arg,
@@ -115,8 +115,11 @@ class LoginCommand(CommandHandler):
         _auto_populate_umrs_username(args)
 
         # --- Verify identity via Gateway whoami (a 401 fails the command) ---
-        if not _report_login_outcome(args.profile, _verify_identity_via_whoami(args.profile)):
+        verdict = _verify_and_name_login(args)
+        if not _report_login_outcome(args.profile, verdict):
             return 1
+        if verdict == VERIFIED:
+            _select_login_platform(args.profile)
         _finish_login(args)
         return 0
 
@@ -130,11 +133,7 @@ def _finish_login(args: Namespace) -> None:
     if active_config.profile == args.profile:
         _print_active_context(active_config)
     else:
-        print(f"  Active profile: {active_config.profile}")
-        print("  To use this profile:")
-        print(f"    export R4_PROFILE={args.profile}")
-        print("  Or per-command:")
-        print(f"    R4_PROFILE={args.profile} r4 health")
+        _print_other_profile_note(active_config.profile, args.profile)
 
     _sync_umrs_client_profile(args)
     _ensure_umrs_user_config(args)
@@ -286,8 +285,83 @@ def _sanitize_profile_name(name: str | None) -> str | None:
     return _PROFILE_NAME_SAFE_CHARS.sub("", name.strip()) or "default"
 
 
+def _login_profile_explicit(args: Namespace) -> bool:
+    """Whether the user or the JWT named this login's profile."""
+    import os
+
+    from ..auth import decode_jwt_claims
+
+    if os.environ.get("R4_PROFILE") or getattr(args, "profile_explicit", False):
+        return True
+    claims = decode_jwt_claims(getattr(args, "api_key", None) or "")
+    return bool(claims and (claims.get("site") or claims.get("profile")))
+
+
+def _server_site_profile(args: Namespace) -> str | None:
+    """Read the authenticated server's site name, without inventing one."""
+    try:
+        from dataclasses import replace
+
+        from ..client import Client
+        from ..config import Config
+
+        config, stored = Config._profile_config(args.profile)
+        gateway = getattr(args, "gateway_url", None) or stored.get("login_gateway_url")
+        gateway = gateway or stored.get("gateway_url")
+        if not gateway:
+            return None
+        config = replace(config, profile=args.profile, gateway_url=str(gateway))
+        response = Client(config=config).site_me()
+    except Exception as exc:  # noqa: BLE001 — site naming is best-effort
+        logger.debug("server site identity unavailable: %s", exc)
+        return None
+    if not isinstance(response, dict) or not isinstance(response.get("site"), str):
+        return None
+    profile = _sanitize_profile_name(response["site"])
+    if profile and profile != "default":
+        print(f"  ← Profile '{profile}' (from server site)")
+        return profile
+    return None
+
+
+def _move_login_profile(old: str, new: str) -> None:
+    """Move the just-saved login to its server-derived profile name."""
+    from ..auth import TokenStore
+    from ..config import ProfileConfigStore
+
+    store = ProfileConfigStore()
+    stored = store.load(old)
+    if stored:
+        store.save(new, **stored)
+        store.save(old, **{key: None for key in stored})
+    tokens = TokenStore()
+    token = tokens.load(old)
+    if token is not None:
+        tokens.save(token, new)
+        tokens.delete(old)
+
+
+def _name_site_less_login(args: Namespace) -> None:
+    """Name an otherwise unnamed verified login after its server site."""
+    if _login_profile_explicit(args) or args.profile != "default":
+        return
+    profile = _server_site_profile(args)
+    if not profile or profile == args.profile:
+        return
+    _move_login_profile(args.profile, profile)
+    args.profile = profile
+
+
+def _verify_and_name_login(args: Namespace) -> str:
+    """Verify the login, then derive its profile name when appropriate."""
+    verdict = _verify_identity_via_whoami(args.profile)
+    if verdict == VERIFIED:
+        _name_site_less_login(args)
+    return verdict
+
+
 def _populate_args_from_jwt(args: Namespace) -> None:
-    """Extract gateway_url, project, and profile from JWT claims.
+    """Extract gateway_url, project, and site/profile from JWT claims.
 
     When ``--api-key`` is provided, decode the JWT and backfill any
     args fields that the user did not set explicitly via flags.
@@ -295,6 +369,14 @@ def _populate_args_from_jwt(args: Namespace) -> None:
     can login with just ``printf '%s' "$JWT" | r4 auth login --api-key-stdin``.
     OIDC tokens lack these claims — the client falls through to flags.
     """
+    # ``None`` is the parser's omitted-profile marker. Keep an explicit
+    # ``--profile default`` distinct from an omitted profile, and restore the
+    # usual default for non-JWT and claimless logins.
+    profile_explicit = getattr(args, "profile", None) is not None
+    args.profile_explicit = profile_explicit
+    if not profile_explicit:
+        args.profile = "default"
+
     api_key = getattr(args, "api_key", None)
     if not api_key:
         return
@@ -306,8 +388,9 @@ def _populate_args_from_jwt(args: Namespace) -> None:
         return
 
     # Backfill profile first — it affects where everything else is stored.
-    if not getattr(args, "profile", None) or args.profile == "default":
-        jwt_profile = claims.get("profile")
+    # ``site`` is the server identity; ``profile`` remains the legacy fallback.
+    if not profile_explicit:
+        jwt_profile = claims.get("site") or claims.get("profile")
         if jwt_profile:
             args.profile = jwt_profile
             print(f"  ← profile '{jwt_profile}' (from JWT)")
@@ -520,15 +603,14 @@ def _names_gateway(gateway: str | None) -> bool:
     import os
 
     from ..config import _BUILTIN_GATEWAY_URL
-    from ..source import resolve_active_source
+    from ..source import resolve_active_platform_source
     from ..source_context import same_deployment
 
     if not gateway:
         return False
     if not same_deployment(gateway, _BUILTIN_GATEWAY_URL) or os.environ.get("R4_GATEWAY_URL"):
         return True
-    active = resolve_active_source()
-    return active is not None and active.kind == "platform"
+    return resolve_active_platform_source() is not None
 
 
 def _record_login_home(args: Namespace) -> None:
@@ -553,6 +635,22 @@ def _record_login_home(args: Namespace) -> None:
     ProfileConfigStore().save(args.profile, login_gateway_url=home, **{LOGIN_BINDING: binding})
     if home and not named:
         _note_kept_home(args.profile, home)
+
+
+def _select_login_platform(profile: str) -> None:
+    """Select the registered platform whose gateway is this login's home."""
+    from ..config import ProfileConfigStore
+    from ..source import get_source_store
+    from ..source_context import same_deployment
+
+    home = ProfileConfigStore().load(profile).get("login_gateway_url")
+    if not home:
+        return
+    store = get_source_store()
+    for source in store.list():
+        if source.kind == "platform" and same_deployment(home, source.url):
+            store.set_active_platform(source.name)
+            return
 
 
 def _note_kept_home(profile: str, home: str) -> None:
@@ -658,8 +756,9 @@ def _verify_identity_via_whoami(profile: str) -> str:
     """Server-verify the logged-in identity via the live usage identity echo.
 
     Returns ``"verified"``, ``"rejected"`` (the gateway answered 401: the
-    key is not valid there) or ``"unverified"`` (no gateway, unreachable,
-    any other answer). If the server-resolved ``user_id`` differs from the
+    key is not valid there) or ``"unverified: <why>"`` (no gateway,
+    unreachable, any other answer; :func:`_unverified`). If the
+    server-resolved ``user_id`` differs from the
     locally stored ``umrs_username`` (e.g. OIDC subject → local username
     mapping), the profile is updated. Never raises: a login is saved even
     when it cannot be checked.
@@ -670,27 +769,70 @@ def _verify_identity_via_whoami(profile: str) -> str:
     stored = store.load(profile)
     gateway_url = stored.get("gateway_url", "")
     if not gateway_url:
-        return UNVERIFIED
+        return _unverified("this profile names no gateway URL")
 
     from ..auth import get_auth_manager
 
     auth_header = get_auth_manager(profile).get_auth_header()
     if not auth_header:
-        return UNVERIFIED
+        return _unverified("no credential to send")
     data = _whoami(str(gateway_url), auth_header)
     if not isinstance(data, dict):
-        return data or UNVERIFIED
+        return data
     server_user_id = data.get("user_id", "")
     if not server_user_id:
-        return UNVERIFIED
+        return _unverified("the gateway's answer names no user")
     if server_user_id != stored.get("umrs_username", ""):
         store.save(profile, **{**stored, "umrs_username": server_user_id})
     print(f"  ✓ Identity verified: {server_user_id}")
     return VERIFIED
 
 
-def _whoami(gateway_url: str, auth_header: dict[str, str]) -> dict[str, object] | str | None:
-    """The gateway's identity echo, ``"rejected"`` on HTTP 401, else None."""
+def _print_other_profile_note(active: str, saved: str) -> None:
+    """A login under a profile that is not the active one: say that the
+    active profile did not move, and how to use the one just saved.
+
+    Before 2026-12-14 this read "Active profile: default" straight after
+    "Saved API key for profile: <another>", which read as a failed login.
+    """
+    print(f"  Active profile: {active} (unchanged; this login is saved under '{saved}')")
+    print(f"  To use '{saved}':")
+    print(f"    export R4_PROFILE={saved}")
+    print("  Or per-command:")
+    print(f"    R4_PROFILE={saved} r4 health")
+
+
+def _unverified(reason: str = "") -> str:
+    """The "unverified" verdict, carrying why the gateway gave no identity."""
+    return f"{UNVERIFIED}: {reason}" if reason else UNVERIFIED
+
+
+def _http_detail(exc: Any) -> str:
+    """The short reason in an HTTP error's JSON body ("" when it has none)."""
+    import json as _json
+
+    try:
+        body = _json.loads(exc.read(2000).decode())
+    except Exception:
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    for key in ("detail", "error", "message"):
+        if isinstance(body.get(key), str) and body[key].strip():
+            return " ".join(body[key].split())[:120]
+    return ""
+
+
+def _http_unverified(exc: Any) -> str:
+    """The verdict for an HTTP answer that is neither success nor 401."""
+    detail = _http_detail(exc)
+    return _unverified(f"the gateway answered HTTP {exc.code}" + (f" ({detail})" if detail else ""))
+
+
+def _whoami(gateway_url: str, auth_header: dict[str, str]) -> dict[str, object] | str:
+    """The gateway's identity echo; ``"rejected"`` on HTTP 401; else an
+    :func:`_unverified` verdict that says why (2026-12-14: a gateway that
+    answered 503 was reported as "offline or no gateway URL")."""
     import json as _json
     import urllib.error
     import urllib.request
@@ -707,11 +849,14 @@ def _whoami(gateway_url: str, auth_header: dict[str, str]) -> dict[str, object] 
             req.add_header(k, v)
         with urllib.request.urlopen(req, timeout=5) as resp:
             data = _json.loads(resp.read().decode())
-        return data if isinstance(data, dict) else None
     except urllib.error.HTTPError as exc:
-        return REJECTED if exc.code == 401 else None
+        return REJECTED if exc.code == 401 else _http_unverified(exc)
+    except OSError as exc:  # URLError, timeouts, refused connections
+        why = getattr(exc, "reason", None) or exc
+        return _unverified(f"the gateway could not be reached ({why})")
     except Exception:
-        return None  # Non-fatal — Gateway may be unreachable
+        return _unverified("the gateway's answer could not be read")
+    return data if isinstance(data, dict) else _unverified("the gateway's answer names no user")
 
 
 def _report_login_outcome(profile: str, verdict: object) -> bool:
@@ -731,7 +876,8 @@ def _report_login_outcome(profile: str, verdict: object) -> bool:
         return False
     print(f"✓ Credentials configured for profile: {profile}")
     if verdict != VERIFIED:
-        print("  ⚠ not verified: the gateway could not be asked (offline or no gateway URL)")
+        reason = str(verdict).partition(": ")[2] or "the gateway could not be asked"
+        print(f"  ⚠ not verified: {reason}. The key is saved; `r4 health` checks it later")
     return True
 
 
@@ -787,7 +933,9 @@ def _try_zmq_session_bootstrap_with_profile(profile: str) -> None:
         if session:
             print("  ✓ ZMQ session established")
     except Exception as exc:
-        print(f"  ⚠ ZMQ session bootstrap skipped: {exc}")
+        from ._helpers import zmq_skip_note
+
+        print(f"  ⚠ {zmq_skip_note(exc)}")
 
 
 def _sync_umrs_client_profile(args: Namespace) -> None:
@@ -867,7 +1015,7 @@ def _resolve_profile_api_key(args: Namespace) -> str:
 
 
 def _ensure_umrs_user_config(args: Namespace) -> None:
-    """Create a default umrs user config if none exists.
+    """Create a default umrs user config and remove this user's legacy s3cfg.
 
     After ``r4 auth login`` syncs the connection profile, the
     umrs still needs a user config JSON (``~/.config/umrs/users/<user>.json``)
@@ -880,9 +1028,11 @@ def _ensure_umrs_user_config(args: Namespace) -> None:
             return
 
         import json as _json_mod
-        import os
         from pathlib import Path
 
+        from .logout import _clear_s3cfg
+
+        _clear_s3cfg(args.profile)
         cfg_dir = _resolve_umrs_cfg_dir()
         users_dir = Path(cfg_dir) / "users"
         cfg_path = users_dir / f"{username}.json"
@@ -892,8 +1042,7 @@ def _ensure_umrs_user_config(args: Namespace) -> None:
             return
 
         # Build minimal user config template.
-        s3cfg_path = os.path.join(cfg_dir, f"s3cfg_{username}")
-        cfg = _build_default_user_config(username, s3cfg_path)
+        cfg = _build_default_user_config(username)
 
         from .._atomic import atomic_write_text
 
@@ -938,12 +1087,11 @@ def _write_user_config_pointer(cfg_dir: str, cfg_path) -> None:
         pass
 
 
-def _build_default_user_config(username: str, s3cfg_path: str) -> dict:
+def _build_default_user_config(username: str) -> dict:
     """Build a minimal umrs user config template."""
     return {
         "username": username,
         "fullname": "",
-        "s3_configuration_file": s3cfg_path,
         "experiences": [
             {
                 "xp_name": "default",
@@ -1060,6 +1208,7 @@ def _apply_zmq_fields(source, zmq_info: dict) -> bool:
         changed |= _try_set_zmq_field(source, "zmq_host", zmq_host)
 
     changed |= _apply_institutional_hosts(source, zmq_info)
+    changed |= _apply_public_via_proxy(source, zmq_info)
     changed |= _apply_default_models(source, zmq_info)
 
     return changed
@@ -1127,6 +1276,19 @@ def _apply_institutional_hosts(source, zmq_info: dict) -> bool:
     if source.institutional_hosts == normalized:
         return False
     source.institutional_hosts = normalized
+    return True
+
+
+def _apply_public_via_proxy(source: Any, zmq_info: dict[str, Any]) -> bool:
+    """Store the relay advertisement, retaining absent as distinct from false."""
+    if "_public_via_proxy" not in zmq_info:
+        return False
+    advertised = zmq_info["_public_via_proxy"]
+    if not isinstance(advertised, bool):
+        return False
+    if getattr(source, "public_via_proxy", None) is advertised:
+        return False
+    source.public_via_proxy = advertised
     return True
 
 
@@ -1232,6 +1394,7 @@ def _fetch_connect_info(gateway_base_url: str, jwt_token: str | None = None) -> 
         hosts = data.get("institutional_provider_hosts")
         if isinstance(hosts, list):
             zmq["_institutional_hosts"] = hosts
+        _copy_public_via_proxy(data, zmq)
         # ADR-106 D-9: the service-tier role aliases this site serves.
         default_models = data.get("default_models")
         if isinstance(default_models, dict):
@@ -1239,6 +1402,13 @@ def _fetch_connect_info(gateway_base_url: str, jwt_token: str | None = None) -> 
         return zmq
     except Exception:
         return None
+
+
+def _copy_public_via_proxy(data: dict[str, Any], zmq: dict[str, Any]) -> None:
+    """Carry the optional relay flag without turning absence into false."""
+    advertised = data.get("public_via_proxy")
+    if isinstance(advertised, bool):
+        zmq["_public_via_proxy"] = advertised
 
 
 def _fetch_zmq_from_health(gateway_base_url: str) -> dict | None:
@@ -1442,17 +1612,16 @@ def cmd_login(args):
     _display_jwt_info(args.profile, oidc=oidc)
 
     _auto_populate_umrs_username(args)
-    if not _report_login_outcome(args.profile, _verify_identity_via_whoami(args.profile)):
+    verdict = _verify_and_name_login(args)
+    if not _report_login_outcome(args.profile, verdict):
         sys.exit(1)
+    if verdict == VERIFIED:
+        _select_login_platform(args.profile)
     active_config = get_config()
     if active_config.profile == args.profile:
         _print_active_context(active_config)
     else:
-        print(f"  Active profile: {active_config.profile}")
-        print("  To use this profile:")
-        print(f"    export R4_PROFILE={args.profile}")
-        print("  Or per-command:")
-        print(f"    R4_PROFILE={args.profile} r4 health")
+        _print_other_profile_note(active_config.profile, args.profile)
 
     _sync_umrs_client_profile(args)
     _ensure_umrs_user_config(args)

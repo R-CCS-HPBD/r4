@@ -39,17 +39,20 @@ export { resolvePython, resolveR4Command } from "../lib/resolve-python";
 interface StreamLineEvent {
   delta?: string;
   errored?: boolean;
+  error?: string;
 }
 
 interface DrainedStream {
   buffer: string;
   errored: boolean;
   sawDelta: boolean;
+  error?: string;
 }
 
 interface StreamOutcome {
   sawDelta: boolean;
   errored: boolean;
+  error?: string;
 }
 
 interface CliOutput {
@@ -493,7 +496,11 @@ export class R4CliDataSource implements DataSource {
       return terminalSafe(stdout.trim());
     }
     if (stderr.trim()) {
-      throw new Error(terminalSafe(stderr.trim()));
+      const detail = terminalSafe(stderr.trim());
+      // CHAT_SCRIPT prefixes exceptions raised by Client.chat. Other stderr
+      // (for example, an unavailable Python/r4 installation) keeps fallback.
+      if (detail.startsWith("R4 client chat failed:")) return detail;
+      throw new Error(detail);
     }
     throw new Error("Empty response from R4 client");
   }
@@ -515,7 +522,7 @@ export class R4CliDataSource implements DataSource {
         this.lastWorkingModel = modelsToTry[i];
         return reply;
       } catch {
-        // Try the next candidate.
+        // Try the next candidate; local spawn failures keep offline fallback.
       }
     }
 
@@ -551,7 +558,7 @@ export class R4CliDataSource implements DataSource {
     // Attribution up front so the UI can label the reply immediately.
     yield { model: chosen };
 
-    const { sawDelta, errored } = yield* this.streamChatDeltas(
+    const { sawDelta, errored, error } = yield* this.streamChatDeltas(
       this.chatStreamPayload(messages, chosen),
       chosen,
       signal,
@@ -561,7 +568,13 @@ export class R4CliDataSource implements DataSource {
       yield { done: true };
       return;
     }
-    if (!sawDelta || errored) {
+    if (error && error !== "empty stream") {
+      // Match Companion's failed-turn protocol: close a partial segment
+      // before showing the refusal, then finish normally so the store does
+      // not route the actionable text through truncating fallback copy.
+      if (sawDelta) yield { roundBreak: true };
+      yield { delta: error, model: "offline", fallback: true };
+    } else if (!sawDelta || errored) {
       yield* this.fallbackChunk(errored);
     }
     yield { done: true };
@@ -583,7 +596,7 @@ export class R4CliDataSource implements DataSource {
     } catch {
       return null;
     }
-    if (obj.error) return { errored: true };
+    if (obj.error) return { errored: true, error: obj.error };
     if (typeof obj.delta === "string" && obj.delta.length > 0) return { delta: obj.delta };
     return null;
   }
@@ -592,6 +605,7 @@ export class R4CliDataSource implements DataSource {
   private *drainStreamLines(buffer: string, chosen: string): Generator<ChatStreamChunk, DrainedStream> {
     let errored = false;
     let sawDelta = false;
+    let error: string | undefined;
     let nl: number;
     while ((nl = buffer.indexOf("\n")) >= 0) {
       const line = buffer.slice(0, nl).trim();
@@ -600,6 +614,7 @@ export class R4CliDataSource implements DataSource {
       const event = this.parseStreamLine(line);
       if (event?.errored) {
         errored = true;
+        error = event.error;
         break;
       }
       if (event?.delta) {
@@ -608,7 +623,7 @@ export class R4CliDataSource implements DataSource {
         yield { delta: event.delta };
       }
     }
-    return { buffer, errored, sawDelta };
+    return { buffer, errored, sawDelta, error };
   }
 
   /** Spawn the streaming chat process and yield deltas; reports outcome for fallback handling. */
@@ -622,6 +637,7 @@ export class R4CliDataSource implements DataSource {
     let buffer = "";
     let sawDelta = false;
     let errored = false;
+    let streamError: string | undefined;
 
     try {
       const proc = Bun.spawn([python, "-c", STREAM_SCRIPT], {
@@ -642,6 +658,7 @@ export class R4CliDataSource implements DataSource {
         if (drained.sawDelta) sawDelta = true;
         if (drained.errored) {
           errored = true;
+          streamError = drained.error ?? "r4 chat stream error";
           break;
         }
       }
@@ -649,7 +666,7 @@ export class R4CliDataSource implements DataSource {
     } catch {
       // Spawn/stream error — caller falls back to a canned reply.
     }
-    return { sawDelta, errored };
+    return { sawDelta, errored, error: streamError };
   }
 
   private async runAction(args: string[], okMessage: string, timeoutMs = 30000): Promise<ActionResult> {

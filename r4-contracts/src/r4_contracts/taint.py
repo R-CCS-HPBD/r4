@@ -29,6 +29,8 @@ TAINT_CLASSES: tuple[str, ...] = (
 #: external content (results from platform knowledge/RAG/lab/MCP/web tools).
 TOOL_TAINT_CLASSES: dict[str, str] = {
     "knowledge_query": "rag_chunk",
+    # ADR-085: the companion alias returns the same untrusted K3 content.
+    "kg_search": "rag_chunk",
     # ADR-093 D-10: every retrieval tool returns document text. Retrieved
     # passages the harness injects register as ``context_pack``.
     "search_docs": "rag_chunk",

@@ -237,8 +237,8 @@ def test_gate_imports_only_the_stdlib() -> None:
 
 def test_constants_and_namespaces() -> None:
     # Gate v4 (UMRS main O-2): established gate.json configs 1–4 still load.
-    assert g.GATE_VERSION == "4"
-    assert g.GATE_CONFIG_VERSIONS == ("1", "2", "3", "4")
+    assert g.GATE_VERSION == "5"
+    assert g.GATE_CONFIG_VERSIONS == ("1", "2", "3", "4", "5")
     assert g.namespace("intent", DOMAIN) == f"umrs-intent-v1@{DOMAIN}"
     assert g.namespace("grant", DOMAIN) == f"umrs-grant-v1@{DOMAIN}"
     assert g.namespace("control", DOMAIN) == CONTROL_NS
@@ -558,7 +558,7 @@ def test_hello_shape(env: Env) -> None:
     }  # fmt: skip
     assert (out["uv_required"], out["allow_non_sk"]) == (False, True)
     sha = hashlib.sha256(GATE.read_bytes()).hexdigest()
-    assert (out["gate_version"], out["gate_sha256"]) == ("4", sha)
+    assert (out["gate_version"], out["gate_sha256"]) == ("5", sha)
     assert (out["site"], out["uid"], out["site_profile_sha256"], out["verbs"]) == (
         SITE,
         os.geteuid(),

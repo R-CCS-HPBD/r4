@@ -412,7 +412,11 @@ def _rule(action: str, keys: Sequence[str], extra: Sequence[str] = ()) -> list[s
 def _network_rules(policy: SandboxPolicy) -> list[str]:
     if policy.network != "isolated":
         return []
-    rules = ["(deny network*)", '(allow network-bind network-inbound (local ip "localhost:*"))']
+    rules = [
+        "(deny network*)",
+        "(deny network-outbound (remote unix-socket))",
+        '(allow network-bind network-inbound (local ip "localhost:*"))',
+    ]
     if policy.proxy_port:
         rules.append(f'(allow network-outbound (remote ip "localhost:{int(policy.proxy_port)}"))')
     return rules

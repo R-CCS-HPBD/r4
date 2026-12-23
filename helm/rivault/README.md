@@ -1,8 +1,8 @@
 # RiVault Helm Chart
 
-Helm chart for deploying the R4 Platform (RiVault) on Kubernetes.
+Helm chart for deploying the vLLM/LiteLLM inference plane of the mini-RiVault model sandbox on Kubernetes, for use through UMRS.
 
-Current scope: this chart deploys the inference plane used by RiVault workloads, specifically vLLM, LiteLLM, and their supporting storage/network objects. The Platform Gateway and UMRS are still deployed separately via the manifests under `gateway/k8s` or the other deployment assets in this repository.
+Current scope: this chart deploys vLLM, LiteLLM, and their supporting storage/network objects for the mini-RiVault model sandbox used through UMRS. The Platform Gateway and UMRS are still deployed separately via the manifests under `gateway/k8s` or the other deployment assets in this repository.
 
 ## Prerequisites
 

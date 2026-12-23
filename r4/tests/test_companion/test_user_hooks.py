@@ -13,6 +13,7 @@ import stat
 
 import pytest
 
+from r4.agent.hooks import HookAction, HookRegistry, PreToolResult
 from r4.companion import user_hooks
 from r4.companion.user_hooks import (
     UserHooks,
@@ -93,6 +94,83 @@ def test_timeout_allows_and_never_raises(tmp_path) -> None:
     hooks.commands["PreToolUse"].append(user_hooks._HookCommand([sleeper], 1))
     decision = hooks.run("PreToolUse", {"tool_name": "shell_exec", "arguments": {}})
     assert not decision.block
+
+
+def test_pre_hook_modified_args_are_isolated_from_later_hooks() -> None:
+    registry = HookRegistry()
+    original_args = {"path": "original"}
+    first_modified_args = {"path": "first"}
+    second_modified_args = {"path": "second"}
+
+    def first_hook(_tool_name, args):
+        assert args == original_args
+        return PreToolResult(HookAction.MODIFY, modified_args=first_modified_args)
+
+    def second_hook(_tool_name, args):
+        assert args == first_modified_args
+        args["later"] = True
+        return PreToolResult(HookAction.MODIFY, modified_args=second_modified_args)
+
+    def third_hook(_tool_name, args):
+        args["final"] = True
+        return PreToolResult()
+
+    registry.add_pre_hook(first_hook)
+    registry.add_pre_hook(second_hook)
+    registry.add_pre_hook(third_hook)
+
+    result = registry.run_pre_hooks("file_write", original_args)
+
+    assert result.action == HookAction.MODIFY
+    assert result.modified_args == {"path": "second", "final": True}
+    assert first_modified_args == {"path": "first"}
+    assert second_modified_args == {"path": "second"}
+    assert original_args == {"path": "original"}
+
+
+def test_pre_hook_allow_preserves_unchanged_args() -> None:
+    registry = HookRegistry()
+    original_args = {"path": "original"}
+    seen_args = []
+
+    def allow_hook(_tool_name, args):
+        seen_args.append(args)
+        return PreToolResult()
+
+    registry.add_pre_hook(allow_hook)
+    registry.add_pre_hook(allow_hook)
+
+    result = registry.run_pre_hooks("file_read", original_args)
+
+    assert result.action == HookAction.ALLOW
+    assert result.modified_args is None
+    assert seen_args == [original_args, original_args]
+    assert all(args is not original_args for args in seen_args)
+    assert original_args == {"path": "original"}
+
+
+def test_pre_hook_block_stops_later_hooks() -> None:
+    registry = HookRegistry()
+    original_args = {"path": "original"}
+    later_hook_called = False
+
+    def block_hook(_tool_name, _args):
+        return PreToolResult(HookAction.BLOCK, reason="blocked by test")
+
+    def later_hook(_tool_name, _args):
+        nonlocal later_hook_called
+        later_hook_called = True
+        return PreToolResult()
+
+    registry.add_pre_hook(block_hook)
+    registry.add_pre_hook(later_hook)
+
+    result = registry.run_pre_hooks("file_write", original_args)
+
+    assert result.action == HookAction.BLOCK
+    assert result.reason == "blocked by test"
+    assert result.modified_args is None
+    assert later_hook_called is False
 
 
 def test_prompt_inject_reaches_the_turn_context(monkeypatch, tmp_path) -> None:

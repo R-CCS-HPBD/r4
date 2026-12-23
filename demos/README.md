@@ -1,6 +1,6 @@
 # R4 Demos
 
-User-facing demo suite for the R4 platform. Every demo uses the real `r4` CLI.
+User-facing demo suite for the UMRS platform. Every demo uses the real `r4` CLI client.
 
 ## Directory Layout
 

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from r4.data_catalog import DataCatalogClient
+from r4.errors import R4Error
 
 
 def test_data_catalog_list_merges_ready_and_pending() -> None:
@@ -18,6 +19,8 @@ def test_data_catalog_list_merges_ready_and_pending() -> None:
             {
                 "results": [
                     {"s3_key": "proj-1/a.csv", "state": "ready", "summary": "a"},
+                    {"state": "ready", "summary": "missing key"},
+                    {"s3_key": "", "state": "ready", "summary": "empty key"},
                 ]
             },
             {
@@ -36,6 +39,35 @@ def test_data_catalog_list_merges_ready_and_pending() -> None:
     keys = {item["s3_key"] for item in items}
     assert keys == {"proj-1/a.csv", "proj-1/b.csv"}
     assert client.get.call_count == 2
+
+
+@pytest.mark.parametrize("malformed_state", ["ready", "pending"])
+@pytest.mark.parametrize(
+    "malformed_results",
+    [None, {"s3_key": "proj-1/a.csv"}, "proj-1/a.csv"],
+    ids=["none", "mapping", "string"],
+)
+def test_data_catalog_list_rejects_malformed_results_page(
+    malformed_state: str,
+    malformed_results: object,
+) -> None:
+    client = MagicMock()
+    client.config.gateway_url = "http://gateway"
+    client._api_prefix = "/gw"
+    pages: list[dict[str, object]] = [{"results": []}, {"results": []}]
+    page_index = 0 if malformed_state == "ready" else 1
+    pages[page_index]["results"] = malformed_results
+    client.get = MagicMock(side_effect=pages)
+    catalog = DataCatalogClient(client)
+
+    with pytest.raises(
+        R4Error,
+        match=rf"Malformed catalog results page.*{malformed_state}.*must be a list",
+    ) as exc_info:
+        catalog.list("proj-1")
+
+    assert exc_info.type is R4Error
+    assert client.get.call_count == page_index + 1
 
 
 def test_data_catalog_search_builds_url() -> None:

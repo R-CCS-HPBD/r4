@@ -147,6 +147,14 @@ CAPABILITIES: tuple[Capability, ...] = (
         cli="job describe",
     ),
     Capability(
+        "jobs.receipt",
+        "jobs",
+        False,
+        "jobs/receipt",
+        None,
+        cli="job receipt",
+    ),
+    Capability(
         "jobs.cancel",
         "jobs",
         True,
@@ -215,7 +223,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         "knowledge_graph_content",
         cli="knowledge graph show",
     ),
-    Capability("catalog.search", "catalog", False, "catalog/search", None),
+    Capability("catalog.search", "catalog", False, "catalog/search", "catalog_search"),
     # Session-scoped acquisition mode (user-switchable write gate; bridge-only —
     # ACP/Studio surface is a separate decision).
     Capability("knowledge.set_acquisition", "knowledge", True, None, "set_knowledge_acquisition"),

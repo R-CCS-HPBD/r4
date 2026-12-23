@@ -413,7 +413,7 @@ class AuthManager:
             store.save(self.profile, **{LOGIN_BINDING: None})
 
     def _forget_curve_session(self) -> None:
-        """Delete this login's CURVE session file — local only, nothing is sent.
+        """Delete this login's CURVE session files — local only, nothing is sent.
 
         The session's client secret key exists only in that file, so deleting
         it ends the session for this machine; the server side expires on its
@@ -429,6 +429,9 @@ class AuthManager:
         from .curve_session import CurveSessionManager, owned_by_login
 
         self.forgotten_curve_sessions = []
+        credentials: tuple[str, ...] = ()
+        deployments: tuple[str, ...] = ()
+        session = None
         try:
             credentials, deployments = self._login_ownership()
             session = CurveSessionManager().forget_session(
@@ -436,9 +439,37 @@ class AuthManager:
             )
         except Exception as exc:  # noqa: BLE001 - local cleanup never fails a logout
             logger.debug("CURVE session cleanup skipped: %s", exc)
-            return
         if session is not None:
             self.forgotten_curve_sessions.append(session)
+        self._forget_umrs_curve_session(credentials, deployments)
+
+    def _forget_umrs_curve_session(
+        self, credentials: tuple[str, ...], deployments: tuple[str, ...]
+    ) -> None:
+        """Forget the login's session in UMRS's settings folder, if present.
+
+        UMRS owns this copy of the session file.  Read it before using the
+        manager because the manager's normal loader discards malformed files;
+        logout must leave an unreadable or unidentifiable file alone.
+        """
+        from .curve_session import CurveSession, CurveSessionManager, owned_by_login
+        from .source import _resolve_umrs_cfg_dir
+
+        try:
+            config_dir = Path(_resolve_umrs_cfg_dir())
+            path = config_dir / "curve-session.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            session = CurveSession.from_dict(data)
+            if not owned_by_login(session, credentials, deployments):
+                return
+            forgotten = CurveSessionManager(config_dir=config_dir).forget_session(
+                lambda s: owned_by_login(s, credentials, deployments)
+            )
+        except Exception as exc:  # noqa: BLE001 - local cleanup never fails a logout
+            logger.debug("UMRS CURVE session cleanup skipped: %s", exc)
+            return
+        if forgotten is not None:
+            self.forgotten_curve_sessions.append(forgotten)
 
     def _login_ownership(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """This login's credentials and the deployments it names (local proof only).

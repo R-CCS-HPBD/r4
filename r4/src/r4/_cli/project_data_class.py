@@ -1,7 +1,7 @@
 """``r4 project data-class`` — read or change a project's data class (ADR-062).
 
     r4 project data-class get [project]
-    r4 project data-class set [project] sensitive|non_sensitive [--confirm "P C"]
+    r4 project data-class set [project] sensitive|non_sensitive [--confirm "P CURRENT NEW"]
 
 The class decides which inference providers the project's sessions and
 jobs may use (ADR-062 + the 2026-10-15 amendment):
@@ -14,9 +14,10 @@ jobs may use (ADR-062 + the 2026-10-15 amendment):
 
 Owner or admin only (the server enforces and records it). WIDENING
 sensitive → non_sensitive is the explicit, attributable act ADR-062
-requires: a typed confirmation naming the project and the class the
-change allows — ``--confirm "myproj non_sensitive"``, or the same line
-typed at an interactive prompt. Narrowing needs no confirmation.
+requires: a typed confirmation naming the project, its current class and
+the class the change allows — ``--confirm "myproj sensitive non_sensitive"``,
+or the same line typed at an interactive prompt. Narrowing needs no
+confirmation.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ import sys
 from argparse import Namespace
 from typing import Any
 
-VALID_CLASSES = ("sensitive", "non_sensitive")
+from ..project_classes import VALID_CLASSES, normalize_data_class
 
 _ALLOWED = {
     "sensitive": (
@@ -46,15 +47,15 @@ providers the project's sessions and jobs may use:
   non_sensitive  all of the above, plus public and commercial providers
 
 Only the project owner or an admin may change it. Widening (sensitive to
-non_sensitive) needs a typed confirmation naming the project and the class;
-narrowing does not."""
+non_sensitive) needs a typed confirmation naming the project, its current
+class and the new class; narrowing does not."""
 
 _EXAMPLES = """\
 examples:
   r4 project data-class get
   r4 project data-class get myproj --json
   r4 project data-class set myproj sensitive
-  r4 project data-class set myproj non_sensitive --confirm 'myproj non_sensitive'"""
+  r4 project data-class set myproj non_sensitive --confirm 'myproj sensitive non_sensitive'"""
 
 
 def add_data_class_parser(sub: Any) -> None:
@@ -90,8 +91,8 @@ def add_data_class_parser(sub: Any) -> None:
     )
     parser.add_argument(
         "--confirm",
-        metavar="'PROJECT CLASS'",
-        help="Widening: the typed confirmation, e.g. --confirm 'myproj non_sensitive'",
+        metavar="'PROJECT CURRENT NEW'",
+        help=("Widening: the typed confirmation, e.g. --confirm 'myproj sensitive non_sensitive'"),
     )
     parser.add_argument(
         "--json", "-j", action="store_true", dest="json", help="Print one JSON document"
@@ -130,12 +131,13 @@ def _class_of(client: Any, project_id: str) -> str:
     """The row's class via the server envelope; '' when the row hides it."""
     reply = client.get_platform_project(project_id)
     project = reply.get("project") if isinstance(reply, dict) else None
-    return str(project.get("data_class", "") or "") if isinstance(project, dict) else ""
+    data_class = project.get("data_class", "") if isinstance(project, dict) else ""
+    return normalize_data_class(data_class, default="")
 
 
-def _confirm_token(project_id: str, new_class: str) -> str:
+def _confirm_token(project_id: str, current: str | None, new_class: str) -> str:
     """The exact line a widening must be confirmed with."""
-    return f"{project_id} {new_class}"
+    return f"{project_id} {current or 'unknown'} {new_class}"
 
 
 def _read_confirmation(args: Namespace, project_id: str, current: str, new_class: str) -> str:
@@ -146,7 +148,7 @@ def _read_confirmation(args: Namespace, project_id: str, current: str, new_class
     """
     from ._helpers import _die
 
-    token = _confirm_token(project_id, new_class)
+    token = _confirm_token(project_id, current, new_class)
     print(
         f"Widening project '{project_id}' from {current or 'unknown'} to {new_class} "
         f"admits PUBLIC and commercial inference providers for its sessions and "
@@ -197,6 +199,7 @@ def _handle_get(client: Any, project_id: str, args: Namespace) -> None:
 def _handle_set(client: Any, project_id: str, new_class: str, args: Namespace) -> None:
     from ._helpers import _die
 
+    new_class = normalize_data_class(new_class, default="")
     if new_class not in VALID_CLASSES:
         _die(
             f"invalid data class {new_class!r} — expected one of: {', '.join(VALID_CLASSES)}",
@@ -207,7 +210,7 @@ def _handle_set(client: Any, project_id: str, new_class: str, args: Namespace) -
         _print_unchanged(project_id, new_class, args)
         return
     if new_class == "non_sensitive":  # the only widening of two classes
-        token = _confirm_token(project_id, new_class)
+        token = _confirm_token(project_id, current, new_class)
         if _read_confirmation(args, project_id, current, new_class).strip() != token:
             _die(
                 f"Confirmation did not match — expected exactly: {token}",

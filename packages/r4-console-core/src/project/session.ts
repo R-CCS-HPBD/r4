@@ -8,8 +8,10 @@ import type { TurnUsage } from "../view/types";
 import { type Rec, isId, isRecord } from "../view/fields";
 import { classifyError } from "./errors";
 import {
+  type ChildLog,
   type Projection,
   type SentSession,
+  type TaskTrack,
   MAIN_KEY,
   blockId,
   count,
@@ -209,12 +211,13 @@ function resetFor(p: Projection, sid: string): void {
   if (p.sid !== null) p.seqBySid[p.sid] = p.seq;
   p.seq = own(p.seqBySid, sid) ?? 0;
   p.sid = sid;
+  p.pending = {};
   p.main = newThread(MAIN_KEY);
-  p.children = {};
-  p.taskOfChild = {};
-  p.tasks = {};
+  p.children = Object.create(null) as Record<string, ChildLog>;
+  p.taskOfChild = Object.create(null) as Record<string, string>;
+  p.tasks = Object.create(null) as Record<string, TaskTrack>;
   p.asks = {};
-  p.approvalArgs = {};
+  p.approvalArgs = Object.create(null) as Record<string, Rec>;
   p.pendingUser = null;
   p.stopped = false;
   p.failed = false;

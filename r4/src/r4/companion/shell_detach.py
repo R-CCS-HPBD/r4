@@ -70,9 +70,9 @@ def pipe_buffer_note(command: str) -> str:
 
 
 _SANDBOXED_NOTE = (
-    "\nSandboxed (ADR-101): a sandboxed shell_exec sees neither this pid nor these "
-    "files (its /tmp is private); read them with file_read, and the next shell_exec "
-    "reports when the command ends."
+    "\nSandboxed (ADR-101): a sandboxed shell_exec cannot signal this host pid "
+    "(its pid view is private). The spill files are in the session tmp and readable "
+    "at the paths above; the next shell_exec reports when the command ends."
 )
 
 
@@ -84,9 +84,9 @@ class DetachedShell:
     stdout_path: Path
     stderr_path: Path
     sandboxed: bool = False  # started under the local tool sandbox (ADR-101)
-    # bwrap wrapped it: own pid namespace and private /tmp, so a sandboxed
-    # shell sees neither the pid nor the spill files (not so for an inherited
-    # sandbox, which wraps nothing, nor for Seatbelt).
+    # bwrap wrapped it: own pid namespace and private /tmp. Its spill files
+    # live in the session tmp and remain readable there; inherited sandboxes
+    # wrap nothing, and Seatbelt has no private pid view.
     private_view: bool = False
 
     @property
@@ -139,9 +139,11 @@ def spill_dir() -> Path:
         return _SPILL_DIR
 
 
-def _new_spill_paths() -> tuple[Path, Path]:
+def _new_spill_paths(spec: SpawnSpec | None = None) -> tuple[Path, Path]:
     stem = f"shell-{time.strftime('%Y%m%d-%H%M%S')}-{os.urandom(3).hex()}"
-    directory = spill_dir()
+    # A wrapped child's TMPDIR is the SandboxContext session tmp. For bwrap that
+    # directory is also bound at its private /tmp, so these host paths work inside.
+    directory = Path(spec.env["TMPDIR"]) if spec is not None and spec.wrapped else spill_dir()
     return directory / f"{stem}.out", directory / f"{stem}.err"
 
 
@@ -191,7 +193,7 @@ def run_to_files(
         the output so far and the :class:`DetachedShell` handle.
     """
     spec = wrap_spawn(command, shell=True, cwd=cwd, env=env)  # SandboxError: nothing started
-    out_path, err_path = _new_spill_paths()
+    out_path, err_path = _new_spill_paths(spec)
     with out_path.open("wb") as out_fh, err_path.open("wb") as err_fh:
         proc = subprocess.Popen(
             spec.argv,

@@ -5,6 +5,7 @@ import {
   type OpenAITool,
   type MCPTool,
   type MCPToolCallResponse,
+  type StreamDelta,
   type StreamUsage,
   GatewayError,
 } from "./gateway-client";
@@ -16,7 +17,7 @@ import {
   ThinkingStreamGate,
 } from "./thinking";
 import { isReasoningFirstModel } from "./lm-convert";
-import { KNOWN_R4_TOOLS, buildR4SystemPrompt } from "./shared-constants";
+import { KNOWN_R4_TOOLS, PLAN_MODE_SYSTEM_PROMPT, buildR4SystemPrompt } from "./shared-constants";
 
 /**
  * Maximum token budget for conversation history (rough estimate).
@@ -30,13 +31,27 @@ const MAX_CONTEXT_TOKENS = 128_000;
  */
 const MAX_TOOL_RESULTS = 20;
 
+/** Model calls in one turn before it stops asking for tools. */
+const MAX_TOOL_ROUNDS = 10;
+
 export interface AgentTurnConfig {
   messages: { role: string; content: string }[];
   model: string;
   enableToolCalls: boolean;
   mode: string;
   autoApprove: boolean;
+  /** Extra system text (open files, plan rules), added after the system prompt. */
+  context?: string[];
 }
+
+/** Platform tools that only read; every other tool asks before it runs. */
+const READ_ONLY_TOOLS = new Set(KNOWN_R4_TOOLS.map((t) => t.name));
+
+/** Asks the user whether a tool may run. */
+export type ToolApprover = (
+  toolName: string,
+  args: Record<string, unknown>,
+) => Promise<boolean>;
 
 export interface AgentTurnResult {
   content: string;
@@ -53,6 +68,8 @@ export interface AgentToolCallInfo {
   success: boolean;
   error?: string;
 }
+
+type ChatRequest = Parameters<GatewayClient["chatCompletionStream"]>[0];
 
 interface ToolCallAccum {
   id: string;
@@ -107,12 +124,204 @@ export function knownToolsToSchemas(): OpenAITool[] {
   }));
 }
 
+/** One leading system message: many chat templates refuse a later one. */
+export function assembleMessages(
+  config: AgentTurnConfig,
+  basePrompt: () => string,
+): OpenAIChatMessage[] {
+  const system = config.messages.filter((m) => m.role === "system").map((m) => m.content);
+  const parts = [...(system.length > 0 ? system : [basePrompt()]), ...(config.context ?? [])];
+  if (config.mode === "plan") {
+    parts.push(PLAN_MODE_SYSTEM_PROMPT);
+  }
+  return [
+    { role: "system", content: parts.join("\n\n") },
+    ...config.messages
+      .filter((m) => m.role !== "system")
+      .map((m) => ({ role: m.role as OpenAIChatMessage["role"], content: m.content })),
+  ];
+}
+
+/** The tools offered to the model: the platform's own list with its argument
+ * schemas, or the known read tools when the platform's list is not available. */
+export function assembleTools(
+  mcpTools: readonly MCPTool[],
+  workspaceTools: readonly { name: string; description: string }[],
+): OpenAITool[] {
+  const empty = { type: "object", properties: {} };
+  const listed: OpenAITool[] = [...mcpTools, ...workspaceTools].map((t) => ({
+    type: "function",
+    function: {
+      name: t.name,
+      description: t.description ?? "",
+      parameters: (t as MCPTool).inputSchema ?? empty,
+    },
+  }));
+  if (mcpTools.length > 0) {
+    return listed;
+  }
+  const names = new Set(listed.map((t) => t.function.name));
+  return [...listed, ...knownToolsToSchemas().filter((t) => !names.has(t.function.name))];
+}
+
+/** Add streamed fragments to their call. `index` names the call; a server that
+ * omits it is followed by id: a new id starts a new call. */
+export function accumulateToolDeltas(
+  calls: ToolCallAccum[],
+  deltas: NonNullable<StreamDelta["tool_calls"]>,
+  round: number,
+): void {
+  for (const tc of deltas) {
+    const index = tc.index ?? unindexedSlot(calls, tc.id);
+    const call = (calls[index] ??= { id: `tc_${round}_${index}`, name: "", argsJson: "" });
+    call.id = tc.id || call.id;
+    call.name = tc.function?.name || call.name;
+    call.argsJson += tc.function?.arguments ?? "";
+  }
+}
+
+function unindexedSlot(calls: ToolCallAccum[], id: string | undefined): number {
+  const last = calls.length - 1;
+  const continues = last >= 0 && (!id || calls[last].id === id);
+  return continues ? last : calls.length;
+}
+
+/** One turn as it grows: what is sent, what was run, what will be shown. */
+interface Turn {
+  config: AgentTurnConfig;
+  token: vscode.CancellationToken;
+  messages: OpenAIChatMessage[];
+  tools: OpenAITool[];
+  /** Tool calls and their results, sent after `messages`. */
+  history: OpenAIChatMessage[];
+  /** B8: the conversation alone fills the window, so old results are cut. */
+  overBudget: boolean;
+  round: number;
+  infos: AgentToolCallInfo[];
+  /** B9: results by call, so an identical call does not run twice. */
+  seen: Map<string, string>;
+  output: string[];
+  usage?: StreamUsage;
+  followUp?: string;
+}
+
+interface ToolOutcome {
+  text: string;
+  success: boolean;
+  error?: string;
+}
+
+/** One streamed reply: visible text, reasoning and tool calls, sorted. */
+class ReplyReader {
+  readonly content: string[] = [];
+  calls: ToolCallAccum[] = [];
+  private readonly gate = new ThinkingStreamGate();
+  private readonly filter: ThinkTagFilter;
+  private sawReasoning = false;
+  private started = false;
+
+  constructor(
+    private readonly round: number,
+    private readonly reasoningFirst: boolean,
+    private readonly showThinking: (text: string) => void,
+    onThinkTag: (text: string) => void,
+  ) {
+    this.filter = new ThinkTagFilter(onThinkTag);
+  }
+
+  push(delta: StreamDelta): void {
+    if (delta.tool_calls?.length) accumulateToolDeltas(this.calls, delta.tool_calls, this.round);
+    if (delta.content) this.pushText(delta.content);
+    if (delta.reasoning) {
+      this.sawReasoning = true;
+      this.gate.reportThinking(this.showThinking, delta.reasoning);
+    }
+  }
+
+  private pushText(text: string): void {
+    if (!this.started && this.reasoningFirst && !this.sawReasoning) this.filter.beginInThinking();
+    this.started = true;
+    this.show(this.filter.push(text));
+  }
+
+  private show(text: string): void {
+    if (!text) return;
+    this.gate.markAnswerStarted();
+    this.content.push(text);
+  }
+
+  /** The stream broke: calls received so far may be incomplete and do not run. */
+  fail(err: unknown): void {
+    this.calls = [];
+    this.content.push(`\n> ❌ *Streaming error: ${errorMessage(err)}*\n`);
+  }
+
+  end(): void {
+    this.show(this.filter.flush());
+    // A server may number calls with gaps; a call with no name cannot run.
+    this.calls = this.calls.filter((tc) => tc?.name);
+  }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** B10: a 400 that names the tools means the model does not take them. */
+function isToolRejection(err: unknown): boolean {
+  return (
+    err instanceof GatewayError &&
+    err.status === 400 &&
+    /tool|function/.test(err.body || err.message || "")
+  );
+}
+
+/** B11: what the model reads about a failed call; the loop goes on. */
+function failedCall(tool: string, err: unknown): ToolOutcome {
+  const error = errorMessage(err);
+  return {
+    success: false,
+    error,
+    text:
+      `❌ Tool \`${tool}\` failed: ${error}\n\n` +
+      `*The tool execution errored, but the agent loop continues.*\n` +
+      `The model can adjust arguments or try a different approach.`,
+  };
+}
+
+function malformedCall(tool: string, argsError: string): ToolOutcome {
+  return {
+    success: false,
+    error: `malformed tool-call arguments JSON: ${argsError}`,
+    text:
+      `❌ Tool \`${tool}\` rejected: unreadable arguments JSON (${argsError})\n\n` +
+      `*The model emitted malformed tool arguments and the call was NOT executed.*\n` +
+      `Re-emit the same tool call with valid JSON arguments.`,
+  };
+}
+
+/** A call's lines in the answer. */
+function shownOutcome(tool: string, outcome: ToolOutcome): string {
+  const long = outcome.success && outcome.text.length > 2000;
+  const text = long ? `${outcome.text.slice(0, 2000)}…` : outcome.text;
+  const head = outcome.success ? `✅ Tool \`${tool}\` executed` : `❌ Tool \`${tool}\` failed`;
+  return `> ${head}\n> \`\`\`\n${text}\n> \`\`\``;
+}
+
+/** B14: the follow-up offered after the answer. */
+function followUpFor(infos: AgentToolCallInfo[], answered: boolean): string | undefined {
+  const failed = infos.filter((t) => !t.success).map((t) => t.toolName);
+  if (failed.length > 0) {
+    return `Some tools failed (${failed.join(", ")}). Would you like me to try again with adjusted arguments or a different approach?`;
+  }
+  if (infos.length > 0) return "Task complete. Would you like me to do anything else?";
+  return answered ? "Anything else you'd like me to help with?" : undefined;
+}
+
 export class AgentEngine {
   private stream: vscode.ChatResponseStream | null = null;
   private thinkingId: string;
-  private thinkingText = "";
   private thinkingHasEmitted = false;
-  private lastToolCallName: string | undefined;
 
   constructor(
     private readonly client: GatewayClient,
@@ -126,6 +335,8 @@ export class AgentEngine {
       success: boolean,
       error?: string,
     ) => void,
+    /** Without it, a tool that is not read-only is refused. */
+    private readonly approve: ToolApprover = async () => false,
   ) {
     this.thinkingId = createThinkingSequenceId();
   }
@@ -136,443 +347,215 @@ export class AgentEngine {
     stream: vscode.ChatResponseStream,
   ): Promise<AgentTurnResult> {
     this.stream = stream;
-    this.lastToolCallName = undefined;
-    let capturedUsage: StreamUsage | undefined;
-
-    const openaiMessages: OpenAIChatMessage[] = config.messages.map((m) => ({
-      role: m.role as OpenAIChatMessage["role"],
-      content: m.content,
-    }));
-
-    // Add system prompt with tool list (grounding prevents hallucination)
-    if (!config.messages.some((m) => m.role === "system")) {
-      const systemPrompt = buildR4SystemPrompt(this.mcpTools, this.workspaceTools);
-      openaiMessages.unshift({ role: "system", content: systemPrompt });
-    }
-
-    // In plan mode, add plan override system prompt and disable tools
-    if (config.mode === "plan") {
-      openaiMessages.push({
-        role: "system" as const,
-        content:
-          "Plan mode is active. This turn is planning only — no tools, files, or side effects.\n" +
-          "Return a structured plan (steps, assumptions, risks, open questions).\n" +
-          "Do not present the work as completed and do not imply anything was executed.\n" +
-          "For open-ended or brainstorming requests, frame items as a proposed roadmap, not a final deliverable.",
-      });
-    }
-
-    // Build tool schemas — MUST include KNOWN_R4_TOOLS fallback
-    let toolsEnabled = config.enableToolCalls;
-    let toolSchemas: OpenAITool[] | undefined;
-    if (toolsEnabled) {
-      const tools: OpenAITool[] = [];
-      for (const t of this.mcpTools) {
-        tools.push({
-          type: "function",
-          function: {
-            name: t.name,
-            description: t.description,
-            parameters:
-              (t.inputSchema as Record<string, unknown>) ?? {
-                type: "object",
-                properties: {},
-              },
-          },
-        });
-      }
-      for (const t of this.workspaceTools) {
-        tools.push({
-          type: "function",
-          function: {
-            name: t.name,
-            description: t.description,
-            parameters: { type: "object", properties: {} },
-          },
-        });
-      }
-      // ALWAYS include KNOWN_R4_TOOLS when tool calls are enabled
-      tools.push(...knownToolsToSchemas());
-      toolSchemas = tools;
-    }
-
-    let assistantMessages: OpenAIChatMessage[] = [];
-    let toolCallRound = 0;
-    const maxToolRounds = 10;
-    const toolCallInfos: AgentToolCallInfo[] = [];
-
-    // B9: Tool-call dedup — hash(name, argsJson) → result text.
-    const seenToolCalls = new Map<string, string>();
-
-    // B8: Context window budget tracking (rough token estimate).
-    let contextTokenBudget = estimateTokens(openaiMessages);
-    const toolResultsStore: string[] = [];  // Separate store for trimming
-
-    // B10: Track whether we've already retried without tools.
-    let toolsRetryAttempted = false;
-
-    // Buffer ALL output and render once at end to avoid double/chunked output
-    const outputBuffer: string[] = [];
-
-    // B14: follow-up suggestion (declared before loop so return can access it)
-    let followUp: string | undefined;
-
-    while (toolCallRound < maxToolRounds) {
-      if (token.isCancellationRequested) break;
-
-      // B8: Trim context if budget exceeded — keep system prompt + recent messages only.
-      if (contextTokenBudget > MAX_CONTEXT_TOKENS) {
-        assistantMessages = trimAssistantMessages(assistantMessages);
-        contextTokenBudget = estimateTokens(openaiMessages.concat(assistantMessages));
-        if (toolCallRound > 0) {
-          this.stream?.progress("📝 Trimming conversation history to fit context window…");
-        }
-      }
-
-      const requestMessages: OpenAIChatMessage[] = [
-        ...openaiMessages,
-        ...assistantMessages,
-      ];
-
-      const controller = new AbortController();
-      const cancelListener = token.onCancellationRequested(() => controller.abort());
-
-      const reasoningFirst = isReasoningFirstModel(config.model);
-      let sawSeparateReasoning = false;
-      let firstContent = true;
-
-      const accumulatedToolCalls: ToolCallAccum[] = [];
-      let tcIndex = 0;
-      const roundContent: string[] = [];
-
-      const thinkingGate = new ThinkingStreamGate();
-      const thinkFilter = new ThinkTagFilter((text) => {
-        this.thinkingText += text;
-        this.thinkingHasEmitted = true;
-        reportChatThinkingProgress(this.stream!, text, this.thinkingId);
-      });
-
-      // B10: Track stream errors for retry.
-      let streamError: Error | undefined;
-
-      const chatReq: Parameters<GatewayClient["chatCompletionStream"]>[0] = {
-        model: config.model || "",
-        messages: requestMessages,
-      };
-      // B13: request usage metadata at end of stream.
-      if (toolsEnabled && toolSchemas?.length) {
-        chatReq.stream_options = { include_usage: true };
-        chatReq.tools = toolSchemas;
-        chatReq.tool_choice = "auto";
-      }
-
-      try {
-        for await (const delta of this.client.chatCompletionStream(
-            chatReq,
-            controller.signal,
-          )) {
-            if (token.isCancellationRequested) break;
-
-            // Capture usage from final delta (set when include_usage is true).
-            if (delta.usage) {
-              capturedUsage = delta.usage;
-            }
-
-            // Tool call delta — buffer, don't render yet
-            if (delta.tool_calls && delta.tool_calls.length > 0) {
-              for (const tc of delta.tool_calls) {
-                if (tc.function?.name) {
-                  const acc = accumulatedToolCalls[tcIndex] ?? {
-                    id: tc.id ?? `tc_${toolCallRound}_${tcIndex}`,
-                    name: tc.function.name,
-                    argsJson: "",
-                  };
-                  if (tc.id) acc.id = tc.id;
-                  if (tc.function.name) acc.name = tc.function.name;
-                  if (!accumulatedToolCalls[tcIndex]) accumulatedToolCalls[tcIndex] = acc;
-                  this.onToolCall(acc.name);
-                }
-                if (tc.function?.arguments) {
-                  if (!accumulatedToolCalls[tcIndex]) {
-                    accumulatedToolCalls[tcIndex] = {
-                      id: tc.id ?? `tc_${toolCallRound}_${tcIndex}`,
-                      name: "",
-                      argsJson: tc.function.arguments,
-                    };
-                  } else {
-                    accumulatedToolCalls[tcIndex].argsJson += tc.function.arguments;
-                  }
-                }
-                if (tc.index !== undefined && tc.index >= 0) {
-                  tcIndex = Math.max(tcIndex, tc.index + 1);
-                }
-              }
-              continue;
-            }
-
-            // Content delta — buffer
-            if (delta.content) {
-              if (firstContent && reasoningFirst && !sawSeparateReasoning) {
-                thinkFilter.beginInThinking();
-              }
-              firstContent = false;
-              const visible = thinkFilter.push(delta.content);
-              if (visible) {
-                thinkingGate.markAnswerStarted();
-                roundContent.push(visible);
-              }
-            }
-
-            // Reasoning delta
-            if (delta.reasoning) {
-              sawSeparateReasoning = true;
-              thinkingGate.reportThinking(
-                (t) => reportChatThinkingProgress(this.stream!, t, this.thinkingId),
-                delta.reasoning,
-              );
-            }
-          }
-        } catch (err) {
-          // B10: Only retry on 400 errors that are truly tool-rejection errors.
-          if (err instanceof GatewayError && err.status === 400) {
-            const body = err.body || err.message || "";
-            const isToolRejection =
-              body.includes("tool") ||
-              body.includes("function") ||
-              body.includes("tool_choice") ||
-              body.includes("tools");
-            if (isToolRejection) {
-              streamError = err;
-            } else {
-              // Not a tool-rejection — surface the actual error and stop.
-              const errMsg = err.message || String(err);
-              roundContent.push(`\n> ❌ *Request error: ${errMsg}*\n`);
-              // Force break — no retry possible for this error type.
-              streamError = err;
-              // Don't attempt tool-rejection fallback for non-tool errors.
-              throw new NonToolError(errMsg);
-            }
-          } else {
-            // Other errors — format and continue.
-            const errMsg = err instanceof Error ? err.message : String(err);
-            roundContent.push(`\n> ❌ *Streaming error: ${errMsg}*\n`);
-          }
-        } finally {
-          cancelListener.dispose();
-        }
-
-        // Flush any remaining thinking text.
-        const tail = thinkFilter.flush();
-        if (tail) {
-          thinkingGate.markAnswerStarted();
-          roundContent.push(tail);
-        }
-
-      // B10: If stream errored (400 tool rejection), retry without tools.
-      if (streamError && !(streamError instanceof NonToolError)) {
-        if (toolsEnabled && !toolsRetryAttempted) {
-          toolsRetryAttempted = true;
-          const retryResult = await retryWithoutTools(
-            this.client,
-            config,
-            requestMessages,
-            this.stream!,
-            token,
-          );
-          if (retryResult) {
-            outputBuffer.push(retryResult);
-            followUp = "Retry succeeded without tools. Would you like me to do anything else?";
-            break;
-          }
-        }
-        // No more retries — break and return what we have.
+    const turn = this.startTurn(config, token);
+    while (turn.round < MAX_TOOL_ROUNDS && !token.isCancellationRequested) {
+      this.trimHistory(turn);
+      const messages = [...turn.messages, ...turn.history];
+      const reply = await this.streamReply(turn, messages);
+      if (!reply) {
+        await this.answerWithoutTools(turn, messages);
         break;
       }
-
-if (accumulatedToolCalls.length > 0) {
-        const toolCallMsg: OpenAIChatMessage = {
-          role: "assistant",
-          content: null,
-          tool_calls: accumulatedToolCalls.map((tc) => ({
-            id: tc.id,
-            type: "function",
-            function: { name: tc.name, arguments: tc.argsJson || "{}" },
-          })),
-        };
-        assistantMessages.push(toolCallMsg);
-
-        const toolResults: string[] = [];
-        for (const tc of accumulatedToolCalls) {
-          if (token.isCancellationRequested) break;
-
-          // B9: Dedup check — skip if identical call already executed.
-          const key = toolDedupKey(tc);
-          const hash = dedupKeyHash(key);
-          const priorResult = seenToolCalls.get(hash);
-          if (priorResult !== undefined) {
-            this.stream?.progress(`Reusing prior result for \`${tc.name}\`…`);
-            toolResults.push(
-              `> 🔄 Tool \`${tc.name}\` (repeated call — using prior result)\n` +
-              `> \`\`\`\n${priorResult}\n> \`\`\``,
-            );
-            toolCallInfos.push({ toolName: tc.name, success: true, error: undefined });
-            assistantMessages.push({
-              role: "tool",
-              tool_call_id: tc.id,
-              content: priorResult,
-            });
-            continue;
-          }
-
-          // B12: Emit progress so the user sees what's happening.
-          this.stream?.progress(`Executing \`${tc.name}\`...`);
-
-          let resultText = "";
-          let success = false;
-          let error: string | undefined;
-
-          // #214: malformed tool-args JSON must NOT execute with "{}".
-          const { args, argsError } = parseToolArgs(tc);
-          if (argsError) {
-            error = `malformed tool-call arguments JSON: ${argsError}`;
-            resultText =
-              `❌ Tool \`${tc.name}\` rejected: unreadable arguments JSON (${argsError})\n\n` +
-              `*The model emitted malformed tool arguments and the call was NOT executed.*\n` +
-              `Re-emit the same tool call with valid JSON arguments.`;
-            success = false;
-          } else try {
-            const wsTool = this.workspaceTools.find((t) => t.name === tc.name);
-            if (wsTool && this.toolBridge) {
-              try {
-                const request: AgentToolRequest = {
-                  sessionId: "r4-extension-session",
-                  requestId: `workspace-${tc.name}-${Date.now()}`,
-                  toolCallId: `ws-${tc.name}`,
-                  name: tc.name,
-                  arguments: args,
-                  autoApprove: config.autoApprove,
-                };
-                const result = await this.toolBridge.call(request);
-                resultText =
-                  typeof result === "string"
-                    ? result
-                    : JSON.stringify(result, null, 2);
-                success = true;
-              } catch (err) {
-                error = err instanceof Error ? err.message : String(err);
-                resultText = `Error executing ${tc.name}: ${error}`;
-                success = false;
-              }
-            } else {
-              try {
-                const mcpResult = await this.client.callMCPTool({
-                  tool: tc.name,
-                  arguments: args,
-                });
-                resultText = this.normalizeMcpResult(mcpResult);
-                success = !mcpResult.isError;
-              } catch (err) {
-                error = err instanceof Error ? err.message : String(err);
-                // B11: Structured failure message — keep loop alive.
-                resultText =
-                  `❌ Tool \`${tc.name}\` failed: ${error}\n\n` +
-                  `*The tool execution errored, but the agent loop continues.*\n` +
-                  `The model can adjust arguments or try a different approach.`;
-                success = false;
-              }
-            }
-          } catch (err) {
-            error = err instanceof Error ? err.message : String(err);
-            // B11: Structured failure message — keep loop alive.
-            resultText =
-              `❌ Tool \`${tc.name}\` failed: ${error}\n\n` +
-              `*The tool execution errored, but the agent loop continues.*\n` +
-              `The model can adjust arguments or try a different approach.`;
-            success = false;
-          }
-
-          // B9: Store result in dedup map (always, even on failure).
-          if (resultText.length < 5000) {
-            seenToolCalls.set(hash, resultText);
-          }
-
-          // B8: Store in separate context store for trimming.
-          toolResultsStore.push(resultText);
-
-          this.onToolResult(tc.name, success, error);
-          toolCallInfos.push({ toolName: tc.name, success, error });
-
-          // B12: Mark progress as complete.
-          this.stream?.progress(success ? `Done: \`${tc.name}\`` : `Error: \`${tc.name}\` — ${error}`);
-
-          if (success) {
-            const truncated =
-              resultText.length > 2000
-                ? resultText.slice(0, 2000) + "…"
-                : resultText;
-            toolResults.push(
-              `> ✅ Tool \`${tc.name}\` executed\n> \`\`\`\n${truncated}\n> \`\`\``,
-            );
-          } else {
-            // B11: Show structured failure with recovery guidance.
-            toolResults.push(
-              `> ❌ Tool \`${tc.name}\` failed\n` +
-              `> \`\`\`\n${resultText}\n> \`\`\``,
-            );
-          }
-
-          assistantMessages.push({
-            role: "tool",
-            tool_call_id: tc.id,
-            content: resultText,
-          });
-
-          this.lastToolCallName = tc.name;
-        }
-
-        toolCallRound++;
-
-        // Buffer tool results
-        outputBuffer.push(...toolResults);
-        continue;
+      if (reply.calls.length === 0) {
+        this.finish(turn, reply.content);
+        break;
       }
-
-      // Final text response — add to buffer
-      if (this.lastToolCallName && !roundContent.length) {
-        outputBuffer.push(
-          `\n> Tool execution complete. Review results above.`,
-        );
-      }
-
-      if (!roundContent.length && this.lastToolCallName === undefined) break;
-
-      // Add accumulated content to buffer
-      outputBuffer.push(...roundContent);
-
-      // B14: Generate follow-up suggestion based on turn outcome.
-      if (toolCallInfos.length > 0) {
-        const failures = toolCallInfos.filter((t) => !t.success);
-        if (failures.length > 0) {
-          const failedNames = failures.map((f) => f.toolName);
-          followUp = `Some tools failed (${failedNames.join(", ")}). Would you like me to try again with adjusted arguments or a different approach?`;
-        } else {
-          followUp = "Task complete. Would you like me to do anything else?";
-        }
-      } else if (roundContent.length) {
-        followUp = "Anything else you'd like me to help with?";
-      }
-      break;
+      await this.runCalls(turn, reply.calls);
+      turn.round++;
     }
-
-    // Buffer all output — chat-participant renders once to avoid VSCode duplication.
-    const fullOutput = outputBuffer.join("\n\n");
+    // Rendered once by the participant, so VS Code does not show it twice.
     return {
-      content: fullOutput || "",
-      toolCalls: toolCallInfos,
+      content: turn.output.join("\n\n"),
+      toolCalls: turn.infos,
       hasThinking: this.thinkingHasEmitted,
-      usage: capturedUsage,
-      followUp,
+      usage: turn.usage,
+      followUp: turn.followUp,
     };
+  }
+
+  private startTurn(config: AgentTurnConfig, token: vscode.CancellationToken): Turn {
+    const messages = assembleMessages(config, () =>
+      buildR4SystemPrompt(this.mcpTools, this.workspaceTools),
+    );
+    return {
+      config,
+      token,
+      messages,
+      tools: config.enableToolCalls ? assembleTools(this.mcpTools, this.workspaceTools) : [],
+      history: [],
+      overBudget: estimateTokens(messages) > MAX_CONTEXT_TOKENS,
+      round: 0,
+      infos: [],
+      seen: new Map(),
+      output: [],
+    };
+  }
+
+  private trimHistory(turn: Turn): void {
+    if (!turn.overBudget || turn.round === 0) return;
+    turn.history = trimAssistantMessages(turn.history);
+    this.stream?.progress("📝 Trimming conversation history to fit context window…");
+  }
+
+  private requestFor(turn: Turn, messages: OpenAIChatMessage[]): ChatRequest {
+    const request: ChatRequest = { model: turn.config.model || "", messages };
+    if (turn.tools.length === 0) return request;
+    return { ...request, stream_options: { include_usage: true }, tools: turn.tools, tool_choice: "auto" };
+  }
+
+  /** One model call; undefined when the model refused the tools (B10). */
+  private async streamReply(
+    turn: Turn,
+    messages: OpenAIChatMessage[],
+  ): Promise<ReplyReader | undefined> {
+    const showThinking = (text: string) =>
+      reportChatThinkingProgress(this.stream!, text, this.thinkingId);
+    const reply = new ReplyReader(
+      turn.round,
+      isReasoningFirstModel(turn.config.model),
+      showThinking,
+      (text) => {
+        this.thinkingHasEmitted = true;
+        showThinking(text);
+      },
+    );
+    try {
+      await this.readStream(turn, messages, reply);
+    } catch (err) {
+      if (turn.tools.length > 0 && isToolRejection(err)) return undefined;
+      // Any other refused request is the turn's error, not part of its answer.
+      if (err instanceof GatewayError && err.status === 400) throw err;
+      reply.fail(err);
+    }
+    reply.end();
+    return reply;
+  }
+
+  private async readStream(
+    turn: Turn,
+    messages: OpenAIChatMessage[],
+    reply: ReplyReader,
+  ): Promise<void> {
+    const controller = new AbortController();
+    const cancelListener = turn.token.onCancellationRequested(() => controller.abort());
+    try {
+      const request = this.requestFor(turn, messages);
+      for await (const delta of this.client.chatCompletionStream(request, controller.signal)) {
+        if (turn.token.isCancellationRequested) break;
+        turn.usage = delta.usage ?? turn.usage;
+        reply.push(delta);
+      }
+    } finally {
+      cancelListener.dispose();
+    }
+  }
+
+  private async answerWithoutTools(turn: Turn, messages: OpenAIChatMessage[]): Promise<void> {
+    const text = await retryWithoutTools(
+      this.client,
+      turn.config,
+      messages,
+      this.stream!,
+      turn.token,
+    );
+    if (!text) return;
+    turn.output.push(text);
+    turn.followUp = "Retry succeeded without tools. Would you like me to do anything else?";
+  }
+
+  /** The closing text of the turn. */
+  private finish(turn: Turn, content: string[]): void {
+    if (content.length === 0 && turn.infos.length === 0) return;
+    if (content.length === 0) {
+      turn.output.push("\n> Tool execution complete. Review results above.");
+    }
+    turn.output.push(...content);
+    turn.followUp = followUpFor(turn.infos, content.length > 0);
+  }
+
+  private async runCalls(turn: Turn, calls: ToolCallAccum[]): Promise<void> {
+    turn.history.push({
+      role: "assistant",
+      content: null,
+      tool_calls: calls.map((tc) => ({
+        id: tc.id,
+        type: "function",
+        function: { name: tc.name, arguments: tc.argsJson || "{}" },
+      })),
+    });
+    for (const tc of calls) {
+      if (turn.token.isCancellationRequested) break;
+      turn.history.push({ role: "tool", tool_call_id: tc.id, content: await this.runCall(turn, tc) });
+    }
+  }
+
+  /** Run one call, or reuse the result of an identical one (B9). */
+  private async runCall(turn: Turn, tc: ToolCallAccum): Promise<string> {
+    const key = dedupKeyHash(toolDedupKey(tc));
+    const prior = turn.seen.get(key);
+    if (prior !== undefined) {
+      this.stream?.progress(`Reusing prior result for \`${tc.name}\`…`);
+      turn.output.push(
+        `> 🔄 Tool \`${tc.name}\` (repeated call — using prior result)\n> \`\`\`\n${prior}\n> \`\`\``,
+      );
+      turn.infos.push({ toolName: tc.name, success: true });
+      return prior;
+    }
+    this.onToolCall(tc.name);
+    const outcome = await this.execute(tc, turn.config.autoApprove);
+    if (outcome.text.length < 5000) turn.seen.set(key, outcome.text);
+    this.onToolResult(tc.name, outcome.success, outcome.error);
+    turn.infos.push({ toolName: tc.name, success: outcome.success, error: outcome.error });
+    turn.output.push(shownOutcome(tc.name, outcome));
+    return outcome.text;
+  }
+
+  private async execute(tc: ToolCallAccum, autoApprove: boolean): Promise<ToolOutcome> {
+    // #214: malformed tool-args JSON must NOT execute with "{}".
+    const { args, argsError } = parseToolArgs(tc);
+    if (argsError) return malformedCall(tc.name, argsError);
+    try {
+      if (this.toolBridge && this.workspaceTools.some((t) => t.name === tc.name)) {
+        return await this.callWorkspaceTool(this.toolBridge, tc.name, args, autoApprove);
+      }
+      const result = await this.callPlatformTool(tc.name, args, autoApprove);
+      return { text: this.normalizeMcpResult(result), success: !result.isError };
+    } catch (err) {
+      return failedCall(tc.name, err);
+    }
+  }
+
+  private async callWorkspaceTool(
+    bridge: AgentToolBridge,
+    name: string,
+    args: Record<string, unknown>,
+    autoApprove: boolean,
+  ): Promise<ToolOutcome> {
+    const request: AgentToolRequest = {
+      sessionId: "r4-extension-session",
+      requestId: `workspace-${name}-${Date.now()}`,
+      toolCallId: `ws-${name}`,
+      name,
+      arguments: args,
+      autoApprove,
+    };
+    const result = await bridge.call(request);
+    const text = typeof result === "string" ? result : JSON.stringify(result, null, 2);
+    return { text, success: true };
+  }
+
+  /** Run one platform tool; anything but a read asks the user first. */
+  private async callPlatformTool(
+    tool: string,
+    args: Record<string, unknown>,
+    autoApprove: boolean,
+  ): Promise<MCPToolCallResponse> {
+    const allowed =
+      READ_ONLY_TOOLS.has(tool) || autoApprove || (await this.approve(tool, args));
+    if (!allowed) {
+      throw new Error("the user did not allow this call");
+    }
+    return this.client.callMCPTool({ tool, arguments: args });
   }
 
   /** Normalize MCP tool call response to a text string */
@@ -614,17 +597,6 @@ if (accumulatedToolCalls.length > 0) {
 // >-- Context management helpers (B8) ----------------------------------------
 
 /**
- * Marker error: 400 received but NOT a tool-rejection error.
- * Prevents the B10 fallback from triggering.
- */
-class NonToolError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "NonToolError";
-  }
-}
-
-/**
  * Rough token estimator. Not exact — enough for budget tracking.
  * Rule of thumb: 1 token ≈ 4 chars for English text.
  */
@@ -646,26 +618,15 @@ function estimateTokens(messages: OpenAIChatMessage[]): number {
  * Keeps system prompt + user messages + recent assistant/tool pairs.
  * Drops/summarises older tool results (B8).
  */
-function trimAssistantMessages(
+export function trimAssistantMessages(
   assistantMessages: OpenAIChatMessage[],
 ): OpenAIChatMessage[] {
-  // Group into (assistant + tool_results) pairs
+  // Each assistant message with the results of all its calls: a call whose
+  // result is missing is refused by the server.
   const pairs: OpenAIChatMessage[][] = [];
-  let current: OpenAIChatMessage[] = [];
-
   for (const msg of assistantMessages) {
-    if (msg.role === "assistant" && msg.tool_calls) {
-      current = [msg];
-    } else if (msg.role === "tool" && current.length > 0) {
-      current.push(msg);
-      pairs.push(current);
-      current = [];
-    } else if (msg.role === "assistant") {
-      // Text-only assistant message (shouldn't happen in agent loop, but keep it)
-      current = [msg];
-      pairs.push(current);
-      current = [];
-    }
+    if (msg.role === "tool" && pairs.length > 0) pairs[pairs.length - 1].push(msg);
+    else pairs.push([msg]);
   }
 
   // Keep last N pairs (B8: MAX_TOOL_RESULTS)

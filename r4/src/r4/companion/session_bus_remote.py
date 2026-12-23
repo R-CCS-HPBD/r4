@@ -7,15 +7,17 @@ has no fallback id, parent lookup, queue, retry store, scheduler or daemon.
 
 from __future__ import annotations
 
+import math
+import re
 import time
 import uuid
 from collections.abc import Callable
 from typing import Any, cast
 
 from .session_bus import (
-    MIN_PREFIX,
     BusMessage,
     LiveSession,
+    SessionBusAmbiguousError,
     SessionBusError,
     _checked_body,
     _one_match,
@@ -28,6 +30,8 @@ SESSION_MESSAGE_WAKE = (
 )
 
 Wire = Callable[[str, str, Any], dict[str, Any]]
+_DURABLE_SESSION_ID_RE = re.compile(r"sess-[0-9a-f]{12}")
+_MISSING = object()
 
 
 class RemoteSessionBus:
@@ -103,9 +107,9 @@ class RemoteSessionBus:
             self.live = []
             raise
         rows = answer.get("sessions")
-        if not isinstance(rows, list):
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise SessionBusError("remote session bus presence receipt is invalid")
-        live = [_live_row(row) for row in rows if isinstance(row, dict)]
+        live = [_live_row(row) for row in rows]
         self.live = sorted(live, key=lambda row: (row.started_at, row.session_id))
         return list(self.live)
 
@@ -140,14 +144,40 @@ class RemoteSessionBus:
             "sender_kind": sender_kind,
             "reply_to": reply_to,
         }
-        duplicate = self._call("POST", "send", request)
+        duplicate = self._post_send(request)
         message = duplicate.get("message")
         if not isinstance(message, dict):
             raise SessionBusError("remote session bus send receipt is invalid")
         sent = _message_row(message, self.session_id)
-        if sent.sender_id != self.session_id or sent.recipient_id != checked_recipient:
+        if (
+            sent.message_id,
+            sent.sender_id,
+            sent.sender_name,
+            sent.recipient_id,
+        ) != (
+            request["message_id"],
+            self.session_id,
+            request["sender_name"],
+            checked_recipient,
+        ):
             raise SessionBusError("remote session bus send identity receipt does not match")
+        if message.get("sender_kind", _MISSING) != request["sender_kind"]:
+            raise SessionBusError("remote session bus send sender-kind receipt does not match")
+        if message.get("reply_to", _MISSING) != request["reply_to"]:
+            raise SessionBusError("remote session bus send reply-to receipt does not match")
+        if sent.body != checked_body:
+            raise SessionBusError("remote session bus send body receipt does not match")
         return sent
+
+    def _post_send(self, request: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return self._call("POST", "send", request)
+        except Exception as exc:
+            if not (hasattr(exc, "status") and hasattr(exc, "reason")):
+                raise
+            raise SessionBusAmbiguousError(
+                f"message delivery is unknown; reconcile using message_id {request['message_id']}"
+            ) from exc
 
     def unread(self, session_id: str) -> list[BusMessage]:
         self._own(session_id)
@@ -162,7 +192,13 @@ class RemoteSessionBus:
             "limit": max(1, min(len(message_ids or []) or 20, 50)),
         }
         answer = self._call("POST", "inbox", request)
-        return _message_rows(answer, self.session_id)
+        messages = _message_rows(answer, self.session_id)
+        self._call(
+            "POST",
+            "inbox",
+            {"action": "ack", "acked_message_ids": [message.message_id for message in messages]},
+        )
+        return messages
 
     def _own(self, session_id: str) -> None:
         if session_id != self.session_id:
@@ -172,24 +208,41 @@ class RemoteSessionBus:
 def _live_row(row: dict[str, Any]) -> LiveSession:
     fields = {key: row[key] for key in LiveSession.__dataclass_fields__ if key in row}
     fields["session_id"] = check_id(str(row.get("session_id") or ""))
+    started_at = fields.get("started_at", 0.0)
+    if (
+        isinstance(started_at, bool)
+        or not isinstance(started_at, (int, float))
+        or (isinstance(started_at, float) and not math.isfinite(started_at))
+    ):
+        raise SessionBusError("remote session bus presence receipt is invalid")
     fields["remote"] = True
     return LiveSession.from_dict(fields)
 
 
 def _message_rows(answer: dict[str, Any], owner: str) -> list[BusMessage]:
     rows = answer.get("messages")
-    if not isinstance(rows, list):
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise SessionBusError("remote session bus inbox receipt is invalid")
-    messages = [_message_row(row, owner) for row in rows if isinstance(row, dict)]
+    messages = [_message_row(row, owner) for row in rows]
     if any(message.recipient_id != owner for message in messages):
         raise SessionBusError("remote session bus inbox recipient receipt does not match")
     return sorted(messages, key=lambda message: (message.sent_at, message.message_id))
+
+
+def _check_sent_at(sent_at: Any) -> None:
+    if (
+        isinstance(sent_at, bool)
+        or not isinstance(sent_at, (int, float))
+        or (isinstance(sent_at, float) and not math.isfinite(sent_at))
+    ):
+        raise SessionBusError("remote session bus message receipt is invalid")
 
 
 def _message_row(row: dict[str, Any], owner: str) -> BusMessage:
     recipient = str(row.get("recipient_id") or "")
     if recipient == owner and str(row.get("sender_id") or "") == owner:
         raise SessionBusError("remote session bus returned a self-delivery")
+    _check_sent_at(row.get("sent_at"))
     try:
         message = BusMessage.from_dict(row)
         check_id(message.message_id)
@@ -201,9 +254,9 @@ def _message_row(row: dict[str, Any], owner: str) -> BusMessage:
 
 
 def offline_address(target: str) -> LiveSession:
-    """An explicit id-shaped address, never advertised as remote presence."""
+    """An exact durable session id, never advertised as remote presence."""
     target = str(target or "").strip()
-    if len(target) < MIN_PREFIX:
+    if not _DURABLE_SESSION_ID_RE.fullmatch(target):
         raise SessionBusError("offline delivery requires an exact durable session id")
     return LiveSession(session_id=check_id(target), remote=True)
 

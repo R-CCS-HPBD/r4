@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 APP_TEMPLATE = "deploy/ansible/roles/r4_web/templates/app.conf.j2"
+GATEWAY_APP_TEMPLATE = "gateway/nginx/templates/app.conf.j2"
 
 
 def _read(relative: str) -> str:
@@ -62,6 +65,31 @@ def test_workspace_mount_has_strict_csp_and_preserves_legacy_dashboard() -> None
     assert "alias {{ r4_web_static_root }}/dist/;" in legacy
     assert "try_files $uri $uri/ /app/index.html;" in legacy
     assert "'unsafe-inline'" in legacy, "the staged slice must not change the old dashboard"
+
+
+@pytest.mark.parametrize(
+    ("template_path", "location_declaration"),
+    [
+        (APP_TEMPLATE, "location ^~ /app/ {"),
+        (GATEWAY_APP_TEMPLATE, "location /app/ {"),
+    ],
+    ids=("ansible-role", "gateway-template"),
+)
+def test_legacy_media_csp_allows_same_origin_video(
+    template_path: str, location_declaration: str
+) -> None:
+    legacy = _location(_read(template_path), location_declaration)
+    csp = next(
+        line for line in legacy.splitlines() if "add_header Content-Security-Policy " in line
+    )
+    directives = dict(
+        directive.strip().split(maxsplit=1)
+        for directive in csp.split('"')[1].split(";")
+        if directive.strip()
+    )
+
+    assert directives["media-src"] == "'self'"
+    assert "blob:" not in directives["media-src"].split()
 
 
 def _assert_browser_request_headers(block: str, route: str) -> None:

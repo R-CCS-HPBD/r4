@@ -9,6 +9,21 @@ Change rule: edits to this file are design decisions — record them as a dated 
 
 2026-09-22 · RIKEN R-CCS
 
+> **Target amendment, 2026-12-17:**
+> [ADR-128](adr/128-umrs-client-and-r4-separation.md) makes `umrs` the complete
+> client for running science models without agents, with a Python client API
+> shared by optional R4. UMRS owns the object pipeline, knowledge service,
+> model registry, workflows, jobs and storage policy. R4 owns agent work;
+> the optional engine host is the R4 session add-on; mini-RiVault is the
+> execution sandbox.
+> **Relay** and **Direct** uploads are both supported; site policy selects the
+> allowed modes and default. A site without data-transfer settings allows
+> **relay only**. Relay sends object bytes through UMRS over HTTPS or ZeroMQ to
+> the object store. Direct uses short-lived, authorized object-scoped HTTPS
+> capabilities so the client sends bytes to the object store. The UMRS control
+> service receives references and the data-ready notification in both modes.
+> This is a target, not a deployment claim.
+
 ## Vision and purpose
 
 R4 + UMRS is an AI platform and foundation for working scientists. It lets a research group's own knowledge, tools and compute be used directly by AI agents, so that AI augments the efficiency, accuracy and speed of everyday research work.
@@ -32,7 +47,7 @@ The project commits to six objectives. Everything in the architecture should tra
 3. **Grow knowledge as a by-product of work.** The Scientific Catalog, especially its knowledge graph, is built and expanded semi-automatically from the conversations and completed tasks of the autonomous research loop, not by a separate curation effort.
 4. **Reach autonomous research.** Through that loop the LLM self-educates in the domain until it can run research largely on its own, asking the scientist for opinion or direction at decision points, and finally write a paper or deliver a practical scientific product.
 5. **Propagate knowledge across the community.** A Scientific Catalog can be exported as a bundle and shared, so achieved knowledge moves from one group to the wider field and accelerates science as a whole.
-6. **Run securely on the scientist's own infrastructure.** Models, agents and data stay within the institution: self-deployed LLM/Vision/VLM in firewalled sandboxes (mini-rivault) on existing schedulers, with authenticated, encrypted data transfer (ZeroMQ/Curve/ZAP) and controlled storage (S3 for raw and processed data, Postgres + pgvector for the vector embeddings UMRS derives from raw data).
+6. **Run securely on the scientist's own infrastructure.** Models, agents and data stay within the institution: self-deployed LLM/Vision/VLM in the firewalled mini-RiVault model-serving sandbox on existing schedulers, with authenticated, encrypted data transfer (ZeroMQ/Curve/ZAP) and controlled storage (S3 for raw and processed data, Postgres + pgvector for the vector embeddings UMRS derives from raw data).
 
 ## Why a general LLM is not enough
 
@@ -58,8 +73,8 @@ flowchart TD
     R4 <--> SC[Scientific Catalog<br/>RAG · Vector DB · KG · Skills]
     R4 <--> MCP[Custom MCP servers<br/>Hatch / Hatchling]
     R4 -- "ZeroMQ (data) + HTTPS (control)<br/>Curve · ZAP" --> U[UMRS server + edge<br/>front-end]
-    U --> JOB[Workflow jobs<br/>mini-rivault on Slurm / k8s / podman]
-    U --> AG[Remote agent sessions<br/>front-end or CPU-only servers]
+    U --> JOB[Workflow jobs<br/>scheduler-managed job isolation on Slurm / k8s / podman]
+    U --> AG[Remote agent sessions<br/>optional R4 session add-on<br/>front-end or CPU-only servers]
     U --> S3[(S3 buckets<br/>raw + processed data)]
     U -- raw → vector --> PG[(Postgres + pgvector<br/>embeddings)]
     PG -. vector DB .-> SC
@@ -73,9 +88,15 @@ Read top-down: the scientist drives R4; R4 draws on the catalog and MCP tools lo
 | Pillar | Role | Where it runs |
 | --- | --- | --- |
 | R4 | User interface, agent harness, skills, context control, multi-agent teams, local/remote session control, project and workflow management, autonomous research/engineering loop | Scientist's workstation; remote sessions on the front-end or CPU-only servers |
-| UMRS | Account management, secure data transfer, workflow job scheduling, remote agent session scheduling, self-deployment of LLM/Vision/VLM in mini-rivault sandboxes, data storage | Front-end server, dispatching to HPC/GPU clusters and dedicated servers |
+| UMRS | Account management, secure data transfer, workflow job scheduling, remote agent session scheduling, self-deployment of LLM/Vision/VLM in the mini-RiVault model-serving sandbox, data storage | Front-end server, dispatching to HPC/GPU clusters and dedicated servers |
 | Scientific Catalog | Bundle of RAG index, vector DB, knowledge graph, skills, MCP server definitions and source materials for a domain or project; exportable and shareable | Built through R4 and UMRS; materials and outputs in S3, vector index in Postgres + pgvector |
 | Custom MCP servers | Wrap a group's dedicated tools (robotics, instruments, HPC scripts, analysis codes) so agents can call them | Local, front-end, or a dedicated trusted server; managed by Hatch/Hatchling |
+
+**UMRS works without R4.** R4 is the optional user-facing agent layer, and
+its session support is an **optional R4 session add-on**. UMRS retains model
+execution and platform services. This states the approved
+[ADR-128 D-1](adr/128-umrs-client-and-r4-separation.md) boundary; it does not
+claim that the session add-on has already been extracted.
 
 ## R4: the researcher-facing agent environment
 
@@ -92,6 +113,8 @@ R4 is the whole user-facing layer of the platform. A scientist opens R4 in a ter
 | Project and workflow management | Organises work by project: materials, catalog, workflows, job history and outputs; defines multi-step workflows that UMRS schedules |
 | Autonomous research / engineering loop | Iterates plan → execute → observe → update knowledge, pausing to ask the scientist for opinion or direction when needed (see the dedicated section) |
 
+**Account/session and model-execution boundary (ADR-128).** r4 logout ends the UMRS session locally; logout does not delete stored credentials for sources, so stored source credentials remain intact. r4 down stops the model sandbox (mini-RiVault). The commands therefore separate account/session ownership from model execution.
+
 R4 is deliberately thin on infrastructure: it never talks to a scheduler, a bucket or a database directly. All of that goes through UMRS, so the same R4 client works against any institution's cluster once UMRS is deployed there.
 
 ## UMRS: the infrastructure backbone
@@ -104,13 +127,13 @@ UMRS is the server-side backbone that gives R4 access to accounts, compute, mode
 | Data transfer security | Dual transport, both terminated by UMRS (ADR-059): ZeroMQ data plane with CurveZMQ encryption and ZAP authentication; HTTPS control plane through UMRS's edge process (NGINX + auth sidecar); no plaintext channel |
 | Workflow job scheduling | Receives workflows from R4 and submits them to the connected schedulers (Slurm, Kubernetes, Podman) as sandboxed jobs |
 | Remote agent session scheduling | Places agent sessions (CPU-only) on the front-end or dedicated CPU servers; tracks lifecycle, attach/detach and resource use |
-| Self-deployment of models | Launches LLM, Vision and VLM servers on demand inside mini-rivault sandboxes on GPU nodes; agents call them over the internal network |
-| mini-rivault | Firewalled Podman sandbox that wraps every job and model: controlled ingress/egress, mounted data only, no access beyond its allowance |
+| Self-deployment of models | Launches LLM, Vision and VLM servers on demand inside mini-RiVault sandboxes on GPU nodes; agents call them over the internal network |
+| mini-RiVault | Firewalled Podman sandbox for model serving and MCP servers explicitly mounted into an endpoint: controlled ingress/egress, mounted data only, no access beyond its allowance |
 | Raw data → vector conversion | UMRS chunks and embeds incoming raw data with the platform's models and writes the vectors to Postgres + pgvector, so the catalog's vector DB is a UMRS-managed service |
 | Storage management | Raw data and all processed outputs stored as objects in S3 buckets; vector embeddings in Postgres + pgvector; both addressed by project |
 | MCP registry | Lists available custom MCP servers; users pull them locally or start them on the front-end or a dedicated server |
 
-**Process model.** The UMRS server process on the front-end is the parent of everything it launches. For a workflow it starts a mini-rivault container through the target scheduler; for an agent session it starts a mini-rivault on the front-end or a CPU-only server. Each sandbox reports back to UMRS, which relays status to the owning R4 session.
+**Process model.** The UMRS server process on the front-end is the parent of everything it launches. The **optional R4 session add-on owns agent sessions**; UMRS schedules the add-on on the front-end or a CPU-only server. **mini-RiVault is the model-serving sandbox** in which UMRS starts model servers. Workflow jobs run through the target scheduler with their own job isolation; workflow isolation is independent of agent-session ownership. Each job, session add-on and model sandbox reports back to UMRS, which relays status to the owning client.
 
 **Why self-deployed models.** Research data is often sensitive, large, or both. Running LLM/Vision/VLM inside the institution keeps data on-site, avoids per-token costs at HPC scale, and lets models sit next to the GPUs and the data they process.
 
@@ -194,12 +217,12 @@ flowchart LR
     end
     subgraph FE[Front-end server]
         U[UMRS server]
-        AS[Agent sessions<br/>mini-rivault]
+        AS[Agent sessions<br/>optional R4 session add-on]
         FM[MCP servers · registry]
     end
     subgraph HPC[HPC / GPU clusters]
         SCH[Slurm · k8s · podman]
-        WJ[Workflow jobs<br/>mini-rivault]
+        WJ[Workflow jobs<br/>scheduler-managed job isolation]
         MS[LLM · Vision · VLM servers]
     end
     CPU[CPU-only servers<br/>agent sessions]
@@ -220,8 +243,8 @@ The client holds only R4 and any MCP servers the user pulled locally; all schedu
 | Host | Runs | Profile | Notes |
 | --- | --- | --- | --- |
 | Scientist's workstation | R4 client, optional local MCP servers, local agent sessions | Laptop / desktop | Only outbound connections are the ZeroMQ data channel and HTTPS to UMRS's edge (ADR-059). *2026-10-30 (ADR-101):* the processes a local session starts (shell, Python, code tools, language servers, local MCP servers) may run in the opt-in local tool sandbox; its egress proxy binds loopback only, so this row stays true |
-| Front-end server | UMRS server + edge process, MCP registry, front-end MCP servers, CPU agent sessions in mini-rivault | CPU, network-facing | Single trusted gateway (edge + server together, ADR-059); parent process of all launched sandboxes |
-| HPC / GPU clusters | Workflow jobs and self-deployed LLM / Vision / VLM servers, each in mini-rivault, via Slurm, Kubernetes or Podman | GPU + high-memory nodes | Several clusters can be connected to one UMRS |
+| Front-end server | UMRS server + edge process, MCP registry, front-end MCP servers, CPU agent sessions in the optional R4 session add-on | CPU, network-facing | Single trusted gateway (edge + server together, ADR-059); parent process of all launched sandboxes |
+| HPC / GPU clusters | Workflow jobs with scheduler-managed job isolation and self-deployed LLM / Vision / VLM servers in mini-RiVault, via Slurm, Kubernetes or Podman | GPU + high-memory nodes | Several clusters can be connected to one UMRS |
 | CPU-only dedicated servers | Remote agent sessions when the front-end is saturated | CPU | Agents need no GPU; models are called over the network |
 | Trusted dedicated servers | MCP servers bound to robots, instruments or restricted systems | Varies | Hardware access never leaves this host |
 | Storage | S3 buckets for raw and processed data; Postgres + pgvector for vector embeddings | Object + relational/vector | Addressed by project; written only through UMRS |
@@ -238,13 +261,20 @@ sequenceDiagram
     participant U as UMRS
     participant O as S3 (raw + processed)
     participant P as Postgres + pgvector
-    participant J as mini-rivault job
+    participant J as Workflow job (scheduler-managed isolation)
     participant K as Catalog
-    S->>U: Upload raw data (ZeroMQ · Curve · ZAP)
-    U->>O: Store raw objects by project
+    S->>U: Request authorized upload (HTTPS)
+    alt Relay (site policy allows relay)
+        S->>U: Upload raw objects (relay)
+        U->>O: Store raw objects
+    else Direct (site policy allows direct)
+        U-->>S: Object-scoped short-lived upload URLs
+        S->>O: Upload raw objects (direct)
+    end
+    S->>U: Data ready: object references (HTTPS or ZeroMQ)
     U->>P: Convert raw data to vectors, store embeddings
     S->>U: Submit workflow
-    U->>J: Launch sandbox on scheduler, mount inputs
+    U->>J: Launch scheduler-managed job, mount inputs
     O-->>J: Read raw inputs
     J->>O: Write processed data
     J-->>U: Status and logs
@@ -253,29 +283,29 @@ sequenceDiagram
     S->>K: Loop extracts facts, procedures, results
 ```
 
-Raw data lands in S3 and is vectorised by UMRS into Postgres + pgvector; jobs process it only inside a mini-rivault and write their outputs back to S3; the research loop then distils those outputs into the catalog.
+Raw data lands in S3 and is vectorised by UMRS into Postgres + pgvector; workflow jobs submitted through UMRS to the scheduler process it under scheduler-managed isolation and write their outputs back to S3; the research loop then distils those outputs into the catalog.
 
 | Layer | Mechanism | Guarantee |
 | --- | --- | --- |
 | Transport | Dual: ZeroMQ data plane with CurveZMQ (Curve25519) encryption; HTTPS control plane terminated at UMRS's edge process (ADR-059) | Confidentiality and integrity of every client–server message |
 | Authentication | ZAP (ZeroMQ Authentication Protocol) with per-user keys managed by UMRS accounts on the data plane; JWT verified at UMRS's edge on the control plane | Only enrolled users and hosts can connect; every message is attributable |
-| Execution isolation | mini-rivault: firewalled Podman sandbox per job, session or model server | Jobs see only mounted data and permitted endpoints; no lateral movement |
-| Execution isolation, workstation (*2026-10-30, ADR-101*) | Local tool sandbox, opt-in: bubblewrap (Linux) or Seatbelt (macOS) around the processes a local session starts; network only through R4's loopback proxy, which follows the session's web access (local MCP servers: their own per-server entry, default none; hatch runtimes keep the host network) | With it on, for those processes (not R4's own file tools): writes confined to the workspace, the listed credential stores and secret env names unreadable, web limited to the session's choice. Off by default and announced; not a mini-rivault |
-| Storage access | S3 and Postgres reachable only from UMRS and from sandboxes it launches, scoped by project | Data never exposed directly to clients or to the wider cluster |
+| Execution isolation | mini-RiVault: firewalled Podman sandbox per model server. Workflow jobs: scheduler-managed job isolation | Models and workflow jobs see only mounted data and permitted endpoints; no lateral movement |
+| Execution isolation, workstation (*2026-10-30, ADR-101*) | Local tool sandbox, opt-in: bubblewrap (Linux) or Seatbelt (macOS) around the processes a local session starts; network only through R4's loopback proxy, which follows the session's web access (local MCP servers: their own per-server entry, default none; hatch runtimes keep the host network) | With it on, for those processes (not R4's own file tools): writes confined to the workspace, the listed credential stores and secret env names unreadable, web limited to the session's choice. Off by default and announced; not a mini-RiVault |
+| Storage access | S3 and Postgres scoped by project; S3 access uses UMRS relay or short-lived, UMRS-authorized object-scoped URLs for direct client transfer; Postgres reachable only from UMRS and its sandboxes | Direct transfer is limited to UMRS-authorized, object-scoped URLs where site policy enables it; Postgres remains reachable only from UMRS and its sandboxes. |
 | Model locality | LLM / Vision / VLM self-deployed inside the institution; per-project data-class flag (ADR-062) | Research data never leaves the site for inference; public providers only for projects flagged non-sensitive |
 | Tool access | MCP servers for hardware run on trusted hosts and are reached through UMRS | Agents cannot bypass the gateway to touch instruments |
 | Sharing | Catalog export is an explicit, metadata-carrying bundle | Knowledge is shared deliberately, with provenance and licence attached |
 
-The intent is that an institution's security team can reason about the platform as one gateway (UMRS: server + edge process, ADR-059), one sandbox type (mini-rivault), one authenticated transport pair (ZeroMQ/Curve/ZAP data plane + HTTPS control plane) and two stores (S3, Postgres + pgvector). *2026-10-30 (ADR-101):* one server-side sandbox type; the workstation adds the opt-in local tool sandbox, which is client-side, R4-parented and not a mini-rivault or a sixth ADR-061 profile.
+The intent is that an institution's security team can reason about the platform as one gateway (UMRS: server + edge process, ADR-059), one sandbox type (mini-RiVault), one authenticated transport pair (ZeroMQ/Curve/ZAP data plane + HTTPS control plane) and two stores (S3, Postgres + pgvector). *2026-10-30 (ADR-101):* one server-side sandbox type; the workstation adds the opt-in local tool sandbox, which is client-side, R4-parented and not a mini-RiVault or a sixth ADR-061 profile.
 
 ## End-to-end scenario: a research project lifecycle
 
 A materials-science group wants to automate defect analysis of microscope video and eventually publish on a new defect class. Here is how the project moves through the platform from day one to paper.
 
-1. **Enrol and set up.** The lead scientist gets a UMRS account; the front-end already has an LLM and a VLM deployable in mini-rivault. In R4 they create a project and start a fresh Scientific Catalog.
+1. **Enrol and set up.** The lead scientist gets a UMRS account; the front-end already has an LLM and a VLM deployable in mini-RiVault. In R4 they create a project and start a fresh Scientific Catalog.
 2. **Ingest.** They point R4 at the group's papers, protocols, past analysis notebooks and a sample of labelled videos. R4 hands them to UMRS, which lands them in S3, converts them to vector embeddings in Postgres + pgvector, and builds the first knowledge graph and skill scaffolds for the group's standard analysis steps.
 3. **Wire the tools.** From the UMRS registry, Hatchling pulls the group's image-processing MCP server to the front-end and starts the microscope-control MCP server on the trusted lab host.
-4. **First assisted tasks.** Through the TUI the scientist asks an agent to re-run a known analysis on new footage. R4 packages it as a workflow; UMRS uploads the raw video to S3, launches a mini-rivault job on the GPU cluster with the VLM, and writes the segmented video and detection records back to S3. The scientist checks the output; corrections go into the catalog.
+4. **First assisted tasks.** Through the TUI the scientist asks an agent to re-run a known analysis on new footage. R4 packages it as a workflow; the scientist's R4 client uploads the raw video through the site-selected relay or direct path before UMRS submits the workflow job to the scheduler on the GPU cluster. The job runs under scheduler-managed isolation, uses the VLM running in a mini-RiVault model-serving sandbox, and writes the segmented video and detection records back to S3. The direct path uses authorized object-scoped upload URLs from UMRS to write directly to S3; the relay path sends the bytes through UMRS to S3. The scientist checks the output; corrections go into the catalog.
 5. **Loop begins.** With the catalog now covering the group's methods, the scientist sets a research goal: characterise defects that current classifiers miss. A multi-agent team (planner, experimenter, analyst, reviewer) runs the autonomous loop, submitting batches of jobs, updating the knowledge graph with each result, and pausing to ask the scientist when it proposes a new defect category or a costly acquisition run.
 6. **Catalog matures.** After many cycles the knowledge graph holds the defect taxonomy, the parameter sensitivities, the failed hypotheses and the validated procedures. The loop asks less often; the scientist reviews weekly summaries instead of every step.
 7. **Output.** The loop drafts the paper from the catalog: methods from skills, results and figures from processed data in S3, related work from the RAG index. The scientist edits, validates and submits.
@@ -295,8 +325,8 @@ The same lifecycle applies to robotics or HPC-simulation projects; only the MCP 
 | Skill | Reusable, versioned procedure an agent loads to perform a standard task correctly |
 | MCP / custom MCP server | Model Context Protocol; a custom server wraps a group's dedicated tool so agents can call it |
 | Hatch / Hatchling | Framework for building and publishing MCP servers (Hatch) and runtime for discovering, pulling and running them (Hatchling) |
-| mini-rivault | Firewalled Podman sandbox in which UMRS runs every job, agent session and model server. Canonical spellings (decided 2026-09-22, gap row D-53): **R4**, **UMRS**, **mini-RiVault**; identifier form `mini-rivault`; expansions unsettled — the names are the names. Five named profiles: gpu-job, cpu-agent, model-server, embedding-job, mcp-trusted (ADR-061). *2026-10-30 (ADR-101):* "every agent session" means every session UMRS runs; a local session's processes use the local tool sandbox below, when it is on |
-| Local tool sandbox | *Added 2026-10-30 (ADR-101, gap row D-65).* R4's opt-in OS wrapper on the scientist's workstation (bubblewrap on Linux, Seatbelt on macOS) around the processes a local agent session starts: shell, Python, code and test tools, language servers, local stdio MCP servers and hatch runtimes. Off by default and announced at every session open; `/sandbox on` or `r4 --sandbox on` turns it on. Client-side and R4-parented: not a mini-rivault and not an ADR-061 profile |
+| mini-RiVault | Firewalled Podman sandbox in which UMRS runs model servers, not workflow jobs or agent sessions. Canonical spellings (decided 2026-09-22, gap row D-53): **R4**, **UMRS**, **mini-RiVault**; identifier form `mini-rivault`; expansions unsettled — the names are the names. Five named profiles: gpu-job, cpu-agent, model-server, embedding-job, mcp-trusted (ADR-061). Workflow jobs use scheduler-managed job isolation; agent sessions belong to the optional R4 session add-on. *2026-10-30 (ADR-101):* a local session's processes use the local tool sandbox below, when it is on |
+| Local tool sandbox | *Added 2026-10-30 (ADR-101, gap row D-65).* R4's opt-in OS wrapper on the scientist's workstation (bubblewrap on Linux, Seatbelt on macOS) around the processes a local agent session starts: shell, Python, code and test tools, language servers, local stdio MCP servers and hatch runtimes. Off by default and announced at every session open; `/sandbox on` or `r4 --sandbox on` turns it on. Client-side and R4-parented: not a mini-RiVault and not an ADR-061 profile |
 | Autonomous research / engineering loop | R4's plan → execute → observe → update-catalog cycle that pauses for the scientist's judgement and ends in a paper or product |
 | Multi-agent team-up | Several role-specialised agents composed by R4 to work on one task |
 | Context control | R4's management of what enters the model context: retrieval, history, project state, budget |
@@ -341,7 +371,7 @@ These are recommendations, not decisions. Each one is meant to close an open que
 3. **Postgres as the system of record for metadata.** Postgres is already deployed for pgvector; use it for job records, account data, catalog metadata and provenance too, with every row that describes an S3 object carrying its URI and checksum. Objects stay in S3; the index of what exists stays in one queryable place.
 4. **Version every embedding by model.** Each vector row carries the embedding model id and version. A catalog export includes that id so an importer can either reuse the vectors or re-embed with its own model, and a model upgrade becomes a tracked re-embedding job rather than a silent break.
 5. **A versioned R4–UMRS protocol.** Treat the ZeroMQ message schema as a public, versioned API. R4 and UMRS can evolve separately, and other clients (web UI, notebooks) become possible later.
-6. **Sandbox profiles for mini-rivault.** A few named profiles (gpu-job, cpu-agent, model-server, embedding-job, mcp-trusted), each with a declared egress allowlist and mounts. MCP trust classes then map directly onto profiles. **ADOPTED 2026-09-22 as ADR-061.**
+6. **Execution-sandbox profiles.** The named profiles (gpu-job, cpu-agent, model-server, embedding-job, mcp-trusted) each have a declared egress allowlist and mounts; **model-server** is the mini-RiVault profile for self-deployed model servers. Workflow jobs use scheduler-managed job isolation, and agent sessions belong to the optional R4 session add-on. MCP trust classes then map directly onto profiles. **ADOPTED 2026-09-22 as ADR-061.**
 7. **Scheduler-agnostic, declarative workflows.** A DAG format that R4 authors and UMRS translates per scheduler, able to import existing Snakemake/Nextflow/CWL-style pipelines so groups keep their current jobs.
 8. **Skills as tested code.** A skill is instructions plus optional scripts plus tests; the loop may propose skill edits but they merge only when tests pass.
 9. **Asynchronous questions to the scientist.** An inbox in the TUI where loop questions queue; the loop keeps working on branches that do not depend on the answer.

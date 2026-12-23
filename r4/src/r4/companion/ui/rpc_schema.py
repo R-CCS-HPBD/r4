@@ -1050,6 +1050,16 @@ class ListSlashCommandsResult:
     commands: List[SlashCommandRow] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class CatalogSearchResult:
+    """catalog_search: science catalog rows matching the query and project."""
+
+    project_id: str = ""
+    query: str = ""
+    results: List[Dict[str, Any]] = field(default_factory=list)
+    total: int = 0
+
+
 # ── registry ────────────────────────────────────────────────────────────────
 
 CORE_RESULT_TYPES: Dict[str, type] = {
@@ -1124,6 +1134,7 @@ CORE_RESULT_TYPES: Dict[str, type] = {
     "get_science_loop": GetScienceLoopResult,
     "record_science_iteration": RecordScienceIterationResult,
     "list_slash_commands": ListSlashCommandsResult,
+    "catalog_search": CatalogSearchResult,
 }
 
 

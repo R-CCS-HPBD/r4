@@ -2,7 +2,10 @@
 
 ## Projects
 
-Projects are isolated workspaces for teams or research groups. All platform resources (data, models, endpoints, workflows) are scoped to a project.
+Projects are isolated workspaces for teams or research groups. UMRS owns
+registered projects, memberships, and server-side resources; R4 is the client
+for local project selection and commands. All platform resources (data,
+models, endpoints, workflows) are scoped to a project.
 
 ### Project Commands
 
@@ -32,7 +35,7 @@ and data there.
 
 After `r4 auth login`, `r4 project list` shows:
 - the projects you own;
-- the projects an admin added you to (`umrs admin user add-to-project`);
+- the projects an admin added you to (`umrs-server admin user add-to-project`);
 - the projects where you hold a circle.
 
 `r4 project switch` makes the next requests act in that project. You can
@@ -59,7 +62,7 @@ register a project; you become its owner, and repeating the command is
 safe. If the id already belongs to someone else, the command says so; pick
 another id. Registering does not switch your current project. To work in
 someone else's project, ask its owner (or an administrator:
-`umrs admin user add-to-project <user> <project>`) to add you instead.
+`umrs-server admin user add-to-project <user> <project>`) to add you instead.
 
 **Creation quota (2026-12-02; limit raised 2026-12-04).** An account may own
 **30 active projects across the shared platform** by default (it was five

@@ -638,7 +638,7 @@ kubectl run gpu-test --rm -it --restart=Never \
   -- nvidia-smi
 ```
 
-### Mini-RiVault GPU Job
+### mini-RiVault GPU Job
 
 The mini-rivault job template requires GPU:
 

@@ -1,6 +1,6 @@
-# HPC Quick Start: Deploy R4 on a Slurm GPU Cluster
+# HPC Quick Start: Deploy UMRS on a Slurm GPU Cluster
 
-A step-by-step guide for deploying the R4 Platform on an HPC cluster with Slurm.
+A step-by-step guide for deploying UMRS on an HPC cluster with Slurm.
 
 > **Deployment tooling (2026-11-07).** The Ansible deployment of the R-CCS
 > sites (`deploy/ansible` and its site inventories) is kept in the development
@@ -37,7 +37,8 @@ A step-by-step guide for deploying the R4 Platform on an HPC cluster with Slurm.
                              │ sbatch
 ┌─ GPU Compute Node ─────────┼───────────────────────────────┐
 │                            ▼                               │
-│  Mini-RiVault (vLLM :8000, LiteLLM :8001)                  │
+│  mini-RiVault model sandbox                                │
+│  (vLLM :8000, LiteLLM :8001)                               │
 │  (Podman-based sites: Slurm + Podman wrapper launch)        │
 │  (other clusters may use Singularity/Apptainer instead)     │
 │  (model weights mounted read-only from shared filesystem)   │
@@ -213,7 +214,7 @@ The model name must match a registered model (check with `r4 model list`):
 r4 endpoint up --model qwen2-7b --wait
 ```
 
-This submits a Slurm job that launches a mini-RiVault (vLLM + LiteLLM) on a GPU compute node. `--wait` blocks until the endpoint is ready.
+This submits a Slurm job that launches a model endpoint in the mini-RiVault model sandbox (vLLM + LiteLLM) on a GPU compute node. `--wait` blocks until the endpoint is ready.
 
 Check status:
 

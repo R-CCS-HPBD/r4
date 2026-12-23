@@ -38,6 +38,13 @@ function resolveLoopVerb(verb: string, tokens: string[]): { kind: MgmtCardKind; 
   return null;
 }
 
+/** Bare, status, show and detail are cards; anything else is a query, which
+ * goes where a message goes (it used to be dropped for the status card). */
+function resolveKnowledgeVerb(verb: string): { kind: MgmtCardKind } | null {
+  if (verb === 'detail') return { kind: 'knowledge-detail' };
+  return ['', 'status', 'show'].includes(verb) ? { kind: 'knowledge-status' } : null;
+}
+
 /** Resolve `/workflow …`, `/loop …`, `/session view`, `/knowledge …`,
  * `/graph [id]` text into a management card query, or null when the text
  * should go through normal chat/approval paths. */
@@ -48,20 +55,18 @@ export function resolveMgmtVerb(body: string): { kind: MgmtCardKind; arg?: strin
   const tokens = (m[2] ?? '').trim().split(/\s+/).filter(Boolean);
   const verb = (tokens[0] ?? '').toLowerCase();
 
-  if (group === 'workflow') return resolveWorkflowVerb(verb, tokens);
-  if (group === 'loop') return resolveLoopVerb(verb, tokens);
-  if (group === 'session') return verb === 'view' || !verb ? { kind: 'session-view' } : null;
-  if (group === 'knowledge') {
-    return verb === 'detail' ? { kind: 'knowledge-detail' } : { kind: 'knowledge-status' };
-  }
-  // group === 'graph'
-  if (!verb) return { kind: 'knowledge-status' };
-  return { kind: 'knowledge-graph', arg: verb };
+  return VERB_RESOLVERS[group](verb, tokens);
 }
 
-/** Slash verb prefixes whose user echo is hidden once a card lands — the
- * card is the answer (TUI convention from the M1/M4 waves). */
-export const MGMT_VERB_PREFIX = /^\/(workflow|loop|session|knowledge|graph)\b/i;
+type Resolver = (verb: string, tokens: string[]) => { kind: MgmtCardKind; arg?: string } | null;
+
+const VERB_RESOLVERS: Record<string, Resolver> = {
+  workflow: resolveWorkflowVerb,
+  loop: resolveLoopVerb,
+  session: (verb) => (verb === 'view' || !verb ? { kind: 'session-view' } : null),
+  knowledge: resolveKnowledgeVerb,
+  graph: (_verb, tokens) => (tokens[0] ? { kind: 'knowledge-graph', arg: tokens[0] } : { kind: 'knowledge-status' }),
+};
 
 // ── A2: webview slash autocomplete catalog ──────────────────────────────
 
@@ -81,7 +86,7 @@ export const WEBVIEW_SLASH_SUGGESTIONS: readonly SlashSuggestion[] = [
   { name: 'workflow', hint: 'list / show / status / results <name>', runs: 'mgmt' },
   { name: 'loop', hint: 'list / status <id> research loops', runs: 'mgmt' },
   { name: 'session', hint: 'view — current research session aggregate', runs: 'mgmt' },
-  { name: 'knowledge', hint: 'status / detail of the knowledge store', runs: 'mgmt' },
+  { name: 'knowledge', hint: 'status / detail, or <query> to search', runs: 'mgmt' },
   { name: 'graph', hint: '[id] — knowledge graph view or node focus', runs: 'mgmt' },
 ];
 

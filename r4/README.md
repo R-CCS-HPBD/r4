@@ -3,8 +3,9 @@
 `r4` is the client half of the R4 + UMRS platform: the console, the CLI, the
 Python SDK and the companion agent that scientists work in. By design it
 talks only to a UMRS server on the cluster front-end, never to a scheduler,
-a bucket or a database; today the companion still carries direct
-`sbatch`/`squeue` tools and a per-user S3 config (gap D-37). Design: [../docs/R4-UMRS-DESIGN.md](../docs/R4-UMRS-DESIGN.md)
+a bucket or a database. r4 never writes per-user S3 config. The companion
+still carries direct `sbatch`/`squeue` tools (gap D-37), so that scheduler
+boundary work remains. Design: [../docs/R4-UMRS-DESIGN.md](../docs/R4-UMRS-DESIGN.md)
 (§"R4: the researcher-facing agent environment"). Where the client still
 differs from the design, the row is in
 [../docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md](../docs/R4-UMRS-GAP-ANALYSIS-2026-09-22.md).

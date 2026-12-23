@@ -107,6 +107,24 @@ describe("Thread notes", () => {
     expect(view.session.state).toBe("idle");
   });
 
+  test("zero and malformed unread counts neither create nor patch the inbox note", () => {
+    const ignored: unknown[] = [0, NaN, Infinity, -Infinity, 1.5, -1.5, "2", null, undefined, true, {}, []];
+    const w = wire();
+    w.init();
+    for (const unread of ignored) {
+      w.out({ session_inbox: { session_id: SID, unread, from: ["alice"], latest: "bad" } });
+    }
+    expect(blocksText(replay(w.entries).view)).toEqual([]);
+
+    w.out({ session_inbox: { session_id: SID, unread: 2, from: ["alice"], latest: "good" } });
+    for (const unread of ignored) {
+      w.out({ session_inbox: { session_id: SID, unread, from: ["alice"], latest: "bad" } });
+    }
+    expect(blocksText(replay(w.entries).view)).toEqual([
+      "notice:✉ 2 unread messages from alice — the agent reads them with session_inbox",
+    ]);
+  });
+
   test("a local session whose sandbox is off shows the bridge's notice", () => {
     const w = wire();
     w.init({ sandbox: { mode: "off", notice: "Sandbox off: shell runs with your permissions." } });

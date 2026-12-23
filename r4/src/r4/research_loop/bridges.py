@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from ..errors import R4Error
 from .state import EvidenceRecord, ExperimentRecord, HypothesisRecord
 
 if TYPE_CHECKING:
@@ -149,16 +150,27 @@ class ExperimentBridge:
 
     @staticmethod
     def results_from_pipeline_output(output: dict[str, Any]) -> dict[str, Any]:
-        """Extract structured results from UMRS pipeline output.
+        """Expose native result manifests while preserving raw pipeline output."""
+        manifest = output.get("result_manifest")
+        if manifest is None:
+            return {
+                "raw_output": output,
+                "parsed": False,  # Phase 2: True after DA agent parsing
+                "summary": "Pipeline output (Phase 2 parsing pending)",
+            }
 
-        Phase 1: stub — passes through raw output.
-        Phase 2: parse pipeline outputs (S3 keys, embeddings, metrics) into
-        ExperimentRecord.results format.
-        """
+        if not isinstance(manifest, dict):
+            raise R4Error("Malformed workflow result manifest: result_manifest must be an object")
+        outputs = manifest.get("outputs", [])
+        if not isinstance(outputs, list):
+            raise R4Error("Malformed workflow result manifest: outputs must be a list")
         return {
             "raw_output": output,
-            "parsed": False,  # Phase 2: True after DA agent parsing
-            "summary": "Pipeline output (Phase 2 parsing pending)",
+            "parsed": True,
+            "result_manifest": manifest,
+            "outputs": outputs,
+            "metrics": output.get("metrics", {}),
+            "summary": f"Native result manifest with {len(outputs)} output(s)",
         }
 
 

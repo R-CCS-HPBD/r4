@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Literal, Optional
 
-from .errors import R4Error
+from .errors import ModelRouteRefusedError, R4Error
 
 RouteKind = Literal["platform", "public"]
 
@@ -44,12 +44,13 @@ def parse_model_ref(raw: str) -> ModelRef:
     The ``@`` character separates model name from source name.  Models
     already use ``/`` in their names (e.g. ``Qwen/Qwen2.5-7B``), so ``@``
     is the unambiguous delimiter.  If multiple ``@`` appear, the *last*
-    occurrence is treated as the separator.
+    occurrence is treated as the separator. Whitespace around either
+    component is ignored.
     """
     if "@" in raw:
         idx = raw.rfind("@")
-        model_part = raw[:idx]
-        source_part = raw[idx + 1 :]
+        model_part = raw[:idx].strip()
+        source_part = raw[idx + 1 :].strip()
         if model_part and source_part:
             return ModelRef(model=model_part, source=source_part)
     return ModelRef(model=raw, source=None)
@@ -95,6 +96,7 @@ def normalize_route_kind(value: object) -> RouteKind | None:
 
 def _route_for_source(source) -> ModelRoute:
     """Build a ``ModelRoute`` from a ``Source`` object."""
+    _ensure_source_allowed(source)
     if source.kind == "platform":
         from ._http import probe_api_prefix
 
@@ -108,6 +110,102 @@ def _route_for_source(source) -> ModelRoute:
     return ModelRoute(kind="public", base_url=url, source_name=source.name)
 
 
+def _project_data_class(project: Any) -> Optional[str]:
+    """Return the class, or ``None`` when project metadata is unreadable."""
+    try:
+        metadata = project.metadata
+    except AttributeError:
+        # Older project doubles (and unknown legacy rows) have no class.
+        return ""
+    except Exception:  # noqa: BLE001 - policy lookup must fail closed
+        return None
+    if not isinstance(metadata, dict):
+        return None
+    try:
+        return str(metadata.get("data_class", "") or "").strip().lower()
+    except Exception:  # noqa: BLE001 - policy lookup must fail closed
+        return None
+
+
+def _current_project() -> Any:
+    """Read the current project through the current or legacy manager API."""
+    from .project import get_project_manager
+
+    manager = get_project_manager()
+    get_config = getattr(manager, "get_current_config", None)
+    if callable(get_config):
+        return get_config()
+    current = manager.get_current()
+    return manager.get(current) if current else None
+
+
+def _project_allowed_sources(project: Any) -> Optional[frozenset[str]]:
+    """Return a sensitive project's allowlist, or ``None`` when unrestricted."""
+    data_class = _project_data_class(project) if project is not None else ""
+    if data_class is None:
+        return frozenset()
+    if data_class != "sensitive":
+        return None
+    try:
+        allowed = project.allowed_sources
+        if not isinstance(allowed, (list, tuple, set, frozenset)):
+            return frozenset()
+        return frozenset(name for name in allowed if isinstance(name, str) and name)
+    except Exception:  # noqa: BLE001 - an unreadable list allows nothing
+        return frozenset()
+
+
+def _sensitive_project_allowed_sources() -> Optional[frozenset[str]]:
+    """Return the current sensitive project's allowlist, or ``None`` if unrestricted."""
+    try:
+        return _project_allowed_sources(_current_project())
+    except Exception:  # noqa: BLE001 - policy lookup must fail closed
+        return frozenset()
+
+
+def _source_name(source: Any) -> str:
+    """Get a source or probe's registered name without trusting its shape."""
+    return str(getattr(source, "name", None) or getattr(source, "source_name", "") or "")
+
+
+def _source_allowed(source: Any, allowed: Optional[frozenset[str]]) -> bool:
+    """Whether a source may be used under the current project policy."""
+    if getattr(source, "kind", "public") == "platform" or allowed is None:
+        return True
+    return _source_name(source) in allowed
+
+
+def _ensure_source_allowed(source: Any) -> None:
+    """Refuse a named public source omitted from a sensitive project's list."""
+    if getattr(source, "kind", "public") == "platform":
+        return
+    allowed = _sensitive_project_allowed_sources()
+    if _source_allowed(source, allowed):
+        return
+    raise ModelRouteRefusedError(
+        f"Public source '{_source_name(source)}' is not allowed by the current "
+        "sensitive project's model-source allowlist."
+    )
+
+
+def _sources_for_current_project(sources: list[Any]) -> list[Any]:
+    """Filter public sources before routing or probing them."""
+    allowed = _sensitive_project_allowed_sources()
+    if allowed is None:
+        return list(sources)
+    return [source for source in sources if _source_allowed(source, allowed)]
+
+
+def _raise_unknown_source(model: str, source: object) -> None:
+    """Reject a missing source named by a persisted string binding."""
+    if isinstance(source, str):
+        raise R4Error(
+            f"Model '{model}' is bound to unknown source '{source}'. "
+            f"Clear the stale binding with `r4 model route {model} --clear` "
+            f"or replace it with `r4 model route {model} <source>`."
+        )
+
+
 def resolve_model_route(config, model: str) -> ModelRoute:
     """Resolve the endpoint route for a model.
 
@@ -115,7 +213,9 @@ def resolve_model_route(config, model: str) -> ModelRoute:
 
     1. ``model@source`` notation — inline source wins unconditionally.
     2. Stored ``model_routes[model]`` — either a legacy kind
-       (``"platform"``/``"public"``) or a registered source name.
+       (``"platform"``/``"public"``) or a registered source name. A stored
+       source name that is no longer registered raises instead of falling
+       through to another endpoint.
     3. Legacy configured public endpoint.
     4. Public-source auto-fallback for bare models (:func:`discover_public_source`;
        platform sources are never auto-fallback targets), else the default
@@ -151,7 +251,7 @@ def resolve_model_route(config, model: str) -> ModelRoute:
         src = get_source_store().get(route_value)
         if src is not None:
             return _route_for_source(src)
-        # Source was deleted; fall through to default behavior
+        _raise_unknown_source(ref.model, route_value)
 
     # 3. Legacy fallback
     if has_public_endpoint(config):
@@ -177,7 +277,7 @@ def _bare_model_default_route(config, model: str) -> ModelRoute:
 # Bare-model public-source fallback
 # ------------------------------------------------------------------
 
-_PUBLIC_FALLBACK_CACHE: dict[str, tuple[float, Optional[str]]] = {}
+_PUBLIC_FALLBACK_CACHE: dict[tuple[str, Optional[frozenset[str]]], tuple[float, Optional[str]]] = {}
 _PUBLIC_FALLBACK_TTL_SEC = 5.0
 
 
@@ -202,32 +302,52 @@ def discover_public_source(model: str, *, timeout: float = 5) -> Optional[str]:
 
     Companion to :func:`discover_model_source`, restricted to public
     sources: platform sources are never auto-fallback targets (they stay
-    governed). Hits and misses are cached for ``_PUBLIC_FALLBACK_TTL_SEC``
-    so agentic loops do not re-probe on every iteration.
+    governed). If more than one public source serves *model*, raise
+    :class:`R4Error` rather than silently choosing an arbitrary backend.
+    Hits and misses are cached for ``_PUBLIC_FALLBACK_TTL_SEC`` so agentic
+    loops do not re-probe on every iteration.
     """
     now = time.monotonic()
-    cached = _PUBLIC_FALLBACK_CACHE.get(model)
+    policy = _sensitive_project_allowed_sources()
+    cache_key = (model, policy)
+    cached = _PUBLIC_FALLBACK_CACHE.get(cache_key)
     if cached is not None and now - cached[0] < _PUBLIC_FALLBACK_TTL_SEC:
         return cached[1]
-    found = _probe_public_sources(model, timeout=timeout)
-    _PUBLIC_FALLBACK_CACHE[model] = (time.monotonic(), found)
+    found = _probe_public_sources(model, timeout=timeout, allowed=policy)
+    _PUBLIC_FALLBACK_CACHE[cache_key] = (time.monotonic(), found)
     return found
 
 
-def _probe_public_sources(model: str, *, timeout: float) -> Optional[str]:
+def _probe_public_sources(
+    model: str, *, timeout: float, allowed: Optional[frozenset[str]]
+) -> Optional[str]:
     from concurrent.futures import ThreadPoolExecutor
     from functools import partial
 
-    sources = _public_sources()
+    sources = [source for source in _public_sources() if _source_allowed(source, allowed)]
     if not sources:
         return None
     probe = partial(_public_probe_hit, model=model, timeout=timeout)
     with ThreadPoolExecutor(max_workers=min(len(sources), 8)) as pool:
         hits = list(pool.map(probe, sources))
-    for src, hit in zip(sources, hits):
-        if hit:
-            return str(getattr(src, "name", "") or "") or None
-    return None
+    matches = [src for src, hit in zip(sources, hits) if hit]
+    _refuse_ambiguous_public_sources(model, matches)
+    if not matches:
+        return None
+    return str(getattr(matches[0], "name", "") or "") or None
+
+
+def _refuse_ambiguous_public_sources(model: str, matches: list[Any]) -> None:
+    if len(matches) < 2:
+        return
+    names = [str(getattr(src, "name", "") or "") for src in matches]
+    source_names = ", ".join(repr(name) for name in names)
+    qualified_models = ", ".join(f"{model}@{name}" for name in names)
+    raise R4Error(
+        f"Ambiguous bare model '{model}': public sources {source_names} serve it. "
+        "Qualify the model with a source using model@source "
+        f"(for example: {qualified_models})."
+    )
 
 
 def _public_fallback_route(model: str) -> Optional[ModelRoute]:
@@ -383,23 +503,27 @@ def discover_model_source(
     """Probe all registered sources for *model* and return the source name.
 
     Tries *active_source_name* first (if given), then all others in order.
-    Returns ``None`` when no source serves the model.
+    Returns ``None`` when no source serves the model. Multiple public
+    matches are ambiguous and require explicit ``model@source`` qualification.
     """
     from .source import get_source_store
 
-    sources = get_source_store().list()
+    sources = _sources_for_current_project(get_source_store().list())
     if not sources:
         return None
 
     found: list[str] = []
+    public_matches: list[Any] = []
     for src in _ordered_sources(sources, active_source_name):
         if model in _probe_source_models(src, timeout=timeout):
             found.append(src.name)
-            if len(found) >= 2:
-                break  # enough to warn
+            if getattr(src, "kind", "public") == "public":
+                public_matches.append(src)
 
     if not found:
         return None
+    if len(public_matches) > 1:
+        _refuse_ambiguous_public_sources(model, public_matches)
     if len(found) > 1:
         print(
             f"info: model '{model}' found on multiple sources: {', '.join(found)}; "
@@ -461,7 +585,7 @@ def probe_sources_detailed(*, timeout: float = 5) -> list[SourceProbe]:
     from .source import get_source_store
 
     try:
-        sources = list(get_source_store().list())
+        sources = _sources_for_current_project(get_source_store().list())
     except Exception:
         return []
     if not sources:
@@ -492,7 +616,10 @@ def list_models_across_sources(*, timeout: float = 5) -> list[SourceModel]:
     """
     results: list[SourceModel] = []
     seen: set[tuple[str, str]] = set()
+    allowed = _sensitive_project_allowed_sources()
     for probe in probe_sources_detailed(timeout=timeout):
+        if not _source_allowed(probe, allowed):
+            continue
         for m in probe.models:
             key = (m, probe.source_name)
             if key in seen:

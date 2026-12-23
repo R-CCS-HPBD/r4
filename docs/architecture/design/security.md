@@ -23,15 +23,18 @@ without authentication, and nothing runs outside a sandbox.
 |---|---|---|
 | Transport | ZeroMQ/CurveZMQ/ZAP data plane plus HTTPS/JWT control plane, both terminated by UMRS and its NGINX + auth-sidecar edge (ADR-059) | Confidentiality and integrity of every client–server message |
 | Authentication | ZAP with per-user/session keys plus JWT validation at UMRS's edge | Only enrolled users and hosts can connect; every message is attributable |
-| Execution isolation | mini-RiVault: firewalled Podman sandbox per job, session or model server | Jobs see only mounted data and permitted endpoints; no lateral movement |
+| Execution isolation | Sandboxed jobs and sessions; mini-RiVault is the model sandbox | Jobs see only mounted data and permitted endpoints; no lateral movement |
 | Storage access | S3 and Postgres reachable only from UMRS and from sandboxes it launches, scoped by project | Data never exposed directly to clients or to the wider cluster |
 | Model locality | LLM / Vision / VLM self-deployed inside the institution | Research data never leaves the site for inference |
 | Tool access | MCP servers for hardware run on trusted hosts and are reached through UMRS | Agents cannot bypass the gateway to touch instruments |
 | Sharing | Catalog export is an explicit, metadata-carrying bundle | Knowledge is shared deliberately, with provenance and licence attached |
 
-The intent: one gateway (UMRS server plus its NGINX + auth-sidecar edge), one
-sandbox type (mini-RiVault), one authenticated transport pair (ZeroMQ / Curve
-/ ZAP data plus HTTPS / JWT control), two stores (S3, Postgres + pgvector).
+The intent: one gateway (UMRS server plus its NGINX + auth-sidecar edge),
+explicit sandbox types for workflow jobs, agent sessions and model serving,
+one authenticated transport pair (ZeroMQ / Curve / ZAP data plus HTTPS / JWT
+control), two stores (S3, Postgres + pgvector). Workflow jobs and agent
+sessions have their own sandboxes; mini-RiVault is only the model sandbox.
+Model execution belongs to mini-RiVault; MCP servers run in their own trust-class sandboxes.
 
 ---
 
@@ -82,6 +85,8 @@ Gateway remains removed (ADR-014).
 | Edge → UMRS and UMRS → mini-RiVault are plain HTTP on the internal network | `gateway/nginx/conf.d/server.conf` (`proxy_pass http://umrs`), `umrs/src/umrs/api/llm.py` | D-05 |
 | ZeroMQ direct TCP data plane, CURVE-encrypted when `UMRS_ZMQ_AUTH_TYPE` is `curve` or `session`; server sockets refuse to bind without key material. HTTPS/JWT is the control plane; both terminate at UMRS and its edge. | `umrs/src/umrs/core/MessageQueue.py`, `core/zmq_security.py`, `gateway/sidecar/main.py` | D-01/D-50 Implemented by ADR-059 |
 | Bridge (console ↔ companion) is local JSONL, no network | `packages/r4-tui-v3/src/bridge/jsonl-client.ts` | — |
+
+mini-RiVault names the model sandbox. This naming does not relax the isolation required for jobs or agent sessions.
 
 On `umrs-front`, the site-specific ZeroMQ control and data ports are RCCS
 50090 + 50091–50098, AI4S 50100 + 50101–50108, BDRT 50110 + 50111–50118, and

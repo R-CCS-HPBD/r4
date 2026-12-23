@@ -1,6 +1,6 @@
 {
   "_comment": "ADR-103 D-4. Hand-classified VS Code status per console function; slash and pane rows are generated (scripts/parity-matrix.mjs --write). missing_max only goes down, except by the number of console rows a commit adds.",
-  "missing_max": 57,
+  "missing_max": 30,
   "rows": [
     {
       "id": "pane:catalog",
@@ -9,7 +9,7 @@
       "status": "partial",
       "evidence": "vscode-extension/src/agent-view.ts",
       "wave": "VP-5",
-      "note": "catalog/search on the ACP rail; no read drill, lineage, consistency glyphs"
+      "note": "catalog/search on the ACP rail; selected-object detail view with canonical-spine badges and links; lineage and consistency glyphs remain"
     },
     {
       "id": "pane:code",
@@ -25,7 +25,7 @@
       "status": "partial",
       "evidence": "vscode-extension/src/bridge/work-verbs.ts",
       "wave": "VP-4",
-      "note": "/infra prints the backend snapshot; the gateway tree views (endpoints, jobs, models) stay; load sparkline and row verbs are open"
+      "note": "/infra prints the backend snapshot and load sparkline; the gateway tree views (endpoints, jobs, models) stay; row verbs are open"
     },
     {
       "id": "pane:knowledge",
@@ -106,8 +106,10 @@
       "id": "slash:/acquisition",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-5"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "wave": "VP-5",
+      "note": "chat-verbs.ts and bridge-agent-host.ts route locally through the console parser and set_knowledge_acquisition; acquisition-verb.test.mjs covers the returned summary, adopted session state and errors"
     },
     {
       "id": "slash:/adaptive",
@@ -176,8 +178,9 @@
       "id": "slash:/catalog",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-5"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "read-only /catalog <query> card through the catalog_search bridge method; honest empty results"
     },
     {
       "id": "slash:/changes",
@@ -262,7 +265,7 @@
     {
       "id": "slash:/context",
       "kind": "slash",
-      "source": "bridge",
+      "source": "both",
       "status": "done",
       "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
       "note": "rides dispatch_slash_command like the console's generic path: output card, dropped turns, follow-up turns, 'not handled'; with r4.agent.backend=bridge"
@@ -314,8 +317,9 @@
       "id": "slash:/evidence",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-5"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "host-owned read-only evidence.list (limit 30, optional status), with the console's evidence_id-first rows and empty/error wording; with r4.agent.backend=bridge"
     },
     {
       "id": "slash:/exit",
@@ -344,8 +348,10 @@
       "id": "slash:/files",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "partial",
+      "wave": "VP-6",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "project upload/download, single-file and recursive bucket upload, recursive bucket download with relative POSIX keys and optional prefix, and bucket object listing through files.upload/files.download/files.list with console text and 120 s timeout; recursive transfers reject paths outside the selected root (test/chat-recursive-upload.test.mjs, test/chat-recursive-download.test.mjs); unrelated console cards remain open"
     },
     {
       "id": "slash:/fork",
@@ -368,8 +374,9 @@
       "id": "slash:/grants",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "read-only /grants through grants.mine (the console's request): asset, grantee, creator, version pin and expiry, empty state, bridge errors as grants: <message>; with r4.agent.backend=bridge"
     },
     {
       "id": "slash:/health",
@@ -426,8 +433,8 @@
       "source": "both",
       "status": "partial",
       "wave": "VP-5",
-      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
-      "note": "rides dispatch_slash_command with r4.agent.backend=bridge (VP-2; default flips in VP-3); output lines as plain text, follow-up turns run; console cards not yet"
+      "evidence": "vscode-extension/src/bridge/mgmt-cards.ts",
+      "note": "status and detail cards in the sidebar and in chat tabs; a query goes to the bridge's /knowledge (2026-12-16: it was dropped for the status card); with r4.agent.backend=bridge"
     },
     {
       "id": "slash:/lessons",
@@ -456,8 +463,10 @@
       "id": "slash:/logs",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-5"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "wave": "VP-5",
+      "note": "read-only get_event_log with the console's limit 200; /log alias, oldest-to-newest event lines, explicit empty state and logs: <error>; logs-verb.test.mjs covers rendering, alias, empty output and bridge failure"
     },
     {
       "id": "slash:/loop",
@@ -601,8 +610,9 @@
       "id": "slash:/quota",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "read-only /quota through quota.units with empty parameters and a 15-second timeout; caller, CPU-process and disk-byte gauges, with bridge errors as quota: <message>"
     },
     {
       "id": "slash:/rag",
@@ -777,8 +787,10 @@
       "id": "slash:/tasks",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-5"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "wave": "VP-5",
+      "note": "read-only list_tasks with empty parameters and a 15-second timeout; every task row shows id, title, status and progress, with an explicit empty state and tasks: <error>; chat-tasks-verb.test.mjs covers populated, empty and failed reads"
     },
     {
       "id": "slash:/team",
@@ -878,10 +890,9 @@
       "id": "slash:/usage",
       "kind": "slash",
       "source": "both",
-      "status": "partial",
-      "wave": "VP-6",
-      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
-      "note": "rides dispatch_slash_command with r4.agent.backend=bridge (VP-2; default flips in VP-3); output lines as plain text, follow-up turns run; console cards not yet"
+      "status": "done",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "read-only /usage through usage.me (the console's request): caller, requests and prompt/completion/total tokens per model, empty state, bridge errors as usage: <message>; with r4.agent.backend=bridge"
     },
     {
       "id": "slash:/vectors",
@@ -927,9 +938,10 @@
       "id": "slash:/workflow",
       "kind": "slash",
       "source": "bridge",
-      "status": "done",
-      "evidence": "vscode-extension/src/bridge/bridge-agent-host.ts",
-      "note": "rides dispatch_slash_command like the console's generic path: output card, dropped turns, follow-up turns, 'not handled'; with r4.agent.backend=bridge"
+      "status": "partial",
+      "evidence": "vscode-extension/src/bridge/mgmt-cards.ts",
+      "note": "list, show, status, results as cards; run, cancel, approve through the bridge's dispatcher; no graph, export, versions, logs (the console answers those itself); with r4.agent.backend=bridge",
+      "wave": "VP-4"
     },
     {
       "id": "slash:/workflows",

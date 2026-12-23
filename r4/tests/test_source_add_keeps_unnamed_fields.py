@@ -11,6 +11,7 @@ another deployment still keeps nothing of the old URL.
 from __future__ import annotations
 
 import io
+import json
 from argparse import Namespace
 
 import pytest
@@ -61,6 +62,10 @@ def store(tmp_path, monkeypatch) -> SourceStore:
     return store
 
 
+def _write_registry(store: SourceStore, sources: object) -> None:
+    store._path.write_text(json.dumps({"sources": sources}), encoding="utf-8")
+
+
 def _add(**overrides) -> int:
     url = overrides.pop("url", URL)
     return SourceCommand()._handle_add(
@@ -98,3 +103,52 @@ def test_a_re_point_to_another_host_keeps_no_key(store):
 def test_a_row_of_another_kind_keeps_nothing(store):
     assert _add(kind="platform") == 0
     assert store.get("dup").api_key is None
+
+
+def test_list_skips_malformed_rows_and_preserves_valid_sources(store):
+    first = Source(
+        name="first",
+        kind="public",
+        url="https://first.example/v1",
+        provider="openai",
+    )
+    second = Source(
+        name="second",
+        kind="platform",
+        url="https://second.example",
+        description="kept",
+    )
+    _write_registry(
+        store,
+        [
+            first.to_dict(),
+            None,
+            "broken",
+            42,
+            [],
+            {"name": "missing-required-fields"},
+            second.to_dict(),
+        ],
+    )
+
+    assert store.list() == [first, second]
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [("name", ["not-a-name"]), ("kind", 42), ("url", {"invalid": True})],
+)
+def test_list_skips_rows_with_non_string_required_fields(store, field, invalid_value):
+    valid = Source(name="valid", kind="public", url="https://valid.example/v1")
+    malformed = valid.to_dict()
+    malformed[field] = invalid_value
+    _write_registry(store, [malformed, valid.to_dict()])
+
+    assert store.list() == [valid]
+
+
+@pytest.mark.parametrize("sources", [None, "broken", 42, {"name": "not-a-list"}])
+def test_list_treats_a_non_list_sources_collection_as_empty(store, sources):
+    _write_registry(store, sources)
+
+    assert store.list() == []

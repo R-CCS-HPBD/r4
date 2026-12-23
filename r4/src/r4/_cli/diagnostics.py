@@ -288,7 +288,7 @@ def check_mcp(config) -> dict[str, Any]:
 
 
 def check_rag(config) -> dict[str, Any]:
-    """Probe RAG service via Gateway."""
+    """Probe UMRS knowledge service via Gateway."""
     try:
         from ..client import Client
 
@@ -309,7 +309,7 @@ def check_rag(config) -> dict[str, Any]:
 
 
 def check_embedding(config) -> dict[str, Any]:
-    """Probe embedding backend via RAG stats to verify model is loaded."""
+    """Probe embedding backend via UMRS knowledge service stats to verify model is loaded."""
     try:
         from ..client import Client
 
@@ -412,9 +412,9 @@ def check_umrs_profile_sync(config) -> dict[str, Any]:
 
     # Prefer the active source name (source-first model), fall back to profile
     try:
-        from ..source import resolve_active_source
+        from ..source import resolve_login_source
 
-        src = resolve_active_source()
+        src = resolve_login_source()
         profile_name = src.name if src else config.profile
     except Exception:
         profile_name = config.profile

@@ -3,6 +3,10 @@
 This guide walks through creating a user account and completing first-time login,
 from the administrator's perspective and the new user's perspective.
 
+UMRS owns accounts, projects, model execution, storage, and durable jobs; R4 is the optional agent client.
+Model execution and MCP servers mounted into mini-RiVault run in UMRS's mini-RiVault model sandbox.
+Local agent processes and local stdio MCP servers run on the workstation, not inside mini-RiVault.
+
 Both roles are covered in sequence — an admin completes Part A, then sends the
 credentials to the new user who follows Part B.
 

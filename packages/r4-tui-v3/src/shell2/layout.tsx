@@ -46,6 +46,8 @@ export interface LayoutMouse {
   sideWheel(direction: string): void;
   sideClick(): void;
   mainClick(): void;
+  /** A click (no drag) on the Thread row at this position. */
+  threadClick?(row: number): void;
 }
 
 interface WheelEvent {
@@ -80,7 +82,7 @@ export function ShellLayout(props: ShellLayoutProps) {
           onMouseScroll={props.mouse ? wheel(props.mouse.threadWheel) : undefined}
           onMouseDown={props.mouse ? () => props.mouse?.mainClick() : undefined}
         >
-          <RowsView rows={props.screen.thread} />
+          <RowsView rows={props.screen.thread} onRowClick={props.mouse?.threadClick ? (row) => props.mouse?.threadClick?.(row) : undefined} />
           <RowsView rows={props.screen.live} />
           <RowsView rows={props.screen.dock} />
           <Show when={page()}>

@@ -171,3 +171,28 @@ test("VP-2b on the real bridge: changed files, the plan, a fork", { skip, timeou
   assert.match(posts.find((p) => p.type === "notice").text, /^forked into/);
   assert.deepEqual(posts.filter((p) => p.type === "error"), []);
 });
+
+test("a killed bridge comes back in the session on screen (2026-12-16)", { skip, timeout: 90_000 }, async () => {
+  const own = new CompanionBridge({ python, workspace, env: bridgeEnv, killGraceMs: 500 });
+  const posts = [];
+  const host = new BridgeAgentHost(own, (m) => posts.push(m));
+  try {
+    await host.initialize();
+    const sessionId = host.currentSessionId;
+    await host.renameSession(sessionId, "kept after a crash");
+    const gone = new Promise((resolve) => own.once("exit", resolve));
+    own.proc.kill("SIGKILL");
+    await gone;
+    assert.match(posts.findLast((p) => p.type === "error").message, /next message starts R4 again/);
+    await host.send("/mode");
+    assert.equal(own.initResult.session.id, sessionId);
+    assert.equal(host.currentSessionId, sessionId);
+    await host.restart();
+    assert.equal(host.currentSessionId, sessionId, "Restart stays too");
+    await host.newSession();
+    assert.notEqual(host.currentSessionId, sessionId);
+  } finally {
+    host.dispose();
+    await own.shutdown();
+  }
+});

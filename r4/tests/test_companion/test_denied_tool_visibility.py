@@ -149,3 +149,6 @@ class TestDeniedToolExplainAndProceed:
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
     monkeypatch.delenv("R4_COMPANION_TOTAL_TOOL_ROUNDS", raising=False)
+    # These cases exercise permission denial, so keep the denied tool offered
+    # independently of the default lexical family selection.
+    monkeypatch.setenv("R4_TOOL_SELECTION_STRATEGY", "passthrough")

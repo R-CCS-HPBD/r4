@@ -9,8 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
-from argparse import ArgumentParser, Namespace
-from datetime import datetime
+from argparse import SUPPRESS, ArgumentParser, Namespace
 
 from ._helpers import _die
 from .agent import _format_thinking
@@ -52,6 +51,8 @@ class ChatCommand(CommandHandler):
                 "With --companion, use the Rich REPL fallback instead of Console v3"
             ),
         )
+        # Keep parsing the retired flag so old invocations get a migration error.
+        p.add_argument("--teamup", action="store_true", help=SUPPRESS)
         p.add_argument(
             "--resume",
             metavar="SESSION_ID",
@@ -107,6 +108,8 @@ class ChatCommand(CommandHandler):
         return p
 
     def handle(self, args: Namespace) -> int:
+        _reject_retired_teamup(args)
+
         from ..source import resolve_active_source
         from ..source_context import use_source
 
@@ -365,17 +368,25 @@ def _use_legacy_repl() -> bool:
     return os.environ.get("R4_CHAT_LEGACY", "").lower() in ("1", "true", "yes")
 
 
+def _reject_retired_teamup(args) -> None:
+    """Reject the generic role session before any client or session setup."""
+    if getattr(args, "teamup", False):
+        _die(
+            "`r4 chat --teamup` is retired; use typed background sub-agents "
+            "or declarative team plans.",
+            action="chat --teamup",
+            hint="Run `r4 team plan --help` to get started.",
+        )
+
+
 def cmd_chat(args):
     """Handle chat command."""
     from ..client import Client
 
+    _reject_retired_teamup(args)
+
     if getattr(args, "companion", False):
         _launch_companion(args)
-        return
-
-    # Multi-agent teamup mode (A-806)
-    if getattr(args, "teamup", False):
-        cmd_chat_teamup(args)
         return
 
     # bug.memo D2 hard-removal (Phase 2h, 2026-04-25): plain chat stays a
@@ -394,118 +405,3 @@ def cmd_chat(args):
         _interactive_chat_loop(client, args)
     else:
         _one_shot_chat(client, args)
-
-
-_TEAMUP_ROLE_DESCRIPTIONS = {
-    "PM": "Project Manager",
-    "SE": "System Engineer",
-    "PG": "Programmer",
-    "CD": "Code Doctor",
-}
-
-
-def _teamup_roles(args):
-    """Parse agent roles from the comma-separated --agents list."""
-    from ..teamup import AgentRole
-
-    role_mapping = {
-        "PM": AgentRole.PM,
-        "SE": AgentRole.SE,
-        "PG": AgentRole.PG,
-        "CD": AgentRole.CD,
-    }
-    agents_str = getattr(args, "agents", "PM,SE,PG,CD")
-    roles = []
-    for role_str in agents_str.split(","):
-        role_str = role_str.strip().upper()
-        if role_str in role_mapping:
-            roles.append(role_mapping[role_str])
-        else:
-            print(f"Warning: Unknown agent role '{role_str}', skipping", file=sys.stderr)
-    if not roles:
-        roles = [AgentRole.PM, AgentRole.SE, AgentRole.PG, AgentRole.CD]
-    return roles
-
-
-def _teamup_goal(args) -> str:
-    """Optimization goal from --message or stdin; dies when empty."""
-    goal = args.message or sys.stdin.read().strip()
-    if not goal:
-        _die(
-            "No optimization goal provided",
-            action="chat --teamup",
-            hint='Usage: r4 teamup create <name> --goal "Optimize this code for GPU"',
-        )
-    return goal
-
-
-def cmd_chat_teamup(args):
-    """Handle multi-agent teamup chat mode (A-806).
-
-    Implements VibeCodeHPC-style collaboration with multiple
-    specialized AI agents (PM, SE, PG, CD).
-    """
-    from ..client import Client
-    from ..teamup import (
-        AgentRole,
-        TeamupSessionConfig,
-    )
-
-    role_descriptions = {AgentRole[k]: v for k, v in _TEAMUP_ROLE_DESCRIPTIONS.items()}
-    roles = _teamup_roles(args)
-    goal = _teamup_goal(args)
-
-    print("=" * 60)
-    print("Multi-Agent Teamup Mode (VibeCodeHPC)")
-    print(f"Agents: {', '.join(role_descriptions.get(r, r.value) for r in roles)}")
-    print(f"Goal: {goal}")
-    print("=" * 60)
-
-    # Create teamup configuration
-    from ..project import get_project_manager
-
-    config = TeamupSessionConfig(
-        name=f"teamup-cli-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
-        roles=roles,
-        max_iterations=getattr(args, "max_iterations", 3),
-        optimization_goal=goal,
-        # 2026-10-01: stamp the active project so the work pane can scope
-        # sessions to it; None when no project is current (honest absence).
-        project_id=get_project_manager().get_current(),
-    )
-
-    # Create client and session: opened through TeamService (ADR-072 one
-    # team seam, ADR-092 slice 3), started as TeamupSession.create did.
-    from ..teams.service import TeamService
-
-    client = Client()
-    session = TeamService(client).open_team_session(config, running=True)
-
-    try:
-        # Run the multi-agent collaboration
-        print("\n[Starting multi-agent collaboration...]\n")
-
-        for iteration, agent_outputs in session.run_iteratively():
-            print("-" * 40)
-            print(f"Iteration {iteration}")
-            print("-" * 40)
-
-            for agent, output in agent_outputs.items():
-                desc = role_descriptions.get(agent, agent.value)
-                print(f"\n[{agent.value.upper()}] {desc}:")
-                print(output[:500] + "..." if len(output) > 500 else output)
-
-            if session.status in ("completed", "failed"):
-                break
-
-        # Generate final report
-        print("\n" + "=" * 60)
-        print("Final Report")
-        print("=" * 60)
-
-        report = session.get_summary()
-        print(report)
-
-    except KeyboardInterrupt:
-        print("\n\n[Teamup session interrupted]")
-        sys.exit(130)

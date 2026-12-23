@@ -1,6 +1,6 @@
 # Vision Endpoints With BentoML
 
-R4 vision endpoints use the same UMRS-owned endpoint lifecycle as LLM endpoints, but the runtime service is BentoML instead of LiteLLM/vLLM.
+R4 vision endpoints use the same UMRS-owned endpoint lifecycle as LLM endpoints, but the runtime service is BentoML instead of LiteLLM/vLLM. UMRS runs the BentoML vision endpoint in its mini-RiVault model sandbox.
 
 ## Register Or Stage A Vision Model
 
@@ -56,7 +56,7 @@ r4 vision submit ./cell.png \
   --config prompt=cell
 ```
 
-For local files, `r4` uploads through `POST /gw/files/upload`; UMRS stores the file in project-scoped S3 and returns an object URI. The client never receives presigned URLs. `POST /gw/vision/infer/submit` asks UMRS to discover the ready BentoML endpoint, generate internal presigned input/output URLs, and forward the task to BentoML.
+For local files, the current relay path uses `r4` uploads through `POST /gw/files/upload`; UMRS stores the file in project-scoped S3 and returns an object URI. The client does not receive presigned URLs on this relay path. Where site policy enables direct transfer, UMRS authorizes object-scoped upload URLs without exposing store credentials. This direct path is the approved conditional target architecture, not a claim that direct transfer is currently enabled for vision uploads. `POST /gw/vision/infer/submit` asks UMRS to discover the ready BentoML endpoint, generate internal presigned input/output URLs, and forward the task to BentoML.
 
 You can also submit an existing project-scoped object:
 
@@ -76,5 +76,5 @@ r4 vision cancel <task-id> --endpoint-id <endpoint-job-id>
 
 - Gateway is still the only external HTTP surface: `r4 -> Gateway -> UMRS -> BentoML`.
 - UMRS owns endpoint discovery, readiness, presigned URL creation, and task forwarding.
-- Presigned URLs are only generated inside UMRS for the compute-side BentoML service.
+- In the current relay path, presigned URLs are generated only inside UMRS for the compute-side BentoML service; the conditional direct target permits UMRS-authorized, object-scoped upload URLs only where site policy enables them (ADR-128 D-2).
 - Inference containers stay offline; model files must already be staged or mounted.

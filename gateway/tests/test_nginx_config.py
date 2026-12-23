@@ -28,6 +28,26 @@ def test_audit_log_uses_redacted_query_variable():
     assert config.index("map $args $audit_query") < config.index("log_format audit_json")
 
 
+def test_audit_log_records_the_path_derived_venue():
+    """Audit JSON uses the path-derived venue, never a client header."""
+    config = _nginx_config_text()
+    server_config = _nginx_server_config_text()
+    start = config.index("log_format audit_json")
+    audit_format = config[start : config.index("access_log", start)]
+
+    assert '"venue":"$umrs_venue"' in audit_format
+    assert "$http_x_umrs_venue" not in audit_format
+    assert "map $args $audit_query" in config
+    assert '"query":"$audit_query"' in audit_format
+    assert '"query":"$args"' not in audit_format
+
+    # The generic capture distinguishes arbitrary prefixes; the default keeps
+    # an unprefixed request empty instead of trusting X-UMRS-Venue.
+    assert "map $request_uri $umrs_venue" in server_config
+    assert 'default "";' in server_config
+    assert "~^/(?<umrs_path_prefix>[^/]+)/gw(?:/|$) $umrs_path_prefix;" in server_config
+
+
 def test_audit_query_redacts_signed_url_credentials():
     """The redaction map must cover common S3/GCS signed URL secrets."""
     config = _nginx_config_text()
@@ -66,6 +86,7 @@ def test_nginx_forwards_verified_auth_headers_to_umrs():
         # test_nginx_has_no_rag_profiles_location pins the removal.
         "location /gw/components/",
         "location /gw/files/upload",
+        "location /gw/uploads/",
         "location /gw/catalog/",
         "location /gw/vision/",
         "location /gw/batch/",
@@ -179,6 +200,55 @@ def _location_block(config: str, route: str) -> str:
     return config[start:] if next_location == -1 else config[start:next_location]
 
 
+def test_uploads_intake_route_is_authenticated_and_streams_parts():
+    """I-5: relay resumable intake through UMRS, including a 64 MiB part."""
+    block = _location_block(_nginx_server_config_text(), "location /gw/uploads/ {")
+
+    for directive in (
+        "auth_request /auth/validate;",
+        "rewrite ^/gw/uploads/(.*)$ /umrs/uploads/$1 break;",
+        "proxy_pass http://umrs;",
+        "proxy_set_header X-Part-SHA256 $http_x_part_sha256;",
+        "proxy_request_buffering off;",
+        "proxy_set_header X-Verified-Project-ID $auth_verified_project_id;",
+        "proxy_set_header X-Verified-HMAC $auth_verified_hmac;",
+    ):
+        assert directive in block
+
+    size = re.search(r"client_max_body_size\s+(\d+)([kKmM]?);", block)
+    assert size is not None
+    multiplier = {"": 1, "k": 1024, "m": 1024 * 1024}[size.group(2).lower()]
+    assert int(size.group(1)) * multiplier >= 65 * 1024 * 1024
+
+
+def test_media_playable_route_requires_gateway_authentication():
+    """ADR-115 D-12: playable lookups cross the authenticated gateway."""
+    block = _location_block(_nginx_server_config_text(), "location /gw/media/ {")
+
+    for directive in (
+        "auth_request /auth/validate;",
+        "rewrite ^/gw/media/(.*)$ /umrs/media/$1 break;",
+        "proxy_pass http://umrs;",
+        "proxy_set_header X-UMRS-Venue $umrs_venue;",
+        "limit_req zone=general_limit burst=30 nodelay;",
+        "limit_conn conn_limit 8;",
+        "proxy_http_version 1.1;",
+        'proxy_set_header Connection "";',
+        "proxy_set_header Host $host;",
+        "proxy_set_header X-Request-ID $request_id;",
+        "proxy_set_header X-User-ID $auth_user_id;",
+        "proxy_set_header X-Project-ID $auth_project_id;",
+        "proxy_set_header X-Verified-Project-ID $auth_verified_project_id;",
+        "proxy_set_header X-Verified-Is-Admin $auth_verified_is_admin;",
+        "proxy_set_header X-Verified-HMAC $auth_verified_hmac;",
+        "proxy_set_header X-Verified-Project-Memberships $auth_verified_project_memberships;",
+        "proxy_set_header X-Verified-Memberships-HMAC $auth_verified_memberships_hmac;",
+        "proxy_set_header Authorization $http_authorization;",
+        "proxy_read_timeout 30s;",
+    ):
+        assert directive in block
+
+
 def test_nginx_llm_and_companion_routes_allow_two_hour_upstream_reads():
     """W5/U2 (2026-10-05): a non-streaming reasoning turn sends no byte until
     the model finishes (measured up to 93 min), so /gw/llm/ and /gw/companion/
@@ -275,6 +345,22 @@ def test_health_backend_is_rate_limited_on_its_own_zone():
     assert "error_page 429 = @error429;" in block
     zone = "limit_req_zone $server_port:$health_backend_lane zone=health_backend:1m rate=5r/s;"
     assert zone in _nginx_config_text()
+
+
+def test_web_login_is_rate_limited_per_client_address():
+    """data0 handoff A2 (2026-12-23): 1,801 guessed tokens in one day passed
+    under ``general_limit`` (50 r/s, one bucket per gateway behind Apache).
+    The login has its own zone keyed on the hop Apache appends."""
+    block = _named_location(_nginx_server_config_text(), "= /auth/web-login")
+    assert "limit_req zone=web_login_limit burst=10 nodelay;" in block
+    config = _nginx_config_text()
+    assert "limit_req_zone $web_login_client zone=web_login_limit:10m rate=6r/m;" in config
+    key = config.split("map $http_x_forwarded_for $web_login_client {", 1)[1].split("}", 1)[0]
+    pattern = re.search(r'"~(.+)"\s+\$web_login_last_hop;', key).group(1).replace("(?<", "(?P<")
+    last_hop = lambda header: re.search(pattern, header).group("web_login_last_hop")  # noqa: E731
+    assert last_hop("203.0.113.9") == "203.0.113.9"
+    assert last_hop("10.0.0.1, 198.51.100.7,203.0.113.9") == "203.0.113.9"
+    assert "default $remote_addr;" in key
 
 
 def test_health_backend_bucket_is_split_by_lane():

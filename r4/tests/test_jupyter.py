@@ -322,6 +322,59 @@ class TestR4Magics:
 
         assert magics.shell is None
 
+    def test_lazy_client_uses_standard_gateway_default(self, monkeypatch):
+        """An unset environment leaves gateway selection to the Client."""
+        from r4.jupyter import R4Magics
+
+        monkeypatch.delenv("R4_GATEWAY_URL", raising=False)
+
+        with patch("r4.jupyter.magics.R4Client") as client:
+            magics = R4Magics(shell=None)
+            magics._get_client()
+
+        client.assert_called_once_with(gateway_url=None)
+
+    def test_reset_uses_standard_gateway_default(self, monkeypatch):
+        """Resetting magics does not restore the implicit localhost gateway."""
+        from r4.jupyter import R4Magics
+
+        monkeypatch.delenv("R4_GATEWAY_URL", raising=False)
+
+        with patch("r4.jupyter.magics.R4Client") as client:
+            magics = R4Magics(shell=None)
+            magics.r4_config("gateway_url=http://configured.example.test")
+            magics.r4_config("--reset")
+            magics._get_client()
+
+        client.assert_called_once_with(gateway_url=None)
+
+    def test_lazy_client_forwards_environment_gateway_and_caches(self, monkeypatch):
+        """The environment override is forwarded once and the client reused."""
+        from r4.jupyter import R4Magics
+
+        monkeypatch.setenv("R4_GATEWAY_URL", "http://example.test")
+
+        with patch("r4.jupyter.magics.R4Client") as client:
+            magics = R4Magics(shell=None)
+            first_client = magics._get_client()
+            second_client = magics._get_client()
+
+        assert first_client is second_client
+        client.assert_called_once_with(gateway_url="http://example.test")
+
+    def test_lazy_client_forwards_configured_gateway(self, monkeypatch):
+        """An explicit magic configuration overrides the standard default."""
+        from r4.jupyter import R4Magics
+
+        monkeypatch.delenv("R4_GATEWAY_URL", raising=False)
+
+        with patch("r4.jupyter.magics.R4Client") as client:
+            magics = R4Magics(shell=None)
+            magics.r4_config("gateway_url=http://configured.example.test")
+            magics._get_client()
+
+        client.assert_called_once_with(gateway_url="http://configured.example.test")
+
     def test_config_magic_set_model(self):
         """Test %r4_config for setting model."""
         from r4.jupyter import R4Magics

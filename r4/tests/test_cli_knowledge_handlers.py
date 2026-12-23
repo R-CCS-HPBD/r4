@@ -11,13 +11,20 @@ config tree and deletes it on teardown.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
 from r4._cli.knowledge import KnowledgeCommand
-from r4.knowledge_bundle import KnowledgeBundleManifest
+from r4.knowledge_bundle import KnowledgeBundleManifest, KnowledgeBundleReader, validate_bundle
+
+
+def _assert_table_digests(out_dir: Path, tables: dict) -> None:
+    for entry in tables.values():
+        table_path = out_dir / entry["file"]
+        assert entry["sha256"] == hashlib.sha256(table_path.read_bytes()).hexdigest()
 
 
 @pytest.fixture()
@@ -87,6 +94,38 @@ class TestKnowledgeInfoHandler:
     def test_info_rejects_missing_bundle(self, cmd: KnowledgeCommand, tmp_path: Path, capsys):
         rc = cmd._handle_info(argparse.Namespace(bundle=str(tmp_path / "nope")))
         assert rc == 1
+
+    def test_info_json_emits_reader_manifest_for_upgraded_legacy_bundle(
+        self, cmd: KnowledgeCommand, tmp_path: Path, capsys
+    ):
+        bundle = tmp_path / "upgraded-legacy"
+        bundle.mkdir()
+        raw_manifest = {
+            "format": "r4-kb",
+            "version": "1.2",
+            "upgraded_from": "1.0",
+            "project_id": "legacy-project",
+            "embedding": {"model": "legacy-model", "dimensions": 2},
+            "tables": {"nodes": {"file": "nodes.jsonl", "count": 0}},
+        }
+        (bundle / "manifest.json").write_text(json.dumps(raw_manifest), encoding="utf-8")
+        reader = KnowledgeBundleReader(bundle)
+        expected = reader.read_manifest().to_dict()
+        reader.cleanup()
+
+        parser = argparse.ArgumentParser()
+        subparsers = parser.add_subparsers(dest="command")
+        cmd.register(subparsers)
+        args = parser.parse_args(["knowledge", "info", str(bundle), "--json"])
+
+        rc = cmd.handle(args)
+        captured = capsys.readouterr()
+
+        assert rc == 0
+        assert captured.err == ""
+        assert json.loads(captured.out) == expected
+        assert json.loads(captured.out)["version"] == "1.2"
+        assert json.loads(captured.out)["upgraded_from"] == "1.0"
 
 
 class TestKnowledgeListHandler:
@@ -185,6 +224,7 @@ class TestGtwop8ClientProjectionExport:
         manifest = cmd._export_from_platform("proj-x", out_dir, args)
 
         data = json.loads((out_dir / "manifest.json").read_text())
+        validate_bundle(out_dir)
         assert data["version"] == "1.2"
         assert data["unsigned"] is True
         assert data["embedding"]["pending"] is True
@@ -192,6 +232,7 @@ class TestGtwop8ClientProjectionExport:
         assert data["tables"]["catalog"]["count"] == 1
         assert data["generator"] == "r4"
         assert manifest["format"] == "r4-kb"
+        _assert_table_digests(out_dir, data["tables"])
 
     def test_export_kb_zip_contains_all_tables(self, cmd: KnowledgeCommand, tmp_path, monkeypatch):
         import zipfile

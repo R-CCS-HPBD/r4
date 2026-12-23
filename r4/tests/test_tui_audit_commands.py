@@ -514,6 +514,17 @@ _AUDIT_EVENTS = {
 }
 
 
+def test_audit_list_forwards_project_filter() -> None:
+    get = MagicMock(return_value=_AUDIT_EVENTS)
+    app = _app(get=get)
+
+    _dispatch(app, "/audit list --project project-123")
+
+    get.assert_called_once_with("/gw/ops/audit/trace", params={"project_id": "project-123"})
+    assert app.renderer.error_lines == []
+    assert any("job.submit" in line for line in app.renderer.info_lines)
+
+
 def test_29_92_audit_show_renders_the_matching_event() -> None:
     get = MagicMock(return_value=_AUDIT_EVENTS)
     app = _app(get=get)

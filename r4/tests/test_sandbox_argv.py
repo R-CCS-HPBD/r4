@@ -7,6 +7,7 @@ Nothing here needs bubblewrap or sandbox-exec; the real-backend tests are in
 from __future__ import annotations
 
 import gc
+import json
 import os
 import shutil
 import subprocess
@@ -336,7 +337,7 @@ def test_seatbelt_profile_text_and_params(tmp_path):
     order = ['(subpath (param "WRITE_0"))', '(param "PROTECT_0")', '(param "DENY_0")']
     positions = [text.index(item) for item in order]
     assert positions == sorted(positions)
-    flags = ("(deny network*)" in text, "network-outbound" in text, "/Users/u" in text)
+    flags = ("(deny network*)" in text, "(allow network-outbound" in text, "/Users/u" in text)
     assert flags == (True, False, False)
 
 
@@ -345,6 +346,18 @@ def test_seatbelt_profile_allows_only_the_proxy_port_when_web_open():
     text, _ = seatbelt_profile(policy)
     assert '(allow network-outbound (remote ip "localhost:54321"))' in text
     assert text.index("(deny network*)") < text.index("network-outbound")
+
+
+def test_seatbelt_isolation_allows_only_loopback_network():
+    text, _ = seatbelt_profile(SandboxPolicy(write_roots=("/w",)))
+    assert "(deny network*)" in text
+    assert "(deny network-outbound (remote unix-socket))" in text
+    assert '(allow network-bind network-inbound (local ip "localhost:*"))' in text
+    assert "allow network-outbound" not in text
+
+    host_text, _ = seatbelt_profile(SandboxPolicy(write_roots=("/w",), network="host"))
+    assert "(deny network-outbound (remote unix-socket))" not in host_text
+    assert "network" not in host_text
 
 
 def test_seatbelt_profile_host_network_leaves_network_alone():
@@ -778,6 +791,109 @@ class _ReportsClean:
     def build_argv(self, command, policy, cwd):
         line = '{"write": "blocked", "read": "blocked", "net": "isolated"}'
         return [sys.executable, "-c", f"print({line!r})"]
+
+
+def test_self_test_cache_distinguishes_backend_executables(monkeypatch):
+    selftest_mod.clear_cache()
+    policy = SandboxPolicy(write_roots=())
+    first = _ReportsClean()
+    first.executable = "/sandbox/bwrap-first"
+    second = _ReportsClean()
+    second.executable = "/sandbox/bwrap-second"
+    calls = []
+
+    def probe(backend, policy):
+        calls.append(backend.executable)
+        return True, backend.executable
+
+    monkeypatch.setattr(selftest_mod, "_run_probe", probe)
+    assert selftest_mod.self_test_backend(first, policy) == (True, first.executable)
+    assert selftest_mod.self_test_backend(first, policy) == (True, first.executable)
+    assert selftest_mod.self_test_backend(second, policy) == (True, second.executable)
+    assert selftest_mod.self_test_backend(second, policy) == (True, second.executable)
+    assert calls == [first.executable, second.executable]
+    selftest_mod.clear_cache()
+
+
+def test_self_test_cache_keeps_name_fallback_without_executable(monkeypatch):
+    selftest_mod.clear_cache()
+    policy = SandboxPolicy(write_roots=())
+    calls = []
+    monkeypatch.setattr(
+        selftest_mod,
+        "_run_probe",
+        lambda backend, policy: calls.append(backend.name) or (True, ""),
+    )
+    assert selftest_mod.self_test_backend(_ReportsClean(), policy) == (True, "")
+    assert selftest_mod.self_test_backend(_ReportsClean(), policy) == (True, "")
+    assert calls == ["reports-clean"]
+    selftest_mod.clear_cache()
+
+
+@pytest.mark.parametrize(
+    ("report", "expected"),
+    [
+        (
+            {"read": "blocked", "net": "isolated"},
+            (False, "probe write outcome missing (expected blocked)"),
+        ),
+        (
+            {"write": "blocked", "net": "isolated"},
+            (False, "probe read outcome missing (expected blocked)"),
+        ),
+        (
+            {"write": "blocked", "read": "blocked"},
+            (False, "probe net outcome missing (expected isolated)"),
+        ),
+        (
+            {"write": "unrecognized", "read": "blocked", "net": "isolated"},
+            (False, "probe write outcome unrecognized: 'unrecognized' (expected blocked)"),
+        ),
+        (
+            {"write": "blocked", "read": "unrecognized", "net": "isolated"},
+            (False, "probe read outcome unrecognized: 'unrecognized' (expected blocked)"),
+        ),
+        (
+            {"write": "blocked", "read": "blocked", "net": "unrecognized"},
+            (False, "probe net outcome unrecognized: 'unrecognized' (expected isolated)"),
+        ),
+        ({"write": "blocked", "read": "blocked", "net": "isolated"}, (True, "")),
+    ],
+    ids=(
+        "missing-write",
+        "missing-read",
+        "missing-net",
+        "bad-write",
+        "bad-read",
+        "bad-net",
+        "complete",
+    ),
+)
+def test_selftest_requires_explicit_probe_results(home, tmp_path, report, expected):
+    selftest_mod.clear_cache()
+    policy = _policy(home, tmp_path)
+    backend = _ReportsClean()
+    backend.name = "reports-explicit"
+    backend.build_argv = lambda command, policy, cwd: [
+        sys.executable,
+        "-c",
+        f"print({json.dumps(report)!r})",
+    ]
+    assert selftest_mod.self_test_backend(backend, policy) == expected
+
+
+def test_selftest_host_network_requires_explicit_net_skip(home, tmp_path):
+    selftest_mod.clear_cache()
+    policy = _policy(home, tmp_path, network="host")
+    backend = _ReportsClean()
+    backend.name = "reports-host-network"
+    report = {"write": "blocked", "read": "blocked", "net": "skipped"}
+    backend.build_argv = lambda command, policy, cwd: [
+        sys.executable,
+        "-c",
+        f"print({json.dumps(report)!r})",
+    ]
+    assert selftest_mod.self_test_backend(backend, policy) == (True, "")
 
 
 def test_self_test_fails_when_no_probe_target_is_outside_the_roots():

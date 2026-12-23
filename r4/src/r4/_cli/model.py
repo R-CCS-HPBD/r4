@@ -27,6 +27,23 @@ def _ctx_len_arg(raw: str) -> int:
     return value
 
 
+def _model_subparser_class(base: type[ArgumentParser]) -> type[ArgumentParser]:
+    """Add route-only JSON validation without losing the root parser's errors."""
+
+    def parse_known_args(self: ArgumentParser, args: Any = None, namespace: Any = None) -> Any:
+        parsed, extras = base.parse_known_args(self, args, namespace)
+        if getattr(self, "_route_json_parser", False) and getattr(parsed, "as_json", False):
+            if (
+                not getattr(parsed, "name", None)
+                or getattr(parsed, "target", None) is not None
+                or getattr(parsed, "clear", False)
+            ):
+                self.error("--json requires one MODEL and no target or --clear")
+        return parsed, extras
+
+    return type("ModelSubparser", (base,), {"parse_known_args": parse_known_args})
+
+
 @command
 class ModelCommand(CommandHandler):
     name = "model"
@@ -53,6 +70,7 @@ class ModelCommand(CommandHandler):
             dest="model_command",
             title="subcommands",
             metavar="<model-command>",
+            parser_class=_model_subparser_class(type(p)),
         )
         sub.required = True
 
@@ -168,7 +186,7 @@ class ModelCommand(CommandHandler):
             "--launch-profile",
             action="append",
             dest="launch_profiles",
-            help="Mini-RiVault profile to activate when serving this model",
+            help="UMRS model sandbox profile to activate when serving this model",
         )
         m_register.add_argument(
             "--container-image",
@@ -294,6 +312,13 @@ class ModelCommand(CommandHandler):
             action="store_true",
             help="Remove the route binding for this model",
         )
+        m_route.add_argument(
+            "--json",
+            action="store_true",
+            dest="as_json",
+            help="Print the resolved route for one MODEL as JSON",
+        )
+        m_route._route_json_parser = True
 
         # model delete
         m_delete = sub.add_parser("delete", help="Delete a model")
@@ -313,6 +338,9 @@ class ModelCommand(CommandHandler):
         _source = resolve_active_source(getattr(args, "endpoint_source", None))
         if _source is not None:
             use_source(_source)
+
+        if args.model_command == "register" and getattr(args, "model_type", None) == "science":
+            return _cmd_model_register(args, None) or 0
 
         # Skip preflight for purely local operations
         if args.model_command not in ("route", "scale"):
@@ -496,6 +524,11 @@ def _probe_all_source_models(sources) -> list[tuple[str, str, list[str], str | N
 
 def _emit_all_sources_json(results: list[tuple[str, str, list[str], str | None]]) -> int:
     import json
+
+    if results and all(error is not None for _name, _kind, _ids, error in results):
+        print("Failed to list models from every source.", file=sys.stderr)
+        _print_all_source_errors(results)
+        return 1
 
     data = [
         {"name": model_id, "source": src_name, "kind": src_kind}
@@ -716,7 +749,25 @@ def _model_json_entry(model) -> dict:
     return entry
 
 
-def _emit_model_list_json(models, public_model_ids: list[str], provider_label: str) -> None:
+def _model_json_selection(args: object = None) -> dict[str, str | None]:
+    """Return the model source and the independently selected platform."""
+    from ..model_routing import parse_model_ref
+    from ..source import get_source_store
+
+    store = get_source_store()
+    source_name = getattr(args, "endpoint_source", None)
+    if not source_name:
+        source_name = parse_model_ref(getattr(args, "name", "")).source
+    if not source_name:
+        source_name = os.environ.get("R4_SOURCE") or store.get_active()
+    selected = store.get(source_name) if source_name else None
+    source = selected.name if selected is not None else None
+    return {"source": source, "active_platform": store.get_active_platform()}
+
+
+def _emit_model_list_json(
+    models: list[object], public_model_ids: list[str], provider_label: str, args: object = None
+) -> None:
     import json
 
     data = [_model_json_entry(model) for model in models]
@@ -724,7 +775,13 @@ def _emit_model_list_json(models, public_model_ids: list[str], provider_label: s
         {"model_id": model_id, "name": model_id, "source": provider_label}
         for model_id in public_model_ids
     )
-    print(json.dumps(data, indent=2))
+    output: object = data
+    if args is not None and hasattr(args, "endpoint_source"):
+        payload = _model_json_selection(args)
+        # Keep the legacy list for clients with no registered model source.
+        if payload["source"] is not None:
+            output = {**payload, "models": data}
+    print(json.dumps(output, indent=2))
 
 
 # ---------------------------------------------------------------------------
@@ -909,7 +966,7 @@ def _cmd_model_list_public(args, cfg) -> int | None:
         _report_public_list_failure(cfg, exc, getattr(args, "endpoint_source", None))
         return 1
     if args.as_json:
-        _emit_model_list_json([], public_model_ids, provider_label)
+        _emit_model_list_json([], public_model_ids, provider_label, args=args)
     else:
         _print_model_list_table(
             [],
@@ -969,7 +1026,7 @@ def _cmd_model_list(args, client):
     _, has_public, public_model_ids, provider_label = _public_model_context()
 
     if args.as_json:
-        _emit_model_list_json(models, public_model_ids, provider_label)
+        _emit_model_list_json(models, public_model_ids, provider_label, args=args)
         # JSON mode is a machine channel: never interleave stderr-facing
         # duplicate-name warnings into stdout (callers that merge 2>&1 must
         # get a parseable document).
@@ -1149,7 +1206,9 @@ def _cmd_model_info(args, client):
 
     model = _resolve_model_or_exit(client, args.name)
     if args.as_json:
-        print(json.dumps(_model_info_data(model), indent=2))
+        data = _model_json_selection(args)
+        data.update(_model_info_data(model))
+        print(json.dumps(data, indent=2))
     else:
         _print_model_info(model)
     return None
@@ -1309,8 +1368,15 @@ def _build_register_capabilities(args, detected):
     )
 
 
-def _cmd_model_register(args, client):
+def _cmd_model_register(args: Namespace, client: Any) -> int | None:
     from ..models import ModelScope, ModelType, RegisterRequest
+
+    if args.model_type == ModelType.SCIENCE.value:
+        print(
+            "Science models require a script block; register them with `umrs model register`.",
+            file=sys.stderr,
+        )
+        return 1
 
     serving_profile = _build_serving_profile(args)
     detected, serving_profile = _detect_registration_capabilities(args, serving_profile)
@@ -1546,6 +1612,24 @@ def _clear_model_route_binding(args, cfg, store) -> int:
 
 
 def _show_model_route(args, cfg) -> int:
+    if getattr(args, "as_json", False):
+        import json
+
+        from ..model_routing import parse_model_ref, resolve_model_route
+
+        route = resolve_model_route(cfg, args.name)
+        print(
+            json.dumps(
+                {
+                    "model": parse_model_ref(args.name).model,
+                    "kind": route.kind,
+                    "base_url": route.base_url,
+                    "source_name": route.source_name,
+                },
+                indent=2,
+            )
+        )
+        return 0
     routes = cfg.model_routes
     if args.name in routes:
         print(f"Model '{args.name}' is routed to source '{routes[args.name]}'.")

@@ -72,7 +72,7 @@ def _render_board(overview: dict, only: str | None = None) -> None:
     """Full board or one section, with health glyph first on head."""
     health = overview.get("system_health") or "unknown"
     glyph = _HEALTH_GLYPH.get(health, "?")
-    print(f"R4 platform — system {glyph} {health}")
+    print(f"UMRS platform — system {glyph} {health}")
     print("=" * 72)
 
     if only in (None, "jobs"):

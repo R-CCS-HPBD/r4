@@ -98,7 +98,7 @@ function makeToken() {
 
 test("chatCompletionStream request does not include max_tokens", async () => {
   const { client, getRequest } = makeCapturingClient();
-  const provider = new R4LanguageModelProvider(() => client, () => "R4");
+  const provider = new R4LanguageModelProvider(() => client, () => []);
 
   await provider.provideLanguageModelChatResponse(
     makeModel(),
@@ -119,7 +119,7 @@ test("chatCompletionStream request does not include max_tokens", async () => {
 
 test("request includes model, messages, tools, and tool_choice", async () => {
   const { client, getRequest } = makeCapturingClient();
-  const provider = new R4LanguageModelProvider(() => client, () => "R4");
+  const provider = new R4LanguageModelProvider(() => client, () => []);
 
   await provider.provideLanguageModelChatResponse(
     makeModel(),

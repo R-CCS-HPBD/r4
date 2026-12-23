@@ -55,6 +55,7 @@ import {
   type ObjectAction,
   type ObjectControllerState,
   type ObjectSelection,
+  discloseRow,
   initialObjectState,
   moveObjectFocus,
   objectKey,
@@ -389,10 +390,14 @@ export function Shell2App(props: Shell2Props) {
   /** The Tasks list or the viewer has the keys. */
   const sideHasKeys = (): boolean => (version(), region.sideKeys());
   const placement = () => sides.frame().placement;
+  /** The command layer's text page is open; the layer is made further down. */
+  let commandPage: () => boolean = () => false;
   /** The side column: a page beside the chat, else the Tasks region (none
    * under the Sessions page or a full-width page). */
   const sideColumn = (): { mode: SideMode; width: number } => {
-    if (sessionsOpen()) return { mode: "none", width: 0 };
+    // The help and command output page is drawn across the whole width
+    // (QA 2026-12-14: the Tasks dock covered the end of its lines).
+    if (sessionsOpen() || commandPage()) return { mode: "none", width: 0 };
     if (asideOpen()) return { mode: "drawer", width: asideCols(dims().width) };
     if (pagesOpen()) return { mode: "none", width: 0 };
     return { mode: placement().mode, width: placement().sideWidth };
@@ -482,6 +487,7 @@ export function Shell2App(props: Shell2Props) {
     newSession: () => void sessions.startNew(),
     ...props.commandHost,
   });
+  commandPage = () => (version(), commands.pageOpen());
 
   let ticks = 0;
   const timer = setInterval(() => {
@@ -1102,6 +1108,14 @@ export function Shell2App(props: Shell2Props) {
     if (sideHasKeys() || (asideOpen() && pageHasKeys())) region.blur();
   };
 
+  /** A click on a Thread row opens or closes its block (`discloseRow`).
+   * Under a page, the Sessions inbox or the help page those rows are the
+   * pane's, and a click is not for the Thread. */
+  const threadClick = (row: number): void => {
+    if (pagesOpen() || sessionsOpen() || commands.hasKeys() || objects().menu) return;
+    setObjects({ ...objects(), ...discloseRow(currentObjectSelection(), screen().thread, row).state });
+  };
+
   const ComposerComponent = props.composer ?? Composer;
   return (
     <>
@@ -1113,7 +1127,7 @@ export function Shell2App(props: Shell2Props) {
         sideMode={sideMode()}
         sideWidth={sideColumn().width}
         onComposerRows={(rows) => setComposerRows(Math.max(1, rows))}
-        mouse={{ threadWheel, sideWheel, sideClick, mainClick }}
+        mouse={{ threadWheel, sideWheel, sideClick, mainClick, threadClick }}
         composer={
           <ComposerComponent
             host={host}

@@ -1,0 +1,115 @@
+/**
+ * Pure ADR-115 selection mapping for the media Run pane.
+ *
+ * Selected refs are already object identities supplied by the media tree. A
+ * durable input batch is an existing server-side id. This helper only validates
+ * the declaration's local limits and maps either input into workflow parameters;
+ * it never lists objects, derives locations, or starts work.
+ */
+
+import type { WorkflowInput } from "./workflowRuns";
+
+export interface WorkflowSelectionDeclaration {
+  param: string;
+  form?: "refs" | "stems";
+  accept?: readonly string[];
+  max_items?: number | null;
+}
+
+const ACCEPT_TOKEN = /^\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/;
+
+/** Apply selected refs or a durable input batch without mutating any input. */
+export function applyWorkflowSelection(
+  parameters: WorkflowInput,
+  selection: WorkflowSelectionDeclaration,
+  selectedRefs: readonly string[],
+  inputBatch?: string,
+): WorkflowInput {
+  const accept = validatedAccept(selection);
+  validateParam(selection.param);
+  validateMaxItems(selection.max_items);
+  const batch = inputBatch?.trim();
+  if (selectedRefs.length > 0 && batch) {
+    throw new Error("Use only one of selected refs and input batch.");
+  }
+  if (batch) return { ...parameters, [selection.param]: { input_batch: batch } };
+  validateRefs(selectedRefs, accept);
+
+  if (selection.max_items != null && selectedRefs.length > selection.max_items) {
+    throw new Error(`selection has ${selectedRefs.length} items; max_items is ${selection.max_items}`);
+  }
+
+  const values = selection.form === "stems" ? selectedStems(selectedRefs) : [...selectedRefs];
+  return { ...parameters, [selection.param]: values };
+}
+
+function selectedStems(refs: readonly string[]): string[] {
+  const stems = new Map<string, string>();
+  const values: string[] = [];
+  for (const ref of refs) {
+    const stem = objectStem(ref);
+    const previousRef = stems.get(stem);
+    if (previousRef !== undefined) {
+      throw new Error(
+        `selection.stem_collision: '${previousRef}' and '${ref}' both map to stem '${stem}'`,
+      );
+    }
+    stems.set(stem, ref);
+    values.push(stem);
+  }
+  return values;
+}
+
+function validateParam(param: string): void {
+  if (typeof param !== "string" || !param.trim()) {
+    throw new Error("selection.param must be a non-empty string");
+  }
+}
+
+function validatedAccept(selection: WorkflowSelectionDeclaration): string[] {
+  const accept = selection.accept === undefined ? [] : selection.accept;
+  if (!Array.isArray(accept) || accept.some(
+    (extension) => typeof extension !== "string" || !ACCEPT_TOKEN.test(extension),
+  )) {
+    throw new Error("selection.accept must be a list of extensions such as '.mp4'");
+  }
+  return accept.map((extension) => extension.toLowerCase());
+}
+
+function validateMaxItems(maxItems: number | null | undefined): void {
+  if (maxItems != null && (!Number.isInteger(maxItems) || maxItems <= 0)) {
+    throw new Error("selection.max_items must be a positive integer");
+  }
+}
+
+function validateRefs(refs: readonly string[], accept: readonly string[]): void {
+  const accepted = new Set(accept);
+  for (const ref of refs) {
+    if (!isObjectRef(ref)) {
+      throw new Error("every selected value must be an s3://bucket/key object ref");
+    }
+    if (accepted.size > 0 && !accepted.has(objectExtension(ref))) {
+      throw new Error(`selected object extension is not accepted; allowed: ${accept.join(", ")}`);
+    }
+  }
+}
+
+function isObjectRef(ref: string): boolean {
+  if (typeof ref !== "string" || !ref.startsWith("s3://") || /\s/.test(ref)) return false;
+  const separator = ref.indexOf("/", 5);
+  return separator > 5 && separator < ref.length - 1;
+}
+
+/** Match pathlib's final suffix rules, including leading-dot file names. */
+function objectExtension(ref: string): string {
+  const basename = ref.slice(ref.lastIndexOf("/") + 1).replace(/^\.+/, "");
+  const dot = basename.lastIndexOf(".");
+  return dot < 0 ? "" : basename.slice(dot).toLowerCase();
+}
+
+/** Match pathlib's stem rules: remove only a non-leading, non-final suffix. */
+function objectStem(ref: string): string {
+  const basename = ref.slice(ref.lastIndexOf("/") + 1);
+  const dot = basename.lastIndexOf(".");
+  return dot > 0 && dot < basename.length - 1 ? basename.slice(0, dot) : basename;
+}

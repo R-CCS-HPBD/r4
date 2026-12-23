@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import sys
 from argparse import ArgumentParser, Namespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .base import CommandHandler
 from .registry import command
@@ -27,6 +27,13 @@ if TYPE_CHECKING:  # noqa: E402
 _PLAIN_FLAG_WARNING = (
     "--api-key leaves the key in shell history and process lists (G-1); "
     "prefer --api-key-env VAR or --api-key-stdin next time"
+)
+
+
+# 2026-12-14: at the hidden prompt, "empty API key on stdin" did not say that
+# nothing had arrived (the prompt echoes nothing, so a failed paste is unseen).
+_NO_KEY_TYPED = (
+    "no API key was entered. The prompt hides what you type: paste the key, then press Enter"
 )
 
 
@@ -48,12 +55,13 @@ def _resolve_api_key_material(args) -> tuple[str | None, str | None, str | None]
         import getpass
         import sys as _sys
 
+        typed = _sys.stdin.isatty()
         try:
-            key = getpass.getpass("API key: ") if _sys.stdin.isatty() else _sys.stdin.read().strip()
+            key = getpass.getpass("API key: ").strip() if typed else _sys.stdin.read().strip()
         except (EOFError, OSError) as exc:
             return None, None, f"failed to read API key: {exc}"
         if not key:
-            return None, None, "empty API key on stdin"
+            return None, None, _NO_KEY_TYPED if typed else "empty API key on stdin"
         return key, None, None
     key = getattr(args, "api_key", None)
     if key:
@@ -293,14 +301,15 @@ def _source_is_authenticated(src) -> bool:
         return False
 
 
-def _unpush_after_remove(name: str) -> None:
+def _unpush_after_remove(name: str, *, quiet: bool = False) -> None:
     """If the removed source was pushed, unpush it server-side (G-2: no stale copies)."""
     try:
         from ..client import Client
         from ..user_sources import UserSourcesClient
 
         result = UserSourcesClient(Client()).unpush(name)
-        print(f"  Unpushed remotely (leases revoked: {result.get('leases_revoked', 0)})")
+        if not quiet:
+            print(f"  Unpushed remotely (leases revoked: {result.get('leases_revoked', 0)})")
     except Exception as exc:  # noqa: BLE001 — not pushed or remote down; honest note
         print(f"  note: no sealed remote row removed ({exc})", file=sys.stderr)
 
@@ -308,27 +317,135 @@ def _unpush_after_remove(name: str) -> None:
 REMOTE_NOT_REQUESTED = object()
 
 
-def _emit_sources_json(sources, active, remote=REMOTE_NOT_REQUESTED) -> None:
-    """Print the source list as JSON."""
-    import json as _json
+def _source_json_row(src: Any, active: str | None, platform: str | None = None) -> dict[str, Any]:
+    """Return the safe source projection shared by list and lifecycle JSON."""
+    return {
+        "name": src.name,
+        "kind": src.kind,
+        "url": src.url,
+        "active": src.name == active,
+        "active_platform": src.name == platform,
+        "provider": src.provider,
+        "description": src.description,
+        "has_api_key": bool(src.api_key),
+        "default_model": src.default_model,
+        "project": src.project,
+    }
 
+
+def _emit_source_json(
+    src: Any,
+    active: str | None,
+    platform: str | None = None,
+    *,
+    action: str,
+    **fields: Any,
+) -> None:
+    """Print one lifecycle result without ever projecting credential material."""
+    row: dict[str, object] = _source_json_row(src, active, platform)
+    row.update({"ok": True, "action": action}, **fields)
+    print(json.dumps(row, indent=2, default=str))
+
+
+def _print_add_result(
+    source: Any,
+    existing: Any,
+    replacing: bool,
+    kept: list[str],
+) -> None:
+    """Print the add and retained-field lines before profile synchronization."""
+    verb = "Replaced" if replacing else "Updated" if existing else "Added"
+    print(f"{verb} source '{source.name}' ({source.kind}: {source.url})")
+    if kept:
+        print(f"  Kept from the existing row: {', '.join(kept)} (use --replace to drop them).")
+
+
+def _print_add_profile_result(profile_path: Any, as_json: bool) -> None:
+    """Print the profile-sync line in its original human-output position."""
+    if profile_path and not as_json:
+        print(f"  Synced umrs profile: {profile_path}")
+
+
+def _print_add_activation_result(activated: bool, as_json: bool) -> None:
+    """Print first-source activation after the store has been updated."""
+    if activated and not as_json:
+        print("  Set as active source (first registered).")
+
+
+def _finish_remove(
+    src: Any, name: str, store: Any, artifacts: dict[str, bool], as_json: bool
+) -> None:
+    """Finish removal, retaining human output and suppressing it for JSON."""
+    touched = [key for key, deleted in artifacts.items() if deleted]
+    if touched and not as_json:
+        print(f"  Removed credential artifacts: {', '.join(touched)}")
+    # A platform or loopback source was never pushed: no gateway is contacted.
+    if _never_pushed(src) is None:
+        if as_json:
+            _unpush_after_remove(name, quiet=True)
+        else:
+            _unpush_after_remove(name)
+    if as_json:
+        _emit_source_json(src, store.get_active(), store.get_active_platform(), action="remove")
+
+
+def _print_remove_start(name: str, as_json: bool) -> None:
+    """Print removal before credential cleanup, as the human CLI always did."""
+    if not as_json:
+        print(f"Removed source '{name}'.")
+
+
+def _print_use_result(source: Any, platform: str | None) -> None:
+    """Print the active-source lines before the optional profile sync."""
+    print(f"Active source: {source.name} ({source.kind}: {source.url})")
+    if platform and platform != source.name:
+        print(f"  Platform (projects, jobs, files) stays: {platform}")
+
+
+def _print_use_profile_result(source: Any, synced: bool) -> None:
+    """Print the platform profile-sync result after the active-source lines."""
+    if source.kind == "platform":
+        if synced:
+            print(f"  Synced umrs active profile: {source.name}")
+        else:
+            print(
+                f"  Note: no umrs profile '{source.name}' found. "
+                f"Create one with: r4 source add {source.name} --url {source.url}"
+            )
+
+
+def _emit_cleared_source_json() -> None:
+    """Print the result of clearing the active source."""
+    print(
+        json.dumps(
+            {"ok": True, "action": "use", "name": None, "active": None, "has_api_key": False},
+            indent=2,
+        )
+    )
+
+
+def _finish_use(
+    source: Any, store: Any, platform: str | None, set_active_profile: Any, as_json: bool
+) -> None:
+    """Sync a platform profile and render the selected source."""
+    if not as_json:
+        _print_use_result(source, platform)
+    synced = set_active_profile(source.name) if source.kind == "platform" else False
+    if as_json:
+        _emit_source_json(source, store.get_active(), platform, action="use")
+    else:
+        _print_use_profile_result(source, synced)
+
+
+def _emit_sources_json(sources, active, remote=REMOTE_NOT_REQUESTED, platform=None) -> None:
+    """Print the source list as JSON."""
     data = []
     for src in sources:
-        row = {
-            "name": src.name,
-            "kind": src.kind,
-            "url": src.url,
-            "active": src.name == active,
-            "provider": src.provider,
-            "description": src.description,
-            "has_api_key": bool(src.api_key),
-            "default_model": src.default_model,
-            "project": src.project,
-        }
+        row = _source_json_row(src, active, platform)
         if remote is not REMOTE_NOT_REQUESTED:
             row["remote"] = _remote_badge(src, remote)
         data.append(row)
-    print(_json.dumps(data, indent=2, default=str))
+    print(json.dumps(data, indent=2, default=str))
 
 
 def _key_fingerprint(value: str) -> str:
@@ -398,7 +515,7 @@ def _remote_badge(src, remote: dict[str, dict] | None) -> str:
     return badge
 
 
-def _print_sources_table(sources, active, remote=REMOTE_NOT_REQUESTED) -> None:
+def _print_sources_table(sources, active, remote=REMOTE_NOT_REQUESTED, platform=None) -> None:
     """Print the source table (active first, then authenticated; optional REMOTE column)."""
     sources = sorted(
         sources,
@@ -425,10 +542,17 @@ def _print_sources_table(sources, active, remote=REMOTE_NOT_REQUESTED) -> None:
             print(
                 f"{marker}{src.name:<16}{src.kind:<10}{src.url:<45}{auth_mark:5}{desc}{provider_hint}"
             )
-    if active:
-        print(f"\n  Active: {active}")
-    else:
+    _print_active_sources(active, platform)
+
+
+def _print_active_sources(active: str | None, platform: str | None) -> None:
+    """The table's last lines: the model source and, when another, the platform."""
+    if not active:
         print("\n  No active source. Use `r4 source use <name>` to set one.")
+        return
+    print(f"\n  Active: {active}")
+    if platform and platform != active:
+        print(f"  Platform (projects, jobs, files): {platform}")
 
 
 @command
@@ -569,6 +693,9 @@ class SourceCommand(CommandHandler):
             help="Replace an existing source of this name: the old row and the "
             "credentials stored for it are dropped, the new row is written in one step",
         )
+        add_p.add_argument(
+            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
 
         # source add-ollama (shortcut for a local Ollama endpoint)
         ao_p = sub.add_parser(
@@ -607,12 +734,69 @@ class SourceCommand(CommandHandler):
         # source remove
         rm_p = sub.add_parser("remove", help="Remove a source")
         rm_p.add_argument("name", help="Source name to remove")
+        rm_p.add_argument(
+            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
 
         # source use
         use_p = sub.add_parser("use", help="Set the active source")
         use_p.add_argument("name", nargs="?", help="Source name (omit to clear active source)")
+        use_p.add_argument(
+            "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
 
+        self._register_model_source_aliases(
+            subparsers,
+            {"add": add_p, "list": sl, "use": use_p, "remove": rm_p},
+        )
         return p
+
+    def _register_model_source_aliases(
+        self, subparsers: Any, parents: dict[str, ArgumentParser]
+    ) -> None:
+        """Expose the source commands under the already-registered model group."""
+        model_parser = subparsers.choices.get("model")
+        if model_parser is None:
+            return
+        model_subparsers = next(
+            (action for action in model_parser._actions if action.dest == "model_command"),
+            None,
+        )
+        if model_subparsers is None or "source" in model_subparsers.choices:
+            return
+
+        from argparse import RawDescriptionHelpFormatter
+
+        model_source = model_subparsers.add_parser(
+            "source",
+            help="Manage model sources (alias of r4 source)",
+            description=(
+                "Manage model sources using the same SourceStore and handlers as "
+                "`r4 source`. The compatibility surface remains available as "
+                "`r4 source add|list|use|remove`."
+            ),
+            epilog=(
+                "Examples:\n"
+                "  r4 model source add rivault --url … --api-key-stdin\n"
+                "  r4 model source list\n"
+                "  r4 model source use rivault\n"
+                "  r4 model source remove rivault"
+            ),
+            formatter_class=RawDescriptionHelpFormatter,
+        )
+        model_source.set_defaults(command="source")
+        aliases = model_source.add_subparsers(dest="source_command", metavar="<source-command>")
+        aliases.required = True
+        labels = {"add": "Add", "list": "List", "use": "Select", "remove": "Remove"}
+        for name, parent in parents.items():
+            alias = aliases.add_parser(
+                name,
+                parents=[parent],
+                add_help=False,
+                help=f"{labels[name]} a model source",
+                description=f"{labels[name]} a model source (same handler as `r4 source {name}`).",
+            )
+            alias.set_defaults(source_command=name)
 
     _HANDLERS = {
         "list": "_handle_list",
@@ -640,13 +824,14 @@ class SourceCommand(CommandHandler):
         store = get_source_store()
         sources = store.list()
         active = store.get_active()
+        platform = store.get_active_platform()
 
         remote = REMOTE_NOT_REQUESTED
         if args and getattr(args, "remote", False):
             remote = _fetch_remote_map()
 
         if args and getattr(args, "as_json", False):
-            _emit_sources_json(sources, active, remote)
+            _emit_sources_json(sources, active, remote, platform)
             return 0
 
         if not sources:
@@ -654,7 +839,7 @@ class SourceCommand(CommandHandler):
             print("  Add one with: r4 source add <name> --url <url> --kind platform|public")
             return 0
 
-        _print_sources_table(sources, active, remote)
+        _print_sources_table(sources, active, remote, platform)
         return 0
 
     def _handle_add(self, args: Namespace) -> int:
@@ -691,21 +876,22 @@ class SourceCommand(CommandHandler):
         replacing = existing is not None and bool(getattr(args, "replace", False))
         kept = _merge_or_forget(existing, source, replacing)
         store.add(source)
-
-        verb = "Replaced" if replacing else ("Updated" if existing else "Added")
-        print(f"{verb} source '{source.name}' ({source.kind}: {source.url})")
-        if kept:
-            print(f"  Kept from the existing row: {', '.join(kept)} (use --replace to drop them).")
+        as_json = getattr(args, "as_json", False)
+        if not as_json:
+            _print_add_result(source, existing, replacing, kept)
 
         # Sync UMRS connection profile for platform sources
         profile_path = sync_umrs_connection_profile(source)
-        if profile_path:
-            print(f"  Synced umrs profile: {profile_path}")
+        _print_add_profile_result(profile_path, as_json)
 
-        # If this is the first source, auto-activate it
-        if not store.get_active():
+        # If this is the first source, auto-activate it. Platform adds keep
+        # their existing human output; the JSON projection reports both selections.
+        activated = not store.get_active()
+        if activated:
             store.set_active(source.name)
-            print("  Set as active source (first registered).")
+        _print_add_activation_result(activated and source.kind == "public", as_json)
+        if as_json:
+            _emit_source_json(source, store.get_active(), store.get_active_platform(), action="add")
         return 0
 
     def _handle_add_ollama(self, args: Namespace) -> int:
@@ -784,15 +970,10 @@ class SourceCommand(CommandHandler):
         if src is None or not store.remove(args.name):
             print(f"Source '{args.name}' not found.", file=sys.stderr)
             return 1
-        print(f"Removed source '{args.name}'.")
+        as_json = getattr(args, "as_json", False)
+        _print_remove_start(args.name, as_json)
         artifacts = remove_source_credential_artifacts(args.name, src.url)
-        touched = [k for k, removed in artifacts.items() if removed]
-        if touched:
-            print(f"  Removed credential artifacts: {', '.join(touched)}")
-        # A platform or loopback source was never pushed: no gateway is
-        # contacted for it (onboarding plan 2026-10-15, D-8 boundary).
-        if _never_pushed(src) is None:
-            _unpush_after_remove(args.name)
+        _finish_remove(src, args.name, store, artifacts, as_json)
         return 0
 
     @staticmethod
@@ -938,10 +1119,14 @@ class SourceCommand(CommandHandler):
 
         store = get_source_store()
         name = getattr(args, "name", None)
+        as_json = getattr(args, "as_json", False)
 
         if not name:
             store.set_active(None)
-            print("Cleared active source.")
+            if as_json:
+                _emit_cleared_source_json()
+            else:
+                print("Cleared active source.")
             return 0
 
         source = store.get(name)
@@ -953,15 +1138,6 @@ class SourceCommand(CommandHandler):
             return 1
 
         store.set_active(name)
-        print(f"Active source: {name} ({source.kind}: {source.url})")
-
-        # Sync UMRS active profile for platform sources
-        if source.kind == "platform":
-            if set_umrs_active_profile(name):
-                print(f"  Synced umrs active profile: {name}")
-            else:
-                print(
-                    f"  Note: no umrs profile '{name}' found. "
-                    f"Create one with: r4 source add {name} --url {source.url}"
-                )
+        platform = store.get_active_platform()
+        _finish_use(source, store, platform, set_umrs_active_profile, as_json)
         return 0

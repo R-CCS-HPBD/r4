@@ -173,7 +173,7 @@ class DownCommand(CommandHandler):
             self.name,
             help=self.help,
             description=(
-                "Stop a mini-RiVault endpoint.\n"
+                "Stop an endpoint running in the UMRS model sandbox.\n"
                 "If only one endpoint is active, it is selected automatically.\n"
                 "Use --all or --pool-file to stop multiple endpoints.\n"
                 "Single-endpoint mode is equivalent to: r4 endpoint down <instance-id>"

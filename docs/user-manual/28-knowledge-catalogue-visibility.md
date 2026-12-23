@@ -25,7 +25,7 @@ UMRS control plane are in at that moment.
 | 3 | Central corpus lane | same `knowledge_nodes` queried by the K3 facade | corpus subgraphs built by durable ingest | family rule (below) |
 | 4 | Embeddings lane | pgvector `knowledge_node_embeddings` + semantic index models | per-node vectors for the semantic lane | same as owning plane |
 | 5 | Artifact bytes | S3/MinIO `umrs-files` bucket (`staged/`, `work/`) | originals; presigned URL access | project-scoped URLs only |
-| 6 | Endpoint corpus | vectors behind each mini-RiVault's `rag_service` | endpoint-scoped index, project/user lifetime | per-endpoint, **read-only while dual-corpus dwell is live** |
+| 6 | Endpoint corpus | UMRS knowledge service (endpoint-scoped indexing and vectors) | endpoint-scoped index, project/user lifetime | per-endpoint, **read-only while dual-corpus dwell is live** |
 | 7 | Registry: graphs | `knowledge_graphs` (migration 0069; `access` from 0116) | graph ids, names, owner/project, kind/status, ontology binding, access list | scope + access list |
 | 8 | Registry: ontologies | `knowledge_ontologies` (migration 0091) | versioned vocab contracts with retire-tombstones | any selected graph's binder |
 | 9 | Registry: grants | `asset_grants` (migration 0083) | per-asset, per-grantee version-pinned read grants | deny-by-default, tombstoned |

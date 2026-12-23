@@ -192,11 +192,12 @@ routed normally and falls back to declaration order.
 
 ### Why
 
-Co-locating dependent steps on the same mini-RiVault instance keeps
-KV-cache, RAG indices, and any in-process state warm across the
+Co-locating dependent steps on the same mini-RiVault model sandbox keeps
+KV-cache and any in-process endpoint state warm across the
 hand-off. It also simplifies operator reasoning when multiple
 identical endpoints are running for capacity reasons — by default a
-DAG sticks to one of them.
+DAG sticks to one of them. The object pipeline and knowledge service
+belong to UMRS (ADR-128 D-1), not to the model sandbox's in-process API.
 
 ### Where it applies
 
@@ -639,18 +640,21 @@ of a bare subprocess, which is the natural fit for the
 
 ### Topology
 
-The runner already lives inside a podman container that the Slurm
-wrapper (`serve-model.slurm`) launched on the compute node. The
-Podman executor spawns **sibling** step containers in that same
-allocation by talking to the host's podman socket — *not* nested
-podman, *not* a new Slurm submission. Cluster-level isolation
-(Slurm, k8s, Singularity) remains UMRS hybrid-orchestration's
-responsibility; the Podman executor is a per-step worker launcher,
-nothing more.
+The workflow runner already lives inside a Podman container that the
+Slurm wrapper (`serve-model.slurm`) launched on the compute node. This
+is a **workflow job sandbox**, not the mini-RiVault model-serving
+sandbox. The Podman executor spawns **sibling** step containers in that
+same allocation by talking to the host's podman socket — *not* nested
+podman, *not* a new Slurm submission. Those sibling containers execute
+workflow steps in their own sandboxes; they do not share the
+model-serving process or call its in-process API. Cluster-level
+isolation (Slurm, k8s, Singularity) remains UMRS
+hybrid-orchestration's responsibility; the Podman executor is a
+per-step worker launcher, nothing more.
 
 ```text
 Slurm allocation
-  └─ runner container (mini-RiVault)
+  └─ runner container (workflow job sandbox)
        └─ podman run --rm umrs-step-<uuid>   ← one per step
             └─ python -m umrs.server.step_worker
 ```
@@ -725,11 +729,13 @@ overrides are deferred to a later slice.
 `umrs/orchestrator/hybrid/wrappers/docker.py` already builds
 `podman run` commands — but for a different layer. That wrapper is
 the **inference-server lifecycle manager** (vLLM + LiteLLM inside
-mini-rivault). The Podman executor is a **per-step worker launcher**
-that spawns short-lived containers inside the inference container's
-allocation. Conflating the two would inverse-violate the project's
-"do not duplicate UMRS functionality" rule from the other side.
-Same binary; different layer; deliberately separate code paths.
+the mini-RiVault model-serving sandbox). The Podman executor is a
+**per-step worker launcher** that spawns short-lived workflow step
+containers inside the workflow job's allocation, independently of the
+model-serving process and its in-process API. Conflating the two would
+inverse-violate the project's "do not duplicate UMRS functionality"
+rule from the other side. Same binary; different layer; deliberately
+separate code paths.
 
 ### What's deferred (and why)
 

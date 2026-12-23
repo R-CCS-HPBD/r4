@@ -501,7 +501,8 @@ class UpCommand(CommandHandler):
             self.name,
             help=self.help,
             description=(
-                "Quick shortcut to start one mini-RiVault endpoint or a guided pool.\n"
+                "Quick shortcut to start one endpoint in the UMRS model sandbox "
+                "or a guided pool.\n"
                 "Single-endpoint mode is equivalent to: r4 endpoint up [--model ...] --wait"
             ),
             formatter_class=RawDescriptionHelpFormatter,

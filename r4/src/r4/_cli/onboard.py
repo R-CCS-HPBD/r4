@@ -217,11 +217,16 @@ def _save_onboard_source(
     from ..source import set_umrs_active_profile, sync_umrs_connection_profile
 
     source_store.add(source)
-    source_store.set_active(profile)
+    kept = source_store.set_active_platform(profile)
     sync_umrs_connection_profile(source, username=username)
     set_umrs_active_profile(profile)
     verb = "Created source and" if created else "Synced"
     print(f"  ✓ {verb} umrs profile '{profile}'")
+    if kept:
+        print(
+            f"  Models still come from source '{kept}'; the platform is now '{profile}'.\n"
+            f"  To use the models of '{profile}': r4 source use {profile}"
+        )
 
 
 def _maybe_scaffold_briefing() -> None:
@@ -266,9 +271,9 @@ def _check_rag_readiness(client, project_id: str) -> None:
             f"{getattr(client, '_api_prefix', '/gw')}/rag/stats",
             params={"project_id": project_id or "default"},
         )
-        print(f"  ✓ RAG service reachable ({stats.get('documents', 0)} docs indexed)")
+        print(f"  ✓ UMRS knowledge service reachable ({stats.get('documents', 0)} docs indexed)")
     except Exception:
-        print("  – RAG service not reachable (may not be deployed yet)")
+        print("  – UMRS knowledge service not reachable (may not be deployed yet)")
 
 
 def _check_mcp_readiness(client) -> None:

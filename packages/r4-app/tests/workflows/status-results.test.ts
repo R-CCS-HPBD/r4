@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { createWorkflowClient } from "../../src/workflows/client";
 import { outputDownloadReferences } from "../../src/workflows/downloads";
+import { parseDeclaredOutputs } from "../../src/workflows/parse";
 import { projectExecution, projectResults } from "../../src/workflows/projection";
 import { WorkflowOwnerRefusal, WorkflowPollLimit } from "../../src/workflows/types";
+import type { JsonRecord } from "../../src/workflows/types";
 import type { ExpectedCall } from "./fixtures";
 import {
   BUCKET,
@@ -146,6 +148,20 @@ describe("results → declared outputs → checked owner download references", (
     expect(refs).toHaveLength(2);
     expect(new Set(refs.map((ref) => ref.bucket))).toEqual(new Set([OUTPUT_BUCKET]));
     expect(BUCKET).not.toBe(OUTPUT_BUCKET);
+  });
+
+  it("preserves server playback candidates in declared outputs", () => {
+    const body = declaredOutputsBody();
+    const candidates = [
+      { bucket: OUTPUT_BUCKET, key: `runs/${EXECUTION_ID}/produce/preview.mp4`, kind: "video" },
+      { bucket: null, key: null, kind: null },
+    ];
+    (body.outputs as JsonRecord[])[0]!.playback_candidates = candidates;
+
+    const declared = parseDeclaredOutputs(body, EXECUTION_ID);
+
+    expect(declared.outputs[0]?.playbackCandidates).toEqual(candidates);
+    expect(declared.outputs[1]?.playbackCandidates).toEqual([]);
   });
 
   it("refuses the entire download set if any row leaves the selected -output pair", async () => {

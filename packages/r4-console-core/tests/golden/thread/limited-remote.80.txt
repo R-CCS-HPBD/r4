@@ -5,4 +5,4 @@
    Two files: picks.csv and stations.csv.
    └ ✓ 2.1s · 1 tool
  › Message R4…
- glm-5.3 · chat · ctx 6%             limited detail (remote) · ^T tasks · ? help
+ glm-5.3 · chat · ctx 6% limited detail (remote) · ^O detail · ^T tasks · ? help

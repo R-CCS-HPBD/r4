@@ -64,7 +64,7 @@ Verified 2026-11-26 at parent `4a39371e3`.
 
   | Field | Source |
   |---|---|
-  | `task_id`, `status` (`completed`, `error`, `timeout`), `exit_code`, `started_at`, `ended_at`, `seconds` | the command's own clock and control flow |
+  | `task_id`, `status` (`completed`, `error`, `timeout`, and since 2026-12-21 `exhausted`: the turn's tool rounds ran out, issue `rounds_exhausted`, exit code 1), `exit_code`, `started_at`, `ended_at`, `seconds` | the command's own clock and control flow |
   | `model`, `source` | `session.agent.model` and the active source after resolution, not the flag |
   | `session_id` | the session |
   | `worktree`: `path`, `branch`, `base_commit`, `managed`, `removed` | `r4.worktrees` and `git rev-parse` |
@@ -180,11 +180,13 @@ Where the code differs from the text above:
 |---|---|---|
 | D-1 timeout: a `threading.Timer` requests the cancel | The turn runs on its own thread; the command's main thread waits `--timeout`, requests the cancel on the same token, waits 30 s more, then reports and ends the process | One place owns both deadlines, and the report is written by the thread that owns the record |
 | D-2 `validation` entries | One more optional field, `refused`: why a check could not be started (a gate file this r4 cannot read, no sandbox backend). A refused check counts as failed | Without it a check that never ran could not be told from one that was not asked for. An added optional field keeps version 1 |
-| D-4 "`run` validates too" | Only a `completed` turn is validated. After `error` or `timeout` the checks are listed with `ran: false` | The exit code already says the turn failed; `r4 worker validate <id>` runs them on request |
+| D-4 "`run` validates too" | Only a `completed` turn is validated. After `error`, `timeout` or `exhausted` the checks are listed with `ran: false` | The exit code already says the turn failed; `r4 worker validate <id>` runs them on request |
 | D-3 refusal on a host without a sandbox backend | Checked before anything is written, with the same probe and self-test as `r4 config sandbox on` | "Not started" leaves no record and no worktree |
 | D-1 worktree name | A worktree `w-<id>` that already exists is refused (exit 2) instead of entered | The controller reuses an existing name, which would hand a worker somebody else's leftovers |
 
 Not done (slice W3): the measurements of the proposal repeated with the command, the removal of the script and of the `.r4-workers/` line in `.gitignore`. Not yet run against a live model: the tests stub the agent.
+
+*2026-12-15:* the external orchestrator D-5 leaves room for is decided in [ADR-126](126-unattended-development-line.md) (Proposed): a supervisor in `tools/autodev/` that starts `r4 worker run --worktree` for a planning, a working and a reviewing seat. Nothing in this ADR changes: the command still has no commit, merge or push verb, and "auto-merge" stays out of its scope; committing, pushing and the merge policy are the supervisor's. The supervisor's pipeline ran against a live model on 2026-12-15 (ADR-126, Rollout-status).
 
 ## Related
 

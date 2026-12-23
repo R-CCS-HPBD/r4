@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from argparse import ArgumentParser, Namespace
 from typing import TYPE_CHECKING
 
 from .base import CommandHandler
 from .registry import command
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..auth import AuthManager
@@ -28,9 +31,9 @@ def _resolve_logout_profile(args: Namespace) -> str:
     if explicit:
         return str(explicit)
     try:
-        from ..source import resolve_active_source
+        from ..source import resolve_login_source
 
-        src = resolve_active_source()
+        src = resolve_login_source()
         if src:
             return src.name
     except Exception:
@@ -149,11 +152,14 @@ def _forget_profile_sessions(profile: str) -> list[CurveSession]:
     forgotten: list[CurveSession] = []
     try:
         for url in _profile_session_urls(profile):
-            name = session_file_name_for(url)
-            mgr = CurveSessionManager(umrs_base_url=url, session_file_name=name)
-            session = mgr.forget_session()
-            if session is not None:
-                forgotten.append(session)
+            try:
+                name = session_file_name_for(url)
+                mgr = CurveSessionManager(umrs_base_url=url, session_file_name=name)
+                session = mgr.forget_session()
+                if session is not None:
+                    forgotten.append(session)
+            except Exception as exc:  # noqa: BLE001 - local cleanup never fails a logout
+                logger.warning("CURVE session cleanup skipped: %s", exc)
     except Exception:  # noqa: BLE001 - local cleanup never fails a logout
         pass
     return forgotten
@@ -272,7 +278,7 @@ def _logout(profile: str, *, revoke_server_session: bool = False) -> None:
 
 
 _REVOKE_HELP = (
-    "Also revoke the deleted CURVE sessions on their server, sending the stored "
+    "Also revoke the gateway session on its server, sending the stored "
     "credential only where the session file records it, its subject is this "
     "login and the credential provably belongs to that deployment (its JWT "
     "gateway_url claim, or the gateway the login that stored this very "

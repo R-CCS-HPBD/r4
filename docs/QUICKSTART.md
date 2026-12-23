@@ -175,7 +175,7 @@ Expected output:
 }
 ```
 
-What this does: copies your papers, code, and data files into the UMRS knowledge store. Each file becomes an artifact reference tied to your project.
+What this does: copies your papers, code, and data files into the UMRS object pipeline. Each file becomes an artifact reference tied to your project. The separate UMRS Knowledge service searches passages and knowledge graphs; it is not the Object pipeline.
 
 ### Step 5: Understand (Extract Knowledge)
 
@@ -225,8 +225,9 @@ r4 project readiness my-research --json
 
 `query` prints each hit **plus a coverage receipt**: which backends
 answered (`wired_backends`) and which honestly reported unavailable and
-why (`unavailable_backends`) — e.g. `rag: requires a deployed mini-rivault
-instance`. No silent empty answers.
+why (`unavailable_backends`) — e.g.
+`rag: RAG search requires the UMRS knowledge service's RAG backend`.
+No silent empty answers.
 
 ### Step 7: Verify Knowledge
 

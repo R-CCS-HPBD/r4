@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Final, Literal, TypedDict
 
-SCHEMA_SHA256: Final = "8375530e6862fbe32a2e3915a4ac8fcedfe9917e322d360abf194c1e2be9f6bf"
+SCHEMA_SHA256: Final = "83c0cbff84fb4d81da7fee1a7843515ac61b72d7490193cb8cef2752b9e32a8b"
 
 
 # The permission mode of a session.
@@ -191,6 +191,9 @@ class _BlockToolRequired(TypedDict):
 
 # The tool call a `tool` block shows.
 class BlockTool(_BlockToolRequired, total=False):
+    # The call's arguments as display text, cut by the emitter: what an expanded block
+    # shows before the result (added 2026-12-14). Absent when the call announced none.
+    args: str
     # Display text, e.g. `1.2 kB` or `40 lines`.
     resultSize: str
     truncated: bool

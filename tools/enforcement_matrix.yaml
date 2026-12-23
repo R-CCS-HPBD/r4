@@ -221,11 +221,11 @@ rows:
     methods: [GET, POST, PUT, DELETE]
     mutating: true
     gateway_auth: auth_request
-    umrs_authz: verified-identity
+    umrs_authz: owner-scope
     ux_gate: none
     verified_by: uploads
-    notes: multipart upload manifests; presigned URLs stay server-side per invariants. Id-shaped canary covers the family's auth chain (pure-denied GET on a false manifest id)
-    review: "2026-09-02"
+    notes: "2026-12-20 I-5: /gw/uploads/ rewrites to /umrs/uploads/ behind nginx auth_request and forwards the signed identity tuple. Parts stream with proxy_request_buffering off, an 80 MiB edge body limit (64 MiB part plus headers), and X-Part-SHA256; UMRS enforces manifest ownership and owned/shared-bucket lookup. scripts/e2e-canary.sh checks owner 200 and other-user 404/403 when its external two-identity fixture is provisioned; the anonymous uploads probe remains the matrix verification id."
+    review: "2026-12-20"
 
   - id: zmq-sessions
     path_prefix: /umrs/zmq

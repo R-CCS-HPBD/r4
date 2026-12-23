@@ -1,7 +1,8 @@
 """Cross-source model option collector for companion model pickers.
 
 `r4.tui.commands._collect_endpoint_model_options` only lists models served
-by mini-RiVault endpoints on the *active* platform gateway. Public sources
+by endpoints in the mini-RiVault model sandbox on the *active* platform
+gateway. Public sources
 (OpenAI-compatible providers, Ollama, etc.) and peer platform deployments
 would stay invisible to pickers even though the agent can already route to
 them via ``model@source`` notation (`r4.model_routing.resolve_model_route`).

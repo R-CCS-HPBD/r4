@@ -24,6 +24,10 @@ Architecture enforcement and governance tools for the R4 Platform.
 |------|---------|
 | `enforcement_maturity_scorer.py` | Validator health scoring |
 
+## Development line
+
+`autodev/` is not a validator: it is the supervisor of the unattended development line ([ADR-126](../docs/adr/126-unattended-development-line.md), operator guide). `python -m tools.autodev --config FILE doctor|run|once|status|pause|resume`. Tests: `tests/test_autodev.py`.
+
 ## Usage
 
 ```bash

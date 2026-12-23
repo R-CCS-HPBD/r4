@@ -966,18 +966,123 @@ def run_gated_trigger(
     confirm: Callable[[str], bool],
     out: Callable[[str], None] = print,
 ) -> dict[str, Any]:
+    return _run_gated_trigger(client, request, confirm=confirm, out=out, offer_registration=True)
+
+
+def _registration_missing(client: Any, site: str, domain: Any) -> Optional[str]:
+    """Return the named-site registration gap, if one is present."""
+    if not callable(getattr(client, "hpc_account", None)):
+        return None
+    account, _ = _account_view(client)
+    return None if account else "account"
+
+
+def _registration_refusal(site: str, missing: str) -> HpcSigningError:
+    """Keep the pre-offer error actionable when registration does not finish."""
+    if missing == "domain":
+        return HpcSigningError(f"r4 has no record of the gate at {site}: run `r4 hpc add {site}`.")
+    return HpcSigningError("no HPC account at this site: run `r4 hpc add <site>` first.")
+
+
+def _missing_registration(
+    client: Any, request: TriggerRequest, site: str, domain: Any, *, offer: bool
+) -> Optional[str]:
+    """Only an explicitly named site's first attempt may offer registration."""
+    if request.site and offer:
+        return _registration_missing(client, site, domain)
+    return None
+
+
+def _missing_domain_offer(
+    client: Any,
+    request: TriggerRequest,
+    site: str,
+    *,
+    offer: bool,
+    confirm: Callable[[str], bool],
+    out: Callable[[str], None],
+) -> Optional[dict[str, Any]]:
+    """Offer registration for a named site's absent local gate record."""
+    if not request.site or not offer:
+        return None
+    return _resume_after_registration(
+        client,
+        request,
+        site=site,
+        error=_registration_refusal(site, "domain"),
+        confirm=confirm,
+        out=out,
+    )
+
+
+def _resume_after_registration(
+    client: Any,
+    request: TriggerRequest,
+    *,
+    site: str,
+    error: HpcSigningError,
+    confirm: Callable[[str], bool],
+    out: Callable[[str], None],
+) -> dict[str, Any]:
+    """Offer registration once, then resume the unchanged gated operation."""
+    from .hpc_registration import offer_registration
+
+    project = offer_registration(site, request.project)
+    if project is None:
+        raise error
+    if not request.project:
+        request = replace(request, project=project)
+    return _run_gated_trigger(client, request, confirm=confirm, out=out, offer_registration=False)
+
+
+def _site_for_registration(
+    client: Any, request: TriggerRequest, *, offer_registration: bool
+) -> str:
+    """Resolve the site, offering registration only for a named-site gap."""
+    try:
+        return site_key(client, request)
+    except HpcSigningError as exc:
+        missing_account = "no HPC account at this site:" in str(exc)
+        if not offer_registration or not request.site or not missing_account:
+            raise
+        return request.site
+
+
+def _run_gated_trigger(
+    client: Any,
+    request: TriggerRequest,
+    *,
+    confirm: Callable[[str], bool],
+    out: Callable[[str], None],
+    offer_registration: bool,
+) -> dict[str, Any]:
     """The whole §11 flow: refuse unless a person at a terminal, propose,
     recompute, compare, show, confirm, sign, trigger."""
     reason = person_refusal("trigger --site", command="r4 workflow")
     if reason:
         raise HpcSigningError(reason)
-    site = site_key(client, request)
+    site = _site_for_registration(client, request, offer_registration=offer_registration)
     forked = fork_refusal(site, "workflow trigger --site")
     if forked:
         raise HpcSigningError(forked)
     domain = read_site_record(site).get("domain")
     if not domain:
+        offered = _missing_domain_offer(
+            client, request, site, offer=offer_registration, confirm=confirm, out=out
+        )
+        if offered is not None:
+            return offered
         raise HpcSigningError(f"r4 has no record of the gate at {site}: run `r4 hpc add {site}`.")
+    missing = _missing_registration(client, request, site, domain, offer=offer_registration)
+    if missing:
+        return _resume_after_registration(
+            client,
+            request,
+            site=site,
+            error=_registration_refusal(site, missing),
+            confirm=confirm,
+            out=out,
+        )
     proposal, steps = prepare(client, request, site)
     out(render_summary(proposal, steps, show_inputs=request.show_inputs))
     if not request.yes and not confirm("Sign this run with your signing key?"):

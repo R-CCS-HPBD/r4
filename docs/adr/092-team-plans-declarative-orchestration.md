@@ -421,7 +421,7 @@ Each slice names the gap rows it advances. Every slice up to slice 4 is additive
 
 **Slice 8: server venue** (D-29, D-63)
 - A UMRS-hosted interpreter that imports `plan.py`.
-- Agent steps run in a tool-executing agent session inside mini-RiVault. This needs the agentic `companion_turn_executor` venue, the D-63 registry route and the ADR-068 `/umrs/llm` lane.
+- Agent steps run in tool-executing agent sessions in the ADR-046 frontend venue, not inside mini-RiVault; mini-RiVault is the model-serving sandbox. This needs the agentic `companion_turn_executor` venue, the D-63 registry route and the ADR-068 `/umrs/llm` lane.
 
 **Slice 9: native convergence** (D-29)
 - Native role turns use the AgentBroker.

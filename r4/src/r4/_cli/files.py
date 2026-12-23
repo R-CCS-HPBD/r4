@@ -4,8 +4,10 @@ Commands:
 
     r4 files upload PATH [--key KEY] [--purpose PURPOSE]    Upload one file
     r4 files upload DIR --bucket B --recursive [--key PFX]  Upload a folder to your bucket
+    r4 files upload-state UPLOAD_ID                         Inspect resumable upload state
     r4 files list --bucket B [--prefix P]                   List your bucket
-    r4 files tree --bucket B [--prefix P] [--provenance]    One folder level (ADR-115)
+    r4 files tree --bucket B [--prefix P] [--recursive] [--provenance]
+                                                            One level or a subtree (ADR-115)
     r4 files stat KEY --bucket B                            Raw-key metadata + provenance
     r4 files download KEY [-o PATH] [--bucket BUCKET]       Download one object
     r4 files download PFX --bucket B --recursive -o DIR     Download everything under PFX
@@ -24,7 +26,7 @@ from argparse import ArgumentParser, Namespace
 from pathlib import Path
 from typing import Any
 
-from ..files import FilesClient
+from ..files import FilesClient, _validate_tree_level
 from .base import CommandHandler
 from .registry import command
 
@@ -76,16 +78,20 @@ class FilesCommand(CommandHandler):
         )
         up.add_argument("--json", "-j", action="store_true", help="Emit JSON")
 
+        upload_state = sub.add_parser(
+            "upload-state", help="Inspect a resumable upload manifest and resume metadata"
+        )
+        upload_state.add_argument("upload_id", help="Server upload identifier")
+
         ls = sub.add_parser("list", help="List objects in a bucket you own")
         ls.add_argument("--bucket", required=True, help="Your bucket or its -output pair")
         ls.add_argument("--prefix", default="", help="Key prefix")
         ls.add_argument("--json", "-j", action="store_true", help="Emit JSON")
 
-        tree = sub.add_parser(
-            "tree", help="One folder level of a bucket you own or that is shared with you"
-        )
+        tree = sub.add_parser("tree", help="One folder level, or every descendant with --recursive")
         tree.add_argument("--bucket", required=True, help="Your bucket or its -output pair")
         tree.add_argument("--prefix", default="", help="Folder to open (e.g. runs/)")
+        tree.add_argument("--recursive", action="store_true", help="Visit every descendant folder")
         tree.add_argument(
             "--provenance",
             action="store_true",
@@ -114,6 +120,9 @@ class FilesCommand(CommandHandler):
         dl.add_argument(
             "--json", "-j", action="store_true", help="Emit JSON metadata only (no file write)"
         )
+        dl.add_argument(
+            "--sha256", metavar="HEX", help="Verify a single-object download against this SHA-256"
+        )
 
         return parser
 
@@ -121,6 +130,8 @@ class FilesCommand(CommandHandler):
         sub = getattr(args, "files_command", None)
         if sub == "upload":
             return self._cmd_upload(args)
+        if sub == "upload-state":
+            return self._cmd_upload_state(args)
         if sub == "download":
             if getattr(args, "recursive", False):
                 return self._cmd_download_tree(args)
@@ -131,7 +142,10 @@ class FilesCommand(CommandHandler):
             return self._cmd_tree(args)
         if sub == "stat":
             return self._cmd_stat(args)
-        print("Usage: r4 files upload|list|tree|stat|download (see --help)", file=sys.stderr)
+        print(
+            "Usage: r4 files upload|upload-state|list|tree|stat|download (see --help)",
+            file=sys.stderr,
+        )
         return 2
 
     # ------------------------------------------------------------------
@@ -163,19 +177,31 @@ class FilesCommand(CommandHandler):
         print(f"  key: {key}")
         return 0
 
+    def _cmd_upload_state(self, args: Namespace) -> int:
+        try:
+            state = FilesClient().get_upload_state(args.upload_id)
+        except Exception as exc:  # noqa: BLE001 - surface the gateway error message
+            print(f"✗ Upload state failed: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(state, indent=2, default=str))
+        return 0
+
     def _cmd_download(self, args: Namespace) -> int:
+        verification = {}
+        if getattr(args, "sha256", None) is not None:
+            verification["expected_sha256"] = args.sha256
         dest = Path(args.output or Path(args.key).name)
 
         client = FilesClient()
         try:
             if args.json:
-                data = client.download_file(args.key, bucket=args.bucket)
+                data = client.download_file(args.key, bucket=args.bucket, **verification)
                 meta = {"key": args.key, "bucket": args.bucket, "size": len(data), "dest": None}
                 print(json.dumps(meta, indent=2))
                 return 0
             # Streams to disk and creates missing parent folders (2026-10-02:
             # `-o videos/cam/x.mp4` failed, and the body was held in memory).
-            client.download_file(args.key, dest=dest, bucket=args.bucket)
+            client.download_file(args.key, dest=dest, bucket=args.bucket, **verification)
         except Exception as exc:  # noqa: BLE001
             print(f"✗ Download failed: {exc}", file=sys.stderr)
             return 1
@@ -187,14 +213,14 @@ class FilesCommand(CommandHandler):
             print("✗ PATH is a folder: add --bucket <yours> --recursive", file=sys.stderr)
             return 2
         prefix = (args.key or "").strip("/")
-        files = sorted(p for p in root.rglob("*") if p.is_file())
+        files, rejected = _collect_upload_files(root)
         client = FilesClient()
         failed = sum(
             not _upload_one(client, args.bucket, path, root, prefix, i, len(files))
             for i, path in enumerate(files, 1)
         )
         print(f"{len(files) - failed}/{len(files)} file(s) uploaded to {args.bucket}")
-        return 1 if failed else 0
+        return 1 if failed or rejected else 0
 
     def _cmd_list(self, args: Namespace) -> int:
         try:
@@ -211,13 +237,15 @@ class FilesCommand(CommandHandler):
         return 0
 
     def _cmd_tree(self, args: Namespace) -> int:
-        """One level of the bucket's folder tree (``delimiter=/``): folders
-        first, then objects; the server lists, nothing is downloaded."""
+        """Show one level by default, or the whole subtree with ``--recursive``."""
         args.prefix = _folder(args.prefix)
+        if getattr(args, "recursive", False):
+            return self._cmd_tree_recursive(args)
         try:
             level = FilesClient().list_level(
                 args.bucket, args.prefix, provenance=bool(args.provenance)
             )
+            _validate_tree_level(level)
         except Exception as exc:  # noqa: BLE001
             print(f"✗ Tree failed: {exc}", file=sys.stderr)
             return 1
@@ -230,6 +258,24 @@ class FilesCommand(CommandHandler):
         for obj in level["objects"]:
             print(_tree_row(obj, args.prefix, bool(args.provenance)))
         print(f"{len(level['prefixes'])} folder(s), {len(level['objects'])} object(s)")
+        return 0
+
+    def _cmd_tree_recursive(self, args: Namespace) -> int:
+        """Print every unique folder level below the requested prefix."""
+        try:
+            levels = _walk_tree(
+                FilesClient(), args.bucket, args.prefix, provenance=bool(args.provenance)
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"✗ Tree failed: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps({"bucket": args.bucket, "levels": levels}, indent=2))
+            return 0
+        for index, level in enumerate(levels):
+            if index:
+                print()
+            _print_tree_level(args.bucket, level, bool(args.provenance))
         return 0
 
     def _cmd_stat(self, args: Namespace) -> int:
@@ -251,6 +297,9 @@ class FilesCommand(CommandHandler):
         return 0
 
     def _cmd_download_tree(self, args: Namespace) -> int:
+        if getattr(args, "sha256", None) is not None:
+            print("✗ --sha256 cannot be used with --recursive", file=sys.stderr)
+            return 2
         if not args.bucket:
             print("✗ --recursive needs --bucket <yours>", file=sys.stderr)
             return 2
@@ -299,6 +348,49 @@ def _tree_row(obj: dict[str, Any], prefix: str, provenance: bool) -> str:
     return row
 
 
+def _walk_tree(
+    client: FilesClient, bucket: str, root: str, *, provenance: bool
+) -> list[dict[str, Any]]:
+    """List a subtree depth-first without revisiting a server folder prefix."""
+    levels: list[dict[str, Any]] = []
+    pending = [root]
+    visited: set[str] = set()
+    while pending:
+        prefix = pending.pop()
+        if prefix in visited:
+            continue
+        visited.add(prefix)
+        level = client.list_level(bucket, prefix, provenance=provenance)
+        _validate_tree_level(level)
+        levels.append(
+            {"prefix": prefix, "prefixes": level["prefixes"], "objects": level["objects"]}
+        )
+        children = _child_prefixes(level["prefixes"], root, visited)
+        pending.extend(reversed(children))
+    return levels
+
+
+def _child_prefixes(prefixes: list[Any], root: str, visited: set[str]) -> list[str]:
+    """Return sorted, unique descendants; never treat an object key as a folder."""
+    children = {_folder(prefix) for prefix in prefixes if isinstance(prefix, str)}
+    return sorted(
+        prefix
+        for prefix in children
+        if prefix.startswith(root) and prefix.endswith("/") and prefix not in visited
+    )
+
+
+def _print_tree_level(bucket: str, level: dict[str, Any], provenance: bool) -> None:
+    """Print one recursive level using the one-level command's row format."""
+    prefix = level["prefix"]
+    print(f"{bucket}/{prefix or ''}")
+    for folder in level["prefixes"]:
+        print(f"  {_leaf(folder, prefix)}")
+    for obj in level["objects"]:
+        print(_tree_row(obj, prefix, provenance))
+    print(f"{len(level['prefixes'])} folder(s), {len(level['objects'])} object(s)")
+
+
 def _upload_one(
     client: FilesClient, bucket: str, path: Path, root: Path, prefix: str, i: int, n: int
 ) -> bool:
@@ -314,6 +406,29 @@ def _upload_one(
     return True
 
 
+def _collect_upload_files(root: Path) -> tuple[list[Path], int]:
+    """Collect in-root regular files and count entries that escape *root*."""
+    resolved_root = root.resolve()
+    files: list[Path] = []
+    rejected = 0
+    for path in sorted(root.rglob("*")):
+        if not _resolves_within(path, resolved_root):
+            print(f"✗ {path}: refusing a path outside the selected root", file=sys.stderr)
+            rejected += 1
+        elif path.is_file():
+            files.append(path)
+    return files, rejected
+
+
+def _resolves_within(path: Path, root: Path) -> bool:
+    """Return whether *path* resolves inside the already resolved *root*."""
+    try:
+        path.resolve().relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return True
+
+
 def _download_one(
     client: FilesClient, bucket: str, key: str, prefix: str, dest_root: Path, i: int, n: int
 ) -> bool:
@@ -323,6 +438,9 @@ def _download_one(
         print(f"✗ [{i}/{n}] {key}: refusing a key that leaves the target folder", file=sys.stderr)
         return False
     target = dest_root / (rel or Path(key).name)
+    if not _resolves_within(target, dest_root.resolve()):
+        print(f"✗ [{i}/{n}] {key}: refusing a key that leaves the target folder", file=sys.stderr)
+        return False
     try:
         client.download_file(key, dest=target, bucket=bucket)
     except Exception as exc:  # noqa: BLE001 - keep going, report at the end

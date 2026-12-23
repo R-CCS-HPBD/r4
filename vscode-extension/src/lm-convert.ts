@@ -28,6 +28,7 @@ function isLanguageModelThinkingPart(part: unknown): part is ThinkingPartLike {
 const INTERNAL_METADATA_MIME_TYPES = new Set([
   "cache_control",
   "application/vnd.r4.replay-marker",
+  "usage",
 ]);
 
 /** Returns true if the part is internal metadata that should be skipped. */
@@ -414,10 +415,11 @@ export function resolveModelEffortConfig(
   return resolveReasoningEffortConfig(capabilities) ?? deriveReasoningEffortFromModelId(modelId);
 }
 
+/** The level the user picked; `fallback` when none (undefined = server default). */
 export function getConfiguredThinkingEffort(
   options: ModelConfigurationOptions,
   allowed: readonly string[],
-  defaultLevel: string,
+  fallback?: string,
 ): ThinkingEffort | undefined {
   if (!allowed.length) {
     return undefined;
@@ -427,13 +429,13 @@ export function getConfiguredThinkingEffort(
   }
 
   const configured =
-    options.modelOptions?.reasoningEffort ??
     options.modelConfiguration?.reasoningEffort ??
+    options.modelOptions?.reasoningEffort ??
     options.configuration?.reasoningEffort;
   if (typeof configured === "string" && allowed.includes(configured)) {
     return configured;
   }
-  return defaultLevel;
+  return fallback;
 }
 
 export function buildThinkingEffortSchema(

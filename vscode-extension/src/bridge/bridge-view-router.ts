@@ -10,6 +10,11 @@ import type { BridgeAgentHost } from "./bridge-agent-host";
 export interface RouterHooks {
   /** After `ready`: the model inventory and prompt history the view posts itself. */
   afterReady(): Promise<void>;
+  /** The rest of the view, which still reads `r4 acp` (the sidebar's Studio
+   * and Knowledge), after the bridge did its part. Chat tabs have none. */
+  afterRefresh?(): Promise<void>;
+  afterRestart?(): Promise<void>;
+  afterProjectSwitch?(projectId: string): Promise<void>;
 }
 
 type Route = (host: BridgeAgentHost, message: Record<string, unknown>, hooks: RouterHooks) => Promise<void> | void;
@@ -36,14 +41,30 @@ const ROUTES: Record<string, Route> = {
     await host.initialize();
     await hooks.afterReady();
   },
-  refresh: (host) => host.refreshSessions(),
+  refresh: async (host, _m, hooks) => {
+    await host.refreshSessions();
+    await hooks.afterRefresh?.();
+  },
+  restart: async (host, _m, hooks) => {
+    await host.restart();
+    await hooks.afterRestart?.();
+  },
+  switchProject: async (host, message, hooks) => {
+    const projectId = text(message, "projectId");
+    if (projectId && (await host.switchProject(projectId))) await hooks.afterProjectSwitch?.(projectId);
+  },
+  mgmtCardQuery: (host, message) =>
+    host.mgmtCard({
+      requestId: text(message, "requestId"),
+      sessionId: text(message, "sessionId"),
+      kind: text(message, "kind"),
+      arg: text(message, "arg") || undefined,
+    }),
   newSession: (host) => host.newSession(),
   selectSession: whenSession((host, sessionId) => host.selectSession(sessionId)),
-  send: async (host, message) => {
-    const model = text(message, "model");
-    if (model) await host.setModel(model);
-    await host.send(text(message, "text"));
-  },
+  // The model rides along: the host sets it only when it changed, and never
+  // while a turn runs (the bridge parks `set_model` until the turn ends).
+  send: (host, message) => host.send(text(message, "text"), text(message, "model") || undefined),
   cancel: (host) => host.cancel(),
   renameSession: whenSession((host, sessionId, m) => host.renameSession(sessionId, text(m, "name"))),
   deleteSession: whenSession((host, sessionId) => host.archiveSession(sessionId)),

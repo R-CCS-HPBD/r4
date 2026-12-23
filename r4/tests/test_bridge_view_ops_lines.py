@@ -32,8 +32,8 @@ def _kind(direction: str, line: dict) -> tuple[str, str, dict]:
 
 def test_the_typescript_table_was_read() -> None:
     rows = _ts_rows()
-    # 58 since the shell2 parity rows (2026-12-04); every row starts a line.
-    assert len(rows) == 58
+    # 59 since the idle job-notification row (2026-12-19); every row starts a line.
+    assert len(rows) == 59
     assert "reply:*" in rows
     assert rows["event:tool_call"] == "ops"
     assert rows["channel:team_event"] == "dropped"

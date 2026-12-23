@@ -1301,3 +1301,28 @@ test("shellCancel message routes to shell/cancel and posts shellStreamStatus ack
 });
 
 
+
+test("bridge backend without a Python that has r4: says so once, no repeated probe, Restart tries again", async () => {
+  const vscodeStub = require(vscodeStubPath);
+  const original = vscodeStub.workspace.getConfiguration;
+  vscodeStub.workspace.getConfiguration = () => ({ get: (key, fallback) => (key === "agent.backend" ? "bridge" : fallback) });
+  try {
+    const harness = createHarness();
+    let probes = 0;
+    harness.provider.setBridgeFactory(() => {
+      probes += 1;
+      throw new Error("No Python that can import r4 (tried python3). Set r4.pythonPath.");
+    });
+    harness.send({ type: "ready" });
+    await waitFor(() => messagesOfType(harness.posted, "status").at(-1)?.status === "disconnected", "disconnected");
+    harness.send({ type: "send", sessionId: "s", text: "keep this" });
+    await waitFor(() => messagesOfType(harness.posted, "restoreDraft").length === 1, "text back");
+    assert.equal(messagesOfType(harness.posted, "restoreDraft")[0].text, "keep this");
+    assert.match(messagesOfType(harness.posted, "error").at(-1).message, /Set r4\.pythonPath.*Restart/);
+    assert.equal(probes, 1);
+    harness.send({ type: "restart" });
+    await waitFor(() => probes === 2, "a new probe");
+  } finally {
+    vscodeStub.workspace.getConfiguration = original;
+  }
+});

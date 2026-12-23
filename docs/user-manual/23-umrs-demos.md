@@ -46,7 +46,7 @@ All demos work on any deployment (Docker, rccs-cloud, hpbd-atom) as long as the 
 
 | # | Name | Focus |
 |---|------|-------|
-| 25 | `endpoint_provisioning` | REST API for Mini-RiVault lifecycle (up, down, list, mounts) |
+| 25 | `endpoint_provisioning` | UMRS REST API for model endpoint lifecycle in the mini-RiVault model sandbox (up, down, list, mounts) |
 | 26 | `mcp_servers` | MCP server registration, tool invocation |
 | 27 | `pipeline_crud` | Pipeline CRUD, RAG profile composition |
 | 28 | `egress_audit` | EgressGuard auditing, network policy enforcement |
@@ -58,6 +58,17 @@ All demos work on any deployment (Docker, rccs-cloud, hpbd-atom) as long as the 
 | # | Name | Focus |
 |---|------|-------|
 | 99 | `cleanup` | Full demo teardown (buckets, DBs, users, policies) |
+
+## Endpoint Lifecycle
+
+The parent demos split the endpoint lifecycle into provision-or-reuse and inspect steps:
+
+- **Provision or reuse:** [Demo 00: Deploy & Onboarding](../../demos/00_onboarding/README.md)
+  uses `r4 endpoint up`; reruns reuse the existing endpoint.
+- **Inspect:** after onboarding, [Demo 04: Endpoints & Jobs](../../demos/04_endpoints_jobs/README.md)
+  uses `r4 endpoint list`, `r4 endpoint status <id>`, and `r4 endpoint logs <id>`.
+
+Demo 04 only inspects existing endpoints; it does not provision or tear them down.
 
 ## Running Demos
 

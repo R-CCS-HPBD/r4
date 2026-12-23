@@ -102,6 +102,23 @@ class PlanEngine(TeamEngine):
     NAME = ENGINE_NAME
     VERSION = ENGINE_VERSION
 
+    def __init__(
+        self,
+        *,
+        workflow_runner: Any = None,
+        client: Any = None,
+        permission_manager: Any = None,
+    ) -> None:
+        """Keep workflow execution behind the existing client/approval path.
+
+        The runner is injectable for a local engine test or a host that has a
+        narrower workflow port.  A client is adapted by ``PlanRun``; no
+        transport is constructed here.
+        """
+        self._workflow_runner = workflow_runner
+        self._workflow_client = client
+        self._permission_manager = permission_manager
+
     def descriptor(self) -> EngineDescriptor:
         # Slice 2: ``gate`` steps ask a human through the broker (ADR-066 classes).
         return EngineDescriptor(
@@ -152,7 +169,13 @@ class PlanEngine(TeamEngine):
     async def start(self, plan: CompiledPlan, services: RuntimeServices) -> EngineRun:
         if not isinstance(plan, PlanProgram):
             raise TypeError(f"the plan engine runs a PlanProgram, not {type(plan).__name__}")
-        return PlanRun(plan, services)
+        return PlanRun(
+            plan,
+            services,
+            workflow_runner=self._workflow_runner,
+            client=self._workflow_client,
+            permission_manager=self._permission_manager,
+        )
 
 
 def _budget_issues(spec: TeamSpec, program: dict[str, Any]) -> list[ValidationIssue]:

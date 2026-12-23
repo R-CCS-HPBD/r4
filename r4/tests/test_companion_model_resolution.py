@@ -90,6 +90,89 @@ def test_model_is_provisioned_for_ready_endpoint() -> None:
     assert model_is_provisioned(client, "rivault-gpt-oss-static") is False
 
 
+def test_model_is_provisioned_keeps_explicit_source_qualifier() -> None:
+    client = _client(
+        list_endpoints={
+            "endpoints": [
+                {"instance_id": "ep-1", "status": "ready", "model": "qwen@source-b"},
+            ]
+        }
+    )
+
+    assert model_is_provisioned(client, "qwen@source-a") is False
+    assert model_is_provisioned(client, "qwen@source-b") is True
+    assert model_is_provisioned(client, "qwen") is True
+
+
+def test_model_is_provisioned_route_map_platform_source_does_not_match_other_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = SimpleNamespace(name="source-a", kind="platform", url="http://source-a.invalid")
+    store = SimpleNamespace(
+        get=lambda name: source if name == source.name else None,
+        list=lambda: [source],
+    )
+    monkeypatch.setattr("r4.source.get_source_store", lambda: store)
+    monkeypatch.setattr("r4._http.probe_api_prefix", lambda _url: "/gw")
+
+    client = _client(
+        list_endpoints={
+            "endpoints": [
+                {"instance_id": "ep-b", "status": "ready", "model": "qwen@source-b"},
+            ]
+        }
+    )
+    client.config.model_routes = {"qwen": "source-a"}
+
+    assert model_is_provisioned(client, "qwen") is False
+
+    matching_client = _client(
+        list_endpoints={
+            "endpoints": [
+                {"instance_id": "ep-a", "status": "ready", "model": "qwen@source-a"},
+            ]
+        }
+    )
+    matching_client.config.model_routes = {"qwen": "source-a"}
+
+    assert model_is_provisioned(matching_client, "qwen") is True
+
+
+@pytest.mark.parametrize("stored_active_source", ["source-a", "source-b", None])
+def test_bare_model_requires_a_ready_model_on_the_selected_source(
+    monkeypatch: pytest.MonkeyPatch,
+    stored_active_source: str | None,
+) -> None:
+    from r4.companion import model_resolution
+    from r4.model_routing import SourceModel
+
+    sources = [
+        SimpleNamespace(name="source-a", kind="platform", url="http://source-a.invalid"),
+        SimpleNamespace(name="source-b", kind="platform", url="http://source-b.invalid"),
+    ]
+    store = SimpleNamespace(
+        get=lambda name: next((source for source in sources if source.name == name), None),
+        list=lambda: sources,
+        get_active=lambda: stored_active_source,
+    )
+    monkeypatch.setattr("r4.source.get_source_store", lambda: store)
+    monkeypatch.setattr("r4._http.probe_api_prefix", lambda _config: "/gw")
+    ready = [SourceModel(model="qwen", source_name="source-b", kind="platform")]
+    monkeypatch.setattr("r4.model_routing.list_models_across_sources", lambda: ready)
+
+    client = _client()
+    client.config.gateway_url = sources[0].url
+    client.config.model_routes = {}
+
+    # Request routing selects the client gateway even when the stored active
+    # source points at source-b; provisioning must use that same source-a.
+    assert model_is_provisioned(client, "qwen") is False
+
+    ready.append(SourceModel(model="qwen", source_name="source-a", kind="platform"))
+    model_resolution._AGG_CACHE = None
+    assert model_is_provisioned(client, "qwen") is True
+
+
 def test_model_is_provisioned_for_degraded_endpoint() -> None:
     client = _client(
         list_endpoints={

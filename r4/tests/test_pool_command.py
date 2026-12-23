@@ -84,6 +84,62 @@ class TestRosterParsing:
         assert exc_info.value.code == 2
 
 
+class TestSelectionParsing:
+    @pytest.mark.parametrize("raw", ["q", "quit", "cancel", " Q ", "QUIT", "Cancel"])
+    def test_cancel_returns_none(self, raw):
+        from r4._cli.pool import _parse_selection
+
+        assert _parse_selection(raw, 3) is None
+
+    @pytest.mark.parametrize("raw", ["", " ", "all", " ALL "])
+    def test_blank_and_all_select_every_index(self, raw):
+        from r4._cli.pool import _parse_selection
+
+        assert _parse_selection(raw, 3) == {1, 2, 3}
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("1,3", {1, 3}),
+            (" 1, 2 , 3 ", {1, 2, 3}),
+            ("1-3", {1, 2, 3}),
+            ("1-1", {1}),
+            ("2,2,1-2", {1, 2}),
+        ],
+    )
+    def test_indices_and_inclusive_ranges(self, raw, expected):
+        from r4._cli.pool import _parse_selection
+
+        assert _parse_selection(raw, 3) == expected
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [(",1,,3,", {1, 3}), ("1,,2-3", {1, 2, 3}), (",,,", set())],
+    )
+    def test_ignores_empty_comma_fields(self, raw, expected):
+        from r4._cli.pool import _parse_selection
+
+        assert _parse_selection(raw, 3) == expected
+
+    @pytest.mark.parametrize("raw", ["abc", "1,x", "1-", "1-2-3", "1.5"])
+    def test_malformed_input_returns_empty_set(self, raw):
+        from r4._cli.pool import _parse_selection
+
+        assert _parse_selection(raw, 3) == set()
+
+    @pytest.mark.parametrize("raw", ["3-1", "0-2", "-1-2", "2--1", "0-0"])
+    def test_reversed_and_non_positive_ranges_return_empty_set(self, raw):
+        from r4._cli.pool import _parse_selection
+
+        assert _parse_selection(raw, 3) == set()
+
+    @pytest.mark.parametrize("raw", ["0", "4", "1,4", "2-4", "-1"])
+    def test_out_of_range_indices_return_empty_set(self, raw):
+        from r4._cli.pool import _parse_selection
+
+        assert _parse_selection(raw, 3) == set()
+
+
 class TestPoolUp:
     def test_dry_run_does_not_call_client(self, tmp_path, capsys):
         from r4._cli.pool import _cmd_pool_up

@@ -29,10 +29,12 @@ bundle = bundle.replace(
   /(?:var|let|const) (vscode\d?) = __toESM\(require\("vscode"\)\);/g,
   "var $1 = {};",
 );
+// The engine recognises errors by class, so tests need this bundle's own.
+bundle += "\nmodule.exports.GatewayError = GatewayError;\n";
 writeFileSync(bundlePath, bundle);
 
 const require = createRequire(import.meta.url);
-const { AgentEngine, knownToolsToSchemas, ToolCallAccum } = require(bundlePath);
+const { AgentEngine, accumulateToolDeltas, assembleMessages, trimAssistantMessages, knownToolsToSchemas, GatewayError } = require(bundlePath);
 
 // ---------------------------------------------------------------------------
 // Mock helpers
@@ -91,9 +93,8 @@ test("chat request includes tool_choice when tools are available and enableToolC
   assert.ok(lastReq, "chatCompletionStream must be called");
   assert.equal(lastReq.tool_choice, "auto", "tool_choice must be 'auto' when tools are present");
   assert.ok(lastReq.tools, "tools must be sent to the model");
-  // KNOWN_R4_TOOLS lost list_workflows with the 53d900da workflow-policy
-  // reparenting (12 base tools) — MCP knowledge_search adds one more.
-  assert.ok(lastReq.tools.length >= 12, `tools sent to model (${lastReq.tools.length} total)`);
+  // The platform's own list replaces the schema-less fallback list.
+  assert.deepEqual(lastReq.tools.map((t) => t.function.name), ["knowledge_search"]);
 });
 
 test("chat request omits tool_choice when enableToolCalls is false", async () => {
@@ -450,4 +451,121 @@ test("workspace tool call receives autoApprove from config", async () => {
 
   assert.ok(callCount >= 1, "bridge.call must have been invoked for workspace tool");
   assert.equal(receivedAutoApprove, true, "autoApprove must be threaded to the bridge call");
+});
+
+// ---------------------------------------------------------------------------
+// Streamed tool calls, approval, one system message (2026-12-16)
+// ---------------------------------------------------------------------------
+
+const idleToken = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) };
+
+/** A model that streams one tool call in fragments, then answers. */
+function fragmentClient(toolName, executed) {
+  let round = 0;
+  return {
+    chatCompletionStream: async function* () {
+      round += 1;
+      if (round > 1) {
+        yield { content: "done" };
+        return;
+      }
+      yield { tool_calls: [{ index: 0, id: "c1", function: { name: toolName, arguments: "" } }] };
+      yield { tool_calls: [{ index: 0, function: { arguments: '{"model":' } }] };
+      yield { tool_calls: [{ index: 0, function: { arguments: '"m1"}' } }] };
+    },
+    callMCPTool: async (req) => {
+      executed.push(req);
+      return { content: [{ type: "text", text: "ok" }], isError: false };
+    },
+  };
+}
+
+function runWith(client, approve) {
+  return new AgentEngine(client, undefined, [], [], false, () => {}, () => {}, approve).runTurn(
+    { messages: [{ role: "user", content: "go" }], model: "m", enableToolCalls: true, mode: "normal" },
+    idleToken,
+    mockStream(),
+  );
+}
+
+test("argument fragments of a streamed call reach the tool as one object", async () => {
+  const executed = [];
+  const result = await runWith(fragmentClient("list_jobs", executed));
+  assert.deepEqual(executed, [{ tool: "list_jobs", arguments: { model: "m1" } }]);
+  assert.equal(result.toolCalls.length, 1);
+});
+
+test("parallel calls keep their own arguments; a missing index follows the id", () => {
+  const calls = [];
+  accumulateToolDeltas(calls, [{ index: 0, id: "a", function: { name: "x", arguments: "{" } }], 0);
+  accumulateToolDeltas(calls, [{ index: 1, id: "b", function: { name: "y", arguments: "[" } }], 0);
+  accumulateToolDeltas(calls, [{ index: 0, function: { arguments: "}" } }], 0);
+  assert.deepEqual(calls.map((c) => c.argsJson), ["{}", "["]);
+  const loose = [];
+  accumulateToolDeltas(loose, [{ id: "a", function: { name: "x", arguments: "{" } }], 0);
+  accumulateToolDeltas(loose, [{ function: { arguments: "}" } }, { id: "b", function: { name: "y" } }], 0);
+  assert.deepEqual(loose.map((c) => [c.name, c.argsJson]), [["x", "{}"], ["y", ""]]);
+});
+
+test("a tool that may change something runs only when the user allows it", async () => {
+  const refused = [];
+  const no = await runWith(fragmentClient("endpoint_provision", refused), async () => false);
+  assert.deepEqual(refused, []);
+  assert.match(no.toolCalls[0].error, /did not allow/);
+  const asked = [];
+  const ran = [];
+  await runWith(fragmentClient("endpoint_provision", ran), async (name, args) => {
+    asked.push([name, args]);
+    return true;
+  });
+  assert.deepEqual(asked, [["endpoint_provision", { model: "m1" }]]);
+  assert.equal(ran.length, 1);
+});
+
+test("all system text is one leading message and keeps the R4 prompt", () => {
+  const messages = assembleMessages(
+    { messages: [{ role: "user", content: "q" }], model: "m", mode: "normal", context: ["FILE"] },
+    () => "BASE",
+  );
+  assert.deepEqual(messages, [
+    { role: "system", content: "BASE\n\nFILE" },
+    { role: "user", content: "q" },
+  ]);
+});
+
+test("a call cut off by a broken stream does not run; the error is shown", async () => {
+  const executed = [];
+  const client = {
+    async *chatCompletionStream() {
+      yield { tool_calls: [{ index: 0, id: "a", function: { name: "list_jobs", arguments: "{}" } }] };
+      throw new Error("socket closed");
+    },
+    callMCPTool: async (req) => executed.push(req),
+  };
+  const result = await runWith(client);
+  assert.deepEqual(executed, []);
+  assert.match(result.content, /Streaming error: socket closed/);
+});
+
+test("trimming keeps the results of every parallel call", () => {
+  const history = [
+    { role: "assistant", content: null, tool_calls: [{ id: "a" }, { id: "b" }] },
+    { role: "tool", tool_call_id: "a", content: "1" },
+    { role: "tool", tool_call_id: "b", content: "2" },
+  ];
+  assert.deepEqual(trimAssistantMessages(history), history);
+});
+
+test("a refused request without tools is reported, not answered with nothing", async () => {
+  const client = {
+    async *chatCompletionStream() {
+      throw new GatewayError("function role is not supported", 400, "function role is not supported");
+    },
+  };
+  const turn = new AgentEngine(client, undefined, [], [], false, () => {}, () => {}).runTurn(
+    { messages: [{ role: "user", content: "go" }], model: "m", enableToolCalls: false, mode: "normal" },
+    idleToken,
+    mockStream(),
+  );
+  await assert.rejects(turn, /function role is not supported/);
 });

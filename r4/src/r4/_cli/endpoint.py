@@ -44,10 +44,10 @@ def _endpoint_list_cell(value: object, default: str = "") -> str:
 
 @command
 class EndpointCommand(CommandHandler):
-    """``r4 endpoint`` — Mini-RiVault endpoint management."""
+    """``r4 endpoint`` — Manage endpoints in the mini-RiVault model sandbox."""
 
     name = "endpoint"
-    help = "Mini-RiVault endpoint management"
+    help = "Manage endpoints in the UMRS model sandbox"
 
     def register(self, subparsers) -> ArgumentParser:
         from argparse import RawDescriptionHelpFormatter
@@ -55,7 +55,7 @@ class EndpointCommand(CommandHandler):
         p = subparsers.add_parser(
             self.name,
             help=self.help,
-            description="Provision, inspect, and stop Mini-RiVault endpoints.",
+            description=("Provision, inspect, and stop endpoints in the UMRS model sandbox."),
             epilog=(
                 "Examples:\n"
                 "  r4 endpoint up                  # interactive model picker\n"
@@ -76,7 +76,7 @@ class EndpointCommand(CommandHandler):
         sub.required = True
 
         # endpoint up
-        ep_up = sub.add_parser("up", help="Provision a mini-RiVault endpoint")
+        ep_up = sub.add_parser("up", help="Provision an endpoint in the UMRS model sandbox")
         ep_up.add_argument(
             "--model",
             "-m",
@@ -206,7 +206,7 @@ class EndpointCommand(CommandHandler):
             "--launch-profile",
             action="append",
             dest="launch_profiles",
-            help="Mini-RiVault profile to activate. Repeat to pass multiple profiles.",
+            help="UMRS model sandbox profile to activate. Repeat to pass multiple profiles.",
         )
         ep_up.add_argument(
             "--co-locate-vllm",
@@ -312,7 +312,7 @@ class EndpointCommand(CommandHandler):
             help="Clear the list: only the owning project may use the endpoint",
         )
 
-        ep_down = sub.add_parser("down", help="Stop a mini-RiVault endpoint")
+        ep_down = sub.add_parser("down", help="Stop an endpoint in the UMRS model sandbox")
         ep_down.add_argument(
             "instance_id",
             nargs="?",
@@ -499,7 +499,7 @@ class EndpointCommand(CommandHandler):
 
 
 def cmd_endpoint(args):
-    """Handle endpoint commands for multi-tenant mini-rivault management."""
+    """Handle endpoint commands for the multi-tenant mini-RiVault model sandbox."""
     shortcut = _handle_public_endpoint_shortcut(args)
     if shortcut is not _NO_ENDPOINT_SHORTCUT:
         return shortcut
@@ -659,12 +659,58 @@ def _endpoint_args_request_vision(args) -> bool:
     )
 
 
-def _resolve_endpoint_up_model(args):
+def _lookup_endpoint_model(client: Any, name: str) -> Any:
+    """Best-effort registry lookup for the explicit endpoint model name."""
+    try:
+        lookup = getattr(client, "get_model_by_name", None)
+        if callable(lookup):
+            model_info = lookup(name)
+            if model_info is not None:
+                return model_info
+        get_model = getattr(client, "get_model", None)
+        if callable(get_model):
+            return get_model(name)
+        if callable(lookup):
+            return None
+        config = getattr(client, "_config", None)
+        if config is None:
+            return None
+        from ..models import ModelClient
+
+        registry = ModelClient(config=config)
+        model_info = registry.get_model_by_name(name)
+        if model_info is not None:
+            return model_info
+        return registry.get_model(name)
+    except Exception:
+        # Provisioning retains its existing server-side validation when the
+        # optional registry lookup is unavailable.
+        return None
+
+
+def _check_endpoint_model_type(model_info) -> None:
+    if model_info is None:
+        return
+    from ..models import ModelType
+
+    model_type = getattr(model_info, "model_type", None)
+    type_value = getattr(model_type, "value", model_type)
+    if type_value == ModelType.SCIENCE.value:
+        _die(
+            "A science model runs as a job with `umrs model run`, not as an endpoint.",
+            action="endpoint up",
+        )
+
+
+def _resolve_endpoint_up_model(args, client=None):
     model = getattr(args, "model", None)
     if model:
+        model_info = _lookup_endpoint_model(client, model)
+        _check_endpoint_model_type(model_info)
         return model, None
     if sys.stdin.isatty() and sys.stdout.isatty():
         model_info = _pick_model_interactive(model_type=_endpoint_picker_type(args))
+        _check_endpoint_model_type(model_info)
         return model_info.name, model_info
     _die(
         "--model is required when not running interactively.",
@@ -896,6 +942,9 @@ def _cmd_endpoint_up(args, client):
     as_json = bool(getattr(args, "as_json", False))
     info = _endpoint_info_printer(as_json)
     model, model_info = _resolve_endpoint_up_model(args)
+    _check_endpoint_model_type(model_info)
+    if model_info is None:
+        _check_endpoint_model_type(_lookup_endpoint_model(client, model))
     max_model_len = _resolve_endpoint_context_len(args, model_info)
     _print_endpoint_up_request(args, model, max_model_len, info)
     mounts = _parse_endpoint_mounts(args, info)

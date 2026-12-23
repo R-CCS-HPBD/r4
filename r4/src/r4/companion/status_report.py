@@ -177,9 +177,12 @@ def _mcp_section(client: Any) -> str:
         return _section("MCP Servers", [], note=str(e))
 
 
-def _knowledge_section(client: Any) -> str:
+def _knowledge_section(client: Any, project_id: Optional[str] = None) -> str:
     try:
-        graphs = client.knowledge.graphs(status="active")
+        graph_query = {"status": "active"}
+        if project_id:
+            graph_query["project_id"] = project_id
+        graphs = client.knowledge.graphs(**graph_query)
         rows = [
             f"- {_get(g, 'name', _get(g, 'graph_id', '?'))}"
             f"  kind={_get(g, 'kind', '?')}  status={_get(g, 'status', '?')}"
@@ -275,7 +278,7 @@ def build_project_status(
         lambda: _workflows_section(client),
         lambda: _jobs_section(client),
         lambda: _mcp_section(client),
-        lambda: _knowledge_section(client),
+        lambda: _knowledge_section(client, project_id),
         lambda: _research_section(client, project_id),
         lambda: _rag_section(client, project_id),
         lambda: _catalog_section(client),

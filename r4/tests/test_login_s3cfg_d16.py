@@ -67,6 +67,61 @@ def test_login_autodiscovery_writes_no_s3cfg_with_legacy_switch(legacy_server, m
     assert list(legacy_server.rglob("s3cfg_*")) == []
 
 
+def test_login_removes_only_the_logging_in_users_leftover_s3cfg(monkeypatch):
+    import r4._cli.login as m
+    from r4.config import ProfileConfigStore
+    from r4.source import _resolve_umrs_cfg_dir
+
+    cfg_dir = _resolve_umrs_cfg_dir()
+    users_dir = cfg_dir / "users"
+    users_dir.mkdir(parents=True, exist_ok=True)
+    (users_dir / "alice.json").write_text("{}", encoding="utf-8")
+    leftover = cfg_dir / "s3cfg_alice"
+    other = cfg_dir / "s3cfg_bob"
+    leftover.write_text("legacy\n", encoding="utf-8")
+    other.write_text("legacy\n", encoding="utf-8")
+    ProfileConfigStore().save("default", umrs_username="alice")
+
+    m._ensure_umrs_user_config(SimpleNamespace(profile="default"))
+
+    assert not leftover.exists()
+    assert other.exists()
+
+
+def test_login_user_config_template_has_no_s3_configuration_file(monkeypatch):
+    import r4._cli.login as m
+    from r4.source import _resolve_umrs_cfg_dir
+
+    monkeypatch.setattr(m, "_load_resolved_username", lambda _profile: "alice")
+
+    m._ensure_umrs_user_config(SimpleNamespace(profile="default"))
+
+    config_path = _resolve_umrs_cfg_dir() / "users" / "alice.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    assert "s3_configuration_file" not in config
+
+
+def test_doctor_names_leftover_s3cfg_and_remedy(monkeypatch, capsys):
+    from r4._cli import doctor
+    from r4.source import _resolve_umrs_cfg_dir
+
+    cfg_dir = _resolve_umrs_cfg_dir()
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    leftover = cfg_dir / "s3cfg_alice"
+    leftover.write_text("legacy\n", encoding="utf-8")
+    monkeypatch.setattr(doctor, "run_full_diagnostics", lambda _config: {})
+    monkeypatch.setattr(doctor, "_run_local_checks", lambda _config: {"ok": True})
+    monkeypatch.setattr(doctor, "_run_sovereignty_checks", lambda _config: {"ok": True})
+    monkeypatch.setattr(doctor, "check_install_source", lambda: {"ok": True})
+
+    doctor._run_doctor(doctor.Namespace(as_json=False))
+
+    output = capsys.readouterr().out
+    assert str(leftover) in output
+    assert "rm -- <path>" in output
+    assert "r4 login" in output
+
+
 def test_write_leg_is_gone():
     import r4._cli.login as m
 

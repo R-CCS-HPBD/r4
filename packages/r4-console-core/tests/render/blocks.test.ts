@@ -9,6 +9,7 @@ import {
   blockLines,
   foldItems,
   foldSummary,
+  isExpandable,
   linesText,
   makeCtx,
   rowText,
@@ -92,6 +93,19 @@ describe("tool block", () => {
     const all = rowsOf(view, "t1/a", { expand: { "t1/a": 2 } });
     expect(all).toHaveLength(31);
     expect(all[30]).toBe("  │ line 30");
+  });
+
+  test("expanded: the call (its arguments), then the result (QA 2026-12-14)", () => {
+    const tool = { name: "shell_exec", primaryArg: "make fit", args: "make fit\nmake report" };
+    const view = new Log().turn(0, "t1", "go").add(0, "t1/a", "tool", { tool, body: "ok" }).close(500, "t1/a").view();
+    expect(rowsOf(view, "t1/a")).toHaveLength(1);
+    expect(rowsOf(view, "t1/a", { expand: { "t1/a": 1 } }).slice(1)).toEqual(["  │ make fit", "  │ make report", "  │ ok"]);
+    const styles = blockLines(block(view, "t1/a"), makeCtx(view, 80, { detail: true })).slice(1).map((row) => row.spans.at(-1)?.style);
+    expect(styles).toEqual(["code", "code", "dim"]);
+    // A call with no result yet (a running or blocked tool) still opens.
+    const bare = new Log().turn(0, "t1", "go").add(0, "t1/b", "tool", { tool }).close(1, "t1/b").view();
+    expect(isExpandable(block(bare, "t1/b"))).toBe(true);
+    expect(rowsOf(bare, "t1/b", { detail: true }).slice(1)).toEqual(["  │ make fit", "  │ make report"]);
   });
 
   test("a long output line continues, it is not cut", () => {

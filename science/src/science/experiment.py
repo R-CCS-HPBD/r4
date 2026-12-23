@@ -41,6 +41,8 @@ class ExperimentResults:
         logs: Execution logs (stdout/stderr capture).
         duration_seconds: Wall-clock execution time.
         error: Error message if the experiment failed.
+        result_manifest: Complete native workflow result manifest, including
+                         output versions, checksums and verification metadata.
     """
 
     metrics: dict[str, float] = field(default_factory=dict)
@@ -48,6 +50,7 @@ class ExperimentResults:
     logs: str = ""
     duration_seconds: float = 0.0
     error: str | None = None
+    result_manifest: dict[str, Any] = field(default_factory=dict)
 
     @property
     def succeeded(self) -> bool:
@@ -63,6 +66,7 @@ class ExperimentResults:
             "duration_seconds": self.duration_seconds,
             "error": self.error,
             "succeeded": self.succeeded,
+            "result_manifest": self.result_manifest,
         }
 
 
@@ -231,12 +235,19 @@ class Experiment:
                 metrics = _extract_metrics(record)
                 artifacts = _extract_artifacts(record)
                 logs = _extract_logs(record)
+                result_manifest = _extract_result_manifest(record)
                 self.results = ExperimentResults(
                     metrics=metrics,
                     artifacts=artifacts,
                     logs=logs,
                     duration_seconds=time.time() - start_time,
+                    result_manifest=result_manifest,
                 )
+                if getattr(record, "status", None) == "failed":
+                    self.status = ExperimentStatus.FAILED
+                    self.results.error = (
+                        getattr(record, "error", None) or "Workflow execution failed"
+                    )
             else:
                 # No workflow runner: return empty results
                 # Domain plugins can override this behaviour
@@ -244,7 +255,8 @@ class Experiment:
                     duration_seconds=time.time() - start_time,
                 )
 
-            self.status = ExperimentStatus.COMPLETED
+            if self.status != ExperimentStatus.FAILED:
+                self.status = ExperimentStatus.COMPLETED
             self.completed_at = time.time()
             return self.results
 
@@ -285,10 +297,40 @@ def _extract_metrics(record: Any) -> dict[str, float]:
     return metrics
 
 
+def _extract_result_manifest(record: Any) -> dict[str, Any]:
+    """Extract the complete native result manifest without reducing it."""
+    results = getattr(record, "results", None) or {}
+    if not isinstance(results, dict):
+        return {}
+    manifest = results.get("result_manifest", {})
+    return manifest if isinstance(manifest, dict) else {}
+
+
 def _extract_artifacts(record: Any) -> list[str]:
-    """Extract artifact URIs from a workflow execution record."""
+    """Extract explicit and native manifest artifact URIs from a record."""
     artifacts = getattr(record, "artifacts", None) or []
-    return list(artifacts) if artifacts else []
+    uris = list(artifacts) if artifacts else []
+    results = getattr(record, "results", None) or {}
+    manifest = results.get("result_manifest", {}) if isinstance(results, dict) else {}
+    return _append_manifest_artifacts(uris, manifest)
+
+
+def _append_manifest_artifacts(uris: list[str], manifest: Any) -> list[str]:
+    """Append unique native output URIs to the explicit artifact list."""
+    outputs = manifest.get("outputs", []) if isinstance(manifest, dict) else []
+    if not isinstance(outputs, list):
+        return uris
+    for output in outputs:
+        if not isinstance(output, dict):
+            continue
+        bucket = output.get("bucket")
+        key = output.get("key")
+        if not bucket or not key:
+            continue
+        uri = f"s3://{bucket}/{key}"
+        if uri not in uris:
+            uris.append(uri)
+    return uris
 
 
 def _extract_logs(record: Any) -> str:

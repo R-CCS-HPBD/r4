@@ -37,7 +37,7 @@ Baseline drawn from `r4/README.md`, `r4/src/r4/_cli/`, `r4/src/r4/`,
   local), copilot-cli (user `~/.copilot/lsp-config.json`, repo
   `.github/lsp.json`).
 - **Today**: r4 has a single profile file (`~/.config/r4/config.toml`).
-  No repo-level overrides for model / pinned MCPs / pinned mini-rivault.
+  No repo-level overrides for model / pinned MCPs / pinned mini-RiVault.
 - **Owner**: r4.
 
 ### A3. LSP integration
@@ -113,21 +113,21 @@ Baseline drawn from `r4/README.md`, `r4/src/r4/_cli/`, `r4/src/r4/`,
 ### A12. Smart router (latency + cost + error scoring, auto-fallback)
 
 - **Seen in**: openclaude (`smart_router.py`).
-- **Today**: r4 picks *one* mini-rivault; falls through to LiteLLM if
+- **Today**: r4 picks *one* mini-RiVault; falls through to LiteLLM if
   configured. No per-request scoring across providers, no fallback on
   failure, no rolling latency tracking.
-- **Owner**: r4 (decision) + gateway (routing). UMRS exposes mini-rivault
+- **Owner**: r4 (decision) + gateway (routing). UMRS exposes mini-RiVault
   health.
 
 ### A13. Provider-as-plugin layout
 
 - **Seen in**: openclaw (~50 provider extensions), goose (`Provider`
   trait).
-- **Today**: r4 / UMRS tightly couple "model = mini-rivault on Slurm".
+- **Today**: r4 / UMRS tightly couple "model = mini-RiVault on Slurm".
   There is no first-class adapter for "use external Bedrock / Vertex /
   OpenRouter / Ollama on the user's laptop".
 - **Owner**: r4 (provider abstraction) + UMRS (only authoritative for
-  mini-rivault provider).
+  mini-RiVault provider).
 
 ### A14. Connector framework (Slack / Notion / Jira / GDrive / GitHub …)
 
@@ -168,7 +168,7 @@ Baseline drawn from `r4/README.md`, `r4/src/r4/_cli/`, `r4/src/r4/`,
   elevenlabs, sherpa-onnx-tts), goose (`dictation/`).
 - **Today**: r4 has no voice surface.
 - **Owner**: r4 SDK (client) + UMRS (server-side STT/TTS as another
-  mini-rivault adapter).
+  mini-RiVault adapter).
 
 ### A20. Cron / scheduled agent runs
 
@@ -315,7 +315,7 @@ on-demand MCP skill builders.*
 provider-as-extension is cleaner
 
 r4 routes through LiteLLM only. *Lift our LiteLLM mapping into a
-`Provider` interface so the Slurm mini-rivault, an external Bedrock,
+`Provider` interface so the Slurm mini-RiVault, an external Bedrock,
 and a local Ollama all look the same.*
 
 ### B5. CLI ergonomics → openclaw + copilot-cli are more polished
@@ -359,7 +359,7 @@ We have `INTEGRATION_POLICY.md` but no "anti-roadmap." *Publish one.*
   RuntimeWrapper — closest external analog is openclaw sandbox modes
   but ours is HPC-aware.
 - EgressGuard + audit logs — only project that codifies this.
-- Mini-RiVault as security boundary — unique among surveyed projects.
+- mini-RiVault as security boundary — unique among surveyed projects.
 - Presigned-URL file access from gateway — no surveyed project goes
   this far in keeping inference offline.
 - Project / RBAC / API-key OIDC auth (gateway).

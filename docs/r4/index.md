@@ -1,6 +1,6 @@
 # R4 Documentation
 
-R4 is the user-facing CLI and Python SDK for this platform. If you are operating a shared deployment, users should stay on `r4`; Gateway, UMRS, and RiVault remain infrastructure surfaces.
+R4 is the user-facing CLI and Python SDK for this platform. If you are operating a shared deployment, users should stay on `r4`; Gateway and UMRS remain infrastructure surfaces, and mini-RiVault is the model sandbox provisioned by UMRS.
 
 ## Start Here
 
@@ -20,7 +20,7 @@ R4 is the user-facing CLI and Python SDK for this platform. If you are operating
 
 ## Platform Mental Model
 
-`r4` is the user-facing client. It speaks to Gateway, which enforces the external boundary and forwards platform work to UMRS. UMRS owns durable jobs, files, endpoints, workflows, models, and RAG. Mini-RiVault is the isolated inference runtime that UMRS provisions when a model endpoint is needed.
+`r4` is the user-facing client. It speaks to Gateway, which enforces the external boundary and forwards platform work to UMRS. UMRS owns durable jobs, files, endpoints, workflows, models, and the UMRS knowledge service. RAG is the retrieval technique; the `r4 rag` command and `/gw/rag` routes are its compatibility surface, not a separate platform component. mini-RiVault is the model sandbox provisioned by UMRS when a model endpoint is needed.
 
 `r4-contracts` sits beside the client and server as a small shared package for public DTOs and pre-flight validators. It keeps client validation stable without making `r4` import UMRS.
 

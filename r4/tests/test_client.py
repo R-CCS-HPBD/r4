@@ -523,6 +523,24 @@ class TestClient:
         assert readiness["ready"] is False
         assert readiness["checks"]["umrs"] == "unavailable"
 
+    def test_readiness_keeps_checks_a_503_carries_at_the_top_level(self):
+        """Maintainer QA 2026-12-14: the gateway answered 503 with
+        ``{"ready": false, "checks": {"umrs": "unreachable"}}`` and
+        ``r4 health`` printed only "Service not ready"."""
+        from r4.client import _decode_gateway_readiness
+
+        response = MagicMock(status_code=503)
+        response.json.return_value = {
+            "ready": False,
+            "checks": {"gateway": "ok", "auth_sidecar": "ok", "umrs": "unreachable"},
+        }
+
+        readiness = _decode_gateway_readiness(response)
+
+        assert readiness["ready"] is False
+        assert readiness["checks"]["umrs"] == "unreachable"
+        assert "message" not in readiness
+
     def test_readiness_handles_html_503_response(self):
         """Proxy-generated HTML 503 responses produce actionable readiness state."""
         from r4.client import Client

@@ -170,11 +170,18 @@ export interface OutputProvenance {
   raw: JsonRecord;
 }
 
+export interface PlaybackCandidate {
+  bucket?: string | null;
+  key?: string | null;
+  kind?: string | null;
+}
+
 export interface DeclaredOutput {
   step: string;
   bucket: string;
   key: string;
   provenance: OutputProvenance | null;
+  playbackCandidates?: readonly PlaybackCandidate[];
 }
 
 export interface DeclaredOutputs {

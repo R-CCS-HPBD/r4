@@ -21,6 +21,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from r4.errors import APIError
+
 from ..session_bus import HEARTBEAT_EVERY_SEC, LiveSession, SessionBus, SessionBusError, clean_label
 from ..session_bus_tools import BusPresence
 
@@ -112,6 +114,13 @@ class BusAttachment:
             remote = for_owner_client(session, entry)
             remote.bind()
             return remote
+        except APIError as exc:
+            if exc.status_code is not None and exc.status_code < 500:
+                raise
+            logger.debug(
+                "session bus: durable binding unavailable; keeping local-only", exc_info=True
+            )
+            return None
         except (SessionBusError, OSError):
             logger.debug(
                 "session bus: durable binding unavailable; keeping local-only", exc_info=True

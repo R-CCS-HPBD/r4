@@ -21,6 +21,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .cancellation import TurnCancellation
+
 DEFAULT_MAX_RUNNING = 4
 DEFAULT_RESULT_HEAD = 4_000
 
@@ -55,6 +57,8 @@ class AsyncAgentRecord:
     reservation_owned: bool = False
     # Only a slot reacquired by this resume may be rolled back by its replacement.
     reservation_recovery: bool = False
+    # Cooperative cancellation belongs to this logical child, never its parent.
+    cancel: TurnCancellation = field(default_factory=TurnCancellation)
     tools: list[dict[str, Any]] | None = None
     model: str | None = None
     on_start_error: Callable[[BaseException], None] | None = None
@@ -155,7 +159,8 @@ class AsyncAgentPool:
                 self._condition.notify_all()
             return
         with self._condition:
-            record.status, record.result = "completed", result
+            record.result = result
+            record.status = "cancelled" if record.cancel.is_set() else "completed"
             self._condition.notify_all()
 
     # -- delivery ------------------------------------------------------------
@@ -176,6 +181,31 @@ class AsyncAgentPool:
         with self._condition:
             return self._records.get(agent_id)
 
+    def cancel(self, agent_id: str) -> dict[str, Any]:
+        """Request cooperative cancellation of one running child.
+
+        The condition lock makes the running-state check and request atomic
+        with completion and resume. Terminal results are never overwritten.
+        """
+        with self._condition:
+            record = self._records.get(agent_id)
+            if record is None:
+                return {
+                    "ok": False,
+                    "agent_id": agent_id,
+                    "status": "unknown",
+                    "error": f"unknown background agent: {agent_id}",
+                }
+            if record.status != "running":
+                return {
+                    "ok": False,
+                    "agent_id": agent_id,
+                    "status": record.status,
+                    "error": f"{agent_id} is already {record.status}",
+                }
+            record.cancel.request()
+            return {"ok": True, "agent_id": agent_id, "status": record.status}
+
     def resume(
         self,
         agent_id: str,
@@ -192,12 +222,15 @@ class AsyncAgentPool:
             if record.status == "running":
                 return {"error": f"{agent_id} is still running; wait for its notification"}
             previous_started = record.started_at
+            previous_cancel = record.cancel
             record.started_at = time.monotonic()
+            record.cancel = TurnCancellation()
             try:
                 if before_start is not None:
                     before_start(record)
             except BaseException:
                 record.started_at = previous_started
+                record.cancel = previous_cancel
                 if on_error is not None:
                     on_error()
                 raise

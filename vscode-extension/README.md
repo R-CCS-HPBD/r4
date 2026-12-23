@@ -17,13 +17,13 @@ plan).
   keeps some chords for itself (Ctrl+P, for example); set
   `terminal.integrated.sendKeybindingsToShell` if you want them to reach the console.
 - The agent view is moving to the console's backend, the companion bridge.
-  `r4.agent.backend` (`acp` today, `bridge` from wave VP-3) chooses it, and
+  `r4.agent.backend` chooses it (`acp` is the default, `bridge` is opt-in), and
   `r4.pythonPath` names the Python that runs `r4` if it is not found on its own.
 - With `"r4.agent.backend": "bridge"` (opt-in since 2026-10-31) the chat runs
   on the same session, approvals and slash commands as the console:
   - Tool approvals are inline cards: `y`/Enter allow once, `a` always this
-    session, `p` always for this project (when the platform offers it), `n`
-    reject. File edits show their diff on the card.
+    session (when the card offers it), `n` reject. File edits show their diff
+    on the card.
   - Agent questions and the plan card (`a` run with auto-approval, `m` run
     asking for each tool, `n` keep planning) are inline too.
   - Any `/command` the console's registry knows runs as typed.
@@ -68,9 +68,45 @@ plan).
   - The files the session changed are listed above the composer: a name
     opens the diff editor, Revert (click twice) puts the file back. The
     agent's todos show there too.
-  - Limits until wave VP-3: one session at a time (switching while a turn
-    runs is refused), and New chat restarts the backend. Studio, Knowledge
-    and management cards still use the old backend.
+  - A model picked while an answer streams applies from the next message.
+    `/undo` takes your last prompt out of the session too, not only off the
+    screen. Restart and the project picker act on the session in front of you.
+  - If the R4 process stops, the chat says so; the next message starts it again
+    in the same session.
+  - `/workflow list|show|status|results`, `/loop list|status`, `/graph` and
+    `/session view` open cards, in chat tabs too; `/knowledge <query>` searches.
+  - Limits: one session per view (switching while a turn runs is refused; open
+    the other one in a chat tab). Studio and Knowledge still use the old
+    backend. The old backend's editor tools (diagnostics, the terminal tool,
+    staged edits with accept/reject) are not on the bridge yet.
+
+## Which surface for which VS Code chat (2026-12-16)
+
+| You work in | Use |
+|---|---|
+| Copilot chat, edit or agent mode | an R4 model in the model picker, plus the R4 MCP servers |
+| VS Code's "Local" chat | the same, or `@r4` |
+| R4's own agent (sessions, approvals, research tools) | the R4 Agent view |
+
+VS Code's Copilot agent host, the default since 1.143, does not run chat
+participants, so `@r4` answers only in the Local chat, which VS Code plans to
+remove in February 2027. The model picker and the MCP servers work in both.
+
+`@r4` uses, in this order: the model chosen with `@r4 /model`, an R4 model in
+the picker, `r4.defaultModel`, the first ready endpoint. It asks before it runs
+a tool that can change something.
+
+## What's new in 0.2.14
+
+- Model picker: thinking effort and image input work again (the picker's entries
+  had lost their model's traits); no effort is sent unless you pick one; token
+  usage reaches Copilot's chat; a refused login says what to do.
+- `@r4`: uses the R4 model you picked, streams tool calls correctly, asks before
+  a changing tool runs, and shows why the Gateway refused a request.
+- Jobs, MCP servers and MCP tools read what today's UMRS sends. **View Job
+  Details** replaces the log view, whose route UMRS does not have.
+- Agent view: the management cards work on both backends, and the bridge backend
+  got the fixes listed above.
 
 ## What's new in 0.2.x
 
@@ -94,21 +130,21 @@ plan).
 
 ## Features
 
-- **@r4 Chat Participant** — Chat with R4 platform LLM models directly in
+- **@r4 Chat Participant** — Chat with UMRS-hosted LLM models directly in
   VS Code Chat. Supports streaming responses and conversation history.
 - **Research Studio** — Project knowledge graph, loop list/live pulse,
   Studio workflow graph, and offline-preloading project cache, all in one
   sidebar webview.
 - **Endpoint Management** — Sidebar tree view to list, provision, and
   teardown inference endpoints.
-- **Job Monitoring** — Sidebar tree view to list jobs, view logs, and cancel
-  running/pending jobs.
+- **Job Monitoring** — Sidebar tree view to list jobs, view a job's attempts and
+  log location, and cancel planned, queued or running jobs.
 - **Model Browser** — Browse the UMRS model registry with scope-aware
   filtering (system/project/user).
 - **Status Bar** — Connection indicator showing Gateway health.
 - **Agent Window MCP Tools** — Exposes R4 Platform and RAG MCP servers to
   Copilot agent mode and the VS Code Agents window.
-- **Native Model Provider** — Registers R4 Platform LLM endpoints as native
+- **Native Model Provider** — Registers UMRS-hosted LLM endpoints as native
   language models, selectable in the Copilot chat/edit/agent model picker.
   Supports streaming and tool calling.
 
@@ -124,6 +160,12 @@ MIT — see [LICENSE](./LICENSE).
 | `@r4 /models` | List available models |
 | `@r4 /endpoints` | List active endpoints |
 | `@r4 /jobs` | List recent jobs |
+| `@r4 /tools` | List the platform's MCP tools |
+| `@r4 /workflows` | List workflows |
+| `@r4 /companion <capability> <question>` | Ask with a research capability's instructions |
+| `@r4 /model` | Choose the model `@r4` uses |
+| `@r4 /history <text>` | Search this chat |
+| `@r4 /stats` | Size of this chat against the model's window |
 
 ## Setup
 
@@ -147,7 +189,7 @@ MCP process through environment variables, not command-line arguments.
 
 ## Using R4 Models in Copilot
 
-There are two ways to drive Copilot chat / edit / agent on R4 Platform models
+There are two ways to drive Copilot chat / edit / agent on UMRS-hosted models
 (e.g. `Kimi-K2.6`, `GLM-5.1`, `DeepSeek-V4-Pro`). Both require a model with a
 **ready endpoint** — the model picker only lists models that currently have a
 warm/active endpoint.

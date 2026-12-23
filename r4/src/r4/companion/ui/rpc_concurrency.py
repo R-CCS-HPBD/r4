@@ -135,7 +135,9 @@ READ_RPCS: frozenset[str] = frozenset(
         "quota.units",
         "circles.list",
         "circles.members",
+        "files.list",
         "evidence.list",
+        "catalog_search",
         "citation.open",  # K1.4: fetches one passage, records nothing
         "usage.me",
         "grants.mine",

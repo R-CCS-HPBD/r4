@@ -85,6 +85,7 @@ def _patch_files_client(monkeypatch) -> SimpleNamespace:
             }
         ),
         download_file=MagicMock(return_value=None),
+        list_objects=MagicMock(return_value=[]),
     )
     monkeypatch.setattr(r4.files, "FilesClient", lambda *a, **k: fake)
     return fake
@@ -108,6 +109,33 @@ def test_files_upload_passes_params_and_payload(monkeypatch):
     }
 
 
+def test_files_upload_forwards_selected_bucket(monkeypatch):
+    fake = _patch_files_client(monkeypatch)
+    metadata = {
+        "key": "clips/sample.mp4",
+        "bucket": "shared-data",
+        "uri": "s3://shared-data/clips/sample.mp4",
+        "size": 12,
+    }
+    fake.upload_file.return_value = metadata
+
+    out = _bridge().files_upload(
+        {
+            "path": "/tmp/sample.mp4",
+            "key": "clips/sample.mp4",
+            "bucket": "shared-data",
+        }
+    )
+
+    fake.upload_file.assert_called_once_with(
+        "/tmp/sample.mp4",
+        key="clips/sample.mp4",
+        purpose="general",
+        bucket="shared-data",
+    )
+    assert out == {"ok": True, **metadata}
+
+
 def test_files_upload_refuses_missing_path_by_name():
     with pytest.raises(ValueError, match="files.upload params.path is required"):
         _bridge().files_upload({})
@@ -125,6 +153,40 @@ def test_files_download_requires_dest_and_rides_the_client(monkeypatch):
     assert out["ok"] is True
     assert out["key"] == "demo/x.bin"
     assert out["dest"] == "/tmp/x.bin"
+
+
+def test_files_list_requires_bucket_and_forwards_prefix(monkeypatch):
+    fake = _patch_files_client(monkeypatch)
+    fake.list_objects.return_value = [
+        {"key": "runs/a.txt", "size": 12, "last_modified": "2026-01-01T00:00:00Z"}
+    ]
+    bridge = _bridge()
+
+    with pytest.raises(ValueError, match="files.list params.bucket is required"):
+        bridge.files_list({})
+
+    out = bridge.files_list({"bucket": "my-bucket", "prefix": "runs/"})
+    fake.list_objects.assert_called_once_with("my-bucket", "runs/")
+    assert out == {
+        "ok": True,
+        "bucket": "my-bucket",
+        "prefix": "runs/",
+        "objects": [{"key": "runs/a.txt", "size": 12, "last_modified": "2026-01-01T00:00:00Z"}],
+    }
+
+
+def test_files_list_returns_empty_listing_and_propagates_client_failure(monkeypatch):
+    fake = _patch_files_client(monkeypatch)
+    fake.list_objects.return_value = []
+    bridge = _bridge()
+
+    out = bridge.files_list({"bucket": "my-bucket"})
+    fake.list_objects.assert_called_once_with("my-bucket", "")
+    assert out["objects"] == []
+
+    fake.list_objects.side_effect = RuntimeError("gateway unavailable")
+    with pytest.raises(RuntimeError, match="gateway unavailable"):
+        bridge.files_list({"bucket": "my-bucket"})
 
 
 def test_explain_known_id_returns_cause_remediation_and_meta():

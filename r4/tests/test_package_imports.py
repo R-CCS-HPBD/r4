@@ -37,3 +37,15 @@ MODULES = [
 def test_import(module: str) -> None:
     """Each declared r4 subpackage must import without side-effect errors."""
     importlib.import_module(module)
+
+
+def test_pyzmq_is_a_base_dependency():
+    """Maintainer QA 2026-12-14: ``r4 login`` set up a "session" ZMQ profile,
+    then ``umrs status`` refused to connect because pyzmq was only in the
+    ``umrs`` extra, which no installer asked for."""
+    from pathlib import Path
+
+    text = (Path(__file__).parents[1] / "pyproject.toml").read_text()
+    base = text.split("\ndependencies = [", 1)[1].split("\n]", 1)[0]
+    assert '"pyzmq>=' in base
+    assert "\numrs = [" in text  # `r4[umrs]` still resolves

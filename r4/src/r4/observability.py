@@ -1,8 +1,8 @@
 """
 Observability Integration Module (O-005)
 
-Provides helpers to instrument R4 applications with metrics,
-traces, and structured logging for the RiVault observability stack.
+Provides R4 instrumentation helpers for metrics, traces, and structured
+logging.
 
 Usage:
     from r4.observability import metrics, tracer, setup_logging

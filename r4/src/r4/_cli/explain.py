@@ -57,7 +57,7 @@ _EXPLANATIONS: dict[str, tuple[str, str]] = {
         "Wait briefly and retry. If persistent, check `r4 doctor`.",
     ),
     "rag.unavailable": (
-        "The RAG service is not available.",
+        "The UMRS knowledge service is not available.",
         "Ensure an endpoint with RAG support is provisioned. Run `r4 doctor` for diagnostics.",
     ),
     "mcp.unavailable": (

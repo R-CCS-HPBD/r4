@@ -40,7 +40,7 @@ _HANDLE_RE = re.compile(r"pid (\d+) .*?stdout -> (\S+); stderr -> (\S+)")
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
-    """No stream sink, a private spill dir, no detach env, no leftover processes."""
+    """No stream sink, a private spill dir, no detach/profile env, no leftover processes."""
     set_shell_chunk_sink(None)
     set_shell_status_sink(None)
     (tmp_path / "spill").mkdir()
@@ -48,6 +48,7 @@ def _isolated(tmp_path, monkeypatch):
         monkeypatch.setattr(shell_detach, "_SPILL_DIR", tmp_path / "spill")
     monkeypatch.delenv("R4_SHELL_DETACH_ON_TIMEOUT", raising=False)
     monkeypatch.delenv("R4_AUTONOMOUS", raising=False)
+    monkeypatch.delenv("R4_AGENT_PROFILE", raising=False)
     yield
     if shell_detach is not None:
         shell_detach.terminate_detached()

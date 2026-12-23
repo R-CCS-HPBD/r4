@@ -18,6 +18,10 @@ from .event_log import EventLog
 from .session import _now_marker
 from .transcript import _clip
 
+_ORPHANED_LOCAL_MESSAGE = (
+    "Subagent interrupted because the parent process or session restarted before it finished."
+)
+
 
 def _declared_tool_names(tools: list[dict[str, Any]] | None) -> list[str] | None:
     if tools is None:
@@ -190,6 +194,19 @@ class SubagentExecution:
         self.metadata.pop("remote_degraded", None)
         self.metadata.pop("remote_sync_error", None)
 
+    def _put_snapshot_with_terminal_retry(self, record: dict[str, Any]) -> None:
+        """Retry one failed terminal snapshot without replaying local events."""
+        try:
+            self.recorder.remote.put_snapshot(record)
+        except Exception:
+            if record["metadata"].get("subagent_status") not in {
+                "completed",
+                "cancelled",
+                "failed",
+            }:
+                raise
+            self.recorder.remote.put_snapshot(record)
+
     def _save(self, *, local_only: bool = False) -> None:
         if self.recorder.remote is not None:
             revision = int(self.metadata.get("subagent_revision") or 0)
@@ -206,7 +223,7 @@ class SubagentExecution:
         try:
             self._replay_remote_events()
             record = self.recorder.store.get_session_record(self.child_session_id)
-            self.recorder.remote.put_snapshot(record)
+            self._put_snapshot_with_terminal_retry(record)
             if self.remote_degraded:
                 self._clear_remote_failure()
                 self._save(local_only=True)
@@ -278,6 +295,75 @@ class SubagentSessionRecorder:
     def venue(self) -> str:
         """Resolve at begin time: venue workers annotate their parent after load."""
         return str(self._venue() if callable(self._venue) else self._venue)
+
+    def recover_orphaned(self) -> None:
+        """Fail local descendants whose parent process exited before their terminal write."""
+        pending = [self.parent_session_id]
+        visited: set[str] = set()
+        while pending:
+            parent_id = pending.pop()
+            if parent_id in visited:
+                continue
+            visited.add(parent_id)
+            for child in self._child_sessions(parent_id):
+                child_id = str(child["id"])
+                if child_id not in visited:
+                    pending.append(child_id)
+                self._recover_orphaned_child(child_id)
+
+    def _child_sessions(self, parent_session_id: str) -> list[dict[str, Any]]:
+        return cast(
+            "list[dict[str, Any]]",
+            self.store.list_sessions(
+                limit=0,
+                include_archived=True,
+                session_kind="subagent",
+                parent_session_id=parent_session_id,
+                include_empty=True,
+            ),
+        )
+
+    def _recover_orphaned_child(self, child_session_id: str) -> None:
+        record = self.store.get_session_record(child_session_id)
+        if record is None:
+            return
+        metadata = record["metadata"]
+        if not self._is_orphaned_local(metadata):
+            return
+        execution = self._orphaned_execution(record, metadata)
+        execution.fail(RuntimeError(_ORPHANED_LOCAL_MESSAGE))
+
+    def _orphaned_execution(
+        self, record: dict[str, Any], metadata: dict[str, Any]
+    ) -> SubagentExecution:
+        local_recorder = SubagentSessionRecorder(
+            self.store,
+            str(metadata.get("parent_session_id") or self.parent_session_id),
+            str(metadata.get("parent_agent_id") or self.parent_agent_id),
+            event_log=self.event_log,
+            venue="local",
+        )
+        return SubagentExecution(
+            recorder=local_recorder,
+            agent_id=str(metadata.get("agent_id") or ""),
+            child_session_id=str(record["id"]),
+            task=str(metadata.get("task") or ""),
+            system_prompt=str(metadata.get("system_prompt") or ""),
+            model=str(record.get("model") or ""),
+            execution_kind=str(metadata.get("execution_kind") or ""),
+            declared_tools=cast("list[str] | None", metadata.get("declared_tools")),
+            metadata=dict(metadata),
+            messages=list(record["messages"]),
+        )
+
+    @staticmethod
+    def _is_orphaned_local(metadata: dict[str, Any]) -> bool:
+        return (
+            metadata.get("session_kind") == "subagent"
+            and metadata.get("subagent_status") == "running"
+            and metadata.get("execution_kind") in {"sync", "async"}
+            and str(metadata.get("venue") or "local") == "local"
+        )
 
     def nested(self, execution: SubagentExecution) -> SubagentSessionRecorder:
         return SubagentSessionRecorder(
@@ -379,4 +465,5 @@ def bind_subagent_recorder(session: Any, store: Any) -> SubagentSessionRecorder:
         venue=lambda: session.metadata.get("venue") or "local",
     )
     agent._subagent_sessions = recorder
+    recorder.recover_orphaned()
     return recorder

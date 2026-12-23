@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -187,3 +191,109 @@ class TestMain:
 def test_probe_result_format_stable() -> None:
     r = ProbeResult(id="x", path="/gw/x", status=401, verdict="pass", detail="denied")
     assert "[pass]" in r.format() and "401" in r.format()
+
+
+def _run_upload_authz_canary(
+    tmp_path: Path,
+    *,
+    owner_manifest_status: str = "200",
+    other_lookup_status: str = "403",
+) -> subprocess.CompletedProcess[str]:
+    token_dir = tmp_path / "tokens"
+    token_dir.mkdir()
+    (token_dir / "canary.token").write_text("owner-test-token\n")
+    (token_dir / "canary.upload-other.token").write_text("other-test-token\n")
+    (token_dir / "canary.upload-manifest").write_text("ul-canary\ncanary-bucket\nroot\n")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_curl = fake_bin / "curl"
+    fake_curl.write_text(
+        """#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$CURL_LOG"
+case "$*" in
+  *"/health/backend"*) printf '200' ;;
+  *"/gw/uploads/manifests/ul-canary"*)
+    case "$*" in
+      *"Bearer owner-test-token"*) printf '@OWNER_MANIFEST@' ;;
+      *) printf '404' ;;
+    esac ;;
+  *"/gw/uploads/lookup"*)
+    case "$*" in
+      *"Bearer owner-test-token"*) printf '200' ;;
+      *) printf '@OTHER_LOOKUP@' ;;
+    esac ;;
+  *"/gw/workflows"*) printf '{"workflows":[]}' ;;
+  *) printf '404' ;;
+esac
+""".replace("@OWNER_MANIFEST@", owner_manifest_status).replace(
+            "@OTHER_LOOKUP@", other_lookup_status
+        )
+    )
+    fake_curl.chmod(0o755)
+
+    class _Edge(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *_args: object) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), _Edge)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    env = {
+        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "CLUSTERS": "canary",
+        "STRICT": "1",
+        "TOKEN_DIR": str(token_dir),
+        "BASE": f"http://127.0.0.1:{server.server_port}",
+        "CANARY_LOG": str(tmp_path / "canary.jsonl"),
+        "CURL_LOG": str(tmp_path / "curl.log"),
+        "TIMEOUT_S": "2",
+    }
+    try:
+        return subprocess.run(
+            ["bash", str(REPO_ROOT / "scripts" / "e2e-canary.sh")],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+def test_upload_canary_checks_owner_allow_and_other_user_deny(tmp_path: Path) -> None:
+    result = _run_upload_authz_canary(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert '"canary":"upload-authz-ok"' in result.stdout
+    requests = (tmp_path / "curl.log").read_text()
+    assert "/gw/uploads/manifests/ul-canary" in requests
+    assert "/gw/uploads/lookup" in requests
+    assert requests.count("Bearer other-test-token") == 2
+
+
+def test_upload_canary_fails_when_another_user_can_lookup(tmp_path: Path) -> None:
+    result = _run_upload_authz_canary(tmp_path, other_lookup_status="200")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert '"canary":"upload-authz-failed"' in result.stdout
+    assert "CANARY GATE FAILED: canary" in result.stdout
+
+
+def test_upload_canary_fails_when_owner_cannot_read_manifest(tmp_path: Path) -> None:
+    result = _run_upload_authz_canary(tmp_path, owner_manifest_status="404")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert '"canary":"upload-authz-failed"' in result.stdout
+    assert "CANARY GATE FAILED: canary" in result.stdout

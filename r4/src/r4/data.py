@@ -6,7 +6,7 @@ File transfer operations for the R4 SDK using UMRS ZeroMQ transport.
 Separation of concerns:
 - DataClient: File upload/download (UMRS ZeroMQ)
 - RAGClient: Embedding and semantic search (HTTP)
-- WorkflowClient: n8n pipeline triggers (HTTP)
+- WorkflowClient: UMRS workflow triggers (HTTP)
 """
 
 from __future__ import annotations
@@ -271,10 +271,13 @@ class DataClient:
             try:
                 return self._upload_directory_via_umrs(files, project_id, bucket_alias, metadata)
             except Exception as e:
-                logger.warning(f"UMRS batch upload failed, falling back to HTTP: {e}")
+                logger.warning(f"UMRS batch upload failed: {e}")
+                raise _zmq_unavailable(e) from e
 
-        # Fallback: upload files one by one via HTTP
-        return self._upload_files_individually(files, project_id, metadata)
+        if force_http:
+            # Explicit HTTP requests retain the retired-route behavior.
+            return self._upload_files_individually(files, project_id, metadata)
+        raise _zmq_unavailable(None)
 
     def _collect_directory_files(
         self, dir_path_obj: Path, pattern: str, dir_path: str
@@ -321,6 +324,9 @@ class DataClient:
 
         if not transport.is_connected:
             if not transport.connect():
+                last_error = getattr(transport, "last_connect_error", None)
+                if last_error:
+                    raise R4Error(f"Cannot connect to UMRS server: {last_error}") from last_error
                 raise R4Error("Cannot connect to UMRS server")
 
         username = self._get_username()

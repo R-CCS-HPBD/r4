@@ -18,13 +18,13 @@ sequenceDiagram
     participant U as UMRS
     participant O as S3 (raw + processed)
     participant P as Postgres + pgvector
-    participant J as mini-RiVault job
+    participant J as Workflow job
     participant K as Catalog
     S->>U: Upload raw data (ZeroMQ · Curve · ZAP)
     U->>O: Store raw objects by project
     U->>P: Convert raw data to vectors, store embeddings
     S->>U: Submit workflow
-    U->>J: Launch sandbox on scheduler, mount inputs
+    U->>J: Submit to target scheduler with job isolation and mounted inputs
     O-->>J: Read raw inputs
     J->>O: Write processed data
     J-->>U: Status and logs
@@ -34,8 +34,10 @@ sequenceDiagram
 ```
 
 Raw data lands in S3 and is vectorised by UMRS into Postgres + pgvector;
-jobs process it only inside a mini-RiVault and write outputs back to S3;
-the research loop distils those outputs into the catalog.
+workflow jobs process it under scheduler-owned job isolation and write outputs
+back to S3; the research loop distils those outputs into the catalog.
+Workflow job isolation is independent of model serving;
+mini-RiVault is the model-serving sandbox.
 
 ## 2. Where today's flow differs
 
@@ -44,7 +46,7 @@ the research loop distils those outputs into the catalog.
 | One channel, R4 → UMRS | Two: HTTPS through the NGINX + auth-sidecar edge for control-plane families; ZeroMQ direct TCP for files, jobs, models, workflows | D-01, D-02 |
 | Storage written only through UMRS | Clients also receive a per-user `s3cfg` at login (`r4/src/r4/_cli/login.py`) | D-16 |
 | Raw → vector conversion by UMRS | Runs, but inside the UMRS server process (`umrs/src/umrs/inference/embeddings.py`, `jobs/knowledge_adapters.py`), not in a sandbox | D-12 |
-| Every job in a mini-RiVault | Compute jobs yes; embedding/ingest and default MCP runtimes no | D-12 |
+| Workflow jobs use scheduler-owned job isolation independent of model serving | Compute jobs yes; embedding/ingest and default MCP runtimes no | D-12 |
 | Loop writes into the catalog | Findings are minted with provenance; graph changes are *proposed* and need a user decision; no catalog object to version | D-35, D-39, D-45 |
 | Remote agent sessions read the catalog | The worker rail forwards only the `workflows` and `jobs` families | D-42 |
 
@@ -77,9 +79,26 @@ Code: `gateway/nginx/conf.d/server.conf` (`/gw/llm/`),
 project-aware Assistant Service surface (`umrs/src/umrs/api/chat.py`,
 ADR-012); on umrs-front the service is deployed as a CPU-only front-end
 service (`deploy/ansible/roles/front_end/tasks/frontend-assistant-service.yaml`).
-`/umrs/rag/*` proxies to the RAG service of the active mini-RiVault
-(`api/rag.py`, compose profile `rag`), while knowledge retrieval
-(`/umrs/knowledge/query`, `api/rag_service.py`) runs in the server process.
+#### RAG query
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant G as Gateway
+    participant K as UMRS knowledge service
+    participant M as mini-RiVault model sandbox
+    U->>G: POST /gw/rag/query
+    G->>K: Forward query
+    K->>K: Retrieve relevant chunks
+    K->>M: Generate response
+    M-->>K: Response
+    K-->>G: Response
+    G-->>U: Response
+```
+
+The public `/gw/rag/query` route is unchanged. The UMRS knowledge service
+(`api/rag_service.py`) retrieves relevant chunks; only response generation is
+delegated to the mini-RiVault model sandbox.
 
 ### 3.2 Knowledge ingestion (explicit catalog growth, D-38)
 
@@ -164,6 +183,9 @@ Code: `umrs/src/umrs/api/endpoints.py`, `orchestrator/slurm_podman_backend.py`,
 is legacy (D-12).
 
 ### 3.5 Remote agent session (frontend venue)
+
+The optional server extension is the R4 session add-on (package `umrs-r4`).
+It hosts remote R4 agent sessions on the server; UMRS runs models, workflows and jobs without it.
 
 ```mermaid
 sequenceDiagram

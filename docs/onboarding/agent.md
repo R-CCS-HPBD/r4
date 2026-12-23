@@ -43,6 +43,26 @@ text: CONSTITUTION §9.2). What each step means in practice:
 - **Report**: the Report line of the contract, also written into the ledger
   entry so the next agent finds it.
 
+### 2.1 Lanes and review
+
+Added 2026-12-13. Source: the UMRS review of 2026-12-12, where each weak proposal passed every gate and was caught only by a person asking for an explanation. For people and agents alike. It adds a plan checkpoint to the wave contract and changes nothing else in it. Unsure which lane: controlled.
+
+| | Fast lane | Controlled lane |
+|---|---|---|
+| Paths | docs, tests, tooling, experiments, console UI | `umrs/` core, `gateway/` and authentication, migrations, deploy, anything security-relevant |
+| Human checkpoints | one: the PR | two: the plan, then the PR |
+| Before the first edit | state the intent | a written plan, approved explicitly by the area owner |
+| Design questions (where a mechanism belongs, whether two may coexist) | propose; the reviewer may object | ask the owner; never settle one by measuring |
+| Size | reasonable | the smallest fix; a change larger than its problem is questioned |
+
+Both lanes:
+1. An agent may open a PR, because review needs one; in `umrs` into `devel`, **as a draft while it is reviewed**. It never merges, and pushes only its own branch. *(2026-12-15: the one exception is the unattended development line of [ADR-126](../adr/126-unattended-development-line.md), which merges its own pull requests in this repository under that ADR's D-4 and D-5. A session agent still never merges.)* *(2026-12-18, ADR-126 D-24 and D-26: the line also merges into `umrs` `devel`, never `main`: its own pull requests, and every ready one of a trusted author. So in `umrs`, marking a pull request ready for review means "land it when green": the line merges it once `UMRS CI / ci-success` and every other check pass. Keep it a draft until the review is done; a reviewer's change request or the `needs-maintainer` label holds a ready one. A change under `.github/` or of a CI gate input still needs the `autodev:land` label. Operations guide.)*
+2. The PR says in plain words what changed and what it touches, names the simpler alternative considered, and carries the test that fails on the old code (AGENTS.md rule 9). A reviewer who cannot follow it sends it back.
+3. A new switch, flag or environment variable names an owner and an end date.
+4. Experiment and benchmark tooling stays out of product branches.
+5. Run nothing on a machine that is benchmarking. Never touch another person's working tree or branches.
+6. A measurement is a result only with its commit, its machine and a statement that nothing else ran there.
+
 ## 3. The audit method (finding and fixing defect classes)
 
 This method found 110+ TUI defects and the UMRS authorization inventory in
@@ -61,7 +81,7 @@ platform-hardening plan §1.4).
 5. **Full suites + gate** (commands in [developer.md](developer.md) §3)
    before anything is committed.
 
-Scheduled sweeps only read and report (open issues); they never fix code.
+Scheduled sweeps only read and report (open issues); they never fix code. *(2026-12-15: the development line of [ADR-126](../adr/126-unattended-development-line.md) is not a sweep: it is the one scheduled service that writes code, through `r4 worker`, under that ADR's checks.)*
 
 ## 4. Hand-off discipline
 
@@ -118,7 +138,8 @@ state where it will look:
   directories; never repair these environment findings by weakening a test.
 - **Two catalogs**: the data catalog (`/umrs/catalog`, `r4 data assets`) is
   not the Scientific Catalog (`/umrs/scientific-catalogs`, `r4 catalog`;
-  gap D-39, Partial).
+  gap D-39, Implemented since the 2026-12-12 recount; this line said Partial
+  until then).
 - **One loop, one team seam**: extend the server-hosted loop engine and the
   Team Engine SPI ([ADR-072](../adr/072-one-team-seam-research-roles.md));
   never add another loop or team mechanism (CONSTITUTION, "One loop, one team engine").

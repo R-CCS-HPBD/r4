@@ -196,7 +196,11 @@ export class EndpointTreeProvider
         if (sourceConfigs.length > 1) {
           const results = await Promise.allSettled(
             sourceConfigs.map(async (cfg) => {
-              const srcClient = new GatewayClient({ baseUrl: cfg.url, token: cfg.token });
+              const srcClient = new GatewayClient({
+                baseUrl: cfg.url,
+                token: cfg.token,
+                kind: cfg.kind,
+              });
               return { name: cfg.name, models: await srcClient.listModels() };
             }),
           );

@@ -21,6 +21,8 @@ import logging
 import os
 from typing import Any
 
+from r4.companion.tool_args import ToolArgumentError, parse_bool
+
 logger = logging.getLogger(__name__)
 
 EVENT_CHANNEL = "worktree_event"
@@ -115,8 +117,12 @@ class WorktreeBridgeMixin:
         controller = self._controller()
         if controller is None:
             return _exit_refusal("no session")
+        try:
+            discard = parse_bool(params.get("discard", False), "discard")
+        except ToolArgumentError as exc:
+            return _exit_refusal(str(exc))
         left: dict[str, Any] = controller.exit(
-            action=str(params.get("action") or "keep"), discard=bool(params.get("discard"))
+            action=str(params.get("action") or "keep"), discard=discard
         )
         return left
 

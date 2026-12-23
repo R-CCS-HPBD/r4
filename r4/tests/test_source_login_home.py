@@ -230,6 +230,22 @@ def _recorded_home() -> str | None:
     return ProfileConfigStore().load("default").get("login_gateway_url")
 
 
+def test_login_records_the_default_site(xdg, monkeypatch):
+    """A verified login selects its registered home, not the previous platform."""
+    from r4._cli import login
+
+    _quiet_login(monkeypatch)
+    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda _profile: login.VERIFIED)
+    store = _sources(("a", A_URL, None), ("b", B_URL, None), active="a")
+
+    code, _ = _login(monkeypatch, "--api-key-stdin", "--gateway-url", B_URL, stdin="B-KEY")
+
+    assert code == 0
+    assert _recorded_home() == B_URL
+    assert store.get_active() == "b"
+    assert store.get_active_platform() == "b"
+
+
 _FRESH_LOGINS = {
     "stdin": (("--api-key-stdin",), OPAQUE_KEY),
     "flag": (("--api-key", OPAQUE_KEY), ""),
@@ -273,6 +289,47 @@ def test_a_login_while_a_source_at_the_default_address_is_active_records_it(xdg,
     code, _ = _login(monkeypatch, "--api-key-stdin", stdin=OPAQUE_KEY)
     assert code == 0
     assert _recorded_home() == "http://localhost:8080"
+
+
+def test_site_less_logins_use_the_server_site_name(xdg, monkeypatch):
+    """Two verified site-less logins get distinct, filesystem-safe profiles."""
+    from r4._cli import login
+    from r4.config import ProfileConfigStore
+
+    _quiet_login(monkeypatch)
+    monkeypatch.setattr(login, "_verify_identity_via_whoami", lambda profile: login.VERIFIED)
+    monkeypatch.setattr(login, "_sync_projects_from_server", lambda profile: None)
+    sites = {A_URL: "Site / One", B_URL: "Site / Two"}
+
+    class _SiteClient:
+        def __init__(self, config):
+            self.gateway_url = config.gateway_url
+
+        def site_me(self):
+            return {"site": sites[self.gateway_url]}
+
+    monkeypatch.setattr("r4.client.Client", _SiteClient)
+    first = _login(monkeypatch, "--gateway-url", A_URL, "--api-key-stdin", stdin=_jwt(sub=A_USER))
+    second = _login(
+        monkeypatch, "--gateway-url", B_URL, "--api-key-stdin", stdin=_jwt(sub="bob-at-b")
+    )
+    assert first[0] == second[0] == 0
+
+    store = ProfileConfigStore()
+    assert store.load("SiteOne")["login_gateway_url"] == A_URL
+    assert store.load("SiteTwo")["login_gateway_url"] == B_URL
+    assert store.load("SiteOne")["api_key"] != store.load("SiteTwo")["api_key"]
+    assert store.load("default").get("api_key") is None
+
+    no_site_url = "https://no-site.example"
+    sites[no_site_url] = None
+    no_site_key = _jwt(sub="nobody")
+    assert (
+        _login(monkeypatch, "--gateway-url", no_site_url, "--api-key-stdin", stdin=no_site_key)[0]
+        == 0
+    )
+    assert store.load("default")["api_key"] == no_site_key
+    assert store.load("None") == {}
 
 
 A_LOOP = "http://127.0.0.1:9"

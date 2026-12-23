@@ -27,6 +27,7 @@ import sys
 import threading
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, Optional, Protocol
 
@@ -1384,6 +1385,29 @@ def _serialize_workflow_result(result: Any) -> Dict[str, Any]:
     }
 
 
+def _is_absent_result_manifest_error(exc: Exception) -> bool:
+    from .errors import APIError
+
+    if isinstance(exc, APIError):
+        return exc.status_code == 404
+    return str(exc).startswith("Unknown gateway route:")
+
+
+def _serialize_waited_workflow_result(runtime: _AgentSessionRuntime, result: Any) -> Dict[str, Any]:
+    from .errors import R4Error
+
+    payload = _serialize_workflow_result(result)
+    if result.status in {"succeeded", "completed"}:
+        try:
+            payload["result_manifest"] = runtime.client().workflows.get_result_manifest(
+                result.execution_id
+            )
+        except R4Error as exc:
+            if not _is_absent_result_manifest_error(exc):
+                raise
+    return payload
+
+
 def _require_execution_id(params: Dict[str, Any]) -> str:
     execution_id = str(params.get("execution_id") or "")
     if not execution_id:
@@ -1533,15 +1557,14 @@ def _knowledge_graphs(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> 
     return {"graphs": graphs, "total": len(graphs)}
 
 
-def _catalog_search(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
-    """Science catalogue rows for the Studio card (read-only passthrough).
+def _catalog_search_for_client(client: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Science catalogue rows shared by the ACP and companion bridge reads.
 
     Empty query → all rows for the project (ready+pending merged via
     DataCatalogClient.list); non-empty query → lexical grep scoped to the
     project's s3_key prefix (bare ``/catalog/search`` 422s without filters,
     so the project prefix is always attached).
     """
-    client = runtime.client()
     project_id = _resolve_project_id(client, params)
     query = (_optional_string(params, "q") or "").strip()
     raw_limit = params.get("limit")
@@ -1553,6 +1576,11 @@ def _catalog_search(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Di
     else:
         rows = client.data_catalog.list(project_id, limit=limit)
     return {"project_id": project_id, "query": query, "results": rows, "total": len(rows)}
+
+
+def _catalog_search(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Science catalogue rows for the Studio card (read-only passthrough)."""
+    return _catalog_search_for_client(runtime.client(), params)
 
 
 def _knowledge_graph_constraints(
@@ -1957,6 +1985,8 @@ def _workflows_trigger(runtime: _AgentSessionRuntime, params: Dict[str, Any]) ->
         project_id=project_id,
         wait=wait,
     )
+    if wait:
+        return _serialize_waited_workflow_result(runtime, result)
     return _serialize_workflow_result(result)
 
 
@@ -2012,8 +2042,32 @@ def _workflows_detail(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> 
 
 
 def _workflows_results(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
-    result = runtime.client().workflows.get_results(_require_execution_id(params))
-    return _serialize_workflow_result(result)
+    from .errors import R4Error
+
+    execution_id = _require_execution_id(params)
+    if params.get("native") is True:
+        try:
+            manifest: Dict[str, Any] = runtime.client().workflows.get_result_manifest(execution_id)
+        except R4Error as exc:
+            if not _is_absent_result_manifest_error(exc):
+                raise
+            result = runtime.client().workflows.get_results(execution_id)
+            return _serialize_workflow_result(result)
+        destination = params.get("destination")
+        if destination:
+            downloaded = runtime.client().workflows.download_result_outputs(
+                execution_id, Path(destination), manifest=manifest
+            )
+            return {**manifest, "downloaded_files": [str(path) for path in downloaded]}
+        return manifest
+    result = runtime.client().workflows.get_results(execution_id)
+    payload = _serialize_workflow_result(result)
+    try:
+        payload["result_manifest"] = runtime.client().workflows.get_result_manifest(execution_id)
+    except R4Error as exc:
+        if not _is_absent_result_manifest_error(exc):
+            raise
+    return payload
 
 
 def _workflows_cancel(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -2079,6 +2133,12 @@ def _jobs_status(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[
     return _serialize_job(job)
 
 
+def _jobs_receipt(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
+    job_id = _require_string(params, "job_id")
+    receipt = runtime.client().jobs.receipt(job_id)
+    return {"ok": True, "receipt": receipt}
+
+
 def _jobs_cancel(runtime: _AgentSessionRuntime, params: Dict[str, Any]) -> Dict[str, Any]:
     job_id = str(params.get("job_id") or "")
     if not job_id:
@@ -2141,6 +2201,7 @@ ACP_PLATFORM_METHODS: Dict[str, Callable[[Any, Dict[str, Any]], Dict[str, Any]]]
     "knowledge/graph_content": _knowledge_graph_content,
     "jobs/list": _jobs_list,
     "jobs/status": _jobs_status,
+    "jobs/receipt": _jobs_receipt,
     "jobs/cancel": _jobs_cancel,
     "endpoints/list": _endpoints_list,
     "endpoints/stop": _endpoints_stop,

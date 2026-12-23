@@ -63,44 +63,75 @@ _CRON_FIELD_RANGES = [
 _FIELD_NAMES = ["minute", "hour", "day_of_month", "month", "day_of_week"]
 
 
+def _validate_step(part: str, field_name: str) -> str | None:
+    """Validate the numeric portion of a wildcard step expression."""
+    try:
+        step = int(part[2:])
+    except ValueError:
+        return f"{field_name}: invalid step '{part}'"
+    if step < 1:
+        return f"{field_name}: step must be >= 1"
+    return None
+
+
+def _validate_range(token: str, field_name: str, lo: int, hi: int) -> str | None:
+    """Validate one inclusive range token."""
+    bounds = token.split("-")
+    if len(bounds) != 2:
+        return f"{field_name}: invalid range '{token}'"
+    try:
+        a, b = int(bounds[0]), int(bounds[1])
+    except ValueError:
+        return f"{field_name}: non-numeric range '{token}'"
+    if a < lo or b > hi or a > b:
+        return f"{field_name}: range {a}-{b} out of bounds ({lo}-{hi})"
+    return None
+
+
+def _validate_value(token: str, field_name: str, lo: int, hi: int) -> str | None:
+    """Validate one numeric cron token."""
+    try:
+        value = int(token)
+    except ValueError:
+        return f"{field_name}: non-numeric value '{token}'"
+    if value < lo or value > hi:
+        return f"{field_name}: value {value} out of bounds ({lo}-{hi})"
+    return None
+
+
+def _validate_token(token: str, field_name: str, lo: int, hi: int) -> str | None:
+    """Dispatch a comma-separated token to its range or scalar validator."""
+    if "-" in token:
+        return _validate_range(token, field_name, lo, hi)
+    return _validate_value(token, field_name, lo, hi)
+
+
+def _validate_field(part: str, field_name: str, lo: int, hi: int) -> list[str]:
+    """Return all validation errors for one cron field, in token order."""
+    if part == "*":
+        return []
+    if part.startswith("*/"):
+        error = _validate_step(part, field_name)
+        return [error] if error else []
+
+    errors: list[str] = []
+    for token in part.split(","):
+        error = _validate_token(token, field_name, lo, hi)
+        if error:
+            errors.append(error)
+    return errors
+
+
 def validate_cron(expr: str) -> list[str]:
     """Validate a 5-field cron expression. Returns list of errors (empty=valid)."""
-    errors: list[str] = []
     parts = expr.strip().split()
     if len(parts) != 5:
-        errors.append(f"Expected 5 fields, got {len(parts)}")
-        return errors
+        return [f"Expected 5 fields, got {len(parts)}"]
 
-    for i, (part, (lo, hi)) in enumerate(zip(parts, _CRON_FIELD_RANGES, strict=True)):
-        if part == "*":
-            continue
-        if part.startswith("*/"):
-            try:
-                step = int(part[2:])
-                if step < 1:
-                    errors.append(f"{_FIELD_NAMES[i]}: step must be >= 1")
-            except ValueError:
-                errors.append(f"{_FIELD_NAMES[i]}: invalid step '{part}'")
-            continue
-        for token in part.split(","):
-            if "-" in token:
-                bounds = token.split("-")
-                if len(bounds) != 2:
-                    errors.append(f"{_FIELD_NAMES[i]}: invalid range '{token}'")
-                    continue
-                try:
-                    a, b = int(bounds[0]), int(bounds[1])
-                    if a < lo or b > hi or a > b:
-                        errors.append(f"{_FIELD_NAMES[i]}: range {a}-{b} out of bounds ({lo}-{hi})")
-                except ValueError:
-                    errors.append(f"{_FIELD_NAMES[i]}: non-numeric range '{token}'")
-            else:
-                try:
-                    v = int(token)
-                    if v < lo or v > hi:
-                        errors.append(f"{_FIELD_NAMES[i]}: value {v} out of bounds ({lo}-{hi})")
-                except ValueError:
-                    errors.append(f"{_FIELD_NAMES[i]}: non-numeric value '{token}'")
+    errors: list[str] = []
+    fields = zip(parts, _FIELD_NAMES, _CRON_FIELD_RANGES, strict=True)
+    for part, field_name, (lo, hi) in fields:
+        errors.extend(_validate_field(part, field_name, lo, hi))
     return errors
 
 
@@ -125,6 +156,8 @@ def cron_matches(expr: str, dt: datetime) -> bool:
     """Check if a datetime matches a cron expression."""
     parts = expr.strip().split()
     if len(parts) != 5:
+        return False
+    if validate_cron(expr):
         return False
     minute, hour, dom, month, dow = parts
     return (

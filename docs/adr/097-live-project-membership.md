@@ -482,6 +482,17 @@ Evidence:
   Run against the lane's second UMRS commit, 9 of these 10 fail; the one
   that passes pins the subject-mapped JSON disable during a Postgres outage.
 
+## Note (2026-12-22): the admin role at this venue
+
+[ADR-135](135-one-login-sites-and-model-sources.md) D-2 adds the caller's
+`role` to the standing of D-8.1 (`""` = no record, `null` = unreadable). With
+`GATEWAY_VENUE_ADMIN=enforce` the sidecar removes `admin` from a token whose
+record here is not an admin, before the membership check, so D-3 and D-4 then
+apply to that caller. Two rules above change in that mode only: D-8.4 (an
+admin with an unknown standing goes on as an ordinary user) and D-8.5
+(`token` mode looks up the standing of admin tokens). `off` is the default
+and `report` only logs; both keep D-8 as written.
+
 ## Related
 
 - [ADR-051](051-self-service-projects-agent-resource-poles.md), [ADR-080](080-one-access-guard-shareable-resources.md), [ADR-086](086-circles-project-scoped-context-audience.md)

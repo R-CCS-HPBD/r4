@@ -40,7 +40,7 @@ import re
 import subprocess
 import tempfile
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import MISSING, asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
@@ -104,6 +104,21 @@ def main_repo(start: str | os.PathLike[str]) -> Path:
         top, "rev-parse", "--path-format=absolute", "--git-common-dir", code="not_a_git_repo"
     )
     common_dir = Path(common.strip())
+    # Absorbed submodules keep their main checkout in core.worktree, relative
+    # to the common git directory (which is .git/modules/<name>, not .git).
+    checkout = _git(
+        top,
+        "config",
+        "--file",
+        str(common_dir / "config"),
+        "--get",
+        "--default",
+        "",
+        "core.worktree",
+        code="not_a_git_repo",
+    ).strip()
+    if checkout:
+        return (common_dir / checkout).resolve()
     return common_dir.parent if common_dir.name == ".git" else top
 
 
@@ -115,15 +130,36 @@ def _registry_path(repo: Path) -> Path:
     return _home(repo) / REGISTRY_NAME
 
 
+def _decode_row(row: object) -> Worktree:
+    if not isinstance(row, dict):
+        raise WorkspaceError("registry_invalid", "worktree registry records must be JSON objects")
+    fields = Worktree.__dataclass_fields__
+    values = {key: value for key, value in row.items() if key in fields}
+    missing = [
+        name
+        for name, definition in fields.items()
+        if definition.default is MISSING
+        and definition.default_factory is MISSING
+        and name not in values
+    ]
+    if missing:
+        names = ", ".join(missing)
+        raise WorkspaceError(
+            "registry_invalid", f"worktree registry record is missing required fields: {names}"
+        )
+    return Worktree(**values)
+
+
 def _load(repo: Path) -> list[Worktree]:
     try:
         rows = json.loads(_registry_path(repo).read_text())
-    except (OSError, ValueError):
+    except OSError:
         return []
-    fields = Worktree.__dataclass_fields__
-    return [
-        Worktree(**{k: v for k, v in r.items() if k in fields}) for r in rows if isinstance(r, dict)
-    ]
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise WorkspaceError("registry_invalid", "worktree registry is not valid JSON") from error
+    if not isinstance(rows, list):
+        raise WorkspaceError("registry_invalid", "worktree registry must contain a JSON array")
+    return [_decode_row(row) for row in rows]
 
 
 def _save(repo: Path, rows: list[Worktree]) -> None:
@@ -324,7 +360,8 @@ def remove(start: str | os.PathLike[str], wt_id: str, *, discard: bool = False) 
     repo = main_repo(start)
     rows = _load(repo)
     wt = _removable(rows, wt_id, discard=discard)
-    _git_quiet(repo, "worktree", "remove", "--force", wt.path)
+    if not _git_quiet(repo, "worktree", "remove", "--force", wt.path):
+        raise WorkspaceError("remove_failed", f"git could not remove worktree {wt_id}")
     _git_quiet(repo, "worktree", "prune")
     _git_quiet(repo, "branch", "-D", wt.branch)
     if wt.snapshot_ref:
@@ -333,23 +370,43 @@ def remove(start: str | os.PathLike[str], wt_id: str, *, discard: bool = False) 
     return wt
 
 
+def _next_clean_leaf(
+    rows: list[Worktree], keep: frozenset[str], failed: set[str]
+) -> Optional[Worktree]:
+    return next(
+        (
+            r
+            for r in rows
+            if r.id not in keep
+            and r.id not in failed
+            and not _children(rows, r.id)
+            and not is_changed(r)
+        ),
+        None,
+    )
+
+
 def clean(start: str | os.PathLike[str], *, keep: frozenset[str] = frozenset()) -> list[str]:
     """Remove every unchanged, childless worktree not in ``keep``; their ids.
 
     Leaves come first, so a parent whose only children were unchanged goes
-    in the same call."""
+    in the same call. A failed leaf is skipped for the rest of this sweep;
+    the first failure is raised after the other eligible leaves are tried."""
     removed: list[str] = []
+    failed: set[str] = set()
+    first_error: WorkspaceError | None = None
     while True:
         rows = list_worktrees(start)
-        leaf = next(
-            (
-                r
-                for r in rows
-                if r.id not in keep and not _children(rows, r.id) and not is_changed(r)
-            ),
-            None,
-        )
+        leaf = _next_clean_leaf(rows, keep, failed)
         if leaf is None:
+            if first_error is not None:
+                raise first_error
             return removed
-        remove(start, leaf.id)
-        removed.append(leaf.id)
+        try:
+            remove(start, leaf.id)
+        except WorkspaceError as error:
+            failed.add(leaf.id)
+            if first_error is None:
+                first_error = error
+        else:
+            removed.append(leaf.id)

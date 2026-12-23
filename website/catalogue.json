@@ -7,11 +7,11 @@
     "functions": 112,
     "slides": 130
   },
-  "builtOn": "2026-12-05",
+  "builtOn": "2026-12-16",
   "verifiedOn": "2026-12-03",
   "sourceTree": {
-    "parent": "21d5984da",
-    "umrs": "dbee04d9f"
+    "parent": "cdaeb07fb",
+    "umrs": "935775aab"
   },
   "statusNotice": "Statuses describe repository evidence, not a universal live-deployment claim. Check STATE.md and the newest ADR rollout before an operational demo.",
   "sections": [
@@ -1007,21 +1007,21 @@
           "title": "Claim-to-evidence publications",
           "owner": "R4 + UMRS",
           "status": "Partial",
-          "summary": "Publication helpers can build a provenance graph and store a draft body, but no loop or CLI calls them.",
+          "summary": "Local r4 research publish exports a paper draft and typed Publication from a saved loop, with explicit optional artifact storage; autonomous paper and product delivery remains planned.",
           "now": [
-            "build_publication and store_publication_body link evidence/catalog pins and can store an S3 artifact, with no invented authors or DOIs.",
-            "Only tests call these helpers; a published plan round records a finding/catalog candidate, not a Publication."
+            "r4 research publish calls generate_paper_draft and build_publication to write a local Markdown draft and typed Publication JSON from a saved local loop.",
+            "Explicit --store uploads the draft through store_publication_body before writing the same local outputs; no authors or DOIs are invented."
           ],
           "next": [
-            "Wire a real loop or supported CLI publication path to typed claims and stored artifacts; autonomous paper/product delivery remains planned."
+            "Add autonomous paper and product delivery beyond the current local CLI export and opt-in artifact storage."
           ],
           "flow": [
-            "Claim + evidence helpers",
-            "No production caller",
-            "Auditable draft target"
+            "Saved local loop",
+            "Draft + typed Publication",
+            "Optional artifact storage"
           ],
           "surface": "Implementation evidence: r4 research_loop/publish.py · D-45",
-          "qualifier": "Helpers and tests exist; no production publication path",
+          "qualifier": "Local CLI export and opt-in artifact storage are supported; autonomous paper/product delivery is not yet implemented",
           "surfaceKind": "evidence"
         },
         {
@@ -1543,7 +1543,8 @@
           "summary": "One session can discover another session belonging to the same user and hand it a request or result.",
           "now": [
             "A private local bus supplies presence, inboxes and session_list/send/inbox tools with tainted-message permission handling.",
-            "Console notices wake eligible idle tabs; remote messages reuse the existing snapshot chat queue rather than a new bus."
+            "Console notices wake eligible idle tabs; remote messages reuse the existing snapshot chat queue rather than a new bus.",
+            "When optional remote presence lookup fails, session_list returns local rows with a non-empty remote_error; this does not restore remote delivery."
           ],
           "next": [
             "Complete the separately authorized two-venue receipt and keep named-tab delivery exact—never fall back to the wrong active session."
@@ -1631,22 +1632,24 @@
           "id": "D-73",
           "title": "Folder trees and run outputs",
           "owner": "R4 + UMRS",
-          "status": "Absent",
-          "summary": "Researchers should navigate folder-shaped bucket trees and inspect a deterministic manifest of each execution's outputs.",
+          "status": "Partial",
+          "summary": "Folder-shaped listing, raw-key metadata, recursive folder-tree navigation, server-built execution output manifests and playable-derivative lookup are available; browser-based per-run media review and remaining ADR-115 integration remain.",
           "now": [
-            "Current file listing is flat, raw-key metadata cannot address every output namespace and result views are incomplete.",
-            "Workflow artifacts already provide part of the underlying output record."
+            "r4 files tree lists one folder level by default using delimiter=/ and follows next_token; --recursive walks every returned folder level for recursive folder-tree navigation. r4 files stat reads raw-key metadata from the selected bucket, with optional provenance on tree listings.",
+            "r4 workflow outputs prints the server-built execution outputs manifest, including storage keys, provenance, evidence and playback candidates, without reconstructing storage locations.",
+            "r4 media playable --bucket B --key K looks up the best server-verified browser-playable derivative."
           ],
           "next": [
-            "Add delimiter listing, raw-key metadata with explicit bucket selection, per-execution outputs and r4 files tree."
+            "Connect recursive tree listings, output manifests and playable-derivative lookup to the unfinished browser-based per-run media review.",
+            "Finish the remaining ADR-115 review and integration stages and their acceptance evidence."
           ],
           "flow": [
             "Bucket / run",
             "Tree + outputs manifest",
             "Select for review"
           ],
-          "surface": "ADR-115 S2 · r4 files tree (target)",
-          "qualifier": "Planned — folder and per-run review views are absent"
+          "surface": "r4 files tree --recursive · r4 files stat · r4 workflow outputs · r4 media playable --bucket B --key K · GET /gw/workflows/executions/{id}/outputs",
+          "qualifier": "Recursive tree navigation, metadata, output manifests and playable lookup are implemented; browser-based per-run media review and remaining ADR-115 integration remain"
         },
         {
           "id": "D-74",
@@ -1694,22 +1697,24 @@
           "id": "D-76",
           "title": "Local-directory input tree",
           "owner": "R4",
-          "status": "Absent",
-          "summary": "A researcher should choose several files from a local directory tree and watch their upload state.",
+          "status": "Partial",
+          "summary": "Local CLI and browser inventory/lookup are available; r4 intake push/status and explicit browser push/status use durable server upload manifests, with browser resume from a stored manifest; end-to-end acceptance evidence remains.",
           "now": [
-            "Recursive CLI upload can walk a directory but has no selectable tree, hash badges or resumable status view.",
-            "The web application has no local file/directory input surface."
+            "r4 intake tree provides deterministic recursive selection of regular files with repeatable root-relative --select filters, stable relative POSIX paths, sizes and SHA-256 digests; symbolic links are excluded.",
+            "r4 intake push uploads selected files through resumable server manifests, skips verified content and resumes missing parts within the requested batch; r4 intake status reads one durable upload manifest, and neither command keeps local job state.",
+            "The web 'This computer' tab hashes selected files locally and displays verified-content lookup badges without uploading file bytes; only an explicit user action starts browser-initiated push of the selected files.",
+            "The browser reads durable upload status and resumes an interrupted push from its stored manifest."
           ],
           "next": [
-            "Add r4 intake tree/push/status and the web 'This computer' tab backed by server lookup badges."
+            "Complete end-to-end interruption/resume and verified-batch acceptance evidence."
           ],
           "flow": [
-            "Local directory",
-            "Multi-select + status",
-            "Verified upload set"
+            "Local tree",
+            "Select + SHA-256 + lookup",
+            "Resumable server-manifest push + durable status"
           ],
-          "surface": "r4 intake tree / push / status (target)",
-          "qualifier": "Planned — selectable local tree and upload-status surface are absent"
+          "surface": "r4 intake tree / push / status · web 'This computer' lookup · ADR-115 S5",
+          "qualifier": "Partial — implemented: CLI tree/push/status; browser verified-content lookup, explicit push, durable status and manifest-based interrupted-push resume. End-to-end acceptance evidence remains"
         },
         {
           "id": "D-77",
@@ -2160,20 +2165,20 @@
           "title": "Parameterized prompt recipes",
           "owner": "R4",
           "status": "Partial",
-          "summary": "Recipes package a prompt, model and tool parameters into a reusable, validated task definition.",
+          "summary": "Recipes package a prompt, model and tool parameters into a reusable, validated task definition for local-only list, validate, and run commands.",
           "now": [
-            "Local recipe schema validation, parameter substitution, security scanning and restricted companion execution exist.",
-            "Remote recipe listing is placeholder output and the UMRS fallback does not durably execute a recipe."
+            "Local list supports --path and --json, with no remote-listing option; validate performs schema validation and security scanning, and run adds parameter substitution and restricted companion execution.",
+            "Non-local execution fails explicitly because remote UMRS execution is not implemented; no remote recipe is run or delegated."
           ],
           "next": [
-            "Implement a real UMRS-owned execution path or clearly retire the placeholder; never report delegation text as a successful run."
+            "Implement a real UMRS-owned durable execution path for remote recipes; never report delegation text as a successful run."
           ],
           "flow": [
             "Recipe + parameters",
             "Validate + scan",
             "Restricted local run"
           ],
-          "surface": "r4 recipe validate / run · remote execution partial",
+          "surface": "r4 recipe list / validate / run · local-only",
           "qualifier": ""
         },
         {

@@ -31,6 +31,26 @@ from typing import Any, Dict, Optional, Sequence
 logger = logging.getLogger(__name__)
 
 
+def _coerce_schema(result: Dict[str, Any], schema: Dict[str, type]) -> Dict[str, Any]:
+    """Coerce present, non-null values, retaining values that fail conversion."""
+    for key, type_fn in schema.items():
+        if key in result and result[key] is not None:
+            try:
+                result[key] = type_fn(result[key])
+            except (ValueError, TypeError):
+                logger.debug("Failed to coerce %s=%r to %s", key, result[key], type_fn)
+    return result
+
+
+def _json_row(data: Any, key: Optional[str]) -> Dict[str, Any]:
+    """Return a dictionary row, optionally selecting its nested dictionary."""
+    if key and isinstance(data, dict):
+        data = data.get(key, {})
+    if isinstance(data, dict):
+        return data
+    return {}
+
+
 class OutputParser(ABC):
     """Abstract base class for experiment output parsers."""
 
@@ -69,15 +89,7 @@ class RegexParser(OutputParser):
                 if value is not None:
                     result[key] = value
 
-        # Type coercion based on schema
-        for key, type_fn in schema.items():
-            if key in result and result[key] is not None:
-                try:
-                    result[key] = type_fn(result[key])
-                except (ValueError, TypeError):
-                    logger.debug("Failed to coerce %s=%r to %s", key, result[key], type_fn)
-
-        return result
+        return _coerce_schema(result, schema)
 
 
 class JSONParser(OutputParser):
@@ -106,33 +118,19 @@ class JSONParser(OutputParser):
         for line in lines:
             try:
                 data = json.loads(line)
-                if self._key and isinstance(data, dict):
-                    data = data.get(self._key, {})
-                if isinstance(data, dict):
-                    result.update(data)
             except json.JSONDecodeError:
                 continue
+            result.update(_json_row(data, self._key))
 
         # If no JSONL lines parsed, try as single JSON object
         if not result:
             try:
                 data = json.loads(raw_output)
-                if self._key and isinstance(data, dict):
-                    data = data.get(self._key, {})
-                if isinstance(data, dict):
-                    result = dict(data)
             except json.JSONDecodeError:
                 return {}
+            result = dict(_json_row(data, self._key))
 
-        # Type coercion
-        for key, type_fn in schema.items():
-            if key in result and result[key] is not None:
-                try:
-                    result[key] = type_fn(result[key])
-                except (ValueError, TypeError):
-                    logger.debug("Failed to coerce %s=%r to %s", key, result[key], type_fn)
-
-        return result
+        return _coerce_schema(result, schema)
 
 
 class CSVParser(OutputParser):
@@ -169,15 +167,7 @@ class CSVParser(OutputParser):
             if i < len(last_row):
                 result[header.strip()] = last_row[i].strip()
 
-        # Type coercion
-        for key, type_fn in schema.items():
-            if key in result and result[key] is not None:
-                try:
-                    result[key] = type_fn(result[key])
-                except (ValueError, TypeError):
-                    logger.debug("Failed to coerce %s=%r to %s", key, result[key], type_fn)
-
-        return result
+        return _coerce_schema(result, schema)
 
 
 class LLMParser(OutputParser):

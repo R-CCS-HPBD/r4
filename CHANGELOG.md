@@ -9,6 +9,17 @@ the per-wave detail is kept in the maintainers' development records.
 
 ## [Unreleased]
 
+## [v0.3.3] — 2026-12-23
+
+- **Gate v5 (ADR-112):** steps under your own HPC account run on nodes whose podman has no init binary (RIKYU). Run `r4 hpc add <site>` again after upgrading; the gate of r4 and of the UMRS server must be the same.
+- **A login no longer replaces your model source:** `r4 login` changes the platform in use (projects, jobs, files); a public source you selected keeps serving models. While a public source is selected, platform commands now go to that platform, and its project's data class applies to the public source: a `sensitive` project refuses it.
+- **UMRS 0.3.3 on `devel`:** the pin moves from UMRS `935775aa` to `7aa01759`; the stand-alone images are rebuilt from it. `pypdf` 7.4.2 closes CVE-2026-150312 (a crafted PDF could use resources without limit).
+- **Results and files:** native workflow results can be listed, verified and downloaded from the CLI, the console and the Python client; uploads from a browser can be resumed; project media has a folder view, a playable review link and a run pane.
+- **Command line:** more commands have `--json` output and refuse malformed input instead of guessing (workflows, recipes, schedules, sessions, files). `r4 workflow trigger --data ... --download ...` prepares, runs and fetches in one command.
+- **UMRS admin role per site:** with `UMRS_VENUE_ADMIN=report` or `enforce` a server asks its own user record whether a caller is an admin. Off by default.
+- **VS Code extension and web client:** many fixes; see the user manual.
+- **Names:** UMRS is the platform, R4 its optional agent client, mini-RiVault the model sandbox, in help text and documents alike.
+
 ## [v0.3.2] — 2026-12-08
 
 - **Standalone login and native MCP registration (UMRS #209, parent #1102):** `umrs login <JWT>` uses the token's gateway, profile and subject before prompting, writes the selected profile/token setup without unnecessary ZeroMQ initialization on lightweight HTTP paths, and preserves readiness checks with quiet login output. The `umrs-mcp` entry point and its packaged contracts/skills are included in source and wheel installations; the R4 integration advances the canonical UMRS pointer without requiring `r4` or `r4-mcp`.

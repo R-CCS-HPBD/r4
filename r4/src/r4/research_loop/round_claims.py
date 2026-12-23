@@ -11,6 +11,7 @@ Pure: no I/O, no client, no clock. Stdlib only.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any, Dict, List, Mapping, Sequence
 
 #: Longest statement / refuting outcome kept on a claim (as ``loop_plan.MAX_TEXT``).
@@ -37,11 +38,11 @@ def round_claims(
            "statement": statement,
            "refuting_outcome": str(winner.get("refuting_outcome") or "")
                                .strip()[:MAX_CLAIM_TEXT],
-           "evidence": [dict(item) for item in evidence],
+           "evidence": [deepcopy(dict(item)) for item in evidence],
            "untrusted": True}
 
-    - The evidence items are copied (``dict(item)``), never shared with
-      the input; the inputs are never mutated.
+    - The evidence items and their nested values are deep-copied, never
+      shared with the input; the inputs are never mutated.
     """
     if not isinstance(winner, Mapping) or not evidence:
         return []
@@ -53,7 +54,7 @@ def round_claims(
             "id": f"claim-{loop_id}-it{iteration}-1",
             "statement": statement,
             "refuting_outcome": str(winner.get("refuting_outcome") or "").strip()[:MAX_CLAIM_TEXT],
-            "evidence": [dict(item) for item in evidence],
+            "evidence": [deepcopy(dict(item)) for item in evidence],
             "untrusted": True,
         }
     ]

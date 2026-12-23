@@ -603,6 +603,212 @@ def test_terminal_append_failure_preserves_completion_and_parent_result(
     assert "session_end" in saved["metadata"]["event_log_error"]
 
 
+@pytest.mark.parametrize("execution_kind", ["sync", "async"])
+def test_reopen_settles_running_local_child_after_process_exit(
+    tmp_path, execution_kind: str
+) -> None:
+    db_path = tmp_path / "children.db"
+    store, parent, _events = _parent(db_path)
+    execution = parent.agent._subagent_sessions.begin(
+        agent_id=f"agent-{execution_kind}",
+        task=f"unfinished {execution_kind} task",
+        system_prompt="orphan recovery test",
+        model="child-model",
+        execution_kind=execution_kind,
+        tools=[],
+    )
+    child_id = execution.child_session_id
+    assert store.load(child_id, parent.client) is None
+
+    # No finish/fail call models the process disappearing with live local work.
+    reopened = CompanionSessionStore(db_path=db_path)
+    resumed = reopened.load(parent.session_id, _client())
+
+    assert resumed is not None
+    saved = reopened.get_session_record(child_id)
+    logged = EventLog(str(db_path)).query(child_id, event_type="error")
+    _assert_orphaned_child(saved, logged, parent, execution_kind)
+
+    # A second reopen must not append another error or rewrite the terminal row.
+    before_events = EventLog(str(db_path)).query(child_id)
+    reopened_again = CompanionSessionStore(db_path=db_path)
+    assert reopened_again.load(parent.session_id, _client()) is not None
+    assert reopened_again.get_session_record(child_id) == saved
+    assert EventLog(str(db_path)).query(child_id) == before_events
+
+
+def _assert_orphaned_child(
+    saved: dict[str, Any] | None,
+    logged: list[dict[str, Any]],
+    parent: Any,
+    execution_kind: str,
+) -> None:
+    assert saved is not None
+    metadata = saved["metadata"]
+    assert {
+        "parent_session_id": metadata["parent_session_id"],
+        "execution_kind": metadata["execution_kind"],
+        "venue": metadata["venue"],
+        "subagent_status": metadata["subagent_status"],
+    } == {
+        "parent_session_id": parent.session_id,
+        "execution_kind": execution_kind,
+        "venue": "local",
+        "subagent_status": "failed",
+    }
+    assert metadata["ended_at"]
+    assert "parent process or session restarted" in metadata["terminal_error"]
+    assert len(logged) == 1
+    assert logged[-1]["message"] == (
+        "Subagent interrupted because the parent process or session restarted before it finished."
+    )
+    assert logged[-1]["data"]["child_session_id"] == saved["id"]
+
+
+def test_reopen_leaves_terminal_and_venue_owned_children_unchanged(tmp_path) -> None:
+    db_path = tmp_path / "children.db"
+    store, parent, _events = _parent(db_path)
+    recorder = parent.agent._subagent_sessions
+
+    def begin(task: str, execution_kind: str = "sync"):
+        return recorder.begin(
+            agent_id=f"agent-{task}",
+            task=task,
+            system_prompt="orphan recovery test",
+            model="child-model",
+            execution_kind=execution_kind,
+            tools=[],
+        )
+
+    completed = begin("completed")
+    completed.complete("finished")
+    failed = begin("failed", "async")
+    failed.fail(RuntimeError("existing failure"))
+    cancelled = begin("cancelled")
+    cancelled.fail(TurnCancelledError())
+    parent.metadata["venue"] = "frontend"
+    venue_owned = begin("venue", "async")
+    parent.metadata["venue"] = "local"
+
+    protected = [completed, failed, cancelled, venue_owned]
+    before = {
+        row.child_session_id: store.get_session_record(row.child_session_id) for row in protected
+    }
+    before_events = {
+        row.child_session_id: EventLog(str(db_path)).query(row.child_session_id)
+        for row in protected
+    }
+
+    reopened = CompanionSessionStore(db_path=db_path)
+    assert reopened.load(parent.session_id, _client()) is not None
+
+    for row in protected:
+        child_id = row.child_session_id
+        assert reopened.get_session_record(child_id) == before[child_id]
+        assert EventLog(str(db_path)).query(child_id) == before_events[child_id]
+
+
+def _nested_orphan_begin(recorder, task: str, execution_kind: str = "sync"):
+    return recorder.begin(
+        agent_id=f"agent-{task}",
+        task=task,
+        system_prompt="nested orphan recovery test",
+        model="child-model",
+        execution_kind=execution_kind,
+        tools=[],
+    )
+
+
+def _nested_orphan_fixture(db_path):
+    store, parent, _events = _parent(db_path)
+    recorder = parent.agent._subagent_sessions
+    child = _nested_orphan_begin(recorder, "child")
+    child_recorder = recorder.nested(child)
+    grandchild = _nested_orphan_begin(child_recorder, "grandchild", "async")
+    grandchild_recorder = child_recorder.nested(grandchild)
+    great_grandchild = _nested_orphan_begin(grandchild_recorder, "great-grandchild")
+    completed = _nested_orphan_begin(child_recorder, "completed")
+    completed.complete("finished")
+    failed = _nested_orphan_begin(grandchild_recorder, "failed", "async")
+    failed.fail(RuntimeError("existing failure"))
+    cancelled = _nested_orphan_begin(child_recorder, "cancelled")
+    cancelled.fail(TurnCancelledError())
+    parent.metadata["venue"] = "frontend"
+    venue_owned = _nested_orphan_begin(child_recorder, "venue", "async")
+    parent.metadata["venue"] = "local"
+    return (
+        store,
+        parent,
+        [child, grandchild, great_grandchild],
+        [
+            completed,
+            failed,
+            cancelled,
+            venue_owned,
+        ],
+    )
+
+
+def _assert_nested_orphaned(store, execution) -> None:
+    saved = store.get_session_record(execution.child_session_id)
+    logged = EventLog(str(store.db_path)).query(execution.child_session_id)
+    terminal = [row for row in logged if row["event_type"] == "error"]
+    _assert_nested_orphaned_record(store, execution, saved)
+    _assert_nested_orphaned_event(execution, saved, terminal)
+
+
+def _assert_nested_orphaned_record(store, execution, saved) -> None:
+    metadata = saved["metadata"]
+    assert metadata["subagent_status"] == "failed"
+    assert metadata["ended_at"]
+    assert "parent process or session restarted" in metadata["terminal_error"]
+    assert metadata["execution_kind"] == execution.execution_kind
+    assert metadata["venue"] == "local"
+    assert metadata["parent_session_id"] == execution.recorder.parent_session_id
+    assert metadata["parent_agent_id"] == execution.recorder.parent_agent_id
+
+
+def _assert_nested_orphaned_event(execution, saved, terminal) -> None:
+    assert len(terminal) == 1
+    assert terminal[0]["message"] == (
+        "Subagent interrupted because the parent process or session restarted before it finished."
+    )
+    assert terminal[0]["data"]["child_session_id"] == saved["id"]
+
+
+def _nested_orphan_snapshots(store, executions):
+    return {
+        row.child_session_id: (
+            store.get_session_record(row.child_session_id),
+            EventLog(str(store.db_path)).query(row.child_session_id),
+        )
+        for row in executions
+    }
+
+
+def _assert_nested_orphan_snapshots(store, executions, snapshots) -> None:
+    for row in executions:
+        child_id = row.child_session_id
+        saved, events = snapshots[child_id]
+        assert store.get_session_record(child_id) == saved
+        assert EventLog(str(store.db_path)).query(child_id) == events
+
+
+def test_reopen_settles_nested_running_local_children_after_process_exit(tmp_path) -> None:
+    db_path = tmp_path / "children.db"
+    store, parent, running, protected = _nested_orphan_fixture(db_path)
+    before = _nested_orphan_snapshots(store, protected)
+    reopened = CompanionSessionStore(db_path=db_path)
+    assert reopened.load(parent.session_id, _client()) is not None
+    for execution in running:
+        _assert_nested_orphaned(reopened, execution)
+    _assert_nested_orphan_snapshots(reopened, protected, before)
+    settled = _nested_orphan_snapshots(reopened, running)
+    reopened_again = CompanionSessionStore(db_path=db_path)
+    assert reopened_again.load(parent.session_id, _client()) is not None
+    _assert_nested_orphan_snapshots(reopened_again, running, settled)
+
+
 def test_follow_up_append_failure_rolls_back_registration(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

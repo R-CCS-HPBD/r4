@@ -41,7 +41,7 @@ export function safeText(text: string, multiline = false): string {
 
 /** The fields drawn as several rows: a block's `body`, an Ask's `preview`,
  * a turn's `user` text, and the composer's `input` and `queued` messages. */
-const MULTILINE_KEYS = new Set(["body", "preview", "user", "input", "queued"]);
+const MULTILINE_KEYS = new Set(["body", "args", "preview", "user", "input", "queued"]);
 
 /** Cleaned objects by source object, one map per line mode: the reducer
  * replaces only what changed, so a new render cleans only the new parts. */

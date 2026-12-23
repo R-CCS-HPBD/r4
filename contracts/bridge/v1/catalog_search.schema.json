@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://r4.dev/contracts/bridge/v1/catalog_search.schema.json",
+  "title": "catalog_search",
+  "description": "catalog_search: science catalog rows matching the query and project.",
+  "x-bridge-protocol": 1,
+  "$ref": "#/$defs/CatalogSearchResult",
+  "$defs": {
+    "CatalogSearchResult": {
+      "type": "object",
+      "description": "catalog_search: science catalog rows matching the query and project.",
+      "properties": {
+        "project_id": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "query",
+        "results",
+        "total"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

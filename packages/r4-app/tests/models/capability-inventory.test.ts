@@ -2,11 +2,8 @@
 
 import { describe, expect, test } from "vitest";
 
-import {
-  buildModelServiceInventory,
-  type ModelServiceInventory,
-  type ModelServiceRow,
-} from "../../src/models";
+import { buildModelServiceInventory } from "../../src/models/capability-inventory";
+import type { ModelServiceInventory, ModelServiceRow } from "../../src/models/types";
 
 const ALL_ROLES = {
   chat: "svc-chat",
@@ -293,6 +290,28 @@ describe("UMRS registry and served-model contracts", () => {
     expect(unknown.interactions.manage.status).toBe("adapters_required");
   });
 
+  test("science models are listed as job-only without a served capability", () => {
+    const inventory = buildModelServiceInventory({ registry: { models: [registryRow("science")], total: 1 } });
+    const row = oneRow(inventory, "unknown", "science-model");
+    expect(row.model).toMatchObject({ name: "science-model", type: "science" });
+    expect(row.servedRefs).toEqual([]);
+    expect(row.agentSelectionRef).toBeNull();
+    expect(row.interactions.invoke).toEqual({ status: "unsupported_in_browser", contract: null, reason: "runs_as_job" });
+    expect(row.interactions.chooseForAgent).toEqual({ status: "unsupported_in_browser", contract: null, reason: "not_conversational" });
+    expect(inventory.problems).toEqual([]);
+  });
+
+  test("an unknown type keeps its registry name and has no capability", () => {
+    const inventory = buildModelServiceInventory({ registry: { models: [registryRow("future-engine", "named-future-model")], total: 1 } });
+    const row = oneRow(inventory, "unknown", "named-future-model");
+    expect(row.model).toMatchObject({ name: "named-future-model", type: "unknown" });
+    expect(row.servedRefs).toEqual([]);
+    expect(row.agentSelectionRef).toBeNull();
+    expect(row.interactions.invoke).toEqual({ status: "unsupported_in_browser", contract: null, reason: "unmapped_capability" });
+    expect(row.interactions.chooseForAgent).toEqual({ status: "unsupported_in_browser", contract: null, reason: "not_conversational" });
+    expect(inventory.problems).toEqual([]);
+  });
+
   test("model_type asr is not invented: ASR is a role, not a UMRS ModelType", () => {
     const inventory = buildModelServiceInventory({ registry: { models: [registryRow("asr")], total: 1 } });
     expect(oneRow(inventory, "unknown").model?.type).toBe("unknown");
@@ -471,7 +490,7 @@ describe("unavailable and safe projections", () => {
     expect(inventory.sources.registry).toBe("partial");
   });
 
-  test.each([null, [], "bad", 4, { models: "bad" }, { data: "bad" }])("malformed owner responses produce unavailable source state: %j", (body) => {
+  test.each([null, [[]], "bad", 4, { models: "bad" }, { data: "bad" }])("malformed owner responses produce unavailable source state: %j", (body) => {
     const inventory = buildModelServiceInventory({ registry: body, servedModels: body, agentModels: body, connectInfo: body });
     expect(inventory.sources).toEqual({ connectInfo: "unavailable", registry: "unavailable", servedModels: "unavailable", agentModels: "unavailable" });
     expect(inventory.rows).toEqual([]);

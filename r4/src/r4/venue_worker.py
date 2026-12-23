@@ -17,7 +17,9 @@ until the worker acks it after the reply is mirrored, so a worker that dies
 mid-turn leaves it to the next attempt. The turn and its reply carry
 ``metadata.queue_id`` in the journal: a redelivered turn whose reply is
 already there is skipped (and acked), and the unanswered user row a dead
-attempt left behind is dropped before the turn runs again. A server without
+attempt left behind is dropped before an ordinary retry runs again. At
+``QUEUE_TURN_ATTEMPT_CAP`` deliveries the user row is preserved and a
+terminal dead-letter reply is journaled before the ack. A server without
 ``claim`` keeps the legacy ``pop`` (no redelivery, so no dedup either).
 
 Tool approvals become durable T4 intents raised through the rail; the
@@ -43,8 +45,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from .companion.session_models import SessionMessage
 from .errors import R4Error
-from .venue_rail import VenueRailClient, VenueRailError, claim_unsupported
+from .venue_rail import SITE_SOURCE, VenueRailClient, VenueRailError, claim_unsupported
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +70,14 @@ QUESTION_POLL_MAX_BACKOFF_SEC = 30.0
 _QUESTION_POLL_FATAL = (401, 404)
 PARTIAL_FLUSH_SEC = 1.0
 RAIL_BACKOFF_SEC = 5.0
+
+# The first three deliveries may run normally; the fourth is a dead letter.
+# The cap is deliberately client-side and needs no wire/API change.
+QUEUE_TURN_ATTEMPT_CAP = 4
+QUEUE_DEAD_LETTER_REPLY = (
+    "Dead letter: this queued turn reached its delivery-attempt limit and was not run. "
+    "It will not be run again."
+)
 
 
 @dataclass(frozen=True)
@@ -249,13 +260,16 @@ class VenueWorker:
         self.store = store
         if not store.adopt_remote_detail(sid, {**detail, "payload": json.dumps(payload)}):
             raise R4Error("venue worker: could not restore the snapshot locally")
-        model = parse_model_ref(str(payload.get("model") or "")).model
+        raw_model = str(payload.get("model") or "")
+        model_ref = parse_model_ref(raw_model)
+        model = raw_model if model_ref.source == SITE_SOURCE else model_ref.model
         client = self._build_client(model)
         session = store.load(sid, client)
         if session is None:
             raise R4Error("venue worker: restored row did not load")
-        # The sidecar is the only LLM route: a `model@source` ref cannot
-        # resolve here (no sources.json) — strip to the bare model name.
+        # The sidecar is the only LLM route: strip client-side sources that
+        # cannot resolve here (no sources.json), but keep model@site for the
+        # rail client's registry-backed site route.
         session.agent.model = model or session.agent.model
         session.metadata["venue"] = "frontend"
         return session
@@ -313,7 +327,13 @@ class VenueWorker:
             return
         remote = for_venue_rail(self.rail, self.session, entry)
         remote.clock = self._clock
-        remote.bind()
+        try:
+            remote.bind()
+        except VenueRailError as exc:
+            if 0 < exc.status < 500:
+                raise
+            logger.warning("venue session bus unavailable; continuing without remote presence")
+            return
         self._remote_bus = remote
         self.session.bus_presence = BusPresence(None, sid, entry.name, remote=remote)
 
@@ -667,10 +687,7 @@ class VenueWorker:
         if item is None:
             return False
         queue_id = _claimed_queue_id(item)
-        if self._settle_redelivery(queue_id):
-            journaled = self._journal_holds_session() or self._post_turn_save()
-        else:
-            journaled = self._run_turn(self._turn_content(item), queue_id=queue_id)
+        journaled = self._run_item(item, queue_id)
         if not journaled and queue_id:
             # The reply is not in the journal: the turn stays queued and the
             # redelivery mirrors it first; back off instead of spinning.
@@ -693,6 +710,53 @@ class VenueWorker:
         logger.info("venue worker: the rail has no queue claim; using the legacy pop")
         self._legacy_pop = True
         return self.rail.pop_queue()
+
+    def _run_item(self, item: dict[str, Any], queue_id: str) -> bool:
+        """Run or settle one queue item, returning whether it is journaled."""
+        if queue_id and _delivery_attempts(item) >= QUEUE_TURN_ATTEMPT_CAP:
+            return self._dead_letter(item, queue_id)
+        if self._settle_redelivery(queue_id):
+            return self._journal_holds_session() or self._post_turn_save()
+        return self._run_turn(self._turn_content(item), queue_id=queue_id)
+
+    def _dead_letter(self, item: dict[str, Any], queue_id: str) -> bool:
+        """Journal one terminal reply for a turn that reached the attempt cap."""
+        messages = getattr(self.session, "messages", None)
+        if not isinstance(messages, list):
+            logger.error("venue worker: cannot dead-letter %s without a message journal", queue_id)
+            return False
+        index = _queue_turn_index(messages, queue_id)
+        if index is not None and _answered(messages[index + 1 :], queue_id):
+            # A previous save may have raised without changing mirror status;
+            # always save this terminal snapshot again before acknowledging.
+            return self._post_turn_save()
+        if index is None:
+            messages.append(
+                SessionMessage(
+                    role="user",
+                    content=self._turn_content(item),
+                    metadata={"queue_id": queue_id},
+                )
+            )
+            # Keep the same turn-start mirror boundary as session.send().
+            self._queue_id = queue_id
+            try:
+                self._on_turn_started("dead-letter")
+            finally:
+                self._queue_id = ""
+        messages.append(
+            SessionMessage(
+                role="assistant",
+                content=QUEUE_DEAD_LETTER_REPLY,
+                metadata={
+                    "queue_id": queue_id,
+                    "dead_letter": True,
+                    "outcome": "dead_letter",
+                    "attempts": _delivery_attempts(item),
+                },
+            )
+        )
+        return self._post_turn_save()
 
     def _settle_redelivery(self, queue_id: str) -> bool:
         """True = the journal already answers this turn (skip it).
@@ -876,6 +940,14 @@ def _claimed_queue_id(item: dict[str, Any]) -> str:
     if item.get("kind") == "session_message" or not item.get("claim_id"):
         return ""
     return str(item.get("id") or "")
+
+
+def _delivery_attempts(item: dict[str, Any]) -> int:
+    """The server's delivery count, or zero for a legacy/ill-formed item."""
+    try:
+        return max(0, int(item.get("attempts") or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _message_field(message: Any, name: str) -> Any:

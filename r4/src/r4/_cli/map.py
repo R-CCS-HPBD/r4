@@ -16,9 +16,9 @@ Symbols used in the ASCII map:
   ━━━━          safe in-cluster channel (TLS terminates inside platform).
   ╍╍╍╍          *unsafe* boundary crossing (presigned URL fetch, allowed
                   egress domain, inbound external client).
-  [SYSTEM]      shared system-tier mini-rivault (read-only for caller).
-  [PROJECT]     project-tier mini-rivault.
-  [USER]        user-tier (private) mini-rivault.
+  [SYSTEM]      shared system-tier UMRS model sandbox (read-only for caller).
+  [PROJECT]     project-tier UMRS model sandbox.
+  [USER]        user-tier (private) UMRS model sandbox.
   ⚠ EGRESS      this endpoint has at least one allowlisted external
                   domain — outbound traffic leaves the cluster.
   ⚠ MOUNT       this endpoint mounts user-supplied data/MCP code.
@@ -515,7 +515,7 @@ def _append_ascii_boundary_summary(lines: list[str], edges: list[MapEdge]) -> No
 
 def _append_ascii_legend(lines: list[str]) -> None:
     lines.append("")
-    lines.append(_c("Legend:", _Style.DIM))
+    lines.append(_c("Legend (endpoints run in the UMRS model sandbox):", _Style.DIM))
     lines.append(_c("  ●/▼ actors and gateway  ── safe channel  ╍╍▶ unsafe boundary", _Style.DIM))
     lines.append(
         _c("  [SYS] shared system tier  [PROJ] project tier  [USR] private user tier", _Style.DIM)

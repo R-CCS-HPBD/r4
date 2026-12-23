@@ -118,6 +118,18 @@ class TestForkFromTurn:
         # (duplicates per forked session never possible — accessor uniqueness inside one room).
         assert forked.metadata["turn_seq"] == 2
 
+    def test_full_fork_of_sliced_session_clears_inherited_slice(self, tmp_path):
+        store = self._seed_turns(tmp_path)
+        store.fork("turn-src", "turn-sliced", from_turn="t2")
+        sliced = store.load("turn-sliced", client=MagicMock())
+
+        summary = store.fork("turn-sliced", "turn-full")
+
+        forked = store.load("turn-full", client=MagicMock())
+        assert summary["messages"] == len(sliced.messages) == 4
+        assert [m.content for m in forked.messages] == [m.content for m in sliced.messages]
+        assert "forked_from_turn" not in forked.metadata
+
     def test_fork_at_last_turn_keeps_everything(self, tmp_path):
         store = self._seed_turns(tmp_path)
         summary = store.fork("turn-src", "turn-fork-all", from_turn="t3")

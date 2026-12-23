@@ -44,6 +44,7 @@ import {
   type Row,
   SEP,
   type Span,
+  accountProject,
   attentionSummary,
   justify,
   pad,
@@ -56,6 +57,7 @@ import {
 import { sessionAttention } from "../../../r4-console-core/src/tasks/index";
 import type { SessionView } from "../../../r4-console-core/src/view/index";
 import { footerKeys } from "./keys-vocab";
+import { activeAccount } from "./state/account";
 import { PANE_PROMPT, type Screen } from "./state/screen";
 
 /** What the session gives every pane: the same words on every header and footer. */
@@ -154,7 +156,7 @@ function joined(parts: readonly Span[]): Span[] {
 /** ` project › Settings › Models` and, at the right, `⠋ loading · 1 needs you`. */
 export function paneHeaderRow(pane: Pick<Pane, "crumbs" | "state">, chrome: PaneChrome, width: number): Row {
   const crumbs = pane.crumbs.map((crumb) => `${MARK.crumb} ${safeText(crumb)}`);
-  const left = [safeText(chrome.project), ...crumbs].filter((part) => part !== "").join(" ");
+  const left = [safeText(accountProject(activeAccount(), chrome.project)), ...crumbs].filter((part) => part !== "").join(" ");
   const chip = pane.state === undefined ? [] : stateChip(pane.state, chrome.glyphs);
   const summary = attentionSummary(chrome.attention);
   const between = chip.length > 0 && summary.length > 0 ? [span(SEP, "dim")] : [];

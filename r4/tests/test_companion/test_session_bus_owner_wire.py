@@ -1,4 +1,4 @@
-"""ADR-114 D-9/D-12: the owner-console adapter calls exactly the five UMRS owner routes."""
+"""ADR-114 D-9/D-12: owner-console wire routes and local/remote recipient resolution."""
 
 from __future__ import annotations
 
@@ -7,11 +7,25 @@ from typing import Any
 
 import pytest
 
-from r4.companion.session_bus import LiveSession
+from r4.companion.session_bus import LiveSession, SessionBusAmbiguousError, SessionBusError
 from r4.companion.session_bus_remote import RemoteSessionBus, for_owner_client
+from r4.companion.session_bus_tools import BusPresence
 
 SID = "sess-owner001"
 ROOT = "/umrs/companion/sessions"
+
+
+class _FakeResolveBus:
+    def __init__(self, outcome: LiveSession | SessionBusError) -> None:
+        self.outcome = outcome
+        self.calls: list[str] = []
+
+    def resolve(self, target: str, *, exclude: str | None = None) -> LiveSession:
+        assert exclude == "sess-local01"
+        self.calls.append(target)
+        if isinstance(self.outcome, SessionBusError):
+            raise self.outcome
+        return self.outcome
 
 
 class RecordingClient:
@@ -112,6 +126,7 @@ def test_send_and_inbox_append_their_verb() -> None:
         ("POST", f"{ROOT}/{SID}/session-bus/send"),
         ("POST", f"{ROOT}/{SID}/session-bus/inbox"),
         ("POST", f"{ROOT}/{SID}/session-bus/inbox"),
+        ("POST", f"{ROOT}/{SID}/session-bus/inbox"),
     ]
     assert client.calls[0][2] == {
         "json": {
@@ -129,6 +144,10 @@ def test_send_and_inbox_append_their_verb() -> None:
         "json": {"action": "take", "message_ids": [], "limit": 20},
         "timeout": 15,
     }
+    assert client.calls[3][2] == {
+        "json": {"action": "ack", "acked_message_ids": []},
+        "timeout": 15,
+    }
 
 
 def test_gateway_prefix_is_used_when_the_client_names_one() -> None:
@@ -137,6 +156,29 @@ def test_gateway_prefix_is_used_when_the_client_names_one() -> None:
     remote.live_sessions()
 
     assert client.calls == [("GET", "/gw/companion/sessions/session-bus/presence", {"timeout": 15})]
+
+
+def test_local_ambiguity_is_not_retried_on_the_remote_bus() -> None:
+    local: Any = _FakeResolveBus(SessionBusAmbiguousError("several local sessions"))
+    remote: Any = _FakeResolveBus(LiveSession(session_id="sess-remote01", name="remote"))
+    presence = BusPresence(local, "sess-local01", "local", remote=remote)
+
+    with pytest.raises(SessionBusAmbiguousError, match="several local sessions"):
+        presence.resolve("shared")
+
+    assert local.calls == ["shared"]
+    assert remote.calls == []
+
+
+def test_local_no_match_still_resolves_on_the_remote_bus() -> None:
+    local: Any = _FakeResolveBus(SessionBusError("no local match"))
+    remote_session = LiveSession(session_id="sess-remote01", name="remote")
+    remote: Any = _FakeResolveBus(remote_session)
+    presence = BusPresence(local, "sess-local01", "local", remote=remote)
+
+    assert presence.resolve("remote") is remote_session
+    assert local.calls == ["remote"]
+    assert remote.calls == ["remote"]
 
 
 @pytest.mark.parametrize(

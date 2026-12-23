@@ -897,6 +897,19 @@ def _fake_workflow_client() -> Any:
             error=None,
         )
 
+    result_manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-1",
+        "outputs": [
+            {"bucket": "project-output", "key": "runs/exec-1/result.csv"},
+        ],
+    }
+    result_manifest_calls: list[str] = []
+
+    def _get_result_manifest(execution_id: str) -> dict[str, Any]:
+        result_manifest_calls.append(execution_id)
+        return result_manifest
+
     workflows = SimpleNamespace(
         list_workflows=lambda tags=None: [
             SimpleNamespace(name="demo-wf", workflow_id="demo-wf", description="Demo", tags=["lab"])
@@ -928,6 +941,7 @@ def _fake_workflow_client() -> Any:
             outputs={"ok": True},
             error=None,
         ),
+        get_result_manifest=_get_result_manifest,
         cancel=lambda execution_id: _status(execution_id, "cancelled"),
         approve_gate=lambda execution_id, step_name, **kwargs: _status(
             execution_id, "waiting_gate"
@@ -935,6 +949,8 @@ def _fake_workflow_client() -> Any:
     )
     return SimpleNamespace(
         workflows=workflows,
+        result_manifest=result_manifest,
+        result_manifest_calls=result_manifest_calls,
         **{"config.gateway_url": "http://gw.test"} if False else {},
     )
 
@@ -978,6 +994,287 @@ def test_workflows_trigger_status_detail_and_results() -> None:
 
     results = invoke(server, "workflows/results", {"execution_id": "exec-1"})
     assert results[-1]["result"]["outputs"] == {"ok": True}
+
+
+def test_workflows_trigger_wait_includes_native_result_manifest() -> None:
+    client = _fake_workflow_client()
+
+    def _trigger(name: str, **kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(
+            execution_id="exec-1",
+            workflow_name=name,
+            workflow_id=name,
+            status="completed" if kwargs.get("wait") else "running",
+            artifacts=["s3://bucket/out"],
+            outputs={"ok": True},
+            error=None,
+        )
+
+    client.workflows.trigger = _trigger
+    server = _studio_server(client)
+
+    immediate = invoke(server, "workflows/trigger", {"workflow_name": "demo-wf"})
+
+    assert immediate[-1]["result"]["status"] == "running"
+    assert "result_manifest" not in immediate[-1]["result"]
+    assert client.result_manifest_calls == []
+
+    waited = invoke(
+        server,
+        "workflows/trigger",
+        {"workflow_name": "demo-wf", "wait": True},
+        request_id=2,
+    )
+
+    assert waited[-1]["result"] == {
+        "execution_id": "exec-1",
+        "workflow_name": "demo-wf",
+        "status": "completed",
+        "artifacts": ["s3://bucket/out"],
+        "outputs": {"ok": True},
+        "error": None,
+        "result_manifest": client.result_manifest,
+    }
+    assert waited[-1]["result"]["result_manifest"] is client.result_manifest
+    assert client.result_manifest_calls == ["exec-1"]
+
+
+def test_workflows_trigger_wait_omits_missing_native_manifest() -> None:
+    from r4.errors import APIError
+
+    client = _fake_workflow_client()
+
+    def _trigger(name: str, **kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(
+            execution_id="exec-1",
+            workflow_name=name,
+            workflow_id=name,
+            status="completed",
+            artifacts=["runs/exec-1/result.csv"],
+            outputs={"result": "runs/exec-1/result.csv"},
+            error=None,
+        )
+
+    def _missing_manifest(execution_id: str) -> dict[str, Any]:
+        client.result_manifest_calls.append(execution_id)
+        raise APIError("manifest route not found", status_code=404)
+
+    client.workflows.trigger = _trigger
+    client.workflows.get_result_manifest = _missing_manifest
+    server = _studio_server(client)
+
+    waited = invoke(server, "workflows/trigger", {"workflow_name": "demo-wf", "wait": True})
+
+    assert waited[-1]["result"] == {
+        "execution_id": "exec-1",
+        "workflow_name": "demo-wf",
+        "status": "completed",
+        "artifacts": ["runs/exec-1/result.csv"],
+        "outputs": {"result": "runs/exec-1/result.csv"},
+        "error": None,
+    }
+    assert client.result_manifest_calls == ["exec-1"]
+
+
+def test_workflows_trigger_wait_falls_back_when_manifest_route_is_unknown() -> None:
+    from r4.errors import R4Error
+
+    client = _fake_workflow_client()
+
+    def _trigger(name: str, **kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(
+            execution_id="exec-1",
+            workflow_name=name,
+            workflow_id=name,
+            status="completed",
+            artifacts=["runs/exec-1/result.csv"],
+            outputs={"result": "runs/exec-1/result.csv"},
+            error=None,
+        )
+
+    def _unknown_manifest_route(execution_id: str) -> dict[str, Any]:
+        client.result_manifest_calls.append(execution_id)
+        raise R4Error("Unknown gateway route: /gw/workflows/executions/exec-1/result-manifest")
+
+    client.workflows.trigger = _trigger
+    client.workflows.get_result_manifest = _unknown_manifest_route
+    server = _studio_server(client)
+
+    waited = invoke(server, "workflows/trigger", {"workflow_name": "demo-wf", "wait": True})
+
+    assert waited[-1]["result"] == {
+        "execution_id": "exec-1",
+        "workflow_name": "demo-wf",
+        "status": "completed",
+        "artifacts": ["runs/exec-1/result.csv"],
+        "outputs": {"result": "runs/exec-1/result.csv"},
+        "error": None,
+    }
+    assert "result_manifest" not in waited[-1]["result"]
+    assert client.result_manifest_calls == ["exec-1"]
+
+
+def test_workflows_results_includes_native_result_manifest() -> None:
+    client = _fake_workflow_client()
+    server = _studio_server(client)
+
+    output = invoke(server, "workflows/results", {"execution_id": "exec-1"})
+
+    assert output[-1]["result"] == {
+        "execution_id": "exec-1",
+        "workflow_name": "demo-wf",
+        "status": "completed",
+        "artifacts": ["s3://bucket/out"],
+        "outputs": {"ok": True},
+        "error": None,
+        "result_manifest": client.result_manifest,
+    }
+    assert output[-1]["result"]["result_manifest"] is client.result_manifest
+    assert client.result_manifest_calls == ["exec-1"]
+
+
+def test_workflows_results_returns_native_manifest(monkeypatch) -> None:
+    from unittest.mock import MagicMock
+
+    import r4.acp as acp_module
+
+    manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-native",
+        "outputs": [
+            {
+                "bucket": "project-output",
+                "key": "runs/exec-native/result.csv",
+                "media_type": "text/csv",
+            }
+        ],
+    }
+    workflows = SimpleNamespace(
+        get_result_manifest=MagicMock(return_value=manifest),
+        get_results=MagicMock(side_effect=AssertionError("legacy results must not be read")),
+    )
+    serializer = MagicMock(side_effect=AssertionError("legacy serializer must not be used"))
+    monkeypatch.setattr(acp_module, "_serialize_workflow_result", serializer)
+    server = create_default_server(client_factory=lambda: SimpleNamespace(workflows=workflows))
+
+    result = invoke(
+        server,
+        "workflows/results",
+        {"execution_id": "exec-native", "native": True},
+    )
+
+    assert result[-1]["result"] == manifest
+    workflows.get_result_manifest.assert_called_once_with("exec-native")
+    workflows.get_results.assert_not_called()
+    serializer.assert_not_called()
+
+
+def test_workflows_results_native_downloads_to_requested_destination(tmp_path) -> None:
+    from unittest.mock import MagicMock
+
+    manifest = {
+        "schema_version": "1.0",
+        "execution_id": "exec-native",
+        "outputs": [
+            {
+                "bucket": "project-output",
+                "key": "runs/exec-native/result.csv",
+                "media_type": "text/csv",
+            }
+        ],
+    }
+    destination = tmp_path / "downloads"
+    downloaded = [destination / "runs/exec-native/result.csv"]
+    workflows = SimpleNamespace(
+        get_result_manifest=MagicMock(return_value=manifest),
+        download_result_outputs=MagicMock(return_value=downloaded),
+        get_results=MagicMock(side_effect=AssertionError("legacy results must not be read")),
+    )
+    server = create_default_server(client_factory=lambda: SimpleNamespace(workflows=workflows))
+
+    result = invoke(
+        server,
+        "workflows/results",
+        {
+            "execution_id": "exec-native",
+            "native": True,
+            "destination": str(destination),
+        },
+    )[-1]["result"]
+
+    assert result == {**manifest, "downloaded_files": [str(downloaded[0])]}
+    workflows.get_result_manifest.assert_called_once_with("exec-native")
+    workflows.download_result_outputs.assert_called_once_with(
+        "exec-native", destination, manifest=manifest
+    )
+    workflows.get_results.assert_not_called()
+
+
+def test_workflows_results_falls_back_to_legacy_result_when_manifest_is_missing() -> None:
+    from unittest.mock import MagicMock
+
+    from r4.errors import APIError
+
+    client = _fake_workflow_client()
+
+    def _missing_manifest(execution_id: str) -> dict[str, Any]:
+        client.result_manifest_calls.append(execution_id)
+        raise APIError("manifest route not found", status_code=404)
+
+    client.workflows.get_result_manifest = _missing_manifest
+    client.workflows.get_results = MagicMock(wraps=client.workflows.get_results)
+    server = _studio_server(client)
+
+    output = invoke(
+        server,
+        "workflows/results",
+        {"execution_id": "exec-1", "native": True},
+    )
+
+    assert output[-1]["result"] == {
+        "execution_id": "exec-1",
+        "workflow_name": "demo-wf",
+        "status": "completed",
+        "artifacts": ["s3://bucket/out"],
+        "outputs": {"ok": True},
+        "error": None,
+    }
+    client.workflows.get_results.assert_called_once_with("exec-1")
+    assert client.result_manifest_calls == ["exec-1"]
+
+
+def test_workflows_results_falls_back_when_manifest_route_is_unknown() -> None:
+    from unittest.mock import MagicMock
+
+    from r4.errors import R4Error
+
+    client = _fake_workflow_client()
+
+    def _unknown_manifest_route(execution_id: str) -> dict[str, Any]:
+        client.result_manifest_calls.append(execution_id)
+        raise R4Error("Unknown gateway route: /gw/workflows/executions/exec-1/result-manifest")
+
+    client.workflows.get_result_manifest = _unknown_manifest_route
+    client.workflows.get_results = MagicMock(wraps=client.workflows.get_results)
+    server = _studio_server(client)
+
+    output = invoke(
+        server,
+        "workflows/results",
+        {"execution_id": "exec-1", "native": True},
+    )
+
+    assert output[-1]["result"] == {
+        "execution_id": "exec-1",
+        "workflow_name": "demo-wf",
+        "status": "completed",
+        "artifacts": ["s3://bucket/out"],
+        "outputs": {"ok": True},
+        "error": None,
+    }
+    assert "result_manifest" not in output[-1]["result"]
+    client.workflows.get_results.assert_called_once_with("exec-1")
+    assert client.result_manifest_calls == ["exec-1"]
 
 
 def test_workflows_cancel_and_gate_actions() -> None:

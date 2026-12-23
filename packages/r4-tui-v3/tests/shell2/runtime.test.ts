@@ -6,10 +6,13 @@
 
 import { describe, expect, it } from "bun:test";
 import { createProjection, project } from "../../../r4-console-core/src/project/index";
-import { renderText } from "../../../r4-console-core/src/render/index";
+import { type Row, renderText, rowText } from "../../../r4-console-core/src/render/index";
 import { type SessionView, applyOps, emptyViewState, sessionView, turnsOf } from "../../../r4-console-core/src/view/index";
 import { BridgeRequestError } from "../../src/bridge/wire";
 import { BOOT_SID, SessionRuntime } from "../../src/shell2/state/runtime";
+import { activeAccount, setActiveAccount } from "../../src/shell2/state/account";
+import { composeScreen } from "../../src/shell2/state/screen";
+import { initialNav } from "../../src/shell2/state/nav";
 import { FakeBridge, T0, clock, initResult, playRecording, recording, settle } from "./helpers";
 
 /** The recording folded with no bridge client in between. */
@@ -385,6 +388,19 @@ describe("shell2 runtime: the submit gate (T1, C6)", () => {
 });
 
 describe("shell2 runtime: the footer's exceptions (CN5, CN7, C7, G6)", () => {
+  it("the account a snapshot names is the headers' account; a signed-out one clears it (QA 2026-12-14)", async () => {
+    try {
+      const { runtime } = await started(initResult({}, { credential: "jwt", username: "someone" }));
+      expect(activeAccount()).toBe("someone");
+      const screen = composeScreen({ view: runtime.view(), width: 80, height: 20, now: T0, spinnerFrame: 0, nav: initialNav(), queued: [], exceptions: [] });
+      expect(rowText(screen.header[0] as Row)).toMatch(/^ someone(@\S+)? · /u);
+      await started(initResult({}, { credential: "none" }));
+      expect(activeAccount()).toBe("");
+    } finally {
+      setActiveAccount();
+    }
+  });
+
   it("a snapshot with no credential says signed out", async () => {
     const { runtime } = await started(initResult({}, { credential: "none" }));
     expect(runtime.exceptions()).toContain("signed out");

@@ -2,9 +2,8 @@
 
 The turn loop enumerates the tool catalog (discovery) and decides what is
 offered to the model for each step (selection), recording why the rest was
-not offered. Passthrough is the default strategy: all tools are offered
-and the record still ships, because the point is observability before
-optimization.
+not offered. Family selection is the default strategy; an explicit
+``passthrough`` override still offers all tools and ships the record.
 
 Hard rules (ADR-037):
 - Selection is NEVER the enforcement point. PermissionManager at execution
@@ -40,25 +39,23 @@ _STRATEGIES = _SELECTION_STRATEGIES
 
 STRATEGY_ENV = "R4_TOOL_SELECTION_STRATEGY"
 
-#: Windows at or below this many tokens default to the ``family`` strategy
-#: (tutorial dry run 2026-11-23): on a 32k window the full ~125-schema
-#: catalog (~19k tokens) left no room for the conversation history.
+#: The 32,768-token small-window boundary remains unchanged; family selection
+#: is now the default on both sides of it, including unknown windows.
 SMALL_WINDOW_TOKENS = 32_768
 
 
 def resolve_strategy(window: int | None) -> str:
     """The selection strategy for a model with ``window`` tokens.
 
-    An explicit ``R4_TOOL_SELECTION_STRATEGY`` always wins. Unset, a known
-    window of at most :data:`SMALL_WINDOW_TOKENS` selects ``family`` (core +
-    matched verb families + the utility floor), so history fits; larger or
-    unknown windows keep ``passthrough``.
+    An explicit ``R4_TOOL_SELECTION_STRATEGY`` always wins. Unset, every
+    window selects ``family`` (core + matched verb families + the utility
+    floor), including large and unknown windows. The 32,768-token threshold
+    remains unchanged as :data:`SMALL_WINDOW_TOKENS`.
     """
     explicit = (os.environ.get(STRATEGY_ENV) or "").strip()
     if explicit:
         return explicit
-    small = isinstance(window, int) and 0 < window <= SMALL_WINDOW_TOKENS
-    return "family" if small else "passthrough"
+    return "family"
 
 
 # Family grouping (ADR-037, bench row 3): verb-cluster prefixes measured live

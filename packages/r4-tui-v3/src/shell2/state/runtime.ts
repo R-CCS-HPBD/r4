@@ -52,6 +52,7 @@ import {
 import { POLL_TIMEOUT_MS } from "../tasks/types";
 import { SESSION_INBOX_WAKE_TEXT, wakeEnabled, wakeFor } from "./inbox-wake";
 import { type RemoteTiming, RemoteWatch } from "./remote-watch";
+import { setActiveAccount } from "./account";
 import { type SessionFacts, absorbReply, emptyFacts, factExceptions, webChoiceNeeded } from "./session-facts";
 import { type BridgePort, WireTap } from "./wire-tap";
 
@@ -653,6 +654,12 @@ export class SessionRuntime {
     this.onChange();
   }
 
+  /** The facts of one ok reply; the account it names is the headers'. */
+  private absorb(result: unknown): void {
+    this.facts = absorbReply(this.facts, result, this.sid);
+    setActiveAccount(this.facts.username);
+  }
+
   /** One wire line. After the process ended only its restart speaks: the
    * requests it failed on the way out are not a second error. */
   private feed(entry: WireEntry): void {
@@ -661,7 +668,7 @@ export class SessionRuntime {
     if (total !== undefined) this.tokens.total = total;
     this.fold(project(this.projection, entry));
     if (entry.dir !== "out") return;
-    if (entry.line.ok === true) this.facts = absorbReply(this.facts, entry.line.result, this.sid);
+    if (entry.line.ok === true) this.absorb(entry.line.result);
     this.wakeOnInbox(entry.line);
     this.remote?.arm();
   }

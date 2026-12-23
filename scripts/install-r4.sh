@@ -308,8 +308,10 @@ uv_install() {
         --with "r4-contracts @ $contracts" --with "r4-teamengine-spi @ $spi" \
         --with "r4-science @ $science" --with "umrs[client] @ $umrs" \
         </dev/null || die "uv tool install failed"
+    # pyzmq: this environment does not share r4's, and the umrs CLI needs it
+    # after a login to a deployment whose ZMQ auth is "session" (2026-12-14).
     "$uv" tool install --python "$R4_PYTHON" --force "umrs[client] @ $umrs" \
-        ${proto_with[@]+"${proto_with[@]}"} \
+        ${proto_with[@]+"${proto_with[@]}"} --with "pyzmq>=25.0" \
         --with "r4-contracts @ $contracts" </dev/null || die "uv tool install (umrs) failed"
     UMRS_OWN_TOOL=1
 }
@@ -444,8 +446,8 @@ install_from_source() {
     "$venv_dir/bin/pip" install -e "$src_dir/packages/r4-teamengine-spi" --quiet
     "$venv_dir/bin/pip" install -e "$src_dir/science" --quiet
     "$venv_dir/bin/pip" install -e "$src_dir/r4" --quiet
-    # Lightweight client from the umrs monorepo (no pyzmq/boto3/server deps).
-    # Use umrs[client-full] for direct ZMQ + S3 transport.
+    # Lightweight client from the umrs monorepo (no boto3/server deps; pyzmq
+    # arrives with r4 above since 2026-12-14). umrs[client-full] adds S3 transport.
     "$venv_dir/bin/pip" install -e "$src_dir/umrs/src[client]" --quiet
 
     mkdir -p "$bin_dir"

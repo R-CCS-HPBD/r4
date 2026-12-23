@@ -18,7 +18,7 @@ This document provides comprehensive testing guidelines for R4, covering compone
 2. [Test Directory Structure](#test-directory-structure)
 3. [Component Testing](#component-testing)
    - [UMRS (Unified Multimodal Retrieval System)](#umrs-unified-multimodal-retrieval-system)
-   - [Mini-RiVault (vLLM + LiteLLM)](#mini-rivault-vllm--litellm)
+   - [mini-RiVault (vLLM + LiteLLM)](#mini-rivault-vllm--litellm)
    - [Embedding Worker](#embedding-worker)
    - [Platform Gateway](#platform-gateway)
 4. [Integration Testing](#integration-testing)
@@ -236,9 +236,9 @@ python -m pytest tests/ -v
        # Verify response
    ```
 
-### Mini-RiVault (vLLM + LiteLLM)
+### mini-RiVault (vLLM + LiteLLM)
 
-Mini-RiVault provides on-demand LLM inference via vLLM with a LiteLLM proxy.
+mini-RiVault provides on-demand LLM inference via vLLM with a LiteLLM proxy.
 
 #### Unit Tests
 

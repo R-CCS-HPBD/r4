@@ -1604,7 +1604,7 @@ def _cmd_trust(app: "UnifiedTUI", args: List[str]) -> None:
 
 
 def _render_rag_help(app: "UnifiedTUI") -> None:
-    app.renderer.info("RAG commands:")
+    app.renderer.info("UMRS knowledge service commands (/rag):")
     app.renderer.info("  /rag query <text>    — query documents")
     app.renderer.info("  /rag upload <file|dir> [-r] — upload a document or a folder")
     app.renderer.info("  /rag router [off|auto|on|default] — pre-retrieval for this session")
@@ -4067,8 +4067,8 @@ def _cmd_audit(app: "UnifiedTUI", args: List[str]) -> None:
 
     try:
         if sub == "list":
-            params: dict[str, Any] = {}
-            if len(args) > 1:
+            params = _governance_flag_params(args, {"--project": "project_id"})
+            if len(args) > 1 and args[1] != "--project":
                 params["limit"] = int(args[1])
             data = client.get(
                 f"{getattr(client, '_api_prefix', '/gw')}/ops/audit/trace", params=params

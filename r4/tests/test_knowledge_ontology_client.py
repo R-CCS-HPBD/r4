@@ -97,6 +97,39 @@ def test_list_default_excludes_retired(pair):
     assert inner.calls[0]["params"] == {"include_retired": "false"}
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param("not an object", id="non-object-payload"),
+        pytest.param({"ontologies": "not a list"}, id="non-list-collection"),
+        pytest.param(
+            {"ontologies": [{"ontology_id": "valid"}, "not an object"]},
+            id="non-object-entry",
+        ),
+    ],
+)
+def test_ontology_list_rejects_malformed_shapes(pair, payload):
+    knowledge, inner = pair
+    inner.next = payload
+
+    with pytest.raises(ValueError, match="malformed ontologies"):
+        knowledge.ontology_list()
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param([], id="empty"),
+        pytest.param([{"ontology_id": "lab", "version": "1"}], id="populated"),
+    ],
+)
+def test_ontology_list_returns_valid_rows_unchanged(pair, rows):
+    knowledge, inner = pair
+    inner.next = {"ontologies": rows}
+
+    assert knowledge.ontology_list() == rows
+
+
 def test_show_path(pair):
     knowledge, inner = pair
     inner.next = {"ontology": {}, "record": None}

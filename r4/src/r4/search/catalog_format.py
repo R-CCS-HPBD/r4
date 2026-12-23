@@ -22,7 +22,7 @@ _SOURCE_TO_REPRESENTATION: dict[str, ReadAs] = {
 
 def has_extracted_text(extracted_text_ref: str | None) -> bool:
     """True when ingestion stored extracted text for a document."""
-    return bool((extracted_text_ref or "").strip())
+    return isinstance(extracted_text_ref, str) and bool(extracted_text_ref.strip())
 
 
 def suggest_read(
@@ -30,7 +30,7 @@ def suggest_read(
     extracted_text_ref: str | None,
 ) -> ReadAs:
     """Suggest ``lab_file_read(as=...)`` from catalog metadata."""
-    mod = (modality or "").strip()
+    mod = modality.strip() if isinstance(modality, str) else ""
     if mod == "document":
         return "content" if has_extracted_text(extracted_text_ref) else "raw_bytes"
     return "content"
@@ -45,11 +45,26 @@ def map_read_as_to_source(as_param: str) -> GatewaySource:
     return _READ_AS_TO_SOURCE[normalized]
 
 
+def _optional_string(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _list_metadata(value: Any) -> list[Any]:
+    return list(value) if isinstance(value, list) else []
+
+
+def _relevance_score(value: Any) -> float:
+    try:
+        return float(value or 0.0)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
 def format_catalog_entry(item: dict[str, Any]) -> dict[str, Any]:
     """Normalize a gateway ``/gw/catalog/search`` hit for agent consumption."""
     s3_key = str(item.get("s3_key") or "")
-    extracted_text_ref = item.get("extracted_text_ref")
-    modality = item.get("detected_modality")
+    extracted_text_ref = _optional_string(item.get("extracted_text_ref"))
+    modality = _optional_string(item.get("detected_modality"))
     return {
         "s3_key": s3_key,
         "state": item.get("state"),
@@ -58,12 +73,12 @@ def format_catalog_entry(item: dict[str, Any]) -> dict[str, Any]:
         "perception_summary": item.get("perception_summary"),
         "perception_model": item.get("perception_model"),
         "detected_modality": modality,
-        "tags": list(item.get("tags") or []),
-        "filename_signals": list(item.get("filename_signals") or []),
+        "tags": _list_metadata(item.get("tags")),
+        "filename_signals": _list_metadata(item.get("filename_signals")),
         "extracted_text_ref": extracted_text_ref,
         "has_extracted_text": has_extracted_text(extracted_text_ref),
         "suggested_read": suggest_read(modality, extracted_text_ref),
-        "relevance_score": float(item.get("relevance_score", 0.0) or 0.0),
+        "relevance_score": _relevance_score(item.get("relevance_score", 0.0)),
     }
 
 
@@ -116,5 +131,5 @@ def format_lab_file_read_response(data: dict[str, Any]) -> dict[str, Any]:
         "total_size": data.get("total_size"),
         "truncated": bool(data.get("truncated", False)),
         "offset": data.get("offset", 0),
-        "extracted_text_ref": data.get("extracted_text_ref"),
+        "extracted_text_ref": _optional_string(data.get("extracted_text_ref")),
     }

@@ -1,6 +1,6 @@
 # @r4/tui-v3 — R4 Research Operations Console
 
-A terminal UI (TUI) console for the R4 platform: research dashboard, streaming
+An R4 terminal interface for the UMRS platform: research dashboard, streaming
 chat, infrastructure (endpoints/models/jobs) monitoring, and a live activity
 console. Built with [Bun](https://bun.sh), [SolidJS](https://www.solidjs.com/),
 and [OpenTUI](https://github.com/opentui/opentui).

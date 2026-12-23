@@ -21,13 +21,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import tempfile
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Sequence
 
-from r4_contracts.scheduler import ScheduleSpec, ScheduleStatus, cron_matches
+from r4_contracts.scheduler import ScheduleSpec, ScheduleStatus, cron_matches, validate_cron
 
 logger = logging.getLogger(__name__)
 
@@ -94,17 +95,38 @@ class ScheduleRecord:
             "next_run": self.next_run,
         }
 
+    @staticmethod
+    def _validate_metadata(data: Dict[str, Any]) -> None:
+        for key in ("schedule_id", "name", "cron", "job_type"):
+            if not isinstance(data[key], str):
+                raise TypeError(f"{key} must be a string")
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ScheduleRecord":
+        if not isinstance(data, dict):
+            raise TypeError("schedule record must be an object")
+        cls._validate_metadata(data)
+        params = data.get("params", {})
+        if not isinstance(params, dict):
+            raise TypeError("params must be an object")
+        status = data.get("status", "active")
+        if not isinstance(status, str) or status not in ("active", "paused"):
+            raise TypeError("status must be 'active' or 'paused'")
+        created_at = data.get("created_at", "")
+        if not isinstance(created_at, str):
+            raise TypeError("created_at must be a string")
+        next_run = data.get("next_run")
+        if next_run is not None and not isinstance(next_run, str):
+            raise TypeError("next_run must be a string or null")
         return cls(
             schedule_id=data["schedule_id"],
             name=data["name"],
             cron=data["cron"],
             job_type=data["job_type"],
-            params=data.get("params", {}),
-            status=data.get("status", "active"),
-            created_at=data.get("created_at", ""),
-            next_run=data.get("next_run"),
+            params=params,
+            status=status,
+            created_at=created_at,
+            next_run=next_run,
         )
 
 
@@ -114,28 +136,71 @@ class ScheduleStore:
     def __init__(self, path: Optional[Path] = None) -> None:
         env_override = os.environ.get(_STORE_ENV)
         self._path = Path(env_override) if env_override else (path or default_store_path())
+        # Opaque rows stay out of reads but must survive the next write.
+        self._unparsed_records: list[Any] = []
+        self._load_error: Optional[Exception] = None
 
     @property
     def path(self) -> Path:
         return self._path
 
-    def _load(self) -> list[ScheduleRecord]:
+    def _load(self, *, for_write: bool = False) -> list[ScheduleRecord]:
+        self._unparsed_records = []
+        self._load_error = None
         if not self._path.exists():
             return []
         try:
             raw = json.loads(self._path.read_text())
         except (json.JSONDecodeError, OSError) as exc:
+            self._load_error = exc
             logger.warning(f"schedule store unreadable, starting empty: {exc}")
             return []
-        records_raw = raw.get("schedules", []) if isinstance(raw, dict) else []
-        return [ScheduleRecord.from_dict(r) for r in records_raw]
+        if not isinstance(raw, dict):
+            if for_write:
+                self._load_error = ValueError(
+                    "invalid schedule store structure: top-level value must be an object"
+                )
+            return []
+        records_raw = raw.get("schedules")
+        if not isinstance(records_raw, list):
+            if for_write:
+                self._load_error = ValueError(
+                    "invalid schedule store structure: schedules must be a list"
+                )
+            return []
+        records = []
+        for record_raw in records_raw:
+            try:
+                records.append(ScheduleRecord.from_dict(record_raw))
+            except (KeyError, TypeError) as exc:
+                self._unparsed_records.append(record_raw)
+                logger.warning("Skipping malformed schedule record: %s", exc)
+        return records
 
     def _save(self, records: list[ScheduleRecord]) -> None:
+        if self._load_error is not None:
+            raise OSError(
+                "schedule store unreadable; refusing to overwrite it"
+            ) from self._load_error
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"version": 1, "schedules": [r.to_dict() for r in records]}
-        tmp = self._path.with_suffix(self._path.suffix + ".tmp")
-        tmp.write_text(json.dumps(payload, indent=2, default=str) + "\n")
-        tmp.replace(self._path)
+        serialized = [r.to_dict() for r in records]
+        payload = {"version": 1, "schedules": serialized + self._unparsed_records}
+        descriptor, temporary_name = tempfile.mkstemp(
+            dir=str(self._path.parent), prefix=f".{self._path.name}-", suffix=".tmp"
+        )
+        temporary_path = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(payload, indent=2, default=str) + "\n")
+            os.replace(temporary_path, self._path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+
+    def _read(self, *, for_write: bool = False) -> list[ScheduleRecord]:
+        records = self._load(for_write=for_write)
+        if self._load_error is not None:
+            raise OSError(f"schedule store unreadable: {self._load_error}") from self._load_error
+        return records
 
     def add(
         self,
@@ -147,7 +212,12 @@ class ScheduleStore:
         now: Optional[datetime] = None,
     ) -> ScheduleRecord:
         now = now or datetime.now()
-        records = self._load()
+        records = self._read(for_write=True)
+        if any(record.name == name for record in records):
+            raise ValueError(f"Schedule name already exists: {name}")
+        next_run = _next_run(cron, now)
+        if next_run is None:
+            raise ValueError(f"Cron expression has no next run within one year: {cron}")
         record = ScheduleRecord(
             schedule_id=uuid.uuid4().hex[:8],
             name=name,
@@ -156,47 +226,91 @@ class ScheduleStore:
             params=params,
             status="active",
             created_at=now.isoformat(timespec="seconds"),
-            next_run=(nxt := _next_run(cron, now)) and nxt.isoformat(timespec="seconds"),
+            next_run=next_run.isoformat(timespec="seconds"),
         )
         records.append(record)
         self._save(records)
         return record
 
     def list(self) -> list[ScheduleRecord]:
-        return self._load()
+        return self._read()
+
+    @staticmethod
+    def _find_index(records: Sequence[ScheduleRecord], value: str) -> Optional[int]:
+        """Prefer an exact ID across all records, then use the first name match."""
+        for index, record in enumerate(records):
+            if record.schedule_id == value:
+                return index
+        for index, record in enumerate(records):
+            if record.name == value:
+                return index
+        return None
 
     def get(self, schedule_id: str) -> Optional[ScheduleRecord]:
-        for record in self._load():
-            if record.schedule_id == schedule_id or record.name == schedule_id:
-                return record
-        return None
+        records = self._read()
+        index = self._find_index(records, schedule_id)
+        return records[index] if index is not None else None
 
-    def _mutate(self, schedule_id: str, status: str) -> Optional[ScheduleRecord]:
-        records = self._load()
-        for record in records:
-            if record.schedule_id == schedule_id or record.name == schedule_id:
-                record.status = status
-                self._save(records)
-                return record
-        return None
+    def _mutate(
+        self, schedule_id: str, status: str, now: Optional[datetime] = None
+    ) -> Optional[ScheduleRecord]:
+        records = self._read(for_write=True)
+        index = self._find_index(records, schedule_id)
+        if index is None:
+            return None
+        record = records[index]
+        record.status = status
+        if status == "paused":
+            record.next_run = None
+        elif now is not None:
+            next_run = _next_run(record.cron, now)
+            record.next_run = next_run.isoformat() if next_run else None
+        self._save(records)
+        return record
 
     def pause(self, schedule_id: str) -> Optional[ScheduleRecord]:
         return self._mutate(schedule_id, "paused")
 
     def resume(self, schedule_id: str) -> Optional[ScheduleRecord]:
-        return self._mutate(schedule_id, "active")
+        return self._mutate(schedule_id, "active", now=datetime.now())
+
+    def edit(
+        self,
+        schedule_id: str,
+        *,
+        cron: Optional[str] = None,
+        params: Optional[Dict[str, Any]] = None,
+        now: Optional[datetime] = None,
+    ) -> Optional[ScheduleRecord]:
+        records = self._read(for_write=True)
+        index = self._find_index(records, schedule_id)
+        if index is None:
+            return None
+        record = records[index]
+        if cron is not None:
+            errors = validate_cron(cron)
+            if errors:
+                raise ValueError(f"Invalid cron expression: {'; '.join(errors)}")
+            record.cron = cron
+        if params is not None:
+            record.params = params
+        next_run = _next_run(record.cron, now or datetime.now())
+        if next_run is None:
+            raise ValueError(f"Cron expression has no next run within one year: {record.cron}")
+        if record.status == "paused":
+            record.next_run = None
+        else:
+            record.next_run = next_run.isoformat()
+        self._save(records)
+        return record
 
     def remove(self, schedule_id: str) -> Optional[ScheduleRecord]:
-        records = self._load()
-        kept = []
-        removed: Optional[ScheduleRecord] = None
-        for record in records:
-            if record.schedule_id == schedule_id or record.name == schedule_id:
-                removed = record
-            else:
-                kept.append(record)
-        if removed is not None:
-            self._save(kept)
+        records = self._read(for_write=True)
+        index = self._find_index(records, schedule_id)
+        if index is None:
+            return None
+        removed = records.pop(index)
+        self._save(records)
         return removed
 
 

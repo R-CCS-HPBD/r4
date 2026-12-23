@@ -1,6 +1,6 @@
 # @r4/web — R4 Research Operations Web Console
 
-Authenticated web shell for the R4 platform, served behind NGINX `/app/`.
+Authenticated R4 web shell for the UMRS platform, served behind NGINX `/app/`.
 
 ## View honesty contract (FR-2)
 

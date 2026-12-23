@@ -1,6 +1,6 @@
 # 7. RAG (Retrieval-Augmented Generation)
 
-R4's RAG system lets you upload documents, build embeddings, and query your data using semantic search with LLM-augmented answers.
+The UMRS knowledge service lets you upload documents, build embeddings, and query your data using semantic search with LLM-augmented answers.
 
 ## Quick Start
 
@@ -205,13 +205,17 @@ answer, see the `R4_RAG_*` variables in
 7. **Reranking:** Optional cross-encoder reranking for precision.
 8. **Response:** Retrieved context is passed to the LLM for a contextualized answer.
 
-> **Note:** RAG indexing and embedding run INSIDE mini-RiVault containers, never in the Gateway. *(Amended 2026-10-10: ranking for the retrieve verb runs in UMRS, as described below.)*
+> **Note:** UMRS's knowledge adapters own the RAG indexing and embedding
+> paths. mini-RiVault is the model sandbox, not their blanket execution
+> boundary. For the text lane, embedding compute runs in the UMRS process by
+> default, or in the site's opt-in `embedding-job` sandbox. Ranking for the
+> retrieve verb runs in the UMRS retrieval core, as described below.
 
 *Updated 2026-10-10:* the retrieve verb (`GET /gw/rag/retrieve`,
 used by `client.rag.retrieve()` and the console's `search_docs`) is one scored
 path in the UMRS retrieval core
-(`umrs/src/umrs/knowledge/retrieval/pipeline.py`). It asks the RAG service to
-embed the query. It then runs dense and lexical search, fuses the lanes,
+(`umrs/src/umrs/knowledge/retrieval/pipeline.py`). It asks the UMRS knowledge service
+to embed the query. It then runs dense and lexical search, fuses the lanes,
 optionally reranks, and applies an adaptive cut with a sufficiency verdict. No
 chat model is called. The passage count and pool are sized for the model that
 will read the passages. Passing `threshold` keeps the legacy path instead: the

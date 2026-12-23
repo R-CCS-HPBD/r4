@@ -110,7 +110,11 @@ SERVICE_UNAVAILABLE = CLIError(
     13, "service.unavailable", "Service temporarily unavailable", retryable=True, numeric=1904
 )
 RAG_UNAVAILABLE = CLIError(
-    13, "rag.unavailable", "RAG service is not available", retryable=True, numeric=1200
+    13,
+    "rag.unavailable",
+    "UMRS knowledge service is not available",
+    retryable=True,
+    numeric=1200,
 )
 MCP_UNAVAILABLE = CLIError(
     13, "mcp.unavailable", "MCP registry is not available", retryable=True, numeric=1300
@@ -153,23 +157,22 @@ CONFIG_NO_PROJECT = CLIError(
     numeric=2001,
 )
 
+_HTTP_STATUS_ERRORS: dict[int, CLIError] = {
+    401: AUTH_FAILED,
+    403: FORBIDDEN,
+    404: NOT_FOUND,
+    408: TIMEOUT,
+    504: TIMEOUT,
+    409: ALREADY_EXISTS,
+    422: VALIDATION_ERROR,
+    429: RATE_LIMITED,
+    503: SERVICE_UNAVAILABLE,
+}
+
 
 def classify_http_error(status_code: int, message: str = "") -> CLIError:
     """Map an HTTP status code to the best matching CLIError."""
-    if status_code == 401:
-        return AUTH_FAILED
-    if status_code == 403:
-        return FORBIDDEN
-    if status_code == 404:
-        return NOT_FOUND
-    if status_code == 408 or status_code == 504:
-        return TIMEOUT
-    if status_code == 409:
-        return ALREADY_EXISTS
-    if status_code == 422:
-        return VALIDATION_ERROR
-    if status_code == 429:
-        return RATE_LIMITED
-    if status_code == 503:
-        return SERVICE_UNAVAILABLE
+    error = _HTTP_STATUS_ERRORS.get(status_code)
+    if error is not None:
+        return error
     return CLIError(1, f"http.{status_code}", message or f"HTTP {status_code}")

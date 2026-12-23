@@ -148,9 +148,9 @@ class R4LLM:
 
 class R4Retriever:
     """
-    LangChain-compatible retriever for R4 Platform RAG.
+    LangChain-compatible retriever for the UMRS knowledge service.
 
-    Uses Platform's semantic search for document retrieval.
+    Uses the UMRS knowledge service's semantic search for document retrieval.
 
     Example:
         >>> from r4.integrations.langchain import R4Retriever

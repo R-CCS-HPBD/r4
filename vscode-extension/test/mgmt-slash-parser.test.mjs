@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { resolveMgmtVerb, MGMT_VERB_PREFIX, filterSlashSuggestions, WEBVIEW_SLASH_SUGGESTIONS } =
+const { resolveMgmtVerb, filterSlashSuggestions, WEBVIEW_SLASH_SUGGESTIONS } =
   await import('./mgmt-slash-parser.bundle.cjs').then((m) => m.default ?? m);
 
 test('workflow aliases resolve to wf-list', () => {
@@ -49,6 +49,7 @@ test('session / knowledge / graph verbs', () => {
   assert.deepEqual(resolveMgmtVerb('/session view'), { kind: 'session-view' });
   assert.deepEqual(resolveMgmtVerb('/knowledge'), { kind: 'knowledge-status' });
   assert.deepEqual(resolveMgmtVerb('/knowledge detail'), { kind: 'knowledge-detail' });
+  assert.equal(resolveMgmtVerb('/knowledge perovskite bandgap'), null, 'a query is not the status card');
   assert.deepEqual(resolveMgmtVerb('/graph'), { kind: 'knowledge-status' });
   assert.deepEqual(resolveMgmtVerb('/graph graph-007'), {
     kind: 'knowledge-graph',
@@ -59,15 +60,6 @@ test('session / knowledge / graph verbs', () => {
 test('non-verb text is untouched', () => {
   assert.equal(resolveMgmtVerb('workflow list (without slash)'), null);
   assert.equal(resolveMgmtVerb('/help'), null);
-});
-
-test('echo prefix matcher only fires on management verbs', () => {
-  for (const good of ['/workflow list', '/loop list', '/session view', '/knowledge', '/graph g']) {
-    assert.ok(MGMT_VERB_PREFIX.test(good), good);
-  }
-  for (const bad of ['/help', '/undo', 'regular chat']) {
-    assert.ok(!MGMT_VERB_PREFIX.test(bad), bad);
-  }
 });
 
 // ── A2: webview slash autocomplete catalog ──────────────────────────────

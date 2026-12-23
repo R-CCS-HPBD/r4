@@ -2,8 +2,8 @@
 Hatchling MCP Integration (A-701 to A-710)
 
 Enables users to develop, share, and use MCP servers following the Hatch! package
-ecosystem. All MCP servers connect to the platform's LLM (Mini-RiVault) instead
-of local Ollama.
+ecosystem. Hatchling-mounted MCP servers use the mini-RiVault model sandbox
+instead of local Ollama. Local stdio MCP servers remain in the R4 session add-on.
 
 Architecture:
     ┌─────────────────────────────────────────────────────────────────┐
@@ -711,10 +711,11 @@ class HatchRegistryClient:
 
 class HatchlingBridge:
     """
-    Bridge between Hatchling/Hatch! ecosystem and Mini-RiVault LLM (A-701, A-702).
+    Bridge between Hatchling/Hatch! ecosystem and the mini-RiVault model sandbox
+    (A-701, A-702).
 
-    This bridge allows Hatchling packages to use the platform's LLM
-    instead of local Ollama.
+    This bridge allows Hatchling packages to use model endpoints in the
+    mini-RiVault model sandbox for inference instead of local Ollama.
     """
 
     def __init__(
@@ -846,6 +847,27 @@ class HatchlingBridge:
                     pass
                 await asyncio.sleep(0.25)
         raise RuntimeError(f"Timed out waiting for Hatch bridge health at {url}")
+
+    async def _runtime_health(self, runtime_state: dict[str, Any]) -> bool:
+        """Return whether a recorded runtime answers its authenticated probe."""
+        import httpx
+
+        url = runtime_state.get("probe_url") or runtime_state.get("url")
+        if not url:
+            return False
+        try:
+            async with httpx.AsyncClient(
+                timeout=2.0,
+                verify=self.client.config.verify_ssl,
+                trust_env=False,
+            ) as http_client:
+                response = await http_client.get(
+                    f"{url}/health",
+                    headers=_bearer_headers(runtime_state.get("token")),
+                )
+            return response.status_code == 200
+        except Exception:
+            return False
 
     async def _fetch_runtime_tools(
         self, url: str, token: str | None = None
@@ -1277,8 +1299,11 @@ class HatchlingBridge:
         pkg_info = self._installed_packages[package_name]
         runtime_state = self._load_runtime_state(package_name)
         if runtime_state and self._is_process_alive(int(runtime_state.get("pid", 0))):
-            await self._mark_connected(package_name, runtime_state)
-            return True
+            if await self._runtime_health(runtime_state):
+                await self._mark_connected(package_name, runtime_state)
+                return True
+            await self.disconnect_package(package_name)
+            runtime_state = None
         if runtime_state:
             self._clear_runtime_state(package_name)
 

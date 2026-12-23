@@ -89,6 +89,12 @@ class Source:
     # never user input. ``default_model`` above is filled from "chat" when
     # the user has not chosen one.
     default_models: dict[str, Any] | None = None
+    # Platform sources only: whether connect-info advertised the site's
+    # public-provider relay (ADR-062 amendment 2026-11-24). None means an
+    # older server did not advertise the capability; False is an explicit
+    # advertisement and must not be collapsed into None. Appended to keep
+    # positional construction of older Source instances compatible.
+    public_via_proxy: bool | None = None
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -98,6 +104,13 @@ class Source:
     def from_dict(cls, data: dict) -> Source:
         known = {f.name for f in cls.__dataclass_fields__.values()}
         return cls(**{k: v for k, v in data.items() if k in known})
+
+
+def _put_or_drop(data: dict[str, Any], key: str, value: str | None) -> None:
+    if value:
+        data[key] = value
+    else:
+        data.pop(key, None)
 
 
 def _resolve_sources_path() -> Path:
@@ -114,7 +127,18 @@ class SourceStore:
 
     def list(self) -> list[Source]:
         data = self._load()
-        return [Source.from_dict(s) for s in data.get("sources", [])]
+        sources = data.get("sources", [])
+        if not isinstance(sources, list):
+            return []
+
+        result: list[Source] = []
+        for row in sources:
+            if not isinstance(row, dict):
+                continue
+            if not all(isinstance(row.get(field), str) for field in ("name", "kind", "url")):
+                continue
+            result.append(Source.from_dict(row))
+        return result
 
     def get(self, name: str) -> Source | None:
         for src in self.list():
@@ -140,6 +164,8 @@ class SourceStore:
         sources = [s for s in sources if s.get("name") != source.name]
         sources.append(source.to_dict())
         data["sources"] = sources
+        if source.kind == "platform" and self._platform_name(data) is None:
+            data["active_platform"] = source.name
         self._save(data)
 
     def remove(self, name: str) -> bool:
@@ -149,9 +175,11 @@ class SourceStore:
         if len(new_sources) == len(sources):
             return False
         data["sources"] = new_sources
-        # Clear active if it was the removed source
+        if data.get("active_platform") == name:
+            data.pop("active_platform")
+        # Clear active if it was the removed source; the platform in use stays.
         if data.get("active") == name:
-            data.pop("active", None)
+            _put_or_drop(data, "active", data.get("active_platform"))
         self._save(data)
         return True
 
@@ -160,12 +188,42 @@ class SourceStore:
         return os.environ.get("R4_SOURCE") or data.get("active")
 
     def set_active(self, name: str | None) -> None:
+        """Select ``name`` for models; a platform source also becomes the
+        platform in use. Selecting a public source keeps the platform that was
+        in use. None clears both."""
         data = self._load()
-        if name is None:
-            data.pop("active", None)
-        else:
-            data["active"] = name
+        platform = name if self._is_platform(name) else self._platform_name(data)
+        _put_or_drop(data, "active", name)
+        _put_or_drop(data, "active_platform", platform if name else None)
         self._save(data)
+
+    def set_active_platform(self, name: str) -> str | None:
+        """Make ``name`` the platform in use, as a login does.
+
+        A selected public source keeps serving models (2026-12-22: a login
+        replaced it, so its models stopped working until it was selected
+        again); its name is returned. Otherwise ``name`` is selected too.
+        """
+        data = self._load()
+        current = self.get(data.get("active") or "")
+        data["active_platform"] = name
+        kept = current.name if current is not None and current.kind == "public" else None
+        data["active"] = kept or name
+        self._save(data)
+        return kept
+
+    def get_active_platform(self) -> str | None:
+        """The stored platform in use: the active source when it is a platform
+        source, else the one a login or ``r4 source use`` selected last."""
+        return self._platform_name(self._load())
+
+    def _is_platform(self, name: str | None) -> bool:
+        source = self.get(name) if name else None
+        return source is not None and source.kind == "platform"
+
+    def _platform_name(self, data: dict[str, Any]) -> str | None:
+        names = (data.get("active"), data.get("active_platform"))
+        return next((name for name in names if self._is_platform(name)), None)
 
     def _load(self) -> dict:
         if not self._path.exists():
@@ -548,3 +606,26 @@ def resolve_active_source(source_name: str | None = None) -> Source | None:
     if not name:
         return None
     return store.get(name)
+
+
+def resolve_active_platform_source() -> Source | None:
+    """The platform (UMRS deployment) this process uses, beside any public source.
+
+    The active source when it is a platform source. While a public source is
+    active, the platform in use (:meth:`SourceStore.get_active_platform`),
+    unless ``R4_GATEWAY_URL`` names the gateway. None when no source is active.
+    """
+    active = resolve_active_source()
+    if active is None or active.kind == "platform":
+        return active
+    if os.environ.get("R4_GATEWAY_URL"):
+        return None
+    store = get_source_store()
+    name = store.get_active_platform()
+    return store.get(name) if name else None
+
+
+def resolve_login_source() -> Source | None:
+    """The source whose stored login serves this process: the platform in use,
+    else the active source."""
+    return resolve_active_platform_source() or resolve_active_source()

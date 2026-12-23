@@ -162,26 +162,27 @@ class ScanResult:
         """Check if any sensitivity was detected."""
         return self.sensitivity != SensitivityLevel.NONE
 
+    def _category_summary(self, category: SensitivityLevel, label: str) -> str:
+        """Format one sensitivity category and its match count."""
+        matches = [m for m in self.matches if m.category == category]
+        return f"{label} ({len(matches)} matches)"
+
     def summary(self) -> str:
         """Human-readable summary of findings."""
         if not self.is_sensitive:
             return "No sensitive content detected"
 
-        parts = []
-        if SensitivityLevel.PII in self.sensitivity:
-            pii_matches = [m for m in self.matches if m.category == SensitivityLevel.PII]
-            parts.append(f"PII ({len(pii_matches)} matches)")
-        if SensitivityLevel.SECRETS in self.sensitivity:
-            secret_matches = [m for m in self.matches if m.category == SensitivityLevel.SECRETS]
-            parts.append(f"Secrets ({len(secret_matches)} matches)")
-        if SensitivityLevel.RESEARCH_DATA in self.sensitivity:
-            research_matches = [
-                m for m in self.matches if m.category == SensitivityLevel.RESEARCH_DATA
-            ]
-            parts.append(f"Research data ({len(research_matches)} matches)")
-        if SensitivityLevel.MEDICAL in self.sensitivity:
-            medical_matches = [m for m in self.matches if m.category == SensitivityLevel.MEDICAL]
-            parts.append(f"Medical data ({len(medical_matches)} matches)")
+        categories = (
+            (SensitivityLevel.PII, "PII"),
+            (SensitivityLevel.SECRETS, "Secrets"),
+            (SensitivityLevel.RESEARCH_DATA, "Research data"),
+            (SensitivityLevel.MEDICAL, "Medical data"),
+        )
+        parts = [
+            self._category_summary(category, label)
+            for category, label in categories
+            if category in self.sensitivity
+        ]
         if SensitivityLevel.USER_TAGGED in self.sensitivity:
             parts.append(f"User tagged: {', '.join(self.user_tags)}")
 

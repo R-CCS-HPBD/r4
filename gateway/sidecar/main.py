@@ -67,6 +67,14 @@ UMRS_BASE_URL = os.environ.get("UMRS_BASE_URL", "http://umrs:8000").rstrip("/")
 # the token's project only (pre-ADR-097); live = the client may select any
 # live membership; enforce = the token's own project must be live too.
 GATEWAY_PROJECT_MEMBERSHIP = os.environ.get("GATEWAY_PROJECT_MEMBERSHIP", "token").strip().lower()
+# ADR-135 D-2: whether an admin token counts at this venue. off = the token's
+# role alone; report = the same, and each use is logged with the caller's role
+# in this venue's UMRS record; enforce = the record must be an admin too. This
+# covers the signed identity the gateway sends. UMRS also reads the bearer
+# token itself, so the rule holds only with UMRS_VENUE_ADMIN=enforce as well.
+GATEWAY_VENUE_ADMIN = os.environ.get("GATEWAY_VENUE_ADMIN", "").strip().lower() or "off"
+if GATEWAY_VENUE_ADMIN not in ("off", "report", "enforce"):  # a typo must not mean off
+    raise ValueError("GATEWAY_VENUE_ADMIN must be off, report or enforce")
 MEMBERSHIP_CACHE_TTL_SEC = float(os.environ.get("GATEWAY_MEMBERSHIP_CACHE_TTL_SEC", "30"))
 MEMBERSHIP_LOOKUP_TIMEOUT_SEC = float(os.environ.get("GATEWAY_MEMBERSHIP_TIMEOUT_SEC", "3"))
 
@@ -211,6 +219,8 @@ async def startup():
     global db_pool
     validate_auth_config()
     validate_s3_config()
+    if GATEWAY_VENUE_ADMIN != "off":
+        logger.warning("venue_admin mode=%s started", GATEWAY_VENUE_ADMIN)
     try:
         db_pool = await asyncpg.create_pool(
             DATABASE_URL,
@@ -874,11 +884,14 @@ def _verified_project_headers(claims: dict) -> dict[str, str]:
 
 
 class Standing(NamedTuple):
-    """The caller's live standing as UMRS reports it: the live memberships
-    and (ADR-097 Amendment D-8, 2026-10-23) whether the account is disabled."""
+    """The caller's live standing as UMRS reports it: the live memberships,
+    (ADR-097 Amendment D-8, 2026-10-23) whether the account is disabled, and
+    (ADR-135 D-2) its role in this venue's record: "" = no record, None = not
+    known (unreadable, or an older UMRS that does not say)."""
 
     memberships: list[str]
     disabled: bool
+    role: str | None = None
 
 
 _MEMBERSHIP_CACHE_MAX = 4096
@@ -900,10 +913,14 @@ def _standing(data: object) -> Standing | None:
     """The standing a UMRS projects listing reports; None when it reports
     none. ``disabled: true`` alone is enough evidence (memberships are then
     empty); an older UMRS sends no ``disabled`` and is read as enabled."""
-    if isinstance(data, dict) and data.get("disabled") is True:
-        return Standing([], True)
+    if not isinstance(data, dict):
+        return None
+    reported = data.get("role")
+    role = reported if isinstance(reported, str) else None
+    if data.get("disabled") is True:
+        return Standing([], True, role)
     memberships = _membership_ids(data)
-    return None if memberships is None else Standing(memberships, False)
+    return None if memberships is None else Standing(memberships, False, role)
 
 
 # The standing alone, no project listing (an admin's listing is every row,
@@ -1007,6 +1024,62 @@ def _standing_refusal(standing: Standing | None, mode: str, *, admin: bool) -> N
         raise _refused(503, "membership_unavailable", "project membership could not be checked")
 
 
+_VENUE_ADMIN_LOG_SEC = 60.0
+_venue_admin_logged: dict[tuple[str, str], float] = {}
+
+
+def _log_venue_admin(user: str, project: str, role: str) -> None:
+    """One line per user and result a minute. An admin record is logged too:
+    a report without any line means no admin call was made. At WARNING: plain
+    uvicorn prints nothing lower from this module."""
+    now = time.monotonic()
+    if now - _venue_admin_logged.get((user, role), float("-inf")) < _VENUE_ADMIN_LOG_SEC:
+        return
+    if len(_venue_admin_logged) >= _MEMBERSHIP_CACHE_MAX:
+        _venue_admin_logged.clear()
+    _venue_admin_logged[(user, role)] = now
+    logger.warning(
+        "venue_admin mode=%s user=%r project=%r record=%s",
+        GATEWAY_VENUE_ADMIN,
+        user,
+        project,
+        role,
+    )
+
+
+def _record_role(standing: Standing | None) -> str:
+    if standing is None or standing.role is None:
+        return "unknown"
+    if standing.disabled:
+        return "disabled"
+    return standing.role or "absent"
+
+
+def _venue_claims(
+    claims: dict[str, Any], standing: Standing | None, project: str
+) -> dict[str, Any]:
+    """``claims`` with the roles that count at this venue (ADR-135 D-2).
+
+    An unknown role is not an admin in ``enforce``: the caller goes on as an
+    ordinary user of its own projects. The record alone never adds the role.
+    """
+    if GATEWAY_VENUE_ADMIN == "off" or "admin" not in claims["roles"]:
+        return claims
+    role = _record_role(standing)
+    _log_venue_admin(claims["user_id"], project, role)
+    if GATEWAY_VENUE_ADMIN != "enforce" or role == "admin":
+        return claims
+    return {**claims, "roles": [r for r in claims["roles"] if r != "admin"]}
+
+
+async def _token_project_claims(claims: dict[str, Any]) -> dict[str, Any]:
+    """``token`` membership mode: the token's project, no lookup, except for
+    an admin token whose role this venue checks."""
+    if GATEWAY_VENUE_ADMIN == "off" or "admin" not in claims["roles"]:
+        return claims
+    return _venue_claims(claims, await _caller_standing(claims), claims["project_id"])
+
+
 async def resolve_request_project(claims: dict[str, Any], requested: str | None) -> dict[str, Any]:
     """ADR-097: ``claims`` with the project this request acts in.
 
@@ -1018,10 +1091,11 @@ async def resolve_request_project(claims: dict[str, Any], requested: str | None)
     """
     mode = GATEWAY_PROJECT_MEMBERSHIP
     if mode not in ("live", "enforce"):
-        return claims
+        return await _token_project_claims(claims)
     target = _requested_project(requested) or claims["project_id"]
-    admin = "admin" in claims["roles"]
     standing = await _caller_standing(claims)
+    claims = _venue_claims(claims, standing, target)
+    admin = "admin" in claims["roles"]
     _standing_refusal(standing, mode, admin=admin)
     if admin:
         return {**claims, "project_id": target}
@@ -1099,6 +1173,18 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _media_membership_refusal(original_uri: str | None) -> HTTPException | None:
+    """Playable media needs a live membership check (ADR-115 D-79/M-4)."""
+    path = (original_uri or "").split("?", 1)[0]
+    if path != "/gw/media/playable" or GATEWAY_PROJECT_MEMBERSHIP in {"live", "enforce"}:
+        return None
+    return _refused(
+        503,
+        "media.membership_mode_required",
+        "media.membership_mode_required",
+    )
+
+
 @app.get("/validate")
 async def validate_request(
     request: Request,
@@ -1134,6 +1220,9 @@ async def validate_request(
         raise refusal
 
     claims = await _audited_claims(request, method, path, token, x_requested_project_id)
+    media_refusal = _media_membership_refusal(x_original_uri)
+    if media_refusal is not None:
+        raise media_refusal
 
     await log_audit(
         AuditEntry(
@@ -1403,6 +1492,9 @@ async def web_login_page(redirect_to: str = "/app/"):
     return Response(content=html, media_type="text/html", headers=_WEB_LOGIN_HEADERS)
 
 
+WEB_LOGIN_REJECTED = "Sign-in failed: the token was not accepted"
+
+
 @app.post("/auth/web-login")
 async def web_login_submit(request: Request):
     """Validate the submitted token and establish the r4_jwt cookie session."""
@@ -1424,7 +1516,10 @@ async def web_login_submit(request: Request):
             reason=auth_failure_reason(exc),
             status=exc.status_code,
         )
-        raise
+        # One body for every rejected token: the reason (malformed, wrong
+        # algorithm, bad signature, expired, missing claim) stays in the
+        # audit row and the log, and is not a guessing oracle (2026-12-23).
+        raise HTTPException(status_code=exc.status_code, detail=WEB_LOGIN_REJECTED) from None
 
     await log_audit(
         AuditEntry(

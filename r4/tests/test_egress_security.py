@@ -521,6 +521,74 @@ class TestEgressGuard:
 # ── ContentScanner ──────────────────────────────────────────────────
 
 
+class TestScanResultSummary:
+    """Exact summary rendering contracts."""
+
+    def test_clean_content_summary(self):
+        from r4.agent.scanner import ScanResult, SensitivityLevel
+
+        result = ScanResult(sensitivity=SensitivityLevel.NONE)
+        assert result.summary() == "No sensitive content detected"
+
+    def test_individual_category_summaries(self):
+        from r4.agent.scanner import ScanResult, SensitivityLevel
+
+        cases = [
+            (SensitivityLevel.PII, "PII (0 matches)"),
+            (SensitivityLevel.SECRETS, "Secrets (0 matches)"),
+            (SensitivityLevel.RESEARCH_DATA, "Research data (0 matches)"),
+            (SensitivityLevel.PROPRIETARY, ""),
+            (SensitivityLevel.MEDICAL, "Medical data (0 matches)"),
+            (SensitivityLevel.FINANCIAL, ""),
+        ]
+        for sensitivity, expected in cases:
+            assert ScanResult(sensitivity=sensitivity).summary() == expected
+
+    def test_multiple_category_summary(self):
+        from r4.agent.scanner import ScanResult, SensitivityLevel
+
+        sensitivity = (
+            SensitivityLevel.PII
+            | SensitivityLevel.SECRETS
+            | SensitivityLevel.RESEARCH_DATA
+            | SensitivityLevel.MEDICAL
+        )
+        result = ScanResult(sensitivity=sensitivity)
+        assert result.summary() == (
+            "PII (0 matches); Secrets (0 matches); "
+            "Research data (0 matches); Medical data (0 matches)"
+        )
+
+    def test_user_tag_summary(self):
+        from r4.agent.scanner import ContentScanner
+
+        result = ContentScanner().scan("Normal text", user_tags=["confidential", "internal"])
+        assert result.summary() == "User tagged: confidential, internal"
+
+    def test_summary_counts_matches_per_category(self):
+        from r4.agent.scanner import ScanMatch, ScanResult, SensitivityLevel
+
+        matches = [
+            ScanMatch(
+                category=category,
+                pattern_name="fixture",
+                matched_text="x",
+                start_pos=0,
+                end_pos=1,
+            )
+            for category in (
+                SensitivityLevel.PII,
+                SensitivityLevel.SECRETS,
+                SensitivityLevel.SECRETS,
+            )
+        ]
+        result = ScanResult(
+            sensitivity=SensitivityLevel.PII | SensitivityLevel.SECRETS,
+            matches=matches,
+        )
+        assert result.summary() == "PII (1 matches); Secrets (2 matches)"
+
+
 class TestContentScanner:
     """Content scanner pattern detection."""
 

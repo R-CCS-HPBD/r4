@@ -187,13 +187,18 @@ function expansionLevel(selection: ObjectSelection, id: string): number {
   return selection.detail ? 1 : 0;
 }
 
+function linesOf(text: string | undefined): number {
+  const kept = (text ?? "").replace(/\n+$/u, "");
+  return kept === "" ? 0 : kept.split("\n").length;
+}
+
 const BAR_DETAIL_KINDS = new Set(["tool", "context", "notice", "error"]);
 
 function hasWholeBody(object: ThreadObject): boolean {
   if (object.kind !== "block" || !object.block) return false;
   if (!BAR_DETAIL_KINDS.has(blockDisplayKind(object.block))) return false;
-  const body = (object.block.body ?? "").replace(/\n+$/u, "");
-  return body !== "" && body.split("\n").length > DETAIL_LINES;
+  // The call (a tool's arguments text) and the body are each capped.
+  return [object.block.body, object.block.tool?.args].some((text) => linesOf(text) > DETAIL_LINES);
 }
 
 function expandedRecord(selection: ObjectSelection, id: string, level: number): Readonly<Record<string, number>> {
@@ -216,4 +221,26 @@ export function discloseObject(selection: ObjectSelection, id?: string): ObjectA
   const next = current === 0 ? 1 : current === 1 && hasWholeBody(object) ? 2 : 0;
   const state = { ...selection.state, expand: expandedRecord(selection, object.id, next) };
   return { selection: selectionOf(state, selection.objects, selection.detail) };
+}
+
+/** The id of the object a row on screen belongs to: the nearest row at or
+ * above it that starts one (`Row.id`; an object's detail rows are under
+ * its first row). Undefined when that first row is scrolled off. */
+export function rowObjectId(rows: readonly Pick<Row, "id">[], row: number): string | undefined {
+  return rows.slice(0, row + 1).findLast((one) => one.id !== undefined)?.id;
+}
+
+/** The objects a click opens and closes; a Task, an Artifact and an Ask
+ * have an owner to open, which stays the keyboard's (Tab, then Enter). */
+const CLICK_KINDS: ReadonlySet<string> = new Set(["block", "fold", "turn"]);
+
+/** A click on the row at `row` of the rows on screen (QA 2026-12-14: "the
+ * tool calls cannot be expanded"): the row's object opens or closes as
+ * Enter on it does, and the focus stays where it was, so the composer
+ * keeps the keys. A row with nothing to disclose changes nothing. */
+export function discloseRow(selection: ObjectSelection, rows: readonly Pick<Row, "id">[], row: number): ObjectSelection {
+  const id = rowObjectId(rows, row);
+  const object = id === undefined ? undefined : objectAt(selection, id);
+  if (!object?.expandable || !CLICK_KINDS.has(object.kind)) return selection;
+  return discloseObject(selection, object.id).selection;
 }

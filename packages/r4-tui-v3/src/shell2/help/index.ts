@@ -29,6 +29,7 @@ export {
   pageKey,
   pageRoom,
   pageScreen,
+  outputLines,
   textLines,
   topicLine,
   typesText,

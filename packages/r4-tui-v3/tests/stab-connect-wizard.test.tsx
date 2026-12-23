@@ -12,7 +12,7 @@
  *             re-add silently replaced that row (and its stored key).
  */
 import { afterEach, beforeEach, describe, expect, it, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
@@ -136,7 +136,7 @@ let fakeDir = "";
 function useFakeSourceList(json: string): void {
   fakeDir = mkdtempSync(join(tmpdir(), "stab-wizard-"));
   const python = join(fakeDir, "python");
-  writeFileSync(python, `#!/usr/bin/env bash\nshift 2\ncase "$1 $2" in\n  "source list") echo '${json}' ;;\nesac\n`);
+  writeFileSync(python, `#!/usr/bin/env bash\nshift 2\ncase "$1 $2" in\n  "source list") echo '${json}'; touch '${join(fakeDir, "listed")}' ;;\nesac\n`);
   chmodSync(python, 0o755);
   process.env.R4_TUI_PYTHON = python;
   resetResolvedPythonCache();
@@ -165,7 +165,17 @@ afterEach(async () => {
   fakeDir = "";
 });
 
-async function runWizard(answers: string[], settleMs = 0) {
+/** The fake list was read. A fixed wait is too short on macOS, which checks a
+ * new script before its first run. */
+async function sourceListRead(): Promise<void> {
+  const deadline = Date.now() + 4000;
+  while (!existsSync(join(fakeDir, "listed")) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+}
+
+async function runWizard(answers: string[], waitForSources = false) {
   const dispatched: string[] = [];
   const original = actions.dispatchSlashFromChat;
   actions.dispatchSlashFromChat = async (line: string) => {
@@ -179,7 +189,7 @@ async function runWizard(answers: string[], settleMs = 0) {
     await setup.renderOnce();
     actions.openConnectWizard("source");
     await setup.renderOnce();
-    if (settleMs) await new Promise((resolve) => setTimeout(resolve, settleMs));
+    if (waitForSources) await sourceListRead();
     for (const answer of answers) {
       if (answer) await setup.mockInput.typeText(answer);
       setup.mockInput.pressEnter();
@@ -213,7 +223,7 @@ describe("wizard overlay (connect#8, connect#4)", () => {
 
   it("an existing source name is refused at the name question", async () => {
     useFakeSourceList(JSON.stringify([{ name: "dup", kind: "public", url: "https://d.example/v1" }]));
-    const { dispatched, frame } = await runWizard(["dup"], 400);
+    const { dispatched, frame } = await runWizard(["dup"], true);
     expect(dispatched).toEqual([]);
     expect(frame).toContain("source 'dup' already exists");
     expect(frame).toContain("1/5");
