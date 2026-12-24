@@ -1,7 +1,7 @@
-# Communication Architecture — R4 Platform
+# Communication Architecture — R4 + UMRS Platform
 
 > This document provides a detailed explanation of every communication path in the
-> R4 Platform, the transport method chosen for each, and the reasoning
+> R4 + UMRS platform, the transport method chosen for each, and the reasoning
 > behind those choices across different deployment scenarios.
 
 ## Table of Contents

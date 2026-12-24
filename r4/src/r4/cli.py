@@ -1,7 +1,7 @@
 """
 R4 CLI.
 
-Command-line interface for the R4 Platform.
+R4 command-line client for UMRS, with optional agent and research-loop capabilities.
 
 Usage:
     r4 chat "What is quantum computing?"

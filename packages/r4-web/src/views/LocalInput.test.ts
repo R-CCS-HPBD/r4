@@ -403,6 +403,7 @@ describe("This computer view", () => {
     let resolvePush!: (response: Record<string, unknown>) => void;
     let lookupSignal: AbortSignal | null | undefined;
     let pushSignal: AbortSignal | undefined;
+    let reportPushProgress: DurableUploadOptions["onProgress"];
     const lookupResponse = new Promise<Response>((resolve) => { resolveLookup = resolve; });
     const durableResponse = new Promise<Response>((resolve) => { resolveDurable = resolve; });
     const pushResponse = new Promise<Record<string, unknown>>((resolve) => { resolvePush = resolve; });
@@ -415,6 +416,7 @@ describe("This computer view", () => {
     };
     durableUploadHandler = async (_bucket, _file, _entry, options) => {
       pushSignal = options?.signal;
+      reportPushProgress = options?.onProgress;
       options?.onManifest?.({ manifest_id: "upload/old", status: "uploading" });
       return pushResponse;
     };
@@ -499,6 +501,7 @@ describe("This computer view", () => {
       { detail: { projectId: "project-fourth" } },
     ));
     expect(pushSignal?.aborted).toBe(true);
+    reportPushProgress?.(1, 1);
     resolvePush({ manifest: { manifest_id: "upload/old", status: "verified", received_parts: [1] } });
     await pendingPush;
     tree = rerender(element(LocalInput));
@@ -506,6 +509,7 @@ describe("This computer view", () => {
     expect(textContent(tree)).not.toContain("a.txt");
     expect(textContent(tree)).not.toContain("upload/old");
     expect(textContent(tree)).not.toContain("verified");
+    expect(textContent(tree)).not.toContain("Uploaded:");
     expect(gatewayFetchMock).toHaveBeenCalledTimes(3);
   });
 
@@ -612,6 +616,120 @@ describe("This computer view", () => {
     expect(text).toContain("1");
     const manifestInput = findElement(tree, (node) => node.props.placeholder === "upload manifest id");
     expect(manifestInput?.props.value).toBe("upload/a.txt");
+  });
+
+  test("skips server-verified files without creating another upload", async () => {
+    const files = [
+      selectedFile("chosen/a.txt", "a"),
+      selectedFile("chosen/b.txt", "bb"),
+    ];
+    const uploadedPaths: string[] = [];
+    const requests: string[] = [];
+    durableUploadHandler = async (_bucket, _file, entry) => {
+      uploadedPaths.push(entry.path);
+      return {
+        manifest_id: `upload/${entry.path}`,
+        status: "verified",
+        received_parts: [1],
+      };
+    };
+    handler = async (path) => {
+      requests.push(path);
+      return jsonResponse({
+        items: [
+          { rel_path: "a.txt", state: "present_verified" },
+          {
+            rel_path: "b.txt",
+            state: requests.length === 1 ? "absent" : "present_verified",
+          },
+        ],
+      });
+    };
+
+    let tree = render(element(LocalInput));
+    const directory = findElement(tree, (node) => node.props.type === "file");
+    const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
+    (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
+    (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
+
+    tree = rerender(element(LocalInput));
+    const lookupForm = findElement(tree, (node) => node.type === "form");
+    await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
+    expect(TestWorker.instances).toHaveLength(1);
+
+    tree = rerender(element(LocalInput));
+    const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
+    await (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
+
+    tree = rerender(element(LocalInput));
+    expect(uploadedPaths).toEqual(["b.txt"]);
+    expect(uploadDurableFileMock).toHaveBeenCalledTimes(1);
+    expect(TestWorker.instances).toHaveLength(1);
+    expect(requests).toEqual(["/gw/uploads/lookup", "/gw/uploads/lookup"]);
+    const verifiedRow = findElement(tree, (node) => (
+      node.type === "tr" && textContent(node).includes("a.txt")
+    ));
+    const pendingRow = findElement(tree, (node) => (
+      node.type === "tr" && textContent(node).includes("b.txt")
+    ));
+    const verifiedCells = verifiedRow!.props.children as TestElement[];
+    expect(textContent(verifiedCells[2])).toContain("present_verified");
+    expect(textContent(verifiedCells[3])).toContain("present_verified");
+    expect(textContent(pendingRow)).toContain("upload/b.txt");
+  });
+
+  test("shows per-file byte progress during a durable push", async () => {
+    const files = [selectedFile("chosen/a.txt", "abcd"), selectedFile("chosen/b.txt", "xyz")];
+    let resolveFirst!: (response: Record<string, unknown>) => void;
+    let reportFirstProgress: DurableUploadOptions["onProgress"];
+    const firstUpload = new Promise<Record<string, unknown>>((resolve) => { resolveFirst = resolve; });
+    durableUploadHandler = async (_bucket, _file, entry, options) => {
+      options?.onManifest?.({ manifest_id: `upload/${entry.path}`, status: "uploading" });
+      if (entry.path === "a.txt") {
+        reportFirstProgress = options?.onProgress;
+        options?.onProgress?.(1, 4);
+        return firstUpload;
+      }
+      options?.onProgress?.(2, 3);
+      throw new Error("second file failed");
+    };
+    handler = async () => jsonResponse({
+      items: [
+        { rel_path: "a.txt", state: "absent" },
+        { rel_path: "b.txt", state: "in_progress" },
+      ],
+    });
+
+    let tree = render(element(LocalInput));
+    const directory = findElement(tree, (node) => node.props.type === "file");
+    const bucket = findElement(tree, (node) => node.props.placeholder === "project bucket");
+    (directory!.props.onChange as (event: unknown) => void)({ target: { files } });
+    (bucket!.props.onChange as (event: unknown) => void)({ target: { value: "bucket" } });
+    tree = rerender(element(LocalInput));
+    const lookupForm = findElement(tree, (node) => node.type === "form");
+    await (lookupForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
+    tree = rerender(element(LocalInput));
+    const pushForm = findElement(tree, (node) => node.props["aria-label"] === "Push selected files");
+    const pendingPush = (pushForm!.props.onSubmit as SubmitHandler)({ preventDefault: () => {} });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    tree = rerender(element(LocalInput));
+    const firstRow = findElement(tree, (node) => node.type === "tr" && textContent(node).includes("a.txt"));
+    const secondRow = findElement(tree, (node) => node.type === "tr" && textContent(node).includes("b.txt"));
+    expect(textContent(firstRow)).toContain("Uploaded: 1 / 4 bytes");
+    expect(textContent(secondRow)).not.toContain("Uploaded:");
+
+    reportFirstProgress?.(4, 4);
+    resolveFirst({ manifest: { manifest_id: "upload/a.txt", status: "verified", received_parts: [1] } });
+    await pendingPush;
+    tree = rerender(element(LocalInput));
+    const completedRow = findElement(tree, (node) => node.type === "tr" && textContent(node).includes("a.txt"));
+    const failedRow = findElement(tree, (node) => node.type === "tr" && textContent(node).includes("b.txt"));
+    expect(textContent(completedRow)).toContain("Uploaded: 4 / 4 bytes");
+    expect(textContent(completedRow)).toContain("verified");
+    expect(textContent(failedRow)).toContain("Uploaded: 2 / 3 bytes");
+    expect(textContent(failedRow)).toContain("failed");
+    expect(textContent(failedRow)).toContain("second file failed");
   });
 
   test("continues a browser batch after one file fails", async () => {
@@ -973,6 +1091,7 @@ describe("This computer view", () => {
       pushAttempt += 1;
       options?.onManifest?.(manifest);
       reportedManifestId = manifest.manifest_id;
+      if (pushAttempt === 2) options?.onProgress?.(1, 1);
       if (pushAttempt === 1) throw new Error("interrupted push");
       return {
         manifest: { ...manifest, status: "completed" },
@@ -1043,6 +1162,7 @@ describe("This computer view", () => {
       path === "/gw/uploads/manifests" && method === "POST"
     ))).toHaveLength(0);
     expect(textContent(tree)).toContain("verified");
+    expect(textContent(tree)).toContain("Uploaded: 1 / 1 bytes");
   });
 
   test("cancels a stale push and allows a later push after the bucket changes", async () => {

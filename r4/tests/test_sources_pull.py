@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import threading
 from argparse import ArgumentParser, Namespace
@@ -515,3 +516,65 @@ def test_lookup_chunks_large_remote_listings() -> None:
     assert verified == {"file-0"}
     assert [len(call["files"]) for call in intake.lookup_calls] == [1000, 1]
     assert [call["batch_id"] for call in intake.lookup_calls] == ["batch-large", "batch-large"]
+
+
+def test_lookup_mismatched_identity_is_not_skipped(monkeypatch) -> None:
+    contents = {
+        "path.txt": b"path",
+        "size.txt": b"size",
+        "digest.txt": b"digest",
+        "matching.txt": b"matching",
+    }
+
+    class _Source:
+        def list(self, _path: str = "") -> list[Any]:
+            return [
+                sources_pull._RemoteEntry(path, False, len(content), None)
+                for path, content in contents.items()
+            ]
+
+        def checksum(self, path: str) -> str:
+            return f"SHA256:{hashlib.sha256(contents[path]).hexdigest()}"
+
+        def open(self, path: str) -> io.BytesIO:
+            return io.BytesIO(contents[path])
+
+    intake = _FakeIntake()
+    intake.verified = {hashlib.sha256(content).hexdigest() for content in contents.values()}
+    original_lookup = intake.lookup_uploads
+    mutations = {
+        "path.txt": {"rel_path": "unrequested.txt"},
+        "size.txt": {"size": len(contents["size.txt"]) + 1},
+        "digest.txt": {"sha256": "0" * 64},
+    }
+
+    def lookup(bucket: str, files: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+        response = original_lookup(bucket, files, **kwargs)
+        for item in response["items"]:
+            item.update(mutations.get(item["rel_path"], {}))
+        return response
+
+    intake.lookup_uploads = lookup
+    monkeypatch.setattr(sources_pull, "_source_for_pull", lambda *_args: (_Source(), None))
+
+    results = sources_pull.pull(
+        "https://example.test/dav",
+        "/data",
+        source_id="test-source",
+        bucket="bucket",
+        client=intake,
+        credential=("test-user", "test-password"),
+        batch_id="batch-identity",
+    )
+
+    assert {result["path"]: result["status"] for result in results} == {
+        "path.txt": "verified",
+        "size.txt": "verified",
+        "digest.txt": "verified",
+        "matching.txt": "present_verified",
+    }
+    assert {body["client_relpath"] for body in intake.created} == {
+        "path.txt",
+        "size.txt",
+        "digest.txt",
+    }

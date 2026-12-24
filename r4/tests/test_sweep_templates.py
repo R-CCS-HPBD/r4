@@ -446,6 +446,20 @@ class TestRenderPlan:
         assert (bundle / "manifest.json").is_symlink()
 
 
+def test_write_bundle_rejects_symlinked_output_directory(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    bundle = tmp_path / "bundle"
+    bundle.symlink_to(outside, target_is_directory=True)
+    job = RenderedJob(index=0, job_name="job-000", combo={}, script="#!/bin/sh\n")
+
+    with pytest.raises(ValueError, match="output destination.*symbolic link"):
+        write_bundle([job], bundle)
+
+    assert list(outside.iterdir()) == []
+    assert bundle.is_symlink()
+
+
 def test_write_bundle_records_script_sha256(tmp_path):
     plan = [
         RenderedJob(

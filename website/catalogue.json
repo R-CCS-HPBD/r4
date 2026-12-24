@@ -279,10 +279,10 @@
         },
         {
           "id": "D-12",
-          "title": "Universal mini-RiVault isolation",
+          "title": "mini-RiVault model-serving sandbox",
           "owner": "UMRS",
           "status": "Partial",
-          "summary": "mini-RiVault is the firewalled container boundary intended around every server-side job, agent session and model server.",
+          "summary": "mini-RiVault is the firewalled model-serving sandbox for model servers; workflow jobs and agent sessions are isolated by their own declared sandbox profiles.",
           "now": [
             "Preferred Slurm serving launches Podman-compose stacks with offline inference and controlled mounts.",
             "Embedding and uploaded-step lanes have sandbox implementations; legacy Singularity paths refuse or remain only in named migrations."
@@ -291,7 +291,7 @@
             "Move every remaining occupant to its declared profile, enforce front-end egress and retire residual unsandboxed paths."
           ],
           "flow": [
-            "Job / session / model",
+            "Model server",
             "mini-RiVault",
             "Allowed data + endpoints"
           ],

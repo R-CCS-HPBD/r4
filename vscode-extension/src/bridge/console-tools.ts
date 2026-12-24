@@ -54,6 +54,7 @@ export const HOST_VERBS: readonly CatalogEntry[] = [
   { name: "explain", help: "Explain an error code — cause + remediation from the registry", category: "endpoint" },
   { name: "evidence", help: "Evidence plane — caller-scoped claims/retractions rows, optional status filter", category: "endpoint" },
   { name: "quota", help: "Owner-scoped resource poles (CPU + disk bytes) — read-only gauge", category: "endpoint" },
+  { name: "source", help: "Source inventory and sealed-remote badges (read-only)", category: "endpoint" },
   { name: "usage", help: "Owner-scoped LLM token usage rows — grouped by model by default", category: "endpoint" },
   { name: "grants", help: "Live grants the caller received (read-only inventory)", category: "endpoint" },
   { name: "logs", help: "Session event log — newest 200 events, oldest first", category: "session" },

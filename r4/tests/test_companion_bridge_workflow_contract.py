@@ -10,7 +10,7 @@ from r4.companion.permissions import PermissionManager
 from r4.companion.session_models import SessionMessage, UsageSummary
 from r4.companion.skills import SkillRegistry
 from r4.companion.ui.bridge_server import CompanionBridgeServer
-from r4.errors import APIError
+from r4.errors import APIError, R4Error
 
 
 class FakeStore:
@@ -425,6 +425,37 @@ def test_workflow_results_native_falls_back_when_manifest_route_is_absent() -> N
     response = bridge.handle_request(
         {
             "id": 7,
+            "method": "workflow.results",
+            "params": {"execution_id": "exec-42", "native": True},
+        },
+    )
+
+    assert response["ok"] is True
+    assert response["result"] == {
+        "execution_id": "exec-42",
+        "workflow_name": "alpha",
+        "status": "completed",
+        "artifacts": ["out/result.json"],
+        "outputs": {"score": 0.9},
+        "error": None,
+        "workflow_version": "",
+        "source_sha256": "",
+    }
+    assert "result_manifest" not in response["result"]
+    workflow_client.get_result_manifest.assert_called_once_with("exec-42")
+    workflow_client.get_results.assert_called_once_with("exec-42")
+
+
+def test_workflow_results_native_falls_back_for_unknown_route() -> None:
+    bridge = _bridge_with_workflows()
+    workflow_client = bridge.session.client.workflows
+    workflow_client.get_result_manifest.side_effect = R4Error(
+        "Unknown gateway route: /gw/workflows/executions/exec-42/result-manifest"
+    )
+
+    response = bridge.handle_request(
+        {
+            "id": 11,
             "method": "workflow.results",
             "params": {"execution_id": "exec-42", "native": True},
         },

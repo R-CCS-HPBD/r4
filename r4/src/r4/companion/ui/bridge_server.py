@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, cast
 
-from r4.errors import APIError, AuthenticationError, RateLimitError
+from r4.errors import APIError, AuthenticationError, R4Error, RateLimitError
 from r4.tui.commands import SUBCOMMANDS, get_slash_registry
 from r4.tui.dashboard import collect_backend_snapshot
 
@@ -4860,15 +4860,15 @@ class CompanionBridgeServer(
         return payload
 
     def workflow_results(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Fetch legacy results, or the native manifest with a 404 fallback."""
+        """Fetch legacy results, or the native manifest when its route exists."""
         execution_id = str(params.get("execution_id") or "")
         if not execution_id:
             raise ValueError("execution_id is required")
         if params.get("native") is True:
             try:
                 manifest = self.session.client.workflows.get_result_manifest(execution_id)
-            except APIError as exc:
-                if getattr(exc, "status_code", None) != 404:
+            except R4Error as exc:
+                if not _is_absent_result_manifest_error(exc):
                     raise
             else:
                 destination = params.get("destination")
@@ -5979,6 +5979,12 @@ def _run_pin(run: Any) -> dict[str, str]:
         "workflow_version": str(getattr(run, "workflow_version", "") or ""),
         "source_sha256": str(getattr(run, "source_sha256", "") or ""),
     }
+
+
+def _is_absent_result_manifest_error(exc: R4Error) -> bool:
+    if isinstance(exc, APIError):
+        return exc.status_code == 404
+    return str(exc).startswith("Unknown gateway route:")
 
 
 def _workflow_catalog_row(workflow: Any) -> dict[str, Any]:

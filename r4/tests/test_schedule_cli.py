@@ -221,6 +221,148 @@ def test_schedule_edit_rejects_unschedulable_cron_for_paused_schedule(schedule_s
     assert store.get(paused.schedule_id) == paused
 
 
+def test_edit_renames_schedule_and_changes_job_type(schedule_store_path, capsys):
+    store = ScheduleStore()
+    original = store.add(
+        "nightly",
+        "0 3 * * *",
+        "connector_sync",
+        {"alpha": "one"},
+        now=datetime(2025, 1, 1, 2, 59),
+    )
+    paused = store.pause(original.schedule_id)
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    args = parser.parse_args(
+        [
+            "schedule",
+            "edit",
+            original.schedule_id,
+            "--name",
+            "weekly",
+            "--job-type",
+            "recipe_run",
+            "--json",
+        ]
+    )
+
+    assert command.handle(args) == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    payload = json.loads(captured.out)
+    assert payload["action"] == "edit"
+    assert payload["schedule"]["name"] == "weekly"
+    assert payload["schedule"]["job_type"] == "recipe_run"
+    assert payload["schedule"]["schedule_id"] == original.schedule_id
+    assert payload["schedule"]["status"] == "paused"
+    assert store.get(original.schedule_id) == replace(paused, name="weekly", job_type="recipe_run")
+
+
+def test_schedule_edit_name_and_job_type_combine_with_cron_and_params(schedule_store_path):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {"alpha": "one"})
+
+    edited = store.edit(
+        original.schedule_id,
+        name="weekly",
+        job_type="recipe_run",
+        cron="30 4 * * *",
+        params={"beta": "two"},
+        now=datetime(2025, 1, 1, 2, 59),
+    )
+
+    assert edited == replace(
+        original,
+        name="weekly",
+        job_type="recipe_run",
+        cron="30 4 * * *",
+        params={"beta": "two"},
+        next_run="2025-01-01T04:30:00",
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("name", "weekly"), ("job_type", "recipe_run")],
+    ids=["name", "job-type"],
+)
+def test_schedule_edit_identity_fields_change_independently(schedule_store_path, field, value):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {})
+
+    edited = store.edit(
+        original.schedule_id,
+        **{field: value},
+        now=datetime(2025, 1, 1, 2, 59),
+    )
+
+    assert edited == replace(original, **{field: value, "next_run": "2025-01-01T03:00:00"})
+
+
+def test_schedule_edit_rejects_duplicate_name_without_writing(schedule_store_path):
+    store = ScheduleStore()
+    first = store.add("first", "0 3 * * *", "connector_sync", {})
+    second = store.add("second", "0 4 * * *", "connector_sync", {})
+    original_contents = schedule_store_path.read_bytes()
+
+    with pytest.raises(ValueError, match="Schedule name already exists: first"):
+        store.edit(second.schedule_id, name="first")
+
+    assert schedule_store_path.read_bytes() == original_contents
+    assert store.get(first.schedule_id) == first
+    assert store.get(second.schedule_id) == second
+
+
+def test_schedule_edit_allows_unchanged_name(schedule_store_path):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {})
+    paused = store.pause(original.schedule_id)
+
+    edited = store.edit(paused.schedule_id, name=paused.name)
+
+    assert edited == paused
+
+
+@pytest.mark.parametrize("name", ["", " ", "\t"], ids=["empty", "spaces", "tab"])
+def test_schedule_edit_rejects_blank_name_without_writing(schedule_store_path, name):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {})
+    original_contents = schedule_store_path.read_bytes()
+
+    with pytest.raises(ValueError, match="Schedule name must not be blank"):
+        store.edit(original.schedule_id, name=name)
+
+    assert schedule_store_path.read_bytes() == original_contents
+    assert store.get(original.schedule_id) == original
+
+
+def test_schedule_edit_without_mutable_fields_emits_json_error_without_writing(
+    schedule_store_path, capsys
+):
+    store = ScheduleStore()
+    original = store.add("nightly", "0 3 * * *", "connector_sync", {})
+    original_contents = schedule_store_path.read_bytes()
+    command = ScheduleCommand()
+    parser = ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    command.register(subparsers)
+    args = parser.parse_args(["schedule", "edit", original.schedule_id, "--json"])
+
+    assert command.handle(args) == 1
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "action": "edit",
+        "schedule": None,
+        "error": "No changes specified; provide at least one field to edit",
+    }
+    assert schedule_store_path.read_bytes() == original_contents
+
+
 @pytest.mark.parametrize("action", ["pause", "resume", "remove"])
 def test_schedule_lifecycle_not_found_emits_json(schedule_store_path, capsys, action):
     command = ScheduleCommand()

@@ -66,6 +66,36 @@ def test_results_prints_steps_and_a_download_command(capsys):
     assert "r4 workflow results wf-1 --download results/" in out
 
 
+def test_results_text_includes_native_manifest_outputs(capsys):
+    wf = _WF()
+    manifest = {
+        "execution_id": "wf-1",
+        "outputs": [
+            {
+                "name": "detections",
+                "role": "result",
+                "bucket": "alice.demo-output",
+                "key": "native/results/a.csv",
+                "size_bytes": 128,
+                "checksum": {"algorithm": "sha256", "value": "abc123"},
+                "verification_state": "verified",
+            }
+        ],
+    }
+    wf.get_result_manifest = MagicMock(return_value=manifest)
+
+    assert _cmd_results(wf, Namespace(execution_id="wf-1", as_json=False)) == 0
+
+    out = capsys.readouterr().out
+    assert "native outputs:" in out
+    assert "alice.demo-output/native/results/a.csv (detections)" in out
+    assert "role: result" in out
+    assert "size: 128 bytes" in out
+    assert "sha256: abc123" in out
+    assert "verification state: verified" in out
+    wf.get_result_manifest.assert_called_once_with("wf-1")
+
+
 def test_results_download_hint_uses_the_common_manifest(capsys):
     rc = _cmd_results(_WF(), Namespace(execution_id="wf-1", as_json=False))
 
@@ -113,6 +143,30 @@ def test_results_json_keeps_legacy_results_when_manifest_is_unavailable(capsys):
 
     payload = json.loads(capsys.readouterr().out)
     assert payload["execution_id"] == "wf-1"
+    assert payload["steps"] == {
+        "detect": {
+            "output_keys": ["runs/wf-1/detect/a.csv"],
+            "extra": {"gpus": 1, "slurm_job": {"workdir": "/x"}},
+        }
+    }
+    assert payload["artifacts"] == ["alice.demo-output/runs/wf-1/detect/a.csv"]
+    assert payload["result_manifest"] is None
+    wf.get_results.assert_called_once_with("wf-1")
+    wf.get_result_manifest.assert_called_once_with("wf-1")
+
+
+def test_results_json_falls_back_when_manifest_route_is_unknown(capsys):
+    wf = _WF()
+    wf.get_results = MagicMock(wraps=wf.get_results)
+    wf.get_result_manifest = MagicMock(
+        side_effect=R4Error("Unknown gateway route: /gw/workflows/executions/wf-1/result-manifest")
+    )
+
+    assert _cmd_results(wf, Namespace(execution_id="wf-1", as_json=True)) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["execution_id"] == "wf-1"
+    assert payload["status"] == "succeeded"
     assert payload["steps"] == {
         "detect": {
             "output_keys": ["runs/wf-1/detect/a.csv"],
@@ -219,6 +273,8 @@ def test_results_json_download_reuses_reported_manifest(tmp_path, capsys):
 
 def test_results_download_uses_result_manifest(tmp_path, monkeypatch):
     wf = _WF()
+    manifest = {"schema_version": "1.0", "execution_id": "wf-1", "outputs": []}
+    wf.get_result_manifest = MagicMock(return_value=manifest)
     wf.download_result_outputs = MagicMock(return_value=[])
     mirror_run = MagicMock()
     monkeypatch.setattr(workflow_cli.workflow_setup, "mirror_run", mirror_run)
@@ -227,7 +283,8 @@ def test_results_download_uses_result_manifest(tmp_path, monkeypatch):
     args = Namespace(execution_id="wf-1", as_json=False, download=str(destination))
     assert _cmd_results(wf, args) == 0
 
-    wf.download_result_outputs.assert_called_once_with("wf-1", destination)
+    wf.download_result_outputs.assert_called_once_with("wf-1", destination, manifest=manifest)
+    wf.get_result_manifest.assert_called_once_with("wf-1")
     mirror_run.assert_not_called()
 
 
@@ -293,6 +350,27 @@ def test_manifest_text_lists_media_type_and_size(capsys):
     assert "alice.shared-output/native/results/b.json" in out
     assert "media type: application/json" in out
     assert "size: 64 bytes" in out
+
+
+def test_manifest_text_keeps_output_location_format(capsys):
+    manifest = {
+        "execution_id": "wf-1",
+        "outputs": [
+            {
+                "name": "detections",
+                "role": "result",
+                "bucket": "alice.demo-output",
+                "key": "native/results/a.csv",
+            }
+        ],
+    }
+    wf = SimpleNamespace(get_result_manifest=lambda execution_id: manifest)
+
+    assert _cmd_manifest(wf, Namespace(execution_id="wf-1")) == 0
+
+    out = capsys.readouterr().out
+    assert "  alice.demo-output/native/results/a.csv\n" in out
+    assert "  alice.demo-output/native/results/a.csv (detections)" not in out
 
 
 def test_manifest_text_lists_checksum_and_verification_state(capsys):

@@ -718,6 +718,140 @@ describe("uploadDurableFile", () => {
     });
   });
 
+  it("refuses an unbatched resume of a batched manifest", async () => {
+    const file = new File(["abcdefghij"], "a.txt");
+    let requests = 0;
+    handler = async () => {
+      requests += 1;
+      throw new Error("a batch-mismatched resume must not reach the gateway");
+    };
+
+    await expect(uploadDurableFile("alice.lab.inputs", file, entry, {
+      rootLabel: "inputs",
+      batchId: "  \t  ",
+      resumeManifest: {
+        manifest_id: "resume/batched",
+        status: "verified",
+        bucket: "alice.lab.inputs",
+        key: "intake/local/inputs/nested/a.txt",
+        size: 10,
+        sha256_declared: fileDigest,
+        batch_id: "batch-1",
+      },
+    })).rejects.toThrow("resume manifest batch_id does not match the requested batch");
+    expect(requests).toBe(0);
+  });
+
+  it("refuses a batched resume of an unbatched manifest", async () => {
+    const file = new File(["abcdefghij"], "a.txt");
+    let requests = 0;
+    handler = async () => {
+      requests += 1;
+      throw new Error("a batch-mismatched resume must not reach the gateway");
+    };
+
+    await expect(uploadDurableFile("alice.lab.inputs", file, entry, {
+      rootLabel: "inputs",
+      batchId: "batch-1",
+      resumeManifest: {
+        manifest_id: "resume/unbatched",
+        status: "verified",
+        bucket: "alice.lab.inputs",
+        key: "intake/local/inputs/nested/a.txt",
+        size: 10,
+        sha256_declared: fileDigest,
+      },
+    })).rejects.toThrow("resume manifest batch_id does not match the requested batch");
+    expect(requests).toBe(0);
+  });
+
+  it("refuses a resume from another batch", async () => {
+    const file = new File(["abcdefghij"], "a.txt");
+    let requests = 0;
+    handler = async () => {
+      requests += 1;
+      throw new Error("a batch-mismatched resume must not reach the gateway");
+    };
+
+    await expect(uploadDurableFile("alice.lab.inputs", file, entry, {
+      rootLabel: "inputs",
+      batchId: "batch-1",
+      resumeManifest: {
+        manifest_id: "resume/other-batch",
+        status: "verified",
+        bucket: "alice.lab.inputs",
+        key: "intake/local/inputs/nested/a.txt",
+        size: 10,
+        sha256_declared: fileDigest,
+        batch_id: "batch-2",
+      },
+    })).rejects.toThrow("resume manifest batch_id does not match the requested batch");
+    expect(requests).toBe(0);
+  });
+
+  it("reuses a verified resume from the matching batch", async () => {
+    const file = new File(["abcdefghij"], "a.txt");
+    let requests = 0;
+    handler = async () => {
+      requests += 1;
+      throw new Error("a verified matching-batch resume must not reach the gateway");
+    };
+
+    const result = await uploadDurableFile("alice.lab.inputs", file, entry, {
+      rootLabel: "inputs",
+      batchId: "  batch-1  ",
+      resumeManifest: {
+        manifest_id: "resume/matching-batch",
+        status: "verified",
+        bucket: "alice.lab.inputs",
+        key: "intake/local/inputs/nested/a.txt",
+        size: 10,
+        sha256_declared: fileDigest,
+        batch_id: "batch-1",
+      },
+    });
+
+    expect(result.status).toBe("verified");
+    expect(result.manifest_id).toBe("resume/matching-batch");
+    expect(requests).toBe(0);
+  });
+
+  it("resumes a legacy unbatched manifest with a blank requested batch", async () => {
+    const file = new File(["abcdefghij"], "a.txt");
+    const requests: Array<{ path: string; method?: string }> = [];
+    handler = async (path, init) => {
+      requests.push({ path, method: init?.method });
+      if (path === "/gw/uploads/manifests/resume%2Flegacy") {
+        return jsonResponse({ manifest: { received_parts: [1, 2, 3] } });
+      }
+      if (path === "/gw/uploads/manifests/resume%2Flegacy/complete") {
+        return jsonResponse({ status: "verified" });
+      }
+      throw new Error(`unexpected gateway request: ${path}`);
+    };
+
+    const result = await uploadDurableFile("alice.lab.inputs", file, entry, {
+      rootLabel: "inputs",
+      batchId: "  \t  ",
+      partSize: 4,
+      resumeManifest: {
+        manifest_id: "resume/legacy",
+        status: "uploading",
+        bucket: "alice.lab.inputs",
+        key: "intake/local/inputs/nested/a.txt",
+        size: 10,
+        sha256_declared: fileDigest,
+        part_size: 4,
+      },
+    });
+
+    expect(result.status).toBe("verified");
+    expect(requests).toEqual([
+      { path: "/gw/uploads/manifests/resume%2Flegacy", method: "GET" },
+      { path: "/gw/uploads/manifests/resume%2Flegacy/complete", method: "POST" },
+    ]);
+  });
+
   it("reports per-part upload progress", async () => {
     const file = new File(["abcdefghij"], "a.txt");
     const progress: Array<[number, number]> = [];

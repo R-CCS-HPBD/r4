@@ -846,6 +846,67 @@ describe("execution output review links", () => {
   });
 });
 
+describe("workflow selection review", () => {
+  test("shows the chunked run count in selection review", async () => {
+    const refs = ["one", "two", "three", "four", "five"].map(
+      (name) => `s3://project-media/${name}.mp4`,
+    );
+    const cases = [
+      { selected: refs.slice(0, 4), runs: 2, finalChunkSize: 2 },
+      { selected: refs, runs: 3, finalChunkSize: 1 },
+      { selected: [], runs: 0, finalChunkSize: 0 },
+    ];
+    fetchWorkflowSelectionMock.mockImplementation(async () => ({
+      param: "videos",
+      mode: "chunked",
+      chunk_items: 2,
+    }));
+
+    for (const { selected, runs, finalChunkSize } of cases) {
+      resetHooks();
+      let tree = renderRunPane();
+      changeRunField(tree, "workflow-name", "media-review");
+      changeRunField(tree, "workflow-selected-refs", selected.join("\n"));
+      tree = renderRunPane();
+      await loadRunSelection(tree);
+
+      const markup = renderToStaticMarkup(renderRunPane());
+      expect(markup).toContain(`Chunked runs: ${runs}`);
+      expect(markup).toContain(`Final chunk size: ${finalChunkSize}`);
+    }
+  });
+
+  test("rejects an incomplete chunked declaration before planning", async () => {
+    for (const chunkItems of [undefined, 0, -1, 1.5, "2", true]) {
+      resetHooks();
+      planWorkflowMock.mockClear();
+      fetchWorkflowSelectionMock.mockImplementation(async () => ({
+        param: "videos",
+        mode: "chunked",
+        chunk_items: chunkItems,
+      }));
+      let tree = renderRunPane();
+      changeRunField(tree, "workflow-name", "media-review");
+      changeRunField(tree, "workflow-selected-refs", "s3://project-media/one.mp4");
+      tree = renderRunPane();
+      await loadRunSelection(tree);
+      tree = renderRunPane();
+
+      const markup = renderToStaticMarkup(tree);
+      expect(markup).toContain("Selection error:");
+      expect(markup).toContain("selection.chunk_items must be a positive integer");
+      expect(markup).not.toContain("Chunked runs:");
+      expect(requiredElement(
+        tree,
+        (element) => element.type === "button" && element.props.children === "Plan",
+      ).props.disabled).toBe(true);
+
+      await submitRunPlan(tree);
+      expect(planWorkflowMock).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe("durable workflow input batches", () => {
   beforeEach(() => {
     resetHooks();

@@ -682,7 +682,9 @@ class Config:
     def _profile_config(cls, profile: Optional[str] = None) -> tuple["Config", dict[str, object]]:
         """The profile's own config (env, TOML, config.json, project defaults)
         with no source applied, and the profile's stored settings."""
-        profile_name = profile or os.getenv("R4_PROFILE") or DEFAULT_PROFILE
+        from .runtime_profile import runtime_profile_name
+
+        profile_name = runtime_profile_name(profile)
         stored = ProfileConfigStore().load(profile_name)
         project_defaults = _load_current_project_defaults()
         layers = [_load_local_config(), _load_repo_config()]

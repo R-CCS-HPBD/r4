@@ -15,6 +15,7 @@ from urllib.parse import quote, urlencode
 import asyncpg
 import httpx
 import jwt
+import site_tokens
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from jwt import PyJWTError as JWTError
@@ -49,6 +50,15 @@ JWT_JWKS_URL = os.environ.get(
 # Default project_id assigned to IdP tokens that lack a project claim.
 # Set this when ALL users share a single project (common for institutional Okta).
 JWT_DEFAULT_PROJECT = os.environ.get("JWT_DEFAULT_PROJECT", "")  # e.g. "default"
+
+# ADR-137: site tokens (JWT_SITE_*), and whether the two older classes are
+# still taken: accept, report (accept and log the user) or refuse.
+SITE_TOKEN_SETTINGS = site_tokens.SiteTokenSettings.from_env(os.environ)
+_TOKEN_CLASS_MODES = ("accept", "report", "refuse")
+JWT_LEGACY_HS256 = site_tokens.mode_setting(os.environ, "JWT_LEGACY_HS256", _TOKEN_CLASS_MODES)
+JWT_IDP_DIRECT = site_tokens.mode_setting(os.environ, "JWT_IDP_DIRECT", _TOKEN_CLASS_MODES)
+# The login applications whose provider tokens count here (off/report/enforce).
+JWT_IDP_CLIENT_IDS, JWT_IDP_CLIENT_CHECK = site_tokens.idp_client_settings(os.environ)
 
 # S3/MinIO settings
 S3_ENDPOINT = os.environ.get("S3_ENDPOINT", "http://minio:9000")
@@ -105,14 +115,15 @@ def _is_loopback_host(host: str) -> bool:
 def validate_auth_config(
     *,
     jwt_secret: str = JWT_SECRET,
-    jwt_jwks_url: str = JWT_JWKS_URL,
+    jwt_legacy_hs256: str = JWT_LEGACY_HS256,
     gateway_environment: str = GATEWAY_ENVIRONMENT,
     bind_host: str = SIDECAR_BIND_HOST,
     allow_insecure_dev_auth: bool = GATEWAY_ALLOW_INSECURE_DEV_AUTH,
 ) -> None:
     """Reject unsafe sidecar auth defaults before serving requests."""
-    # When JWKS is configured (RS256/OIDC), the shared secret is not used
-    if jwt_jwks_url:
+    # A provider key set does not replace the shared secret: tokens without a
+    # ``kid`` are still checked with it, unless that class is refused.
+    if jwt_legacy_hs256 == "refuse":
         return
     if jwt_secret != DEFAULT_DEV_JWT_SECRET:
         return
@@ -165,7 +176,10 @@ def _default_secret_validation_error(
         return (
             "The built-in development JWT secret may only be used with a loopback SIDECAR_BIND_HOST"
         )
-    return "JWT_SECRET must be explicitly configured when GATEWAY_ENVIRONMENT is not development or test"
+    return (
+        "JWT_SECRET must be explicitly configured when GATEWAY_ENVIRONMENT is not development "
+        "or test; a gateway that takes no JWT_SECRET tokens sets JWT_LEGACY_HS256=refuse"
+    )
 
 
 # =============================================================================
@@ -555,6 +569,11 @@ def _extract_sidecar_claims(payload: dict) -> dict:
 
 # Cached JWKS key set (populated lazily on first RS256 request)
 _jwks_cache: dict | None = None
+# One download per interval whatever arrives: the ``kid`` that asks for it is
+# not verified yet, and the download blocks the sidecar.
+JWKS_REFETCH_SEC = 30.0
+_jwks_fetched_at = float("-inf")
+_jwks_fetch_failed = False
 
 
 def _fetch_jwks() -> dict:
@@ -562,6 +581,31 @@ def _fetch_jwks() -> dict:
     resp = httpx.get(JWT_JWKS_URL, timeout=10)
     resp.raise_for_status()
     return resp.json()
+
+
+def _load_jwks() -> dict[str, Any]:
+    """The fetched key set; ``ValueError`` when it is not one."""
+    document = _fetch_jwks()
+    keys = document.get("keys") if isinstance(document, dict) else None
+    if not isinstance(keys, list) or not keys or not all(isinstance(key, dict) for key in keys):
+        raise ValueError("the JWKS endpoint did not return a key set")
+    return document
+
+
+def _refresh_jwks() -> None:
+    """Download the key set unless that was tried within JWKS_REFETCH_SEC. A
+    failed download keeps the cached keys."""
+    global _jwks_cache, _jwks_fetched_at, _jwks_fetch_failed
+    now = time.monotonic()
+    if now - _jwks_fetched_at < JWKS_REFETCH_SEC:
+        return
+    _jwks_fetched_at = now
+    try:
+        _jwks_cache = _load_jwks()
+        _jwks_fetch_failed = False
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+        _jwks_fetch_failed = True
+        logger.warning("JWKS key set could not be read: %s", exc)
 
 
 def _find_jwks_key(jwks_data: dict, kid: str) -> dict | None:
@@ -582,26 +626,26 @@ def _rs256_key(key_data: dict) -> Any:
 
 def _get_jwks_key(token: str) -> Any:
     """Resolve the RS256 signing key object from the JWKS endpoint."""
-    global _jwks_cache
-    if _jwks_cache is None:
-        _jwks_cache = _fetch_jwks()
-
     header = jwt.get_unverified_header(token)
     kid = header.get("kid")
     if not kid:
         raise HTTPException(status_code=401, detail="Token header missing 'kid'")
 
-    key_data = _find_jwks_key(_jwks_cache, kid)
+    key_data = _find_jwks_key(_jwks_cache or {}, kid)
+    if key_data is None:  # first use, or key rotation
+        _refresh_jwks()
+        key_data = _find_jwks_key(_jwks_cache or {}, kid)
     if key_data is not None:
         return _rs256_key(key_data)
-
-    # kid not found — refresh cache once (key rotation)
-    _jwks_cache = _fetch_jwks()
-    key_data = _find_jwks_key(_jwks_cache, kid)
-    if key_data is not None:
-        return _rs256_key(key_data)
-
+    if _jwks_fetch_failed:
+        # Undecided, not refused: the client keeps its token and tries again.
+        raise _refused(503, "idp_keys_unavailable", "identity provider keys could not be read")
     raise HTTPException(status_code=401, detail=f"No JWKS key found for kid={kid}")
+
+
+def _refuse_class(mode: str, code: str) -> None:
+    if mode == "refuse":
+        raise _refused(401, code, "this kind of token is no longer accepted here")
 
 
 def _resolve_key_and_algorithms(token: str) -> tuple:
@@ -617,18 +661,74 @@ def _resolve_key_and_algorithms(token: str) -> tuple:
         try:
             header = jwt.get_unverified_header(token)
             if header.get("kid"):
+                _refuse_class(JWT_IDP_DIRECT, "idp_direct_refused")
                 return _get_jwks_key(token), ["RS256"]
         except JWTError:
             pass
         # No kid header → fall through to HS256
+    _refuse_class(JWT_LEGACY_HS256, "legacy_hs256_refused")
     return JWT_SECRET, [JWT_ALGORITHM]
+
+
+_token_report_logged: dict[tuple[str, str], float] = {}
+
+
+def _report_token(setting: str, user: str, note: str = "") -> None:
+    """One line per setting and user a minute, never the token. At WARNING:
+    plain uvicorn prints nothing lower from this module."""
+    now = time.monotonic()
+    if now - _token_report_logged.get((setting, user), float("-inf")) < 60.0:
+        return
+    if len(_token_report_logged) >= _MEMBERSHIP_CACHE_MAX:
+        _token_report_logged.clear()
+    _token_report_logged[(setting, user)] = now
+    logger.warning("token_report setting=%s user=%r%s", setting, user, note)
+
+
+def _idp_clients(payload: dict[str, Any]) -> list[object]:
+    """The application a provider token was issued to: ``cid``, else ``aud``
+    (one name or a list)."""
+    client = payload["cid"] if "cid" in payload else payload.get("aud")
+    return client if isinstance(client, list) else [client]
+
+
+def _check_idp_client(payload: dict[str, Any], user: str) -> None:
+    if JWT_IDP_CLIENT_CHECK == "off":
+        return
+    clients = _idp_clients(payload)
+    # Every one: a token also meant for another application is not ours.
+    if clients and all(client in JWT_IDP_CLIENT_IDS for client in clients):
+        return
+    if JWT_IDP_CLIENT_CHECK == "enforce":
+        raise _refused(401, "idp_client_refused", "token was issued to another application")
+    _report_token("JWT_IDP_CLIENT_CHECK", user, f" client={str(clients)[:200]}")
+
+
+def _check_token_class(payload: dict[str, Any], user: str, *, provider: bool) -> None:
+    """What the settings say about a valid token of an older class."""
+    if provider:
+        _check_idp_client(payload, user)
+    setting, mode = (
+        ("JWT_IDP_DIRECT", JWT_IDP_DIRECT) if provider else ("JWT_LEGACY_HS256", JWT_LEGACY_HS256)
+    )
+    if mode == "report":
+        _report_token(setting, user)
+
+
+def _site_token_payload(token: str) -> dict[str, Any]:
+    try:
+        return site_tokens.verify_site_token(token, SITE_TOKEN_SETTINGS)
+    except site_tokens.SiteTokenError as exc:
+        logger.warning("site token refused: %s", exc.reason)
+        raise _refused(401, exc.reason, f"Invalid site token: {exc.reason}") from exc
 
 
 def validate_jwt(token: str) -> dict:
     """
     Validate JWT token locally and return claims.
 
-    Supports two modes:
+    A site token (ADR-137 D-3) is judged by its own rules alone. Every other
+    token takes one of two modes:
     - **HS256 (dev/API-key)**: Validates with shared ``JWT_SECRET``.
       Issuer/audience checks are skipped because API-key JWTs are
       not issued by an OIDC provider.
@@ -638,6 +738,8 @@ def validate_jwt(token: str) -> dict:
     Returns dict with user_id, project_id, email, roles on success.
     Raises HTTPException on failure.
     """
+    if site_tokens.is_site_token(token):
+        return _extract_sidecar_claims(_site_token_payload(token))
     try:
         key, algorithms = _resolve_key_and_algorithms(token)
         using_jwks = algorithms == ["RS256"] and JWT_JWKS_URL
@@ -663,7 +765,9 @@ def validate_jwt(token: str) -> dict:
         logger.warning("JWT validation failed: %s", exc)
         raise HTTPException(status_code=401, detail=f"Invalid token: {exc}") from exc
 
-    return _extract_sidecar_claims(payload)
+    claims = _extract_sidecar_claims(payload)
+    _check_token_class(payload, claims["user_id"], provider=bool(using_jwks))
+    return claims
 
 
 def extract_token(authorization: str | None) -> str | None:
@@ -1492,6 +1596,21 @@ async def web_login_page(redirect_to: str = "/app/"):
     return Response(content=html, media_type="text/html", headers=_WEB_LOGIN_HEADERS)
 
 
+async def _check_login_standing(claims: dict[str, Any]) -> None:
+    """Refuse a caller who may act in no project. An unreachable UMRS (503)
+    decides nothing here: each request asks again."""
+    try:
+        await resolve_request_project(claims, None)
+    except HTTPException as exc:
+        if exc.status_code == 503:
+            return
+        if auth_failure_reason(exc) == "project_membership_revoked":
+            standing = await _caller_standing(claims)
+            if standing is None or standing.memberships:
+                return  # a request can select one of the live projects
+        raise
+
+
 WEB_LOGIN_REJECTED = "Sign-in failed: the token was not accepted"
 
 
@@ -1506,8 +1625,11 @@ async def web_login_submit(request: Request):
     if not token:
         raise HTTPException(status_code=400, detail="Missing token")
 
+    user_id = None
     try:
         claims = validate_jwt(token)
+        user_id = claims["user_id"]
+        await _check_login_standing(claims)
     except HTTPException as exc:
         await audit_auth_failed(
             request,
@@ -1515,6 +1637,7 @@ async def web_login_submit(request: Request):
             path="/auth/web-login",
             reason=auth_failure_reason(exc),
             status=exc.status_code,
+            user_id=user_id,
         )
         # One body for every rejected token: the reason (malformed, wrong
         # algorithm, bad signature, expired, missing claim) stays in the
@@ -1674,9 +1797,8 @@ def _cookie_session_user(request: Request) -> str | None:
     try:
         return str(validate_jwt(token)["user_id"]) or None
     except Exception:  # noqa: BLE001 — logout must never fail on the token
-        # Not only a refused token: with an OIDC key set that cannot be
-        # fetched, validation raises a transport error. Logout must still
-        # clear the cookie, so nothing here may fail the request.
+        # Not only a refused token (an OIDC key set that cannot be read, say).
+        # Logout must still clear the cookie: nothing here may fail the request.
         return None
 
 

@@ -7,5 +7,5 @@ Model Context Protocol servers for tool integration.
 from .base import MCPServer, Tool, ToolResult
 from .registry import ServerRegistry
 
-__version__ = "0.3.3"
+__version__ = "0.3.4"
 __all__ = ["MCPServer", "Tool", "ToolResult", "ServerRegistry"]

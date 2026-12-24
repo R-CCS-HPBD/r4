@@ -3501,6 +3501,40 @@ def test_two_bad_tasks_do_not_pause_a_working_line_but_many_do(line):
     assert "breaker" in sup.paused(), "a third task fails too: now it is the line"
 
 
+def test_one_bad_task_does_not_pause_a_working_line(line):
+    sup, _hub, _ = line
+    _fail(sup, 9)
+    _fail(sup, 9)
+    assert sup.paused() == ""
+
+
+def test_an_attempt_failing_during_a_breaker_pause_does_not_trip_it_again(line, monkeypatch):
+    sup, _hub, _ = line
+    calls = []
+    stuck = sup.stuck
+
+    def watched(why, detail=""):
+        calls.append((why, detail))
+        stuck(why, detail)
+
+    monkeypatch.setattr(sup, "stuck", watched)
+    task = tasks.from_issue(issue(4, tasks.READY), "parent")
+    assert sup.start(task)
+    for number in (1, 2):
+        _fail(sup, number)
+    assert sup.mem.trips == 1 and len(calls) == 1
+    pause = sup.cfg.pause_file
+    before = pause.read_text()
+    events = health.events(sup.cfg, 10)
+
+    settle(sup)
+
+    assert sup.mem.trips == 1
+    assert len(calls) == 1
+    assert pause.read_text() == before
+    assert health.events(sup.cfg, 10) == events
+
+
 def test_one_task_failing_long_enough_still_trips_the_breaker(line):
     sup, _hub, _ = line
     limits = dataclasses.replace(sup.cfg.limits, breaker_failures=5, breaker_tasks=3)

@@ -231,10 +231,10 @@ def resolve_sandbox(
 
 
 def profile_name(profile: str | None = None) -> str:
-    """The profile the store is read for: the argument, ``R4_PROFILE``, else ``default``."""
-    from ...config import DEFAULT_PROFILE
+    """The profile the store is read for: the one r4 runs under unless named."""
+    from ...runtime_profile import runtime_profile_name
 
-    return profile or os.environ.get("R4_PROFILE") or DEFAULT_PROFILE
+    return runtime_profile_name(profile)
 
 
 def _profile_store() -> Any:

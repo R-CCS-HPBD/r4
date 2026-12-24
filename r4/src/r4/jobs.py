@@ -210,11 +210,7 @@ class JobClient:
         if job_type:
             filters["job_type"] = job_type
 
-        return self._client.router.execute(
-            "job_list",
-            http_fn=lambda: self._list_via_http(filters),
-            zmq_fn=lambda: self._list_via_zmq(filters),
-        )
+        return self._list_via_http(filters)
 
     def _list_via_http(self, filters: Dict[str, Any]) -> List[Job]:
         data = self._request("GET", "/gw/jobs", params=filters)
@@ -235,20 +231,6 @@ class JobClient:
         if project_id:
             query.setdefault("project_id", project_id)
         return self._request("GET", "/gw/jobs", params=query)
-
-    def _list_via_zmq(self, filters: Dict[str, Any]) -> List[Job]:
-        """List jobs via ZMQ transport."""
-        if not self._client._ensure_transport_connected():
-            raise R4ConnectionError("UMRS transport not available")
-
-        transport = self._client.transport
-        username = self._client._get_username()
-        data = transport.request_job_list(username, filters)
-
-        if data.get("status") == "error":
-            raise R4Error(data.get("message", "Job list failed via ZMQ"))
-
-        return [Job.from_dict(j) for j in data.get("jobs", [])]
 
     def events(
         self,

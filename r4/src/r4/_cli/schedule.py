@@ -4,7 +4,8 @@ Usage:
     r4 schedule list
     r4 schedule show <id-or-name>
     r4 schedule add --name <name> --cron <expr> --job-type <type>
-    r4 schedule edit <id-or-name> [--cron <expr>] [--param key=value ...]
+    r4 schedule edit <id-or-name> [--name <name>] [--job-type <type>]
+        [--cron <expr>] [--param key=value ...]
     r4 schedule pause <id>
     r4 schedule resume <id>
     r4 schedule remove <id>
@@ -116,8 +117,10 @@ class ScheduleCommand(CommandHandler):
         add_p.add_argument("--json", dest="as_json", action="store_true", help="JSON output")
 
         # edit
-        edit_p = sub.add_parser("edit", help="Edit schedule timing and parameters")
+        edit_p = sub.add_parser("edit", help="Edit schedule identity, timing and parameters")
         edit_p.add_argument("schedule_id", help="Schedule ID or name")
+        edit_p.add_argument("--name", help="New schedule name")
+        edit_p.add_argument("--job-type", help="New job type")
         edit_p.add_argument("--cron", help="Cron expression (5-field)")
         edit_p.add_argument(
             "--param",
@@ -267,7 +270,13 @@ class ScheduleCommand(CommandHandler):
 
         try:
             params = _parse_params(args.param) if args.param else None
-            record = self._store().edit(args.schedule_id, cron=args.cron, params=params)
+            record = self._store().edit(
+                args.schedule_id,
+                name=getattr(args, "name", None),
+                job_type=getattr(args, "job_type", None),
+                cron=args.cron,
+                params=params,
+            )
         except (ValueError, OSError) as exc:
             if getattr(args, "as_json", False):
                 _emit_mutation_error_json("edit", args.schedule_id, str(exc))

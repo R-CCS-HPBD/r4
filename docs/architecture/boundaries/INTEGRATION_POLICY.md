@@ -1,6 +1,6 @@
 # Integration Policy & Third-Party Frameworks
 
-This document defines how the R4 Platform integrates with third-party agent frameworks, orchestration libraries, and community tools.
+This document defines how the R4 + UMRS platform integrates with third-party agent frameworks, orchestration libraries, and community tools.
 
 ## Data Transfer Architecture (Phase 2l, 2026-04-27)
 

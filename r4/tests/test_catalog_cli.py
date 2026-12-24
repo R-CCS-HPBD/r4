@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from argparse import ArgumentParser, Namespace
+from copy import deepcopy
 
 import pytest
 
@@ -54,6 +55,16 @@ def _from_iteration_cli_args(*argv: str) -> Namespace:
     return parser.parse_args(["catalog", "from-iteration", "loop-1", "2", "mof-defects", *argv])
 
 
+def _diff_cli_args(*argv: str) -> Namespace:
+    from argparse import ArgumentParser
+
+    from r4._cli.catalog import CatalogCommand
+
+    parser = ArgumentParser()
+    CatalogCommand().register(parser.add_subparsers())
+    return parser.parse_args(["catalog", "diff", *argv])
+
+
 class _FakeClient:
     def __init__(self):
         self.calls = []
@@ -96,6 +107,16 @@ class _FakeClient:
     def retire_scientific_catalog(self, cid):
         self.calls.append(("retire", cid))
         return {"catalog_id": cid, "status": "retired"}
+
+
+class _DiffClient:
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = []
+
+    def get_scientific_catalog(self, catalog_id):
+        self.calls.append(("show", catalog_id))
+        return self.rows[catalog_id]
 
 
 class _ExportClient:
@@ -426,6 +447,103 @@ def test_export_includes_access_policy(monkeypatch, capsys):
     exported = json.loads(capsys.readouterr().out)
     assert exported["access"] == ["project:ops", "project:zeta"]
     assert client.access_calls == ["scat-2"]
+
+
+@pytest.mark.parametrize("rule_key,other_key", [("field", "target"), ("target", "field")])
+def test_export_applies_contributor_redaction(tmp_path, monkeypatch, rule_key, other_key):
+    from r4._cli import catalog as catalog_cli
+
+    selected_rule = {rule_key: "contributors", "action": "drop"}
+    version_rule = {other_key: "contributors", "action": "drop"}
+    record = {
+        "catalog_id": "scat-2",
+        "project_id": "proj-a",
+        "name": "mof-defects",
+        "version": "0.2.0",
+        "contributors": ["researcher-b"],
+        "redaction_rules": [selected_rule],
+    }
+    versions = [
+        {
+            "catalog_id": "scat-1",
+            "version": "0.1.0",
+            "contributors": ["researcher-a"],
+            "redaction_rules": [],
+        },
+        {
+            "catalog_id": "scat-2",
+            "version": "0.2.0",
+            "contributors": ["researcher-b"],
+            "redaction_rules": [version_rule],
+        },
+    ]
+    original = deepcopy((record, versions))
+    client = _ExportClient(record, versions)
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    output = tmp_path / "redacted.json"
+
+    assert (
+        catalog_cli.cmd_catalog(
+            _args(catalog_command="export", catalog_id="scat-2", out=str(output))
+        )
+        == 0
+    )
+
+    bundle = json.loads(output.read_text(encoding="utf-8"))
+    assert [
+        (row.get("contributors", "<omitted>"), row["redaction_rules"])
+        for row in [bundle["catalog"], *bundle["versions"]]
+    ] == [
+        ("<omitted>", [selected_rule]),
+        ("<omitted>", []),
+        ("<omitted>", [version_rule]),
+    ]
+    assert (record, versions) == original
+
+
+def test_export_honours_version_only_contributor_redaction(tmp_path, monkeypatch):
+    from r4._cli import catalog as catalog_cli
+
+    version_rule = {"target": "contributors", "action": "drop"}
+    plain_record = {
+        "catalog_id": "scat-4",
+        "project_id": "proj-a",
+        "name": "mof-defects",
+        "version": "0.2.0",
+        "contributors": ["researcher-d"],
+        "redaction_rules": [{"target": "provenance", "action": "hash"}],
+    }
+    plain_versions = [
+        {"catalog_id": "scat-3", "version": "0.1.0", "contributors": ["researcher-c"]},
+        {
+            "catalog_id": "scat-4",
+            "version": "0.2.0",
+            "contributors": ["researcher-d"],
+            "redaction_rules": [version_rule],
+        },
+    ]
+    plain_original = deepcopy((plain_record, plain_versions))
+    client = _ExportClient(plain_record, plain_versions)
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+    output = tmp_path / "version-redacted.json"
+
+    assert (
+        catalog_cli.cmd_catalog(
+            _args(catalog_command="export", catalog_id="scat-4", out=str(output))
+        )
+        == 0
+    )
+
+    bundle = json.loads(output.read_text(encoding="utf-8"))
+    assert [
+        (row.get("contributors", "<omitted>"), row.get("redaction_rules") or [])
+        for row in [bundle["catalog"], *bundle["versions"]]
+    ] == [
+        (["researcher-d"], [{"target": "provenance", "action": "hash"}]),
+        (["researcher-c"], []),
+        ("<omitted>", [version_rule]),
+    ]
+    assert (plain_record, plain_versions) == plain_original
 
 
 @pytest.mark.parametrize("read_method", ["list_catalog_versions", "get_catalog_access"])
@@ -856,6 +974,104 @@ def test_show_human_output_lists_member_identifiers(fake_client, capsys):
     out = capsys.readouterr().out
     for member_id in member_ids:
         assert member_id in out
+
+
+def test_diff_reports_membership_and_metadata_changes(monkeypatch, capsys):
+    from r4._cli import catalog as catalog_cli
+
+    before = {
+        "catalog_id": "scat-1",
+        "project_id": "proj-a",
+        "name": "mof-defects",
+        "version": "0.1.0",
+        "description": "Defect candidates",
+        "ontology": "mof-defect-ontology",
+        "members": {
+            "graphs": ["kg-1", "kg-2"],
+            "skills": ["skill-1"],
+            "mcps": [],
+            "embeds": [],
+        },
+        "contributors": ["researcher-a"],
+        "licence": "CC-BY-4.0",
+        "provenance": {"research_loop": "loop-1"},
+        "change_note": "initial",
+        "redaction_rules": [],
+    }
+    after = deepcopy(before)
+    after.update(
+        {
+            "catalog_id": "scat-2",
+            "version": "0.2.0",
+            "licence": "Apache-2.0",
+            "members": {
+                "graphs": ["kg-2", "kg-3"],
+                "skills": ["skill-1"],
+                "mcps": [],
+                "embeds": [],
+            },
+        }
+    )
+    originals = deepcopy((before, after))
+    client = _DiffClient({"scat-1": before, "scat-2": after})
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+
+    rc = catalog_cli.cmd_catalog(_diff_cli_args("scat-1", "scat-2", "--json"))
+
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "from": {"catalog_id": "scat-1", "version": "0.1.0"},
+        "to": {"catalog_id": "scat-2", "version": "0.2.0"},
+        "members": {"graphs": {"added": ["kg-3"], "removed": ["kg-1"]}},
+        "metadata": {
+            "licence": {"from": "CC-BY-4.0", "to": "Apache-2.0"},
+        },
+    }
+    assert (before, after) == originals
+
+
+def test_diff_human_reports_equivalent_versions(monkeypatch, capsys):
+    from r4._cli import catalog as catalog_cli
+
+    before = {
+        "catalog_id": "scat-1",
+        "project_id": "proj-a",
+        "name": "mof-defects",
+        "version": "0.1.0",
+        "members": {"graphs": ["kg-1"]},
+        "licence": "CC-BY-4.0",
+    }
+    after = {**before, "catalog_id": "scat-2", "version": "0.2.0"}
+    client = _DiffClient({"scat-1": before, "scat-2": after})
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+
+    rc = catalog_cli.cmd_catalog(_diff_cli_args("scat-1", "scat-2"))
+
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "scat-1" in out and "v0.1.0" in out
+    assert "scat-2" in out and "v0.2.0" in out
+    assert "No differences found." in out
+
+
+@pytest.mark.parametrize("error", [LookupError("catalog missing"), RuntimeError("read failed")])
+def test_diff_read_failure_returns_an_error_status(monkeypatch, capsys, error):
+    from r4._cli import catalog as catalog_cli
+
+    client = _FakeClient()
+
+    def fail_read(catalog_id):
+        raise error
+
+    client.get_scientific_catalog = fail_read
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+
+    rc = catalog_cli.cmd_catalog(_diff_cli_args("scat-1", "scat-2", "--json"))
+
+    assert rc == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert str(error) in captured.err
 
 
 _PATCH_NIL = {"description": None, "ontology": None, "licence": None, "contributors": None}

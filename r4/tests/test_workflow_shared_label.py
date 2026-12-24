@@ -54,26 +54,7 @@ class _Parent:
         return "researcher2"
 
 
-def _zmq_listing() -> list:
-    from r4.config import Config, TransportMode
-    from r4.workflows import WorkflowClient
-
-    transport = MagicMock()
-    transport.request_workflow_list.return_value = {
-        "status": "ok",
-        "count": 3,
-        "workflows": [OWN, SHARED, SYSTEM],
-    }
-    config = Config(
-        project_id="example-project-b",
-        gateway_url="http://gateway:8000",
-        umrs_username="researcher2",
-        transport_mode=TransportMode.DIRECT,
-    )
-    return WorkflowClient(_Parent(config, transport=transport)).list_workflows()
-
-
-def _http_listing() -> list:
+def _http_listing(direct: bool) -> list:
     from r4.config import Config, TransportMode
     from r4.workflows import WorkflowClient
 
@@ -83,14 +64,14 @@ def _http_listing() -> list:
         project_id="example-project-b",
         gateway_url="http://gateway:8000",
         umrs_username="researcher2",
-        transport_mode=TransportMode.GATEWAY,
+        transport_mode=TransportMode.DIRECT if direct else TransportMode.GATEWAY,
     )
     return WorkflowClient(_Parent(config, http=http)).list_workflows()
 
 
-@pytest.mark.parametrize("listing", [_zmq_listing, _http_listing], ids=["zmq", "http"])
-def test_list_labels_shared_rows_by_owner_on_both_transports(listing) -> None:
-    own, shared, system = listing()
+@pytest.mark.parametrize("direct", [True, False], ids=["direct", "gateway"])
+def test_list_labels_shared_rows_by_owner_over_http(direct: bool) -> None:
+    own, shared, system = _http_listing(direct)
 
     assert shared.tags == ["shared · mnagaso"]
     assert (shared.shared, shared.owner, shared.scope) == (True, "mnagaso", "user")

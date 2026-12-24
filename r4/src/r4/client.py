@@ -2093,12 +2093,23 @@ class Client:
         return reply
 
     def list_platform_projects(
-        self, *, include_retired: bool = False, timeout: Optional[float] = None
+        self,
+        *,
+        include_retired: bool = False,
+        mine: bool = False,
+        timeout: Optional[float] = None,
     ) -> dict[str, Any]:
         """Every durable project row the caller may list (owned rows; all rows
-        for a platform admin; GET /gw/projects → ``{"projects": …}``)."""
-        params = {"include_retired": "true"} if include_retired else None
-        return self.get(f"{self._api_prefix}/projects", params=params, timeout=timeout or 10)
+        for a platform admin; GET /gw/projects → ``{"projects": …}``).
+
+        ``mine`` asks the platform for the caller's membership rows instead.
+        """
+        params = {"include_retired": "true"} if include_retired else {}
+        if mine:
+            params["mine"] = "true"
+        return self.get(
+            f"{self._api_prefix}/projects", params=params or None, timeout=timeout or 10
+        )
 
     def retire_platform_project(self, project_id: str) -> dict[str, Any]:
         """Retire a project (PATCH /gw/projects/{id}, action ``retire``): a

@@ -9,6 +9,7 @@ auth subrequest is nginx's own 500.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -48,6 +49,13 @@ def test_a_refused_auth_check_answers_json_with_its_reason():
     refusal = _location_body(config, "location @error403 {")
     assert "default_type application/json;" in refusal
     assert '"code": "$auth_error"' in refusal
+
+
+def test_a_refused_token_answers_json_with_its_reason():
+    answers = re.findall(r"return 401 '(.*)';", _location_body(_config(), "location @error401 {"))
+    assert len(answers) == 2
+    for answer in answers:
+        assert json.loads(answer)["code"] == "$auth_error"
 
 
 def test_an_undecided_auth_check_is_a_json_503_not_a_bare_500():

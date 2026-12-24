@@ -6,6 +6,7 @@ from ResearchLoopState.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -579,6 +580,41 @@ def store_publication_body(client, pub: dict, body_md: str, *, owner_id: str) ->
     return stored
 
 
+def store_publication_record(client: Any, pub: dict[str, Any], *, owner_id: str) -> None:
+    """Upload and register the typed Publication JSON beside its draft.
+
+    The record is serialized only after the Markdown receipt has been added to
+    ``pub``, so its ``content_uri`` and ``artifact_id`` identify that draft.
+    Registration keeps the same publication id while distinguishing this
+    independently retrievable JSON artifact from the Markdown draft.
+    """
+    record_json = json.dumps(pub, indent=2, default=str) + "\n"
+    receipt = client.upload_file_bytes(
+        f"publication-{pub['id']}.json",
+        record_json.encode("utf-8"),
+        content_type="application/json",
+        purpose="publications",
+    )
+    uri = receipt.get("uri")
+    if not uri:
+        raise ValueError(
+            f"upload receipt carries no uri for publication record {pub['id']!r} — "
+            "refusing to fabricate content_uri"
+        )
+    artifact = client.artifacts.register(
+        "result",
+        f"publication record {pub['id']}",
+        owner_id,
+        uri,
+        project_id=pub.get("project_id") or None,
+        metadata={"publication_id": pub["id"], "kind": "record"},
+    )
+    if not (artifact.get("id") or artifact.get("artifact_id")):
+        raise ValueError(
+            f"artifact registration for publication record {pub['id']} is missing artifact id"
+        )
+
+
 # ── D-32: a published loop round's Publication (plan-run loops) ─────────────
 #
 # The plan-run loop (``r4.runtime.plan_executor``) publishes a round the
@@ -616,4 +652,5 @@ __all__ = [
     "generate_report",
     "publishable_claims",
     "store_publication_body",
+    "store_publication_record",
 ]

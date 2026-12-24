@@ -47,7 +47,14 @@ class WorktreeCommand(CommandHandler):
         drop = sub.add_parser("remove", help="Remove a worktree and its branch")
         drop.add_argument("name")
         drop.add_argument("--discard", action="store_true", help="Also when it has changes")
-        sub.add_parser("clean", help="Remove every unchanged worktree without children")
+        clean_parser = sub.add_parser(
+            "clean", help="Remove every unchanged worktree without children"
+        )
+        clean_parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Report the worktrees that would be removed without removing them",
+        )
         return parser
 
     def handle(self, args: Namespace) -> int:
@@ -87,12 +94,17 @@ def _remove(args: Namespace) -> dict[str, Any]:
     return {"removed": remove(os.getcwd(), args.name, discard=args.discard).id}
 
 
-def _clean(_args: Namespace) -> dict[str, Any]:
+def _clean(args: Namespace) -> dict[str, Any]:
     from r4.worktrees import clean, current
 
     here = current(os.getcwd())
     keep = frozenset({here.id}) if here else frozenset()
-    return {"cleaned": clean(os.getcwd(), keep=keep)}
+    if not getattr(args, "dry_run", False):
+        return {"cleaned": clean(os.getcwd(), keep=keep)}
+    return {
+        "cleaned": clean(os.getcwd(), keep=keep, dry_run=True),
+        "dry_run": True,
+    }
 
 
 _HANDLERS = {"list": _list, "create": _create, "remove": _remove, "clean": _clean}
@@ -118,11 +130,14 @@ def _lines(result: dict[str, Any]) -> list[str]:
         return lines + ([f"  warning: {result['warning']}"] if result.get("warning") else [])
     if "removed" in result:
         return [f"✓ removed worktree {result['removed']}"]
+    return _clean_lines(result)
+
+
+def _clean_lines(result: dict[str, Any]) -> list[str]:
     cleaned = result.get("cleaned") or []
-    return [
-        f"✓ removed {len(cleaned)} unchanged worktree(s)"
-        + (f": {', '.join(cleaned)}" if cleaned else "")
-    ]
+    verb = "Would remove" if result.get("dry_run") else "✓ removed"
+    suffix = f": {', '.join(cleaned)}" if cleaned else ""
+    return [f"{verb} {len(cleaned)} unchanged worktree(s){suffix}"]
 
 
 def _row_line(row: dict[str, Any]) -> str:

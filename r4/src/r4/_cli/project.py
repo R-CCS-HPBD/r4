@@ -12,6 +12,7 @@ from argparse import ArgumentParser, Namespace, RawDescriptionHelpFormatter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..errors import APIError, AuthenticationError, R4ConnectionError
 from ..project_classes import DEFAULT_DATA_CLASS, VALID_CLASSES
 from ._helpers import _print_active_context
 from .base import CommandHandler
@@ -35,7 +36,13 @@ from .project_knowledge import (
     project_verify,
     project_verify_job,
 )
-from .project_retire import add_retire_parsers, project_owned, project_retire
+from .project_retire import (
+    _gateway,
+    _owned_line,
+    add_retire_parsers,
+    project_owned,
+    project_retire,
+)
 from .project_storage import add_storage_parser, project_storage
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -112,6 +119,11 @@ class ProjectCommand(CommandHandler):
         p_list = sub.add_parser("list", help="List projects")
         p_list.add_argument(
             "--json", "-j", action="store_true", dest="as_json", help="Output as JSON"
+        )
+        p_list.add_argument(
+            "--mine",
+            action="store_true",
+            help="List projects you belong to on the active platform",
         )
         project_create = sub.add_parser("create", help="Create project")
         project_create.add_argument("project_id", help="Project ID")
@@ -800,6 +812,9 @@ def _project_handlers():
 
 
 def _project_list(args: Namespace, pm, _active_profile, _reload_config, _project_config) -> None:
+    if getattr(args, "mine", False):
+        _project_list_mine(args)
+        return
     projects = pm.list()
     current = pm.get_current()
     if getattr(args, "as_json", False):
@@ -809,6 +824,42 @@ def _project_list(args: Namespace, pm, _active_profile, _reload_config, _project
         print("No projects configured. Create one with: r4 project create <id>")
         return
     _print_project_list(projects, current)
+
+
+def _project_list_mine(args: Namespace) -> None:
+    """List membership rows from the active platform, never the local registry."""
+    from ..client import Client
+
+    client = None
+    try:
+        client = Client()
+        payload = client.list_platform_projects(mine=True)
+    except Exception as exc:  # noqa: BLE001 - use the command's platform error path
+        gateway = _gateway(client) if client is not None else ""
+        print(f"✗ {_project_list_error_text(exc, gateway)}", file=sys.stderr)
+        sys.exit(1)
+
+    rows = (payload or {}).get("projects") or []
+    if getattr(args, "as_json", False):
+        print(json.dumps(rows, indent=2, default=str))
+        return
+    if not rows:
+        print("No projects on the platform for your account.")
+        return
+    print("Projects you belong to on the platform:")
+    for row in rows:
+        print(_owned_line(row))
+
+
+def _project_list_error_text(exc: Exception, gateway: str) -> str:
+    """Use the established platform error wording without retirement verbs."""
+    if isinstance(exc, AuthenticationError):
+        return f"not signed in to {gateway} (or the token is not accepted): r4 auth login"
+    if isinstance(exc, R4ConnectionError):
+        return f"cannot reach the platform at {gateway}: {exc.message}"
+    if isinstance(exc, APIError):
+        return f"platform API error: {exc.message}"
+    return f"listing platform projects failed: {exc}"
 
 
 def _project_list_payload(projects, current: str | None) -> list[dict]:

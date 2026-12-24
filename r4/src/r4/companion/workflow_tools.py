@@ -213,6 +213,14 @@ def _result_json(result: Any, target: Any, **extra: Any) -> str:
     return _tagged_json(payload, target, result.execution_id)
 
 
+def _is_absent_result_manifest_error(exc: Exception) -> bool:
+    from ..errors import APIError
+
+    if isinstance(exc, APIError):
+        return exc.status_code == 404
+    return str(exc).startswith("Unknown gateway route:")
+
+
 def _run_pin(run: Any) -> dict[str, str]:
     """The version and code digest a run pinned (ADR-113 D-4); empty
     strings from servers before versions."""
@@ -499,7 +507,7 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
         if denied:
             return denied
         try:
-            from ..errors import APIError
+            from ..errors import R4Error
 
             result = target.client.workflows.wait_for_completion(
                 target.ident,
@@ -508,8 +516,8 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
             if result.status in {"succeeded", "completed"}:
                 try:
                     manifest = target.client.workflows.get_result_manifest(target.ident)
-                except APIError as exc:
-                    if exc.status_code != 404:
+                except R4Error as exc:
+                    if not _is_absent_result_manifest_error(exc):
                         raise
                 else:
                     return _result_json(result, target, result_manifest=manifest)
@@ -547,13 +555,13 @@ def build_workflow_tools(client: "Client") -> list[dict[str, Any]]:  # noqa: C90
         if denied:
             return denied
         try:
-            from ..errors import APIError
+            from ..errors import R4Error
 
             if native:
                 try:
                     manifest = target.client.workflows.get_result_manifest(target.ident)
-                except APIError as exc:
-                    if exc.status_code != 404:
+                except R4Error as exc:
+                    if not _is_absent_result_manifest_error(exc):
                         raise
                     # Optional native manifest: fall back to the legacy result.
                 else:

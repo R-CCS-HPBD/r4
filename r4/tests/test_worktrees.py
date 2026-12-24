@@ -7,6 +7,7 @@ is never touched.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -172,6 +173,35 @@ def test_clean_continues_after_failed_leaf_removal(repo: Path, monkeypatch) -> N
     monkeypatch.setattr(wt, "remove", real_remove)
     assert wt.clean(repo) == ["first"]
     assert wt.list_worktrees(repo) == []
+
+
+def test_clean_dry_run_reports_plan_without_removing(repo: Path, monkeypatch) -> None:
+    parent, _ = wt.create(repo, "top")
+    (Path(parent.path) / "snapshot.txt").write_text("saved for the child\n")
+    child, _ = wt.create(parent.path, "leaf")
+    (Path(parent.path) / "snapshot.txt").unlink()
+    kept, _ = wt.create(repo, "kept")
+    busy, _ = wt.create(repo, "busy")
+    (Path(busy.path) / "a.txt").write_text("changed\n")
+    before = wt.list_worktrees(repo)
+
+    def fail_remove(*args, **kwargs) -> None:
+        raise AssertionError("dry run called remove")
+
+    monkeypatch.setattr(wt, "remove", fail_remove)
+    assert wt.clean(repo, keep=frozenset({kept.id}), dry_run=True) == [child.id, parent.id]
+    _assert_clean_dry_run_preserved(repo, before)
+
+
+def _assert_clean_dry_run_preserved(repo: Path, before: list[wt.Worktree]) -> None:
+    assert wt.list_worktrees(repo) == before
+    assert all(Path(row.path).is_dir() for row in before)
+    refs = [f"refs/heads/{row.branch}" for row in before]
+    refs += [row.snapshot_ref for row in before if row.snapshot_ref]
+    assert all(
+        run_git(repo, "show-ref", "--verify", "--quiet", ref, check=False).returncode == 0
+        for ref in refs
+    )
 
 
 def test_names_and_duplicates_are_refused_by_name(repo: Path) -> None:
@@ -346,6 +376,16 @@ def test_cli_create_list_remove_clean(repo: Path, monkeypatch, capsys) -> None:
     assert "no worktree nope" in capsys.readouterr().err
     assert _cli("clean") == 0
     assert "removed 1 unchanged worktree(s): cli-a" in capsys.readouterr().out
+
+
+def test_cli_clean_dry_run_distinguishes_preview(repo: Path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(repo)
+    wt.create(repo, "cli-a")
+    assert _cli("--json", "clean", "--dry-run") == 0
+    assert json.loads(capsys.readouterr().out) == {"cleaned": ["cli-a"], "dry_run": True}
+    assert [row.id for row in wt.list_worktrees(repo)] == ["cli-a"]
+    assert _cli("clean", "--dry-run") == 0
+    assert "Would remove 1 unchanged worktree(s): cli-a" in capsys.readouterr().out
 
 
 def test_launch_flag_makes_and_enters_the_worktree(repo: Path, monkeypatch, capsys) -> None:

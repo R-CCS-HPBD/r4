@@ -9,9 +9,9 @@ Missing ceiling: **30** (only goes down).
 | Kind | done | partial | native | n/a | missing | total |
 |---|---:|---:|---:|---:|---:|---:|
 | pane | 1 | 4 | 2 | 1 | 5 | 13 |
-| slash | 70 | 21 | 1 | 3 | 11 | 106 |
+| slash | 70 | 22 | 1 | 3 | 10 | 106 |
 | interaction | 33 | 7 | 5 | 4 | 9 | 58 |
-| **all** | 104 | 32 | 8 | 8 | 25 | 177 |
+| **all** | 104 | 33 | 8 | 8 | 24 | 177 |
 
 ## pane
 
@@ -114,7 +114,7 @@ Missing ceiling: **30** (only goes down).
 | `slash:/settings` | console | missing | VP-6 |  |
 | `slash:/share` | bridge | done |  | `vscode-extension/src/bridge/bridge-agent-host.ts` — rides dispatch_slash_command like the console's generic path: output card, dropped turns, follow-up turns, 'not handled'; with r4.agent.backend=bridge |
 | `slash:/skills` | both | partial | VP-6 | `vscode-extension/src/bridge/bridge-agent-host.ts` — rides dispatch_slash_command with r4.agent.backend=bridge (VP-2; default flips in VP-3); output lines as plain text, follow-up turns run; console cards not yet |
-| `slash:/source` | console | missing | VP-6 |  |
+| `slash:/source` | console | partial | VP-6 | `vscode-extension/src/bridge/chat-verbs.ts` — read-only source.list_remote inventory: rows, provider, sanitized URL, key presence, sealed-remote badges and remote availability; empty and failed reads are chat lines. Open: source add, login/API-key entry, source switching and sealed-remote push/unpush mutations remain in the authenticated source UI. |
 | `slash:/statusline` | console | missing | VP-6 |  |
 | `slash:/sweep` | console | done |  | `vscode-extension/src/bridge/ops-verbs.ts` — list (sweep.templates), preview <name> (sweep.preview), the help line, the console's texts (lib/ops-text.ts); with r4.agent.backend=bridge |
 | `slash:/system` | bridge | done |  | `vscode-extension/src/bridge/bridge-agent-host.ts` — rides dispatch_slash_command like the console's generic path: output card, dropped turns, follow-up turns, 'not handled'; with r4.agent.backend=bridge |

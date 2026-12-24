@@ -386,12 +386,32 @@ def _next_clean_leaf(
     )
 
 
-def clean(start: str | os.PathLike[str], *, keep: frozenset[str] = frozenset()) -> list[str]:
+def _clean_plan(start: str | os.PathLike[str], keep: frozenset[str]) -> list[str]:
+    """Return the leaf-first cleanup plan without changing the worktrees."""
+    rows = list_worktrees(start)
+    planned: list[str] = []
+    while True:
+        leaf = _next_clean_leaf(rows, keep, set())
+        if leaf is None:
+            return planned
+        planned.append(leaf.id)
+        rows = [row for row in rows if row.id != leaf.id]
+
+
+def clean(
+    start: str | os.PathLike[str],
+    *,
+    keep: frozenset[str] = frozenset(),
+    dry_run: bool = False,
+) -> list[str]:
     """Remove every unchanged, childless worktree not in ``keep``; their ids.
 
     Leaves come first, so a parent whose only children were unchanged goes
     in the same call. A failed leaf is skipped for the rest of this sweep;
-    the first failure is raised after the other eligible leaves are tried."""
+    the first failure is raised after the other eligible leaves are tried.
+    With ``dry_run``, return the same plan without removing anything."""
+    if dry_run:
+        return _clean_plan(start, keep)
     removed: list[str] = []
     failed: set[str] = set()
     first_error: WorkspaceError | None = None

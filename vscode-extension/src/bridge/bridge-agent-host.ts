@@ -138,6 +138,7 @@ const LOCAL_SLASH: Record<string, { claims(args: string): boolean; run(host: Bri
   explain: { claims: () => true, run: (host, args) => host.verbs.explain(args) },
   evidence: { claims: () => true, run: (host, args) => host.verbs.evidence(args) },
   quota: { claims: () => true, run: (host) => host.verbs.quota() },
+  source: { claims: (args) => !args.trim(), run: (host) => host.verbs.source() },
   usage: { claims: () => true, run: (host) => host.verbs.usage() },
   grants: { claims: () => true, run: (host) => host.verbs.grants() },
   catalog: { claims: () => true, run: (host, args) => host.verbs.catalog(args) },

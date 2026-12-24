@@ -2287,6 +2287,21 @@ def _print_manifest_output_identity(output: Mapping[str, Any]) -> None:
             print(f"    {name}: {output[name]}")
 
 
+def _print_manifest_outputs(manifest: Mapping[str, Any], *, include_name: bool = False) -> None:
+    """Print native output locations and their available metadata."""
+    for output in manifest.get("outputs", []):
+        name = (output.get("name") or output.get("role")) if include_name else None
+        label = f" ({name})" if name else ""
+        print(f"  {output.get('bucket', '')}/{output.get('key', '')}{label}")
+        _print_manifest_output_identity(output)
+        if output.get("media_type"):
+            print(f"    media type: {output['media_type']}")
+        size = output.get("size_bytes", output.get("size"))
+        if size is not None:
+            print(f"    size: {size} bytes")
+        _print_manifest_integrity(output)
+
+
 def _print_manifest_identity_and_inputs(manifest: Mapping[str, Any]) -> None:
     """Print attempt, model, and input identity carried by the manifest."""
     for label, name in (("Job", "job_id"), ("Attempt", "attempt_id")):
@@ -2322,15 +2337,7 @@ def _cmd_manifest(wf, args: Namespace) -> int:
     _print_manifest_run_identity(manifest)
     _print_manifest_identity_and_inputs(manifest)
     _print_manifest_status(manifest)
-    for output in manifest.get("outputs", []):
-        print(f"  {output.get('bucket', '')}/{output.get('key', '')}")
-        _print_manifest_output_identity(output)
-        if output.get("media_type"):
-            print(f"    media type: {output['media_type']}")
-        size = output.get("size_bytes", output.get("size"))
-        if size is not None:
-            print(f"    size: {size} bytes")
-        _print_manifest_integrity(output)
+    _print_manifest_outputs(manifest)
     return 0
 
 
@@ -2364,12 +2371,18 @@ def _manifest_outputs_error(manifest: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _is_absent_result_manifest_error(exc: R4Error) -> bool:
+    if isinstance(exc, APIError):
+        return exc.status_code == 404
+    return str(exc).startswith("Unknown gateway route:")
+
+
 def _optional_result_manifest(wf: WorkflowClient, execution_id: str) -> dict[str, Any] | None:
     """Return the native manifest, or None when an older UMRS has no route."""
     try:
         return wf.get_result_manifest(execution_id)
-    except APIError as exc:
-        if exc.status_code != 404:
+    except R4Error as exc:
+        if not _is_absent_result_manifest_error(exc):
             raise
         return None
 
@@ -2407,20 +2420,32 @@ def _cmd_results(wf, args: Namespace) -> int:
     _print_result_pin(result)
     if getattr(result, "error", None):
         print(f"error        : {result.error}")
+    result_manifest = _optional_result_manifest(wf, args.execution_id)
+    if result_manifest is not None:
+        print("native outputs:")
+        _print_manifest_outputs(result_manifest, include_name=True)
     for name, step in steps.items():
         _print_step_outputs(name, step if isinstance(step, dict) else {})
     if getattr(args, "download", None):
-        return _download_results(wf, args, execution_id)
+        return _download_results(wf, args, execution_id, result_manifest)
     _print_download_hint(execution_id, artifacts)
     return 0
 
 
-def _download_results(wf: Any, args: Namespace, execution_id: str) -> int:
+def _download_results(
+    wf: Any,
+    args: Namespace,
+    execution_id: str,
+    manifest: Mapping[str, Any] | None = None,
+) -> int:
     """Download the execution's native manifest outputs when requested."""
     dest = getattr(args, "download", None)
     if not dest:
         return 0
-    wf.download_result_outputs(execution_id, Path(dest))
+    if manifest is None:
+        wf.download_result_outputs(execution_id, Path(dest))
+    else:
+        wf.download_result_outputs(execution_id, Path(dest), manifest=manifest)
     return 0
 
 

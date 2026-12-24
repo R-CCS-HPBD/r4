@@ -4,7 +4,7 @@
  * returns to the composer and the next send first cuts the session history
  * at that turn, `session.truncate`), `/btw` (a side question: no tools, not
  * in the history, works mid-turn), `/bg` (background `!` commands),
- * `/explain <error.id>`, `/evidence [status]`, `/quota`, `/tasks`, `/usage`, `/grants`,
+ * `/explain <error.id>`, `/evidence [status]`, `/quota`, `/source`, `/tasks`, `/usage`, `/grants`,
  * `/catalog <query>`, `/palette`, and `/files` transfers, including single-file and recursive bucket uploads/downloads.
  * No vscode import (hooks; tests).
  */
@@ -14,9 +14,10 @@ import * as nodePath from "node:path";
 import { parseAcquisitionArgs } from "../../../packages/r4-tui-v3/src/lib/acquisition";
 import { bridgeErrorHint } from "../../../packages/r4-tui-v3/src/bridge/wire";
 import { EXPLAIN_USAGE, explainText, type ExplainAnswer } from "../../../packages/r4-tui-v3/src/lib/explain-text";
+import { redactSecretFlags } from "../../../packages/r4-tui-v3/src/lib/secret-redact";
 import { formatClockSeconds, parseStamp } from "../../../packages/r4-console-core/src/render/format";
 import { safeText } from "../../../packages/r4-console-core/src/render/safe";
-import type { CatalogSearchResult, GrantRow, GrantsMineResult, ListTasksResult, TaskRow, UsageMeResult } from "../../../packages/r4-tui-v3/src/bridge/rpc-types.gen";
+import type { CatalogSearchResult, GrantRow, GrantsMineResult, ListTasksResult, SourceListRemoteResult, TaskRow, UsageMeResult } from "../../../packages/r4-tui-v3/src/bridge/rpc-types.gen";
 
 export type OutputLine = { kind: "info" | "error"; text: string };
 
@@ -237,6 +238,48 @@ function labelled(label: string, value: unknown): string {
 
 function rowLine(parts: string[]): string {
   return `  ${parts.filter(Boolean).join(" · ")}`;
+}
+
+const SOURCE_URL_USERINFO = /(\b[a-z][a-z0-9+.-]{0,15}:\/\/)[^\s/@]+@/gi;
+const SOURCE_URL_SECRET = /([?&](?:api[_-]?key|access[_-]?key|secret|token|password|passwd)=)[^&#\s]*/gi;
+const SOURCE_SENSITIVE = /(?:[\w-]*(?:api[_-]?key|secret|token|password|passwd|credential|authorization|bearer)[\w-]*|\b[a-z][a-z0-9+.-]{0,15}:\/\/[^\s/@]+@)/i;
+
+/** Source URLs and diagnostics never carry userinfo or credential values. */
+function stripSourceCredentials(text: string): string {
+  return redactSecretFlags(text.replace(SOURCE_URL_USERINFO, "$1").replace(SOURCE_URL_SECRET, "$1•••"));
+}
+
+function sourceUrlText(value: unknown): string {
+  const raw = value === undefined || value === null ? "" : String(value);
+  return fieldText(stripSourceCredentials(raw));
+}
+
+/** Fail closed when an error names a secret; never retain its prefix. */
+function sourceErrorText(error: unknown): string {
+  const raw = errText(error);
+  if (SOURCE_SENSITIVE.test(raw)) return "request failed (details redacted)";
+  return stripSourceCredentials(raw) || "source.list_remote failed";
+}
+
+function sourceRowLine(value: unknown): string {
+  const row = record(value);
+  return rowLine([
+    fieldText(row.name) || "?",
+    fieldText(row.kind) || "?",
+    `provider ${fieldText(row.provider) || "-"}`,
+    sourceUrlText(row.url),
+    `key ${row.has_api_key === true ? "yes" : "no"}`,
+    `remote ${fieldText(row.remote) || "?"}`,
+    `pushed ${row.pushed === true ? "yes" : "no"}`,
+    `eligible ${row.eligible === true ? "yes" : "no"}`,
+  ]);
+}
+
+function sourceInventoryText(out: Partial<SourceListRemoteResult>): string {
+  const rows = out.rows ?? [];
+  const availability = out.remote_available === true ? "available" : "unavailable";
+  const header = `sources (${rows.length}) · sealed remote ${availability}:`;
+  return rows.length === 0 ? `${header}\n  no sources registered` : cardText(header, rows.map(sourceRowLine));
 }
 
 function cardText(header: string, lines: string[]): string {
@@ -554,6 +597,19 @@ export class ChatVerbs {
       this.deps.output("/quota", [{ kind: "info", text }]);
     } catch (error) {
       this.deps.output("/quota", [{ kind: "error", text: `quota: ${errText(error)}` }]);
+    }
+  }
+
+  /** `/source`: the local inventory and sealed-remote badges (read-only). */
+  async source(): Promise<void> {
+    try {
+      const out = (await this.deps.request("source.list_remote", {}, 15_000)) as Partial<SourceListRemoteResult> | null;
+      if (!Array.isArray(out?.rows)) throw new Error("the bridge sent no source rows");
+      this.deps.output("/source", [{ kind: "info", text: sourceInventoryText(out) }]);
+    } catch (error) {
+      const hint = bridgeErrorHint(error);
+      const safeHint = hint && !SOURCE_SENSITIVE.test(hint) ? stripSourceCredentials(hint) : "";
+      this.deps.output("/source", [{ kind: "error", text: `source: ${sourceErrorText(error)}${safeHint ? `\n  → ${safeHint}` : ""}` }]);
     }
   }
 

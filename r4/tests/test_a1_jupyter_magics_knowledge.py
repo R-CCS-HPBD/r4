@@ -24,7 +24,7 @@ def test_extension_help_names_umrs_knowledge_service(
 
     assert ipython.registered_magics == [R4Magics]
     assert capsys.readouterr().out.splitlines() == [
-        "R4 Platform magics loaded.",
+        "R4 notebook magics loaded for the UMRS platform.",
         "  %%r4 / %r4 - LLM chat",
         "  %rag - Search the UMRS knowledge service",
         "  %r4_config - Configure settings",

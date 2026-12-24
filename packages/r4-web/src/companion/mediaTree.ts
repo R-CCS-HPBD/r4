@@ -412,6 +412,9 @@ function validateResumeManifest(
   key: string,
   batchId: string | null,
 ): void {
+  if ((manifest.batch_id ?? null) !== batchId) {
+    throw new Error("resume manifest batch_id does not match the requested batch");
+  }
   const expected: Record<string, unknown> = {
     bucket,
     key,
@@ -548,9 +551,9 @@ export async function uploadDurableFile(
   if (options.resumeManifest) {
     manifest = uploadManifest(options.resumeManifest);
     response = { manifest };
+    validateResumeManifest(manifest, entry, bucket, key, batchId);
     const verified = verifiedUploadResponse(response);
     if (verified) return verified;
-    validateResumeManifest(manifest, entry, bucket, key, batchId);
   } else {
     response = await createUploadManifest(
       bucket, file, entry, rootLabel, batchId, key, signal,

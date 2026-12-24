@@ -147,12 +147,14 @@ class TestWorkflowClient:
         with pytest.raises(R4Error, match="No workflow.json found"):
             client.upload(str(workflow_dir))
 
-    def test_trigger_via_zmq_uses_umrs_workflow_contract(self):
+    def test_trigger_uses_http_run_contract_in_direct_mode(self):
         from r4.config import Config, TransportMode
         from r4.workflows import WorkflowClient
 
         transport = MagicMock()
-        transport.request_workflow_run.return_value = {
+        http = MagicMock()
+        http.post.return_value = {
+            "execution_id": "exec-1",
             "status": "ok",
             "workflow_name": "ct-analysis",
             "source_path": "/tmp/workflows/ct-analysis",
@@ -171,6 +173,7 @@ class TestWorkflowClient:
                 transport_mode=TransportMode.DIRECT,
             ),
             transport=transport,
+            http=http,
         )
         client = WorkflowClient(parent)
 
@@ -180,17 +183,18 @@ class TestWorkflowClient:
             parameters={"model": "example-model"},
         )
 
-        transport.request_workflow_run.assert_called_once_with(
-            "alice",
-            {
-                "workflow_name": "ct-analysis",
-                "params": {
-                    "model": "example-model",
-                    "input_files": ["scan.tif"],
-                    "project_id": "project-123",
-                },
+        http.post.assert_called_once_with(
+            "http://gateway:8000/gw/workflows/ct-analysis/trigger",
+            json_body={
+                "parameters": {"model": "example-model"},
+                "input_files": ["scan.tif"],
+                "project_id": "project-123",
             },
+            timeout=300,
+            headers=None,
         )
+        transport.request_workflow_run.assert_not_called()
+        assert result.execution_id == "exec-1"
         assert result.workflow_id == "ct-analysis"
         assert result.status == "ok"
         assert result.outputs["steps"] == 3

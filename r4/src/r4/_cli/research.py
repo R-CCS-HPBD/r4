@@ -3,7 +3,8 @@
 ``r4 research publish`` reads an already saved local loop and writes the
 existing paper draft and typed Publication record.  By default it has no
 client or service dependency; ``--store`` explicitly opts into uploading the
-draft through the R4 client before writing the same local outputs.
+draft and typed record through the R4 client before writing the same local
+outputs.
 """
 
 from __future__ import annotations
@@ -115,6 +116,7 @@ def _publish(args: Namespace) -> int:
         build_publication,
         generate_paper_draft,
         store_publication_body,
+        store_publication_record,
     )
     from ..research_loop.state import ResearchLoopState
 
@@ -148,9 +150,9 @@ def _publish(args: Namespace) -> int:
         if getattr(args, "store", False):
             from ..client import Client
 
-            publication = store_publication_body(
-                Client(), publication, draft, owner_id=args.owner_id
-            )
+            client = Client()
+            publication = store_publication_body(client, publication, draft, owner_id=args.owner_id)
+            store_publication_record(client, publication, owner_id=args.owner_id)
         _write_publication_outputs(draft_path, json_path, draft, publication)
     except (OSError, TypeError, ValueError) as exc:
         print(f"Error: could not write publication outputs: {exc}", file=sys.stderr)
@@ -242,7 +244,10 @@ class ResearchCommand(CommandHandler):
         publish.add_argument(
             "--store",
             action="store_true",
-            help="Store the Markdown through the R4 client before exporting (requires --owner-id)",
+            help=(
+                "Store the Markdown and typed JSON through the R4 client "
+                "before exporting (requires --owner-id)"
+            ),
         )
         publish.add_argument(
             "--owner-id",

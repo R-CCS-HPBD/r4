@@ -26,6 +26,21 @@ from .registry import command
 
 _CATALOG_BUNDLE_FORMAT = "r4-scientific-catalog"
 _CATALOG_BUNDLE_FORMAT_VERSION = 1
+_CATALOG_MEMBER_FIELDS = (
+    ("graphs", "member_graph_ids"),
+    ("skills", "skill_ids"),
+    ("mcps", "mcp_server_ids"),
+    ("embeds", "embedding_model_ids"),
+)
+_CATALOG_METADATA_FIELDS = (
+    "description",
+    "ontology",
+    "contributors",
+    "licence",
+    "provenance",
+    "change_note",
+    "redaction_rules",
+)
 
 
 @command
@@ -117,6 +132,11 @@ class CatalogCommand(CommandHandler):
         show.add_argument("catalog_id")
         show.add_argument("--json", "-j", action="store_true", dest="as_json")
 
+        diff = sub.add_parser("diff", help="Compare two catalog versions (read-only)")
+        diff.add_argument("catalog_id_a", help="Catalog ID A (baseline)")
+        diff.add_argument("catalog_id_b", help="Catalog ID B (comparison)")
+        diff.add_argument("--json", "-j", action="store_true", dest="as_json")
+
         export = sub.add_parser("export", help="Export a deterministic metadata bundle")
         export.add_argument("catalog_id")
         export.add_argument(
@@ -207,7 +227,7 @@ def cmd_catalog(args: Namespace) -> int:
     if handler is None:
         print(
             "Usage: r4 catalog "
-            "<create|from-iteration|list|show|export|import|patch|retire|versions|pin|pinned-by|access>"
+            "<create|from-iteration|list|show|diff|export|import|patch|retire|versions|pin|pinned-by|access>"
         )
         return 1
     return handler(client, args)
@@ -530,6 +550,99 @@ def _show(client, args) -> int:
     return 0
 
 
+def _catalog_member_values(row: dict[str, Any], key: str, flat_key: str) -> list[Any]:
+    """Read member IDs from either the nested or legacy flat representation."""
+    members = row.get("members")
+    source = members if isinstance(members, dict) else row
+    values = source.get(key)
+    if values is None:
+        values = source.get(flat_key)
+    return list(values or [])
+
+
+def _catalog_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Compare catalog membership and metadata without reading member payloads."""
+    membership: dict[str, dict[str, list[str]]] = {}
+    for key, flat_key in _CATALOG_MEMBER_FIELDS:
+        old_values = _catalog_member_values(before, key, flat_key)
+        new_values = _catalog_member_values(after, key, flat_key)
+        old_ids = {str(value) for value in old_values}
+        new_ids = {str(value) for value in new_values}
+        added = sorted(new_ids - old_ids)
+        removed = sorted(old_ids - new_ids)
+        if added or removed:
+            membership[key] = {"added": added, "removed": removed}
+
+    metadata: dict[str, dict[str, Any]] = {}
+    for field in _CATALOG_METADATA_FIELDS:
+        old_value = before.get(field)
+        new_value = after.get(field)
+        if old_value != new_value:
+            metadata[field] = {"from": old_value, "to": new_value}
+
+    return {
+        "from": {
+            "catalog_id": before.get("catalog_id"),
+            "version": before.get("version"),
+        },
+        "to": {
+            "catalog_id": after.get("catalog_id"),
+            "version": after.get("version"),
+        },
+        "members": membership,
+        "metadata": metadata,
+    }
+
+
+def _catalog_version_label(identity: dict[str, Any]) -> str:
+    """Identify a compared record without depending on optional display fields."""
+    catalog_id = identity.get("catalog_id") or "?"
+    version = identity.get("version")
+    return f"{catalog_id} (v{version})" if version is not None else catalog_id
+
+
+def _catalog_diff_human(diff: dict[str, Any]) -> str:
+    """Render a stable, concise human view of a catalog diff."""
+    lines = [
+        f"Catalog diff: {_catalog_version_label(diff['from'])}"
+        f" -> {_catalog_version_label(diff['to'])}",
+    ]
+    if not diff["members"] and not diff["metadata"]:
+        lines.append("No differences found.")
+        return "\n".join(lines)
+
+    for key, _flat_key in _CATALOG_MEMBER_FIELDS:
+        change = diff["members"].get(key)
+        if change:
+            lines.append(f"  {key}:")
+            lines.extend(f"    + {value}" for value in change["added"])
+            lines.extend(f"    - {value}" for value in change["removed"])
+    for field in _CATALOG_METADATA_FIELDS:
+        if field in diff["metadata"]:
+            change = diff["metadata"][field]
+            lines.append(
+                f"  {field}: {json.dumps(change['from'], sort_keys=True)}"
+                f" -> {json.dumps(change['to'], sort_keys=True)}"
+            )
+    return "\n".join(lines)
+
+
+def _diff(client: Any, args: Namespace) -> int:
+    """Read two immutable records and report their membership/metadata changes."""
+    try:
+        before = client.get_scientific_catalog(args.catalog_id_a)
+        after = client.get_scientific_catalog(args.catalog_id_b)
+    except Exception as exc:  # noqa: BLE001 - CLI boundary
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    diff = _catalog_diff(before, after)
+    if getattr(args, "as_json", False):
+        print(json.dumps(diff, indent=2, sort_keys=True))
+    else:
+        print(_catalog_diff_human(diff))
+    return 0
+
+
 def _patch(client, args) -> int:
     redact = getattr(args, "redact", None)
     patch = {
@@ -581,6 +694,22 @@ def _versions(client, args) -> int:
     return 0
 
 
+def _export_record(
+    row: dict[str, Any], inherited_rules: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """Copy an export record and apply contributor-drop rules without mutating it."""
+    exported = dict(row)
+    rules = [*(inherited_rules or []), *(row.get("redaction_rules") or [])]
+    if any(
+        isinstance(rule, dict)
+        and rule.get("action") == "drop"
+        and (rule.get("target") == "contributors" or rule.get("field") == "contributors")
+        for rule in rules
+    ):
+        exported.pop("contributors", None)
+    return exported
+
+
 def _export(client: Any, args: Namespace) -> int:
     """Write one catalog's portable metadata, never graph or vector payloads."""
     record = client.get_scientific_catalog(args.catalog_id)
@@ -593,8 +722,8 @@ def _export(client: Any, args: Namespace) -> int:
     bundle = {
         "format": _CATALOG_BUNDLE_FORMAT,
         "format_version": _CATALOG_BUNDLE_FORMAT_VERSION,
-        "catalog": record,
-        "versions": versions,
+        "catalog": _export_record(record),
+        "versions": [_export_record(row, record.get("redaction_rules")) for row in versions],
         "access": sorted(access),
         "pins": (record.get("provenance") or {}).get("pins") or [],
     }
@@ -843,6 +972,7 @@ _VERBS = {
     "from-iteration": _from_iteration,
     "list": _list,
     "show": _show,
+    "diff": _diff,
     "patch": _patch,
     "retire": _retire,
     "versions": _versions,

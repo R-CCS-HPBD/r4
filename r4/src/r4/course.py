@@ -28,10 +28,10 @@ _SYLLABUS_TEMPLATE_EN = """# Course Syllabus — {course_title}
 
 ## Overview
 
-This course uses the R4 Platform as the research compute backbone. Students
+This course uses UMRS as the research compute backbone. Students
 should leave with the ability to (a) run a reproducible LLM workflow,
 (b) define their own knowledge bundles, and (c) demonstrate one creative
-project on top of the platform's research loops.
+project with R4 research loops on UMRS.
 
 ## Outcomes checklist
 
@@ -62,9 +62,9 @@ _SYLLABUS_TEMPLATE_JA = """# コース シラバス — {course_title_jp}
 
 ## 概要
 
-本コースは R4 プラットフォームを研究基盤として扱います。履修者は
+本コースは UMRS を研究基盤として扱います。履修者は
 (a) 再現性のある LLM ワークフローの実行、(b) ナレッジバンドル
-(.kb) の作成、(c) プラットフォームの自律リサーチループ上での独創的
+(.kb) の作成、(c) UMRS 上で R4 の自律リサーチループを使った独創的
 プロジェクト実施、を目指します。
 
 ## 到達目標チェック
@@ -91,7 +91,7 @@ _SYLLABUS_TEMPLATE_JA = """# コース シラバス — {course_title_jp}
 
 _README_EN = """# {course_title}
 
-University course kit on the R4 Platform.
+University course kit on the UMRS platform.
 
 ## What's inside
 
@@ -119,7 +119,7 @@ University course kit on the R4 Platform.
 
 _README_JA = """# {course_title_jp}
 
-R4 プラットフォーム 大学講義キット.
+UMRS プラットフォーム 大学講義キット.
 
 ## 構成
 

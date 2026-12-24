@@ -81,20 +81,18 @@ def test_trigger_refuses_two_versions_that_disagree():
     http.post.assert_not_called()
 
 
-def test_trigger_via_zmq_puts_the_version_in_the_run_spec():
-    wf, _http = _client("zmq")
-    transport = MagicMock()
-    transport.request_workflow_run.return_value = {
-        "execution_id": "e1",
-        "workflow_version": "1.2.0",
-        "source_sha256": DIGEST,
-    }
-    wf._parent.transport = transport
-    wf._parent._ensure_transport_connected = lambda: True
-    wf._parent._get_username = lambda: "alice"
+def test_trigger_http_puts_the_version_in_the_run_spec():
+    wf, http = _client(
+        post={
+            "execution_id": "e1",
+            "workflow_version": "1.2.0",
+            "source_sha256": DIGEST,
+        }
+    )
     result = wf.trigger("seg", version="1.2.0")
-    run_spec = transport.request_workflow_run.call_args.args[1]
-    assert run_spec["workflow_name"] == "seg"
+    run_spec = http.post.call_args.kwargs["json_body"]
+    assert http.post.call_args.args[0] == f"{GW}/gw/workflows/seg/trigger"
+    assert run_spec["parameters"] == {}
     assert run_spec["version"] == "1.2.0"
     assert result.workflow_version == "1.2.0"
     assert result.source_sha256 == DIGEST

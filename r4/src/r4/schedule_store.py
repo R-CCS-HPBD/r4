@@ -130,6 +130,47 @@ class ScheduleRecord:
         )
 
 
+def _validate_edit_name(records: list[ScheduleRecord], record: ScheduleRecord, name: str) -> None:
+    if not name.strip():
+        raise ValueError("Schedule name must not be blank")
+    if name == record.name:
+        return
+    if any(
+        other is not record and other.status != "retired" and other.name == name
+        for other in records
+    ):
+        raise ValueError(f"Schedule name already exists: {name}")
+
+
+def _apply_edit_fields(
+    records: list[ScheduleRecord],
+    record: ScheduleRecord,
+    name: Optional[str],
+    job_type: Optional[str],
+    cron: Optional[str],
+    params: Optional[Dict[str, Any]],
+) -> None:
+    if name is not None:
+        _validate_edit_name(records, record, name)
+        record.name = name
+    if job_type is not None:
+        record.job_type = job_type
+    if cron is not None:
+        errors = validate_cron(cron)
+        if errors:
+            raise ValueError(f"Invalid cron expression: {'; '.join(errors)}")
+        record.cron = cron
+    if params is not None:
+        record.params = params
+
+
+def _update_edit_next_run(record: ScheduleRecord, now: Optional[datetime]) -> None:
+    next_run = _next_run(record.cron, now or datetime.now())
+    if next_run is None:
+        raise ValueError(f"Cron expression has no next run within one year: {record.cron}")
+    record.next_run = None if record.status == "paused" else next_run.isoformat()
+
+
 class ScheduleStore:
     """JSON-file backed schedule store with atomic writes."""
 
@@ -278,6 +319,8 @@ class ScheduleStore:
         self,
         schedule_id: str,
         *,
+        name: Optional[str] = None,
+        job_type: Optional[str] = None,
         cron: Optional[str] = None,
         params: Optional[Dict[str, Any]] = None,
         now: Optional[datetime] = None,
@@ -287,20 +330,10 @@ class ScheduleStore:
         if index is None:
             return None
         record = records[index]
-        if cron is not None:
-            errors = validate_cron(cron)
-            if errors:
-                raise ValueError(f"Invalid cron expression: {'; '.join(errors)}")
-            record.cron = cron
-        if params is not None:
-            record.params = params
-        next_run = _next_run(record.cron, now or datetime.now())
-        if next_run is None:
-            raise ValueError(f"Cron expression has no next run within one year: {record.cron}")
-        if record.status == "paused":
-            record.next_run = None
-        else:
-            record.next_run = next_run.isoformat()
+        if name is None and job_type is None and cron is None and params is None:
+            raise ValueError("No changes specified; provide at least one field to edit")
+        _apply_edit_fields(records, record, name, job_type, cron, params)
+        _update_edit_next_run(record, now)
         self._save(records)
         return record
 

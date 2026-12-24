@@ -216,16 +216,17 @@ def scan_recipe(recipe: RecipeDefinition) -> List[str]:
     elif not re.match(r"^\d+\.\d+\.\d+$", recipe.version):
         warnings.append(f"Suspicious version format: '{recipe.version}'")
 
-    # Check prompt for dangerous patterns
+    # Check prompt and instructions for dangerous patterns
     dangerous = [
-        (r"rm\s+-rf\s+/", "recursive root delete"),
+        (r"rm\s+-[rf]{2}\s+/", "recursive root delete"),
         (r"sudo\s+", "sudo usage"),
-        (r"curl.*\|.*sh", "pipe-to-shell"),
+        (r"(?:curl|wget).*\|.*sh", "pipe-to-shell"),
         (r"eval\s+\$", "eval with variable"),
     ]
-    for pattern, desc in dangerous:
-        if re.search(pattern, recipe.prompt):
-            warnings.append(f"Dangerous pattern in prompt ({desc}): '{pattern}'")
+    for field_name, content in (("prompt", recipe.prompt), ("instructions", recipe.instructions)):
+        for pattern, desc in dangerous:
+            if re.search(pattern, content, re.IGNORECASE | re.DOTALL):
+                warnings.append(f"Dangerous pattern in {field_name} ({desc}): '{pattern}'")
 
     # Validate tool references
     warnings.extend(recipe.validate_references())

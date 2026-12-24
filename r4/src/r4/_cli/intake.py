@@ -165,6 +165,11 @@ class IntakeCommand(CommandHandler):
             action="store_true",
             help="Emit one JSON document containing the root and upload results",
         )
+        push.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Preview verified, resumable, and pending files without transferring bytes",
+        )
         return parser
 
     def handle(self, args: Namespace) -> int:
@@ -189,12 +194,24 @@ def _push(args: Namespace) -> int:
         print(f"Error: {_os_error(exc) if isinstance(exc, OSError) else exc}", file=sys.stderr)
         return 1
     as_json = bool(getattr(args, "json", False))
+    dry_run = bool(getattr(args, "dry_run", False))
     if not entries:
-        _print_push_results(root, [], as_json=as_json)
+        if dry_run:
+            _print_dry_run_results(root, [], as_json=as_json)
+        else:
+            _print_push_results(root, [], as_json=as_json)
         return 0
 
     try:
-        return _push_entries(FilesClient(), root, entries, args.bucket, args.batch, as_json=as_json)
+        return _push_entries(
+            FilesClient(),
+            root,
+            entries,
+            args.bucket,
+            args.batch,
+            as_json=as_json,
+            dry_run=dry_run,
+        )
     except Exception as exc:  # noqa: BLE001 - gateway errors become clean CLI errors
         print(f"Error: intake push setup failed: {exc}", file=sys.stderr)
         return 1
@@ -247,12 +264,41 @@ def _push_entries(
     batch: str | None,
     *,
     as_json: bool = False,
+    dry_run: bool = False,
 ) -> int:
     root_label = root.name or "root"
     states = _lookup_states(client, bucket, entries, root_label=root_label, batch_id=batch)
     pending = [entry for entry in entries if states.get(entry["path"]) != "present_verified"]
     manifests = _open_manifests(client, bucket, root_label) if pending else {}
 
+    if dry_run:
+        return _dry_run_entries(
+            root,
+            entries,
+            bucket,
+            root_label,
+            batch,
+            states,
+            manifests,
+            as_json=as_json,
+        )
+    return _upload_entries(
+        client, root, entries, bucket, root_label, batch, states, manifests, as_json=as_json
+    )
+
+
+def _upload_entries(
+    client: FilesClient,
+    root: Path,
+    entries: list[dict[str, Any]],
+    bucket: str,
+    root_label: str,
+    batch: str | None,
+    states: dict[str, str],
+    manifests: dict[str, list[dict[str, Any]]],
+    *,
+    as_json: bool,
+) -> int:
     failed = False
     results: list[dict[str, str]] = []
     for entry in entries:
@@ -287,6 +333,80 @@ def _push_entry_result(
 def _print_push_results(root: Path, results: list[dict[str, str]], *, as_json: bool) -> None:
     if as_json:
         print(json.dumps({"root": str(root), "files": results}, indent=2))
+
+
+def _dry_run_entries(
+    root: Path,
+    entries: list[dict[str, Any]],
+    bucket: str,
+    root_label: str,
+    batch: str | None,
+    states: dict[str, str],
+    manifests: dict[str, list[dict[str, Any]]],
+    *,
+    as_json: bool,
+) -> int:
+    results = [
+        _dry_run_entry(entry, bucket, root_label, batch, states, manifests) for entry in entries
+    ]
+    _print_dry_run_results(root, results, as_json=as_json)
+    return 0
+
+
+def _dry_run_entry(
+    entry: dict[str, Any],
+    bucket: str,
+    root_label: str,
+    batch: str | None,
+    states: dict[str, str],
+    manifests: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    path = entry["path"]
+    if states.get(path) == "present_verified":
+        return {"path": path, "status": "verified", "action": "skip"}
+    manifest = _matching_manifest(manifests, entry, bucket, root_label=root_label, batch_id=batch)
+    if manifest is None:
+        return {"path": path, "status": "pending", "action": "upload"}
+    return {
+        "path": path,
+        "status": "resumable",
+        "action": "resume",
+        "manifest_id": manifest.get("manifest_id"),
+    }
+
+
+def _print_dry_run_results(root: Path, results: list[dict[str, Any]], *, as_json: bool) -> None:
+    summary = {
+        status: sum(result["status"] == status for result in results)
+        for status in ("verified", "resumable", "pending")
+    }
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "root": str(root),
+                    "dry_run": True,
+                    "files": results,
+                    "summary": summary,
+                    "bytes_transferred": 0,
+                },
+                indent=2,
+            )
+        )
+        return
+    for result in results:
+        detail = {
+            "verified": "already verified",
+            "resumable": f"would resume upload {result.get('manifest_id')}",
+            "pending": "would upload",
+        }[result["status"]]
+        print(f"{result['status']}\t{result['path']}\t{detail}")
+    print(
+        "Dry run: "
+        f"{summary['verified']} verified, {summary['resumable']} resumable, "
+        f"{summary['pending']} pending."
+    )
+    print("No bytes transferred.")
 
 
 def _push_one(

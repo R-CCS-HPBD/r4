@@ -1,4 +1,4 @@
-"""Agentic Workflow Builder for R4 Platform.
+"""Agentic Workflow Builder for the UMRS platform.
 
 This module provides an AI agent that guides scientists through creating,
 executing, and persisting scientific workflows. The agent uses the platform's

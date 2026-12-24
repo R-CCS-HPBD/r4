@@ -20,6 +20,15 @@ services:
       HF_HUB_DOWNLOAD_TIMEOUT: "15"
       UMRS_JOBS_DB: ${UMRS_JOBS_DB:-umrs_db}
       UMRS_PUBLIC_GATEWAY_URL: ${UMRS_ALPHA_PUBLIC_GATEWAY_URL:-}
+      JWT_SITE_KEYS_FILE: ${UMRS_ALPHA_JWT_SITE_KEYS_FILE:-}
+      JWT_SITE_NAME: ${UMRS_ALPHA_JWT_SITE_NAME:-}
+      JWT_SITE_ISSUER: ${UMRS_ALPHA_JWT_SITE_ISSUER:-}
+      JWT_SITE_MAX_TTL_SEC: ${UMRS_ALPHA_JWT_SITE_MAX_TTL_SEC:-}
+      JWT_LEGACY_HS256: ${UMRS_ALPHA_JWT_LEGACY_HS256:-}
+      JWT_IDP_DIRECT: ${UMRS_ALPHA_JWT_IDP_DIRECT:-}
+      JWT_IDP_CLIENT_IDS: ${UMRS_ALPHA_JWT_IDP_CLIENT_IDS:-}
+      JWT_IDP_CLIENT_CHECK: ${UMRS_ALPHA_JWT_IDP_CLIENT_CHECK:-}
+      UMRS_USER_WORK_REQUIRES_RECORD: ${UMRS_ALPHA_USER_WORK_REQUIRES_RECORD:-}
       UMRS_STEP_IMAGE: ${UMRS_ALPHA_STEP_IMAGE:-}
       UMRS_STEP_IMAGE_ARCHIVE_DIR: ${UMRS_ALPHA_STEP_IMAGE_ARCHIVE_DIR:-}
       UMRS_STEP_HELPER: ${UMRS_ALPHA_STEP_HELPER:-}
@@ -37,6 +46,7 @@ services:
       - ${UMRS_FRONT_CONFIG_ROOT:-..}/alpha/pool-alpha.yaml:/etc/umrs/pool-alpha.yaml:ro,z
       - ./conf_umrs_alpha.json:/etc/umrs/conf_umrs.json:z
       - ./user_files_alpha:/etc/umrs/user_files:z
+      - ${UMRS_ALPHA_JWT_SITE_KEYS_DIR:-./site-keys}:/site-keys${UMRS_ALPHA_JWT_SITE_KEYS_DIR:-}:ro
       - ./workflow_state:/var/lib/umrs-workflows:z
       - ./s3cfg:/etc/umrs/s3cfg:ro,z
       - ./models:/models:ro,z
@@ -62,6 +72,15 @@ services:
       HF_HUB_DOWNLOAD_TIMEOUT: "15"
       UMRS_JOBS_DB: ${UMRS_JOBS_DB:-umrs_db}
       UMRS_PUBLIC_GATEWAY_URL: ${UMRS_BETA_PUBLIC_GATEWAY_URL:-}
+      JWT_SITE_KEYS_FILE: ${UMRS_BETA_JWT_SITE_KEYS_FILE:-}
+      JWT_SITE_NAME: ${UMRS_BETA_JWT_SITE_NAME:-}
+      JWT_SITE_ISSUER: ${UMRS_BETA_JWT_SITE_ISSUER:-}
+      JWT_SITE_MAX_TTL_SEC: ${UMRS_BETA_JWT_SITE_MAX_TTL_SEC:-}
+      JWT_LEGACY_HS256: ${UMRS_BETA_JWT_LEGACY_HS256:-}
+      JWT_IDP_DIRECT: ${UMRS_BETA_JWT_IDP_DIRECT:-}
+      JWT_IDP_CLIENT_IDS: ${UMRS_BETA_JWT_IDP_CLIENT_IDS:-}
+      JWT_IDP_CLIENT_CHECK: ${UMRS_BETA_JWT_IDP_CLIENT_CHECK:-}
+      UMRS_USER_WORK_REQUIRES_RECORD: ${UMRS_BETA_USER_WORK_REQUIRES_RECORD:-}
       UMRS_STEP_IMAGE: ${UMRS_BETA_STEP_IMAGE:-}
       UMRS_STEP_IMAGE_ARCHIVE_DIR: ${UMRS_BETA_STEP_IMAGE_ARCHIVE_DIR:-}
       UMRS_STEP_HELPER: ${UMRS_BETA_STEP_HELPER:-}
@@ -78,6 +97,7 @@ services:
       - ${UMRS_FRONT_CONFIG_ROOT:-..}/beta-front/site.yaml:/etc/umrs/site.yaml:ro,z
       - ./conf_umrs_beta.json:/etc/umrs/conf_umrs.json:z
       - ./user_files_beta:/etc/umrs/user_files:z
+      - ${UMRS_BETA_JWT_SITE_KEYS_DIR:-./site-keys}:/site-keys${UMRS_BETA_JWT_SITE_KEYS_DIR:-}:ro
       - ./workflow_state:/var/lib/umrs-workflows:z
       - ./s3cfg:/etc/umrs/s3cfg:ro,z
       - ./models:/models:ro,z

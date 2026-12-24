@@ -23,6 +23,8 @@ def _configure(monkeypatch: pytest.MonkeyPatch, jwks: dict[str, Any] | None) -> 
     monkeypatch.setattr(sidecar, "JWT_REQUIRE_EXP", True)
     monkeypatch.setattr(sidecar, "JWT_REQUIRE_SUB", True)
     monkeypatch.setattr(sidecar, "_jwks_cache", jwks)
+    monkeypatch.setattr(sidecar, "_jwks_fetched_at", float("-inf"))
+    monkeypatch.setattr(sidecar, "_jwks_fetch_failed", False)
 
 
 def _rsa_material(kid: str) -> tuple[Any, dict[str, Any]]:

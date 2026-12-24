@@ -1,5 +1,5 @@
 """
-IPython Magic Commands for R4 Platform (A-501).
+IPython Magic Commands for the R4 notebook surface connected to the UMRS platform (A-501).
 
 Provides:
 - %%r4: Cell magic for LLM chat
@@ -52,7 +52,7 @@ except ImportError:
 @magics_class
 class R4Magics(Magics):
     """
-    IPython magics for R4 Platform.
+    IPython magics for the R4 notebook surface connected to the UMRS platform.
 
     Provides convenient access to LLM and RAG capabilities from Jupyter.
     """
@@ -369,7 +369,7 @@ class R4Magics(Magics):
 def load_ipython_extension(ipython):
     """Load the r4 extension into IPython."""
     ipython.register_magics(R4Magics)
-    print("R4 Platform magics loaded.")
+    print("R4 notebook magics loaded for the UMRS platform.")
     print("  %%r4 / %r4 - LLM chat")
     print("  %rag - Search the UMRS knowledge service")
     print("  %r4_config - Configure settings")

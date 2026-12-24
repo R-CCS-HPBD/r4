@@ -1,7 +1,8 @@
 """
 LlamaIndex Integration for R4.
 
-Provides LlamaIndex-compatible components for the R4 Platform.
+Provides LlamaIndex-compatible components for the R4 client. These client-side
+adapters connect to the UMRS Platform's model and knowledge services.
 
 Installation:
     pip install r4[llamaindex]
@@ -47,7 +48,8 @@ def _require_llamaindex():
 
 class R4LLM:
     """
-    LlamaIndex-compatible LLM for R4 Platform.
+    LlamaIndex-compatible LLM for the R4 client, connecting to the UMRS
+    Platform's model services.
 
     Example:
         >>> from r4.integrations.llamaindex import R4LLM

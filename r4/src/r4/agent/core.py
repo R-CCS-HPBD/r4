@@ -200,7 +200,7 @@ R4_USAGE_GUIDE = """R4 user guidance:
 
 
 PLANNER_SYSTEM_PROMPT = (
-    """You are a scientific workflow planner for the R4 Platform.
+    """You are a scientific workflow planner for the UMRS platform.
 
 Your role is to help scientists create workflows that accomplish their research goals.
 
@@ -1263,7 +1263,7 @@ class SciWorkflowAgent:
                 {
                     "role": "system",
                     "content": (
-                        "You are a helpful AI assistant for scientists using the R4 Platform. "
+                        "You are a helpful AI assistant for scientists using the UMRS platform. "
                         "Help with research questions and platform operations.\n\n"
                         f"{R4_USAGE_GUIDE}"
                     ),

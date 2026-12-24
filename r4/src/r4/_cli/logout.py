@@ -20,12 +20,15 @@ if TYPE_CHECKING:
 def _resolve_logout_profile(args: Namespace) -> str:
     """Resolve the profile to log out from.
 
-    Priority: --profile flag > ``R4_PROFILE`` > active source > 'default'.
+    Priority: --profile flag > ``R4_PROFILE`` > active source > the profile
+    the last login selected > 'default'.
     Before 2026-10-21 the flag counted only when ``sys.argv`` held the bare
     word ``--profile``: ``--profile=alice`` and ``R4_PROFILE=alice`` logged
     out the ACTIVE source's account and left alice's key working.
     """
     import os
+
+    from ..runtime_profile import runtime_profile_name
 
     explicit = getattr(args, "profile", None) or os.environ.get("R4_PROFILE")
     if explicit:
@@ -38,7 +41,7 @@ def _resolve_logout_profile(args: Namespace) -> str:
             return src.name
     except Exception:
         pass
-    return "default"
+    return runtime_profile_name()
 
 
 def _clear_umrs_token(profile: str) -> None:

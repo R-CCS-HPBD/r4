@@ -296,7 +296,7 @@ Raw data lands in S3 and is vectorised by UMRS into Postgres + pgvector; workflo
 | Tool access | MCP servers for hardware run on trusted hosts and are reached through UMRS | Agents cannot bypass the gateway to touch instruments |
 | Sharing | Catalog export is an explicit, metadata-carrying bundle | Knowledge is shared deliberately, with provenance and licence attached |
 
-The intent is that an institution's security team can reason about the platform as one gateway (UMRS: server + edge process, ADR-059), one sandbox type (mini-RiVault), one authenticated transport pair (ZeroMQ/Curve/ZAP data plane + HTTPS control plane) and two stores (S3, Postgres + pgvector). *2026-10-30 (ADR-101):* one server-side sandbox type; the workstation adds the opt-in local tool sandbox, which is client-side, R4-parented and not a mini-RiVault or a sixth ADR-061 profile.
+The intent is that an institution's security team can reason about the platform as one gateway (UMRS: server + edge process, ADR-059), three server-side isolation contexts (scheduler-managed workflow-job isolation, frontend-venue agent-session sandboxes and mini-RiVault model-serving sandboxes), one authenticated transport pair (ZeroMQ/Curve/ZAP data plane + HTTPS control plane) and two stores (S3, Postgres + pgvector). *2026-10-30 (ADR-101):* the workstation separately adds the opt-in local tool sandbox, which is client-side, R4-parented and not a mini-RiVault or a sixth ADR-061 profile.
 
 ## End-to-end scenario: a research project lifecycle
 

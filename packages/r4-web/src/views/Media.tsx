@@ -561,6 +561,36 @@ function RunFeedback({
   );
 }
 
+const CHUNK_ITEMS_ERROR =
+  "Selection error: selection.chunk_items must be a positive integer when selection.mode is 'chunked'.";
+
+function declaredChunkItems(selection: WorkflowSelection | null): number | null {
+  if (selection?.mode !== "chunked") return null;
+  const value = selection.chunk_items;
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function chunkSelectionError(selection: WorkflowSelection | null): string {
+  return selection?.mode === "chunked" && declaredChunkItems(selection) === null
+    ? CHUNK_ITEMS_ERROR
+    : "";
+}
+
+function ChunkedRunReview({ chunkItems, selectedCount }: {
+  chunkItems: number | null;
+  selectedCount: number;
+}) {
+  if (chunkItems === null) return null;
+  const chunkRuns = Math.ceil(selectedCount / chunkItems);
+  const finalChunkSize = selectedCount - Math.max(0, chunkRuns - 1) * chunkItems;
+  return (
+    <>
+      <p>Chunked runs: {chunkRuns} {chunkRuns === 1 ? "run" : "runs"}</p>
+      <p>Final chunk size: {finalChunkSize}</p>
+    </>
+  );
+}
+
 function SelectionReview({
   refs,
   selection,
@@ -572,9 +602,12 @@ function SelectionReview({
 }) {
   if (!loaded) return null;
   const selected = parseSelectedRefs(refs);
+  const chunkItems = declaredChunkItems(selection);
+  const selectionError = chunkSelectionError(selection);
   return (
     <div style={styles.results} aria-live="polite">
       <h3>Selection review</h3>
+      {selectionError ? <p role="alert" style={styles.error}>{selectionError}</p> : null}
       {selection ? (
         <>
           <p>Target parameter: <code>{String(selection.param ?? "")}</code></p>
@@ -586,6 +619,7 @@ function SelectionReview({
         <p style={styles.muted}>This workflow has no selection declaration.</p>
       )}
       <p>{selected.length} selected ref{selected.length === 1 ? "" : "s"}</p>
+      <ChunkedRunReview chunkItems={chunkItems} selectedCount={selected.length} />
       {selected.length > 0 ? (
         <ul style={styles.prefixList}>
           {selected.map((ref) => <li key={ref}>{ref}</li>)}
@@ -624,6 +658,7 @@ export function RunPane() {
   const [commitResult, setCommitResult] = useState<WorkflowCommitResult | null>(null);
   const requestId = useRef(0);
   const selectionRequestId = useRef(0);
+  const selectionError = chunkSelectionError(selection);
 
   function invalidatePlan() {
     requestId.current += 1;
@@ -707,6 +742,10 @@ export function RunPane() {
     setError("");
     if (!name.trim()) {
       setError("Enter a workflow name.");
+      return;
+    }
+    if (selectionError) {
+      setError(selectionError);
       return;
     }
     let input: WorkflowInput;
@@ -827,7 +866,7 @@ export function RunPane() {
         <div style={styles.form}>
           <button
             type="submit"
-            disabled={runActionsDisabled(planning, committing, selectionLoading)}
+            disabled={runActionsDisabled(planning, committing, selectionLoading) || Boolean(selectionError)}
             style={styles.button}
           >
             {planning ? "Planning…" : "Plan"}

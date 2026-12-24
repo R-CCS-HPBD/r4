@@ -145,7 +145,8 @@ class _FakeStorageClient:
         if self.fail:
             raise OSError("simulated publication storage failure")
         self.uploads.append((filename, content, content_type, purpose))
-        return {"uri": "s3://bucket/publications/pub-local-export.md"}
+        extension = "json" if filename.endswith(".json") else "md"
+        return {"uri": f"s3://bucket/publications/pub-local-export.{extension}"}
 
 
 def _assert_publication_record(actual: dict[str, Any], expected: dict[str, Any]) -> None:
@@ -381,6 +382,102 @@ def test_publish_store_exports_returned_content_uri(
     assert client.uploads[0][1].decode("utf-8") == draft_path.read_text(encoding="utf-8")
     assert client.uploads[0][2:] == ("text/markdown", "publications")
     assert client.artifacts.registrations[0][2] == "owner-7"
+
+
+def test_publish_store_uploads_typed_publication_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("R4_CONFIG_HOME", str(tmp_path / "config"))
+    state = _save_populated_loop()
+    draft_path = tmp_path / "exports" / "paper.md"
+    json_path = tmp_path / "exports" / "publication.json"
+    client = _FakeStorageClient()
+    monkeypatch.setattr("r4.client.Client", lambda: client)
+
+    result = _run_cli(
+        monkeypatch,
+        [
+            "research",
+            "publish",
+            state.loop_id,
+            "--draft",
+            str(draft_path),
+            "--json",
+            str(json_path),
+            "--store",
+            "--owner-id",
+            "owner-7",
+        ],
+    )
+
+    local_record = json.loads(json_path.read_text(encoding="utf-8"))
+    publication_id = f"pub-{state.loop_id}"
+    markdown_uri = "s3://bucket/publications/pub-local-export.md"
+    record_uri = "s3://bucket/publications/pub-local-export.json"
+    typed_fields = {
+        "id",
+        "project_id",
+        "title",
+        "status",
+        "abstract",
+        "authors",
+        "experiment_ids",
+        "dataset_ids",
+        "hypothesis_ids",
+        "catalog_ids",
+        "content_uri",
+        "provenance",
+        "doi",
+        "created_at",
+        "updated_at",
+    }
+    uploaded_record = json.loads(client.uploads[1][1].decode("utf-8"))
+    assert (result, len(client.uploads), local_record["artifact_id"]) == (
+        0,
+        2,
+        "art-local-export",
+    )
+    assert client.uploads == [
+        (
+            f"publication-{publication_id}.md",
+            draft_path.read_bytes(),
+            "text/markdown",
+            "publications",
+        ),
+        (
+            f"publication-{publication_id}.json",
+            client.uploads[1][1],
+            "application/json",
+            "publications",
+        ),
+    ]
+    assert uploaded_record == local_record
+    assert typed_fields <= uploaded_record.keys()
+    assert uploaded_record["id"] == publication_id
+    assert uploaded_record["content_uri"] == markdown_uri
+    assert uploaded_record["status"] == "draft"
+    assert client.artifacts.registrations == [
+        (
+            "result",
+            f"publication draft {publication_id}",
+            "owner-7",
+            markdown_uri,
+            {
+                "project_id": local_record["project_id"],
+                "metadata": {"publication_id": publication_id, "kind": "draft"},
+            },
+        ),
+        (
+            "result",
+            f"publication record {publication_id}",
+            "owner-7",
+            record_uri,
+            {
+                "project_id": local_record["project_id"],
+                "metadata": {"publication_id": publication_id, "kind": "record"},
+            },
+        ),
+    ]
 
 
 def _assert_publication_output_unchanged(path: Path, previous_content: bytes | None) -> None:

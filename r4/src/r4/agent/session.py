@@ -590,7 +590,7 @@ class AgentSession:
         # ── Working message history (last 40 messages for context) ────
         context = self._build_context()
         system_msg = (
-            "You are a helpful AI assistant for scientists using the R4 Platform.\n"
+            "You are a helpful AI assistant for scientists using the UMRS platform.\n"
             "You help with research questions, data analysis, workflow planning,\n"
             "and general scientific inquiries.\n\n"
             f"{R4_USAGE_GUIDE}\n\n"
@@ -1012,7 +1012,9 @@ class AgentSession:
         messages = [
             {
                 "role": "system",
-                "content": f"""You are a helpful AI assistant for scientists using the R4 Platform.
+                "content": (
+                    "You are a helpful AI assistant for scientists "
+                    f"""using the UMRS platform.
 You help with research questions, data analysis, workflow planning,
 and general scientific inquiries.
 
@@ -1027,7 +1029,8 @@ explain that you can help with:
 - Analyzing data
 - Querying documents (RAG)
 - Using various research tools (MCP)
-- Submitting HPC jobs""",
+- Submitting HPC jobs"""
+                ),
             },
             {"role": "user", "content": message},
         ]

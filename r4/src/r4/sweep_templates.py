@@ -460,6 +460,7 @@ def write_bundle(
     out_dir = Path(out_dir)
     manifest = out_dir / "manifest.json"
     jobs_dir = out_dir / "jobs"
+    _validate_bundle_destination(out_dir, "output")
     _validate_bundle_destination(jobs_dir, "jobs")
     _validate_bundle_destination(manifest, "manifest")
     script_paths = [jobs_dir / f"{job.job_name}.sbatch" for job in plan]

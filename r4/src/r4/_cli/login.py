@@ -11,10 +11,13 @@ import logging
 import re
 import sys
 from argparse import ArgumentParser, Namespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .base import CommandHandler
 from .registry import command
+
+if TYPE_CHECKING:
+    from ..auth import TokenInfo
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +123,7 @@ class LoginCommand(CommandHandler):
             return 1
         if verdict == VERIFIED:
             _select_login_platform(args.profile)
+        _use_login_profile(args)
         _finish_login(args)
         return 0
 
@@ -285,6 +289,18 @@ def _sanitize_profile_name(name: str | None) -> str | None:
     return _PROFILE_NAME_SAFE_CHARS.sub("", name.strip()) or "default"
 
 
+def _site_default_venue(site: object) -> str | None:
+    """Return the bridge venue for a raw server site identity."""
+    if not isinstance(site, str) or not site.strip():
+        return None
+    from ..companion.session_store import validate_venue
+
+    try:
+        return validate_venue(f"cluster:{site.strip()}")
+    except ValueError:
+        return None
+
+
 def _login_profile_explicit(args: Namespace) -> bool:
     """Whether the user or the JWT named this login's profile."""
     import os
@@ -299,6 +315,7 @@ def _login_profile_explicit(args: Namespace) -> bool:
 
 def _server_site_profile(args: Namespace) -> str | None:
     """Read the authenticated server's site name, without inventing one."""
+    args.login_site_lookup = True
     try:
         from dataclasses import replace
 
@@ -317,6 +334,8 @@ def _server_site_profile(args: Namespace) -> str | None:
         return None
     if not isinstance(response, dict) or not isinstance(response.get("site"), str):
         return None
+    # Keep the server identity intact: profile sanitization is only for paths.
+    args.login_site = response["site"]
     profile = _sanitize_profile_name(response["site"])
     if profile and profile != "default":
         print(f"  ← Profile '{profile}' (from server site)")
@@ -324,11 +343,18 @@ def _server_site_profile(args: Namespace) -> str | None:
     return None
 
 
-def _move_login_profile(old: str, new: str) -> None:
-    """Move the just-saved login to its server-derived profile name."""
+def _move_login_profile(args: Namespace, new: str) -> None:
+    """Move the just-saved login to its server-derived profile name.
+
+    What the old profile held for ANOTHER deployment before this login goes
+    back there (OL-8: never overwritten) and does not follow the new login.
+    """
     from ..auth import TokenStore
     from ..config import ProfileConfigStore
 
+    old = args.profile
+    before = getattr(args, "profiles_before", {}).get(old, {})
+    token_before = getattr(args, "token_before", None)
     store = ProfileConfigStore()
     stored = store.load(old)
     if stored:
@@ -339,6 +365,57 @@ def _move_login_profile(old: str, new: str) -> None:
     if token is not None:
         tokens.save(token, new)
         tokens.delete(old)
+    if not _same_login_home(before, store.load(new)):
+        store.save(old, **before)
+        store.save(new, **_foreign_settings(args, before, store.load(new)))
+        if token_before is not None:
+            tokens.save(token_before, old)
+
+
+def _foreign_settings(
+    args: Namespace, before: dict[str, object], now: dict[str, object]
+) -> dict[str, None]:
+    """What the new login only inherited from the other deployment's, as removals."""
+    given = {getattr(args, "model", None), getattr(args, "project", None)}
+    return {key: None for key, old in before.items() if now.get(key) == old and old not in given}
+
+
+def _same_login_home(before: dict[str, object], after: dict[str, object]) -> bool:
+    """Whether a profile's earlier login was for the deployment of the new one
+    (an earlier login that recorded no home counts as the same)."""
+    from ..source_context import same_deployment
+
+    home = before.get("login_gateway_url")
+    return not home or same_deployment(home, after.get("login_gateway_url"))
+
+
+def _profiles_before_login() -> dict[str, dict[str, object]]:
+    from ..config import ProfileConfigStore
+
+    return ProfileConfigStore().list_profiles()
+
+
+def _token_before_login(profile: str) -> TokenInfo | None:
+    from ..auth import TokenStore
+
+    try:
+        return TokenStore().load(profile)
+    except Exception:  # noqa: BLE001 — an unreadable token is replaced by the login
+        return None
+
+
+def _use_login_profile(args: Namespace) -> None:
+    """Make r4 run under the profile this login was saved to, unless the user named it."""
+    import os
+
+    from ..config import reload_config
+    from ..runtime_profile import carry_settings, select_login_profile
+
+    named = bool(getattr(args, "profile_explicit", False) or os.environ.get("R4_PROFILE"))
+    if not named:
+        carry_settings(getattr(args, "profiles_before", {}), args.profile)
+    select_login_profile(args.profile, named_by_user=named)
+    reload_config()
 
 
 def _name_site_less_login(args: Namespace) -> None:
@@ -348,7 +425,7 @@ def _name_site_less_login(args: Namespace) -> None:
     profile = _server_site_profile(args)
     if not profile or profile == args.profile:
         return
-    _move_login_profile(args.profile, profile)
+    _move_login_profile(args, profile)
     args.profile = profile
 
 
@@ -357,7 +434,23 @@ def _verify_and_name_login(args: Namespace) -> str:
     verdict = _verify_identity_via_whoami(args.profile)
     if verdict == VERIFIED:
         _name_site_less_login(args)
+        _save_login_default_venue(args)
     return verdict
+
+
+def _save_login_default_venue(args: Namespace) -> None:
+    """Persist the verified site for later session and bridge defaults."""
+    site = getattr(args, "login_site", None)
+    if site is None and not getattr(args, "login_site_lookup", False):
+        # Explicit profiles are not renamed, but still need their whoami site.
+        profile = _server_site_profile(args)
+        site = getattr(args, "login_site", None) or profile
+    venue = _site_default_venue(site)
+    if venue is None:
+        return
+    from ..config import ProfileConfigStore
+
+    ProfileConfigStore().save(args.profile, session_default_venue=venue)
 
 
 def _populate_args_from_jwt(args: Namespace) -> None:
@@ -374,8 +467,12 @@ def _populate_args_from_jwt(args: Namespace) -> None:
     # usual default for non-JWT and claimless logins.
     profile_explicit = getattr(args, "profile", None) is not None
     args.profile_explicit = profile_explicit
+    args.login_site = None
+    args.login_site_lookup = False
     if not profile_explicit:
         args.profile = "default"
+    args.profiles_before = _profiles_before_login()
+    args.token_before = _token_before_login(args.profile)
 
     api_key = getattr(args, "api_key", None)
     if not api_key:
@@ -387,6 +484,7 @@ def _populate_args_from_jwt(args: Namespace) -> None:
     if claims is None:
         return
 
+    args.login_site = claims.get("site")
     # Backfill profile first — it affects where everything else is stored.
     # ``site`` is the server identity; ``profile`` remains the legacy fallback.
     if not profile_explicit:
@@ -1617,6 +1715,7 @@ def cmd_login(args):
         sys.exit(1)
     if verdict == VERIFIED:
         _select_login_platform(args.profile)
+    _use_login_profile(args)
     active_config = get_config()
     if active_config.profile == args.profile:
         _print_active_context(active_config)

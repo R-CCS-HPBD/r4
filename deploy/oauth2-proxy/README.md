@@ -111,6 +111,9 @@ Set these environment variables for the **auth sidecar** and **gateway**:
 JWT_ALGORITHM=RS256
 JWT_JWKS_URL=https://YOUR_OKTA_DOMAIN/oauth2/default/v1/keys
 JWT_ISSUER=https://YOUR_OKTA_DOMAIN/oauth2/default
+# Only Okta tokens are taken here. A gateway that also takes JWT_SECRET
+# tokens (JWT_ALGORITHM=HS256, SAML sessions) sets a real JWT_SECRET instead.
+JWT_LEGACY_HS256=refuse
 
 # --- Default project for Okta users ---
 # Okta tokens don't carry a project_id claim.
@@ -241,6 +244,7 @@ curl http://YOUR_HOST:8081/health
 |---|---|---|
 | `JWT_ALGORITHM` | Sidecar + Gateway | Set to `RS256` for Okta |
 | `JWT_JWKS_URL` | Sidecar + Gateway | Okta JWKS endpoint |
+| `JWT_LEGACY_HS256` | Sidecar | `refuse`: no `JWT_SECRET` tokens. Outside development the sidecar starts only with this or with a real `JWT_SECRET` |
 | `JWT_ISSUER` | Sidecar + Gateway | Expected `iss` claim value |
 | `JWT_AUDIENCE` | Sidecar + Gateway | Expected `aud` claim (**recommended** — prevents cross-client token acceptance) |
 | `JWT_DEFAULT_PROJECT` | Sidecar + Gateway | Fallback project_id for IdP tokens (see warning in Step 2) |

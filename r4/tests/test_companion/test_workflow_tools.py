@@ -222,6 +222,28 @@ def test_workflow_native_reads_preserve_results_when_manifest_endpoint_is_absent
         assert "code" not in payload
 
 
+def test_workflow_native_reads_preserve_results_when_manifest_route_is_unknown(mock_client):
+    from r4.errors import R4Error
+
+    mock_client.workflows.get_result_manifest.side_effect = R4Error(
+        "Unknown gateway route: /gw/workflows/executions/exec-42/result-manifest"
+    )
+    tools = _executors(mock_client)
+
+    wait = json.loads(tools["workflow_wait"](execution_id="exec-42"))
+    results = json.loads(tools["workflow_results"](execution_id="exec-42", native=True))
+
+    for payload in (wait, results):
+        assert payload["execution_id"] == "exec-42"
+        assert payload["status"] == "succeeded"
+        assert payload["artifacts"] == ["report:alpha.md"]
+        assert payload["outputs"] == {"score": 1.0}
+        assert payload["error"] is None
+        assert "result_manifest" not in payload
+        assert "code" not in payload
+    mock_client.workflows.get_results.assert_called_once_with("exec-42")
+
+
 def test_status_extras_carry_serving(mock_client):
     """Slice 5c: the status card gets the run's serving block as sent and
     its one-line summary; an older server's payload gains no key."""

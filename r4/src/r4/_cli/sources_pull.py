@@ -676,14 +676,40 @@ def _verified_chunk(
     items = response.get("items") if isinstance(response, Mapping) else None
     if not isinstance(items, list) or len(items) != len(entries):
         raise ValueError("intake lookup returned an incomplete file list")
-    expected = {entry["path"] for entry in entries}
+    expected = {entry["path"]: entry for entry in entries}
     verified: set[str] = set()
     for item in items:
-        if not isinstance(item, Mapping) or item.get("rel_path") not in expected:
-            raise ValueError("intake lookup returned an unexpected file")
-        if item.get("state") == "present_verified":
-            verified.add(str(item["rel_path"]))
+        path = _verified_lookup_path(item, expected)
+        if path is not None:
+            verified.add(path)
     return verified
+
+
+def _verified_lookup_path(item: Any, expected: Mapping[str, Mapping[str, Any]]) -> str | None:
+    if not isinstance(item, Mapping):
+        raise ValueError("intake lookup returned an unexpected file")
+    path = item.get("rel_path")
+    if not isinstance(path, str):
+        raise ValueError("intake lookup returned an unexpected file")
+    entry = expected.get(path)
+    if entry is None:
+        if item.get("state") == "present_verified":
+            return None
+        raise ValueError("intake lookup returned an unexpected file")
+    if not _matches_verified_identity(item, entry):
+        return None
+    return path
+
+
+def _matches_verified_identity(item: Mapping[str, Any], entry: Mapping[str, Any]) -> bool:
+    """Accept a resume row only when it proves the requested file's identity."""
+    return (
+        item.get("state") == "present_verified"
+        and entry.get("size") is not None
+        and entry.get("sha256") is not None
+        and item.get("size") == entry["size"]
+        and item.get("sha256") == entry["sha256"]
+    )
 
 
 def _batch_kwargs(batch_id: str | None) -> dict[str, Any]:

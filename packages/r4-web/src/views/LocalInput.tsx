@@ -29,6 +29,8 @@ interface LocalInputTransfer {
   manifest?: Record<string, unknown> | null;
   error?: string;
   durableStatus?: DurableUploadStatus;
+  uploadedBytes?: number | null;
+  totalBytes?: number | null;
 }
 
 interface DurableUploadStatus {
@@ -542,7 +544,13 @@ function withTransfer(row: LocalInputRow, transfer: LocalInputTransfer): LocalIn
   const manifest = transfer.manifest === undefined
     ? row.transfer?.manifest
     : transfer.manifest;
-  return { ...row, transfer: { ...transfer, manifest } };
+  const uploadedBytes = transfer.uploadedBytes === undefined
+    ? row.transfer?.uploadedBytes
+    : transfer.uploadedBytes;
+  const totalBytes = transfer.totalBytes === undefined
+    ? row.transfer?.totalBytes
+    : transfer.totalBytes;
+  return { ...row, transfer: { ...transfer, manifest, uploadedBytes, totalBytes } };
 }
 
 function selectedFileMap(files: File[]): Map<string, File> {
@@ -571,7 +579,7 @@ async function pushSelectedFile(
 ): Promise<PushFileResult> {
   const { bucket, rootLabel, batchId, signal, onTransfer } = options;
   let manifest = row.transfer?.manifest ?? undefined;
-  onTransfer(row.path, { status: "uploading", manifest });
+  onTransfer(row.path, { status: "uploading", manifest, uploadedBytes: null, totalBytes: null });
   try {
     const response = await mediaTree.uploadDurableFile(bucket, file, row, {
       rootLabel,
@@ -586,6 +594,15 @@ async function pushSelectedFile(
           manifestId: typeof nextManifest.manifest_id === "string"
             ? nextManifest.manifest_id
             : undefined,
+        });
+      },
+      onProgress: (uploadedBytes, totalBytes) => {
+        onTransfer(row.path, {
+          status: "uploading",
+          manifest,
+          manifestId: typeof manifest?.manifest_id === "string" ? manifest.manifest_id : undefined,
+          uploadedBytes,
+          totalBytes,
         });
       },
     });
@@ -622,6 +639,10 @@ async function pushSelectedFiles(options: PushFilesOptions): Promise<PushAttempt
   const failures: Array<{ path: string; error: unknown }> = [];
   for (const row of rows) {
     signal.throwIfAborted();
+    if (row.result?.state === "present_verified") {
+      options.onTransfer(row.path, { status: "present_verified" });
+      continue;
+    }
     const file = byPath.get(row.path);
     if (!file) throw new Error(`Selected file is no longer available: ${row.path}`);
     const result = await pushSelectedFile(options, row, file);
@@ -653,6 +674,10 @@ export function LocalInputTable({ rows }: { rows: LocalInputRow[] }) {
             <td>
               {row.transfer?.status ?? "Not pushed"}
               {row.transfer?.manifestId && <div>{row.transfer.manifestId}</div>}
+              {typeof row.transfer?.uploadedBytes === "number" &&
+                typeof row.transfer.totalBytes === "number" && (
+                  <div>Uploaded: {row.transfer.uploadedBytes} / {row.transfer.totalBytes} bytes</div>
+                )}
               {row.transfer?.error && <div style={styles.error}>{row.transfer.error}</div>}
             </td>
           </tr>

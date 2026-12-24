@@ -1,5 +1,5 @@
 """
-Jupyter Integration for R4 Platform (A-501-503).
+Jupyter Integration for the R4 notebook surface connected to the UMRS platform (A-501-503).
 
 Provides:
 - Magic commands: %%r4, %r4, %rag

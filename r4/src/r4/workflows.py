@@ -667,7 +667,7 @@ class WorkflowClient:
         """
         Trigger a workflow execution.
 
-        Uses ZMQ transport when configured for direct mode, otherwise HTTP.
+        Uses the gateway HTTP run endpoint for every transport configuration.
 
         Args:
             workflow_id: Workflow to trigger (alias: workflow_name); ``name@X``
@@ -698,11 +698,7 @@ class WorkflowClient:
         if version:
             run_spec["version"] = version
 
-        result = self._router.execute(
-            "workflow_run",
-            http_fn=lambda: self._trigger_via_http(workflow_id, run_spec, timeout),
-            zmq_fn=lambda: self._trigger_via_zmq(workflow_id, run_spec),
-        )
+        result = self._trigger_via_http(workflow_id, run_spec, timeout)
 
         if wait and result.execution_id:
             return self.wait_for_completion(
@@ -1474,11 +1470,14 @@ class WorkflowClient:
         """
         List available workflows.
 
+        Uses the gateway/UMRS HTTP catalog endpoint for every transport
+        configuration.
+
         Args:
             tags: Optional filter by tags.
             all_users: Admin-only: list the full catalog across owners
-                (both transports honour it; the server strips the claim
-                for non-admins). Default lists own + shared + system.
+                (the server strips the claim for non-admins). Default lists
+                own + shared + system.
             all_versions: One row per registered version instead of one
                 row per (owner, name) carrying the default ``version`` and
                 every ``versions`` entry (ADR-113 D-3).
@@ -1486,36 +1485,7 @@ class WorkflowClient:
         Returns:
             List of WorkflowDefinition objects.
         """
-        filters: Dict[str, Any] = {}
-        if tags:
-            filters["tags"] = tags
-        if all_users:
-            filters["all_users"] = True
-        if all_versions:
-            filters["all_versions"] = True
-
-        return self._router.execute(
-            "workflow_list",
-            http_fn=lambda: self._list_workflows_via_http(tags, all_users, all_versions),
-            zmq_fn=lambda: self._list_workflows_via_zmq(filters),
-        )
-
-    def _list_workflows_via_zmq(self, filters: Dict[str, Any]) -> List[WorkflowDefinition]:
-        """List workflows via ZMQ transport."""
-        if not self._parent._ensure_transport_connected():
-            raise R4ConnectionError("UMRS transport not available")
-
-        transport = self._parent.transport
-        username = self._parent._get_username()
-        data = transport.request_workflow_list(username, filters)
-
-        if data.get("status") == "error":
-            raise R4Error(data.get("message", "Workflow list failed via ZMQ"))
-
-        workflows = []
-        for item in data.get("workflows", []):
-            workflows.append(self._workflow_definition_from_item(item))
-        return workflows
+        return self._list_workflows_via_http(tags, all_users, all_versions)
 
     def _list_workflows_via_http(
         self, tags: Optional[List[str]], all_users: bool = False, all_versions: bool = False

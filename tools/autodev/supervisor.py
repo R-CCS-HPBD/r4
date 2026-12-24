@@ -259,6 +259,8 @@ class Supervisor:
             return
         if number in self.mem.retried:
             return
+        if self.paused().startswith("breaker:"):
+            return
         limits, failed = self.cfg.limits, self.mem.failed
         failed.append(number)
         spread = len(set(failed)) >= min(limits.breaker_tasks, limits.breaker_failures)

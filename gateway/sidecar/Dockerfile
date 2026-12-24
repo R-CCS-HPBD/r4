@@ -28,6 +28,7 @@ RUN pip install --no-cache-dir --no-deps -r requirements.lock.txt \
 COPY main.py .
 COPY saml_sp.py .
 COPY otel.py .
+COPY site_tokens.py .
 
 # Environment defaults
 ENV UMRS_URL=http://umrs:8000

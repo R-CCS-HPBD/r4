@@ -14,7 +14,6 @@ def _list_jobs(payload: dict) -> list:
     client.config.project_id = "project"
     client._api_prefix = "/gw"
     client.http.request.return_value = payload
-    client.router.execute.side_effect = lambda _operation, http_fn, **_kwargs: http_fn()
     return JobClient(client).list()
 
 

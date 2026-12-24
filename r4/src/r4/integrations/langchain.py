@@ -1,7 +1,8 @@
 """
 LangChain Integration for R4.
 
-Provides LangChain-compatible wrappers for the R4 Platform.
+Provides LangChain-compatible wrappers for the R4 client. These client-side
+adapters connect to the UMRS Platform's model and knowledge services.
 
 Installation:
     pip install r4[langchain]
@@ -58,9 +59,10 @@ def _require_langchain():
 
 class R4LLM:
     """
-    LangChain-compatible LLM wrapper for R4 Platform.
+    LangChain-compatible LLM wrapper for the R4 client, connecting to the UMRS
+    Platform's model services.
 
-    Routes all LLM calls through the Platform Gateway.
+    Routes all LLM calls through the R4 client to the UMRS Platform.
 
     Example:
         >>> from r4.integrations.langchain import R4LLM

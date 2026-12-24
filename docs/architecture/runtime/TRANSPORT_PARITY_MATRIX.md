@@ -1,4 +1,4 @@
-# Transport Parity Matrix — R4 Platform
+# Transport Parity Matrix — R4 + UMRS Platform
 
 > **Purpose:** Document operational parity (or intentional divergence) between the
 > two communication transports: HTTP (Gateway-proxied) and ZeroMQ (direct).

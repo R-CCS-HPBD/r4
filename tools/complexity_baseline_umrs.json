@@ -154,12 +154,6 @@
     },
     {
       "file": "umrs/src/client_umrs.py",
-      "function": "_handle_info",
-      "complexity": 58,
-      "fingerprint": "747a1c382562d7add58fe305ed49af284d0b6dcf60ac730007330725099cea8d"
-    },
-    {
-      "file": "umrs/src/client_umrs.py",
       "function": "_handle_login",
       "complexity": 30,
       "fingerprint": "2f9d101a13701f5fae1f10e5585e994d94692ee346b7d29234872b84176a5025"

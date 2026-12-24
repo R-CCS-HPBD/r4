@@ -1,7 +1,8 @@
 """
 mcp-use Integration for R4.
 
-Provides adapters to use mcp-use agent patterns with the R4 Platform.
+Provides R4 client-side adapters to use mcp-use agent patterns with the UMRS
+Platform's model and knowledge services.
 
 Installation:
     pip install r4[mcp-use]

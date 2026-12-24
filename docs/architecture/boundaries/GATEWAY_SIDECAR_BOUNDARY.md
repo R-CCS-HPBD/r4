@@ -1,6 +1,6 @@
 # Gateway / Sidecar Enforcement Boundary
 
-> Audience: **operators** deploying R4 Platform.
+> Audience: **operators** deploying the R4 + UMRS platform.
 > For invariant definitions see [PLATFORM_CONTRACT.md](../PLATFORM_CONTRACT.md).
 
 > **⚠ ADR-014 (2026-09-10):** every mention of the **Python Gateway**
@@ -15,7 +15,7 @@
 
 ## Purpose
 
-The R4 Platform Gateway has two authentication paths that can be
+The R4 + UMRS platform Gateway has two authentication paths that can be
 deployed together or separately. This document explains where each
 responsibility lives so operators can verify their deployment enforces
 the full security posture.

@@ -1,7 +1,7 @@
 """Historical acceptance pins for the published v0.3.2 release train.
 
 Current package, floor, documentation and default-image contracts live in
-``test_release_v033.py``; this file keeps only the v0.3.2 receipts.
+``test_release_v034.py``; this file keeps only the v0.3.2 receipts.
 """
 
 from pathlib import Path

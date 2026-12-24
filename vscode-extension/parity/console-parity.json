@@ -750,8 +750,10 @@
       "id": "slash:/source",
       "kind": "slash",
       "source": "console",
-      "status": "missing",
-      "wave": "VP-6"
+      "status": "partial",
+      "wave": "VP-6",
+      "evidence": "vscode-extension/src/bridge/chat-verbs.ts",
+      "note": "read-only source.list_remote inventory: rows, provider, sanitized URL, key presence, sealed-remote badges and remote availability; empty and failed reads are chat lines. Open: source add, login/API-key entry, source switching and sealed-remote push/unpush mutations remain in the authenticated source UI."
     },
     {
       "id": "slash:/statusline",

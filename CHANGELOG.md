@@ -9,6 +9,13 @@ the per-wave detail is kept in the maintainers' development records.
 
 ## [Unreleased]
 
+## [v0.3.4] — 2026-12-24
+
+- **Login fix:** after `r4 login` without `--profile`, r4 runs under the profile the login was saved to. 0.3.3 saved it under the server's site name and kept using `default`, so the model, user and project of the login were not used and a request could answer "No active endpoint". The settings `default` held for the same server follow your first login. Coming from 0.3.3, log in once more, or set `R4_PROFILE=<site>`.
+- **Two servers:** a login for a second server no longer overwrites the login `default` holds for the first.
+- **UMRS 0.3.4 on `devel`:** the pin moves to `254ae767`; the stand-alone images are rebuilt from it. The UMRS Python client and `umrs-mcp` can use the login r4 stored on the same computer for the same server.
+- `--profile` and `R4_PROFILE` win as before. The HPC access gate stays at version 5: no new `r4 hpc add`.
+
 ## [v0.3.3] — 2026-12-23
 
 - **Gate v5 (ADR-112):** steps under your own HPC account run on nodes whose podman has no init binary (RIKYU). Run `r4 hpc add <site>` again after upgrading; the gate of r4 and of the UMRS server must be the same.
